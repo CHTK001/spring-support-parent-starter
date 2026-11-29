@@ -3,9 +3,9 @@ package com.chua.starter.server.support.schedule;
 import java.util.Map;
 
 /**
- * 发布管理定时能力：把项目的「定时发布」与「Git 定时拉取」登记为 job-starter 任务。
+ * 发布管理定时能力：通过排期契约登记「定时发布」与「Git 定时拉取」。
  *
- * <p>该接口不依赖 job-starter，宿主未引入任务调度模块时实现类不会装配，
+ * <p>该接口不依赖调度引擎，宿主未安装排期契约实现时服务不会装配，
  * 控制器通过 {@code ObjectProvider} 可选调用，保证发布模块本身仍可独立运行。</p>
  *
  * @author CH

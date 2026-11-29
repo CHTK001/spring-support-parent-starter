@@ -10,7 +10,7 @@
 | 类 | 业务 | 触发方式 | 周期 | 开关 / 配置键 |
 |---|---|---|---|---|
 | `SmsDirectoryPoller` | 短信目录轮询（PollDirectory 接入，不依赖外部平台）：扫描 `plugin.account.sms-directory.dir`（默认 `./sms-inbox`）下的 `*.json`，命中临时手机号后写入内存暂存库并经 SSE 广播 `new-sms`；文件按解析结果归档到 `done/` / `error/` | `@Scheduled(fixedDelayString)`，类上 `@EnableScheduling` | `plugin.account.sms-directory.interval.ms`，默认 5000ms | `plugin.account.sms-directory.enable`（默认 `false`） |
-| `MailNewMessagePoller` | 新邮件轮询：按账号配置 `notifyNew` 轮询邮箱新邮件，经 Socket（`SocketNewMailPublisher`）与 SSE 双通道广播 `new-mail`；首次轮询只记基线不推历史 | `@Scheduled(fixedDelayString)`，类上 `@EnableScheduling` | `plugin.account.mail-notify.interval.ms`，默认 60000ms | `plugin.account.mail-notify.enable`（默认 `false`）；另需 classpath 有 spring-support-socket-starter（`@ConditionalOnClass(SocketSessionTemplate)`） |
+| `MailNewMessagePoller` | 新邮件轮询：按账号配置 `notifyNew` 轮询邮箱新邮件，经 `NewMailNotifier` 契约通知已安装的实现（Socket 推送由独立 starter `spring-support-account-socket-starter` 提供）与 SSE 双通道广播 `new-mail`；首次轮询只记基线不推历史 | `@Scheduled(fixedDelayString)`，类上 `@EnableScheduling` | `plugin.account.mail-notify.interval.ms`，默认 60000ms | `plugin.account.mail-notify.enable`（默认 `false`）；通知实现可选，未安装时只走 SSE |
 
 ## 内联 @Scheduled（留在业务类，未搬移）
 

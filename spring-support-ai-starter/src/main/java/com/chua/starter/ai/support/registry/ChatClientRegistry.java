@@ -3,6 +3,7 @@ package com.chua.starter.ai.support.registry;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ModelDefinition;
 import com.chua.common.support.ai.chat.aggregate.AggregateChatClient;
+import com.chua.starter.common.support.ai.ChatClientCatalog;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Arrays;
@@ -54,7 +55,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * @author CH
  */
 @Slf4j
-public class ChatClientRegistry {
+public class ChatClientRegistry implements ChatClientCatalog {
 
     /**
      * 按 提供者 名称索引的 对话客户端

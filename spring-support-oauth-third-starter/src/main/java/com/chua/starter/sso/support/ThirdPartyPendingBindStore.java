@@ -1,14 +1,12 @@
 package com.chua.starter.sso.support;
 
 import com.chua.common.support.utils.StringUtils;
+import com.chua.common.support.lang.json.Json;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import me.zhyd.oauth.model.AuthUser;
 
-import java.security.SecureRandom;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.stereotype.Component;
 
 /**
  * 三方登录「待绑定」身份的服务端一次性缓存
@@ -25,7 +23,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * @author CH
  */
 @Slf4j
+@Component
+@RequiredArgsConstructor
 public final class ThirdPartyPendingBindStore {
+    private static final String PREFIX = "sso:pending-bind:";
+    private final SsoTicketStore tickets;
 
     /**
      * 待绑定身份快照
@@ -50,36 +52,6 @@ public final class ThirdPartyPendingBindStore {
     }
 
     /**
-     * 凭证有效期（毫秒）：5 分钟内完成绑定，超时需重新发起三方登录
-     */
-    private static final long EXPIRE_MILLIS = 5 * 60 * 1000L;
-
-    /**
-     * 凭证存储（token -&gt; 条目）
-     */
-    private static final Map<String, Entry> STORE = new ConcurrentHashMap<>();
-
-    /**
-     * 凭证随机熵源
-     */
-    private static final SecureRandom RANDOM = new SecureRandom();
-
-    /**
-     * 存储条目：身份 + 过期时间
-     *
-     * @param bind     待绑定身份
-     * @param expireAt 过期时间（毫秒时间戳）
-     */
-    private record Entry(PendingBind bind, long expireAt) {
-    }
-
-    /**
-     * 工具类
-     */
-    private ThirdPartyPendingBindStore() {
-    }
-
-    /**
      * 暂存三方身份并签发一次性 bindToken
      *
      * @param bindType     落库第三方类型
@@ -87,7 +59,7 @@ public final class ThirdPartyPendingBindStore {
      * @param authUser     三方授权用户
      * @return 一次性待绑定凭证
      */
-    public static String create(String bindType, String extLoginType, AuthUser authUser) {
+    public String create(String bindType, String extLoginType, AuthUser authUser) {
         return create(new PendingBind(
                 bindType,
                 extLoginType,
@@ -104,15 +76,12 @@ public final class ThirdPartyPendingBindStore {
      * @param bind 服务端完成身份验证后的快照，不得直接接收客户端自报身份
      * @return 五分钟内有效、一次性消费的待绑定凭证
      */
-    public static String create(PendingBind bind) {
+    public String create(PendingBind bind) {
         if (bind == null || StringUtils.isBlank(bind.bindType())
                 || StringUtils.isBlank(bind.extLoginType()) || StringUtils.isBlank(bind.uid())) {
             throw new IllegalArgumentException("待绑定身份及其平台、唯一标识不能为空");
         }
-        evictExpired();
-        String token = "bind_" + UUID.randomUUID().toString().replace("-", "")
-                + Long.toHexString(RANDOM.nextLong());
-        STORE.put(token, new Entry(bind, System.currentTimeMillis() + EXPIRE_MILLIS));
+        String token = "bind_" + tickets.issue(PREFIX, Json.toJson(bind));
         log.info("三方待绑定凭证签发: platform={}", bind.extLoginType());
         return token;
     }
@@ -123,15 +92,9 @@ public final class ThirdPartyPendingBindStore {
      * @param token 待绑定凭证
      * @return 待绑定身份；凭证缺失或已过期返回 {@code null}
      */
-    public static PendingBind peek(String token) {
-        if (StringUtils.isBlank(token)) {
-            return null;
-        }
-        Entry entry = STORE.get(token);
-        if (null == entry || entry.expireAt() <= System.currentTimeMillis()) {
-            return null;
-        }
-        return entry.bind();
+    public PendingBind peek(String token) {
+        String raw = tickets.peek(PREFIX, rawToken(token));
+        return raw == null ? null : Json.fromJson(raw, PendingBind.class);
     }
 
     /**
@@ -140,27 +103,15 @@ public final class ThirdPartyPendingBindStore {
      * @param token 待绑定凭证
      * @return 待绑定身份；缺失、已使用或已过期返回 {@code null}
      */
-    public static PendingBind consume(String token) {
-        if (StringUtils.isBlank(token)) {
-            return null;
-        }
-        AtomicReference<Entry> consumed = new AtomicReference<>();
-        STORE.computeIfPresent(token, (key, entry) -> {
-            if (entry.expireAt() > System.currentTimeMillis()) {
-                consumed.set(entry);
-            }
-            // 命中即移除（有效与过期都移除，保证一次一用）
-            return null;
-        });
-        Entry entry = consumed.get();
-        return null == entry ? null : entry.bind();
+    public PendingBind consume(String token) {
+        String raw = tickets.consume(PREFIX, rawToken(token));
+        return raw == null ? null : Json.fromJson(raw, PendingBind.class);
     }
 
     /**
-     * 清理过期凭证，防止长期未完成绑定导致内存缓慢增长
+     * 校验待绑定凭证前缀，避免串用其他业务凭证。
      */
-    private static void evictExpired() {
-        long now = System.currentTimeMillis();
-        STORE.entrySet().removeIf(entry -> entry.getValue().expireAt() <= now);
+    private static String rawToken(String token) {
+        return token != null && token.startsWith("bind_") ? token.substring(5) : null;
     }
 }

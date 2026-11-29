@@ -30,10 +30,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-webmvc</artifactId>
         </dependency>
-        <!-- WebSocket 支持（远程终端与文件传输） -->
+        <!-- WebSocket 支持（远程终端与文件传输）：用库模块 spring-boot-websocket（spring-websocket + spring-messaging），
+             容器由宿主提供；starter 版会经 spring-boot-starter-webmvc 带进 Tomcat -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-websocket</artifactId>
+            <artifactId>spring-boot-websocket</artifactId>
         </dependency>
 
         <!-- 串口终端：SerialWebSocketHandler 等直接使用 SerialPort，缺依赖整模块编译不过 -->
@@ -42,63 +43,28 @@
             <artifactId>jSerialComm</artifactId>
         </dependency>
 
-        <!-- 数据访问 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-datasource-starter</artifactId>
-        </dependency>
-        <!-- MyBatis-Plus 映射与分页（服务节点与操作日志表） -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-mybatis-starter</artifactId>
-        </dependency>
-
         <!-- 主机运行时控制器与服务使用 Reactor 异步返回，依赖由根 POM 统一管理 -->
         <dependency>
             <groupId>io.projectreactor</groupId>
             <artifactId>reactor-core</artifactId>
         </dependency>
-        <!-- 本机硬件/操作系统采集：OSHI 与 JNA 原生桥由 server 直接声明 -->
+        <!-- 本机硬件/操作系统采集：OSHI（其 JNA 原生桥由 oshi-core 传递提供，版本由根 POM 单源托管） -->
         <dependency>
             <groupId>com.github.oshi</groupId>
             <artifactId>oshi-core</artifactId>
         </dependency>
-        <!-- JNA 核心：OSHI 访问 Windows 系统信息 -->
-        <dependency>
-            <groupId>net.java.dev.jna</groupId>
-            <artifactId>jna</artifactId>
-        </dependency>
-        <!-- JNA 平台映射：进程、服务与网络接口原生结构 -->
-        <dependency>
-            <groupId>net.java.dev.jna</groupId>
-            <artifactId>jna-platform</artifactId>
-        </dependency>
 
-        <!-- 数据库驱动（本地直跑/便携部署）：MySQL + H2 双驱动，缺一报 ClassNotFound -->
-        <dependency>
-            <groupId>com.mysql</groupId>
-            <artifactId>mysql-connector-j</artifactId>
-            <scope>runtime</scope>
-        </dependency>
-        <!-- 文件存储：主机文件页直接复用 FileStorageTemplate（分片上传与进度 SSE 也在该模块） -->
+        <!-- 数据库驱动由部署壳以 runtime 声明（本模块不绑定数据库产品，R7） -->
+        <!-- 主机文件使用 FileStorageTemplate；同时传递完整 ORM、数据源及路由适配 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>spring-support-filesystem-starter</artifactId>
         </dependency>
-        <!--
-          AI 能力：optional。发布模块只依赖 ReleaseAiCapability 这个门面，
-          宿主装了 ai-starter 才装配实现，没装时 AI 入口自动隐藏。
-          硬依赖会把 onnx / pty4j 等一整套拖进只用发布模块的应用。
-        -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-ai-starter</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <!-- 文档 -->
+        <!-- 文档注解（@Tag/@Operation）：库模块用 provided，knife4j 运行时由部署壳声明 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
         </dependency>
 
         <!-- 工具 -->
@@ -166,14 +132,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-maven-starter</artifactId>
-        </dependency>
-
-        <!-- 定时发布 / Git 定时轮询：job-starter 为可选依赖，宿主引入后
-             ReleaseScheduleServiceImpl 才装配（@ConditionalOnClass） -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-job-starter</artifactId>
-            <optional>true</optional>
         </dependency>
 
         <!-- 远控协议网关：Apache Guacamole 客户端库（对接 guacd 守护进程） -->

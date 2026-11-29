@@ -37,11 +37,6 @@
       <groupId>com.chua</groupId>
       <artifactId>utils-support-redis-starter</artifactId>
     </dependency>
-    <!-- Lock4j分布式锁 - 基于Redis的分布式锁实现 -->
-    <dependency>
-      <groupId>com.baomidou</groupId>
-      <artifactId>lock4j-redis-template-spring-boot-starter</artifactId>
-    </dependency>
     <!-- Spring Boot Redis数据访问 - 提供Redis的自动配置和操作模板 -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

@@ -2,13 +2,11 @@ package com.chua.starter.sso.support;
 
 import com.chua.common.support.lang.algorithm.cipher.AesCipher;
 import com.chua.common.support.lang.json.Json;
-import com.chua.common.support.utils.DigestUtils;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.sso.support.SystemCallbackPolicy;
 import com.chua.starter.sso.pojo.LoginResult;
 import com.chua.starter.sso.properties.SsoProperties;
 import lombok.extern.slf4j.Slf4j;
-import me.zhyd.oauth.cache.AuthDefaultStateCache;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.servlet.view.RedirectView;
 
@@ -21,12 +19,8 @@ import java.nio.charset.StandardCharsets;
  * 共用，统一三件事：</p>
  *
  * <ol>
- *   <li><b>换票凭证签发与核销</b>：回调成功时把 {@link LoginResult} 用
- *       {@code plugin.system.security.third-party-callback-key} 加密成 {@code redirectParam}
- *       下发给前端，同时写入一次性 nonce（{@code xchg_ + sha256(密文)}）。前端无法本地解密
- *       （密钥不下发），只能把密文回传 {@code /v2/user/third/login/exchange} 兑换；
- *       兑换时<b>先核销 nonce 再解密</b>（fail-closed）——同一凭证不可重放，伪造密文过不了
- *       nonce 校验；</li>
+ *   <li><b>换票凭证签发与核销</b>：登录结果加密存入共享 KV，前端仅获得随机凭证
+ *       {@code redirectParam}；兑换时先 CAS 核销再解密，同一凭证不可重放；</li>
  *   <li><b>回调地址读取消毒</b>：从 state 缓存读出的 {@code system_callback} 在
  *       {@link RedirectView#setUrl} 前必须过白名单（开放重定向读取点兜底）；</li>
  *   <li><b>错误提示双写</b>：{@code msg} 走 flash attribute（同域回跳可读），
@@ -39,20 +33,8 @@ import java.nio.charset.StandardCharsets;
 @Slf4j
 public final class ThirdPartyCallbackSupport {
 
-    /**
-     * 换票凭证一次性 nonce 的缓存键前缀
-     */
-    private static final String NONCE_PREFIX = "xchg_";
-
-    /**
-     * nonce 核销后的占位值（原值 "1"，核销即置 "0"，过期后 get 返回 null）
-     */
-    private static final String NONCE_CONSUMED = "0";
-
-    /**
-     * nonce 有效标记
-     */
-    private static final String NONCE_ACTIVE = "1";
+    /** 换票与待绑定身份使用不同键空间。 */
+    private static final String TICKET_PREFIX = "sso:exchange:";
 
     /**
      * 工具类
@@ -70,43 +52,43 @@ public final class ThirdPartyCallbackSupport {
     }
 
     /**
-     * 签发换票凭证：加密登录结果并登记一次性 nonce
+     * 签发换票凭证：加密登录结果，随机凭证与结果只在共享 KV 关联
      *
      * @param loginResult 回调签发的登录结果
      * @param props       系统安全配置（提供 {@code third-party-callback-key}）
-     * @return AES 密文凭证，通过重定向属性 {@code redirectParam} 下发
+     * @param tickets     共享一次性凭证存储
+     * @return 随机凭证，通过重定向属性 {@code redirectParam} 下发
      */
-    public static String encryptRedirectParam(LoginResult loginResult, SsoProperties props) {
+    public static String encryptRedirectParam(LoginResult loginResult, SsoProperties props, SsoTicketStore tickets) {
         String encrypt = AesCipher.create("jdk").encryptToString(
                 props.getThirdPartyCallbackKey().getBytes(StandardCharsets.UTF_8),
                 Json.toJson(loginResult));
-        AuthDefaultStateCache.INSTANCE.cache(nonceKey(encrypt), NONCE_ACTIVE);
-        return encrypt;
+        return tickets.issue(TICKET_PREFIX, encrypt);
     }
 
     /**
      * 核销并解密换票凭证（一次性）
      *
-     * <p>顺序刻意为「校验 → 核销 → 解密」：核销先于解密，解密失败（篡改、密钥不符）
+     * <p>顺序为「CAS 核销 → 解密」：核销先于解密，解密失败（篡改、密钥不符）
      * 时凭证也已作废（fail-closed），不存在「失败后还能重试/重放」的窗口。</p>
      *
-     * @param redirectParam 前端回传的密文凭证
+     * @param redirectParam 前端回传的随机凭证
      * @param props         系统安全配置
+     * @param tickets       共享一次性凭证存储
      * @return 登录结果；未登记、已使用、已过期、篡改或无 accessToken 时返回 {@code null}
      */
-    public static LoginResult redeemRedirectParam(String redirectParam, SsoProperties props) {
+    public static LoginResult redeemRedirectParam(String redirectParam, SsoProperties props, SsoTicketStore tickets) {
         if (StringUtils.isBlank(redirectParam) || null == props) {
             return null;
         }
-        String nonceKey = nonceKey(redirectParam);
-        if (!NONCE_ACTIVE.equals(AuthDefaultStateCache.INSTANCE.get(nonceKey))) {
+        String encrypted = tickets.consume(TICKET_PREFIX, redirectParam);
+        if (encrypted == null) {
             log.warn("三方换票凭证核销失败: 未登记、已使用或已过期");
             return null;
         }
-        AuthDefaultStateCache.INSTANCE.cache(nonceKey, NONCE_CONSUMED);
         try {
             String json = AesCipher.create("jdk").decryptToString(
-                    props.getThirdPartyCallbackKey().getBytes(StandardCharsets.UTF_8), redirectParam);
+                    props.getThirdPartyCallbackKey().getBytes(StandardCharsets.UTF_8), encrypted);
             LoginResult loginResult = Json.fromJson(json, LoginResult.class);
             if (null == loginResult || loginResult.getSecondFactor() == null && StringUtils.isBlank(loginResult.getAccessToken())) {
                 log.warn("三方换票凭证解密结果非法: 缺少登录结果");
@@ -117,16 +99,6 @@ public final class ThirdPartyCallbackSupport {
             log.warn("三方换票凭证解密失败: {}", e.getMessage());
             return null;
         }
-    }
-
-    /**
-     * 换票凭证的一次性 nonce 缓存键
-     *
-     * @param redirectParam 密文凭证
-     * @return {@code xchg_ + sha256(密文)}（64 位小写十六进制）
-     */
-    public static String nonceKey(String redirectParam) {
-        return NONCE_PREFIX + DigestUtils.sha256(redirectParam);
     }
 
     /**

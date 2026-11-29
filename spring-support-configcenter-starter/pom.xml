@@ -9,10 +9,10 @@
   <artifactId>spring-support-configcenter-starter</artifactId>
   <description>配置中心核心契约；Nacos 等具体实现由宿主或 OSGi 按需安装。</description>
   <dependencies>
-    <!-- 平台配置契约与服务信息贡献 -->
+    <!-- 模块环境与服务信息登记：ModuleEnvironmentRegistration / ServiceInfoContributor / ServiceInfoRegistry -->
     <dependency>
       <groupId>com.chua</groupId>
-      <artifactId>spring-support-common-starter</artifactId>
+      <artifactId>spring-support-logger-starter</artifactId>
     </dependency>
   </dependencies>
 </project>

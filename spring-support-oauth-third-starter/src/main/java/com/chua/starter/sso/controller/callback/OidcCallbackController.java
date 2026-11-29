@@ -210,7 +210,7 @@ public class OidcCallbackController {
         );
         if (userThirdParty == null) {
             // 未绑定：暂存三方身份为一次性待绑定凭证，引导前端绑定页完成账密核验后再签发令牌
-            String bindToken = ThirdPartyPendingBindStore.create(SysUserThirdParty.Type.OIDC.name(), THIRD_PARTY_TYPE, authUser);
+            String bindToken = thirdPartyLoginOrchestrator.createPendingBind(SysUserThirdParty.Type.OIDC.name(), THIRD_PARTY_TYPE, authUser);
             errorView.addStaticAttribute("bindToken", bindToken);
             return errorView;
         }
@@ -229,7 +229,7 @@ public class OidcCallbackController {
         RedirectView view = new RedirectView();
         String nanoTime = StringUtils.padAfter(System.nanoTime() + "", 16, '0');
         // 加密登录结果 + 登记一次性 nonce（供 /v2/user/third/login/exchange 兑换）
-        String encrypt = ThirdPartyCallbackSupport.encryptRedirectParam(loginResult, securityProperties);
+        String encrypt = thirdPartyLoginOrchestrator.issueRedirectParam(loginResult);
         response.setHeader("x-response-time", nanoTime);
         view.addStaticAttribute("redirectParam", encrypt);
         view.setUrl(ThirdPartyCallbackSupport.safeSystemCallback(systemCallback, securityProperties));

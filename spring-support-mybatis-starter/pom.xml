@@ -36,12 +36,6 @@
       <groupId>com.chua</groupId>
       <artifactId>spring-support-common-starter</artifactId>
     </dependency>
-    <!-- 数据源模块 - 提供数据源工具类 -->
-    <dependency>
-      <groupId>com.chua</groupId>
-      <artifactId>spring-support-datasource-starter</artifactId>
-      <optional>true</optional>
-    </dependency>
     <!-- P6Spy SQL监控 - 提供SQL执行监控和性能分析功能 -->
     <dependency>
       <groupId>p6spy</groupId>
@@ -62,7 +56,7 @@
       <groupId>com.baomidou</groupId>
       <artifactId>mybatis-plus-jsqlparser</artifactId>
     </dependency>
-    <!-- Swagger API文档 - 可选依赖，用于API文档生成 -->
+    <!-- 实体与端点的 Swagger 注解契约：provided，不向宿主传递文档运行时 -->
     <dependency>
       <groupId>com.chua</groupId>
       <artifactId>spring-support-swagger-starter</artifactId>

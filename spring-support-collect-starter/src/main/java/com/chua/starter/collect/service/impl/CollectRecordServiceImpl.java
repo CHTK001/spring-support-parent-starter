@@ -163,7 +163,7 @@ public class CollectRecordServiceImpl extends ServiceImpl<CollectRecordMapper, C
     @Transactional(rollbackFor = Exception.class)
     public int rebuildSearchIndex() {
         CollectRecordSearchIndex index = searchIndex();
-        if (index == null || !index.available()) {
+        if (index == null || !index.maintenanceAvailable()) {
             throw new IllegalStateException("全文索引不可用，无法重建");
         }
         try {
@@ -189,6 +189,9 @@ public class CollectRecordServiceImpl extends ServiceImpl<CollectRecordMapper, C
         } catch (Exception ex) {
             log.warn("[collect] 全文索引重建失败 err={}", ex.getMessage());
             throw new IllegalStateException("全文索引重建失败: " + ex.getMessage(), ex);
+        } finally {
+            // prepare 持有整段重建锁；扫描/写入/提交任一步失败都必须释放并保持 stale。
+            index.abortRebuild();
         }
     }
 

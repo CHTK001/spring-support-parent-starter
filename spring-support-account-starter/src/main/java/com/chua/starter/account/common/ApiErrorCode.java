@@ -47,6 +47,15 @@ public enum ApiErrorCode {
      */
     UPSTREAM_ERROR("UPSTREAM_ERROR", 502),
 
+    /** 模型目录上游请求失败，保留管理接口既有错误码。 */
+    BAD_GATEWAY("BAD_GATEWAY", 502),
+
+    /** 模型目录上游请求受到频率限制。 */
+    RATE_LIMITED("RATE_LIMITED", 429),
+
+    /** 模型目录上游请求超时。 */
+    TIMEOUT("TIMEOUT", 504),
+
     /**
      * 渠道尚未提供该能力（SPI 未实现 / 该渠道不支持此动作）。
      */

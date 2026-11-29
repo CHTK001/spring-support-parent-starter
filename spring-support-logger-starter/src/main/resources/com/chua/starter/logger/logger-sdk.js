@@ -11,7 +11,7 @@
  *       errors: true,             // 捕获 window.onerror / unhandledrejection（默认 true）
  *       network: true,            // 采集 fetch / XHR 网络失败：HTTP >= 400 或连接失败（默认 true）
  *       resources: true,          // 采集资源加载错误：script / img / link 等（默认 true）
- *       trace: true,              // 跟随 x-trace-id：请求自动带头、响应自动采纳（默认 true）
+ *       trace: true,              // 每个业务请求单独登记并记录请求 / 响应阶段（默认 true）
  *       sampleRate: 1,            // 采样率 0~1，1 = 全量（默认 1）
  *       ignoreErrors: [],         // 忽略的错误消息：字符串（包含匹配）或正则
  *       beforeSend: null,         // (event) => event | false：返回 false 丢弃该事件
@@ -22,7 +22,7 @@
  *   </script>
  *
  * 推送契约：POST /v2/logger/ingest，体为 {"events":[LoggerEvent...]}；
- * 事件缺省补齐 ts/level/app/instance/traceId（traceId 回落请求头 x-trace-id），
+ * 普通日志事件不携带 traceId；请求级 trace 通过 /trace/register 与 /trace/report 独立登记，
  * 并自动附带 mdc.page（路径 + 查询串）与 mdc.sessionId（会话标识）。
  */
 (function (global) {
@@ -30,6 +30,7 @@
 
   var LEVEL_WEIGHT = { TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4 };
   var CONSOLE_LEVEL = { error: 'ERROR', warn: 'WARN', info: 'INFO', log: 'INFO', debug: 'DEBUG' };
+  var SEND_TIMEOUT_MS = 5000;
 
   var config = {
     endpoint: '/v2/logger/ingest',
@@ -55,7 +56,7 @@
   var timer = null;
   var flushing = false;
   var installed = false;
-  var traceId = newId();
+  var localBlockedUntil = 0;
   var originalConsole = {};
 
   function newId() {
@@ -151,6 +152,9 @@
 
   function push(event) {
     try {
+      if (localBlockedUntil > Date.now()) {
+        return;
+      }
       if (!event || typeof event !== 'object') {
         return;
       }
@@ -178,8 +182,7 @@
         level: String(event.level || 'INFO').toUpperCase(),
         logger: event.logger || 'browser',
         thread: 'main',
-        message: message,
-        traceId: event.traceId || traceId
+        message: message
       };
       if (event.stacktrace) {
         row.stacktrace = String(event.stacktrace);
@@ -216,59 +219,40 @@
     push({ level: level, message: format(args), logger: 'browser' });
   }
 
-  function send(body, useBeacon) {
-    var headers = { 'Content-Type': 'application/json', 'x-logger-app': config.app };
-    if (config.trace && traceId) {
-      headers['x-trace-id'] = traceId;
+  function markBlocked(status) {
+    if (Number(status) === 429) {
+      localBlockedUntil = Date.now() + 30 * 60 * 1000;
+      queue.length = 0;
     }
-    if (config.token) {
-      headers['x-logger-token'] = config.token;
-    }
-    if (config.headers) {
-      for (var key in config.headers) {
-        if (Object.prototype.hasOwnProperty.call(config.headers, key)) {
-          headers[key] = config.headers[key];
-        }
-      }
-    }
-    if (useBeacon && global.navigator && typeof global.navigator.sendBeacon === 'function') {
-      try {
-        var blob = new Blob([body], { type: 'application/json' });
-        if (global.navigator.sendBeacon(config.endpoint, blob)) {
-          return;
-        }
-      } catch (e) {
-        /* 回落 fetch */
-      }
-    }
-    fetch(config.endpoint, { method: 'POST', headers: headers, body: body, keepalive: useBeacon })
-      .then(function (res) {
-        // 服务端返回的 x-trace-id 优先（与后端 MDC 链路对齐）
-        try {
-          var serverTrace = res.headers.get('x-trace-id');
-          if (serverTrace) {
-            traceId = serverTrace;
-          }
-        } catch (e) {
-          /* 忽略 */
-        }
-      })
-      .catch(function () {
-        /* 推送失败静默：日志通道不得影响业务 */
-      });
   }
 
-  function flush(useBeacon) {
+  function send(body) {
+    if (localBlockedUntil > Date.now()) {
+      return Promise.resolve();
+    }
+    var payload;
+    try { payload = JSON.parse(body); } catch (e) { return Promise.resolve(); }
+    var linked = createLinkedAbortController(null);
+    var sending = postJson(config.endpoint, payload, global.fetch, linked && linked.signal);
+    return bounded(sending, SEND_TIMEOUT_MS, linked, null)
+      .catch(function () { /* 日志通道不得影响业务 */ });
+  }
+
+  function flush() {
     if (flushing || queue.length === 0) {
       return;
     }
     var batch = queue.splice(0, queue.length);
     try {
       flushing = true;
-      send(JSON.stringify({ events: batch }), useBeacon === true);
+       Promise.resolve(send(JSON.stringify({ events: batch })))
+        .catch(function () { /* 忽略 */ })
+        .then(function () {
+          flushing = false;
+           if (queue.length >= config.maxBatch) flush();
+        });
     } catch (e) {
       /* 忽略 */
-    } finally {
       flushing = false;
     }
   }
@@ -278,7 +262,7 @@
       return;
     }
     timer = setInterval(function () {
-      flush(false);
+       flush();
     }, config.flushInterval);
   }
 
@@ -350,119 +334,555 @@
     });
   }
 
-  /** fetch / XHR 统一包装：trace 头注入 + 服务端 trace 采纳 + 网络失败采集 */
+  function isCodecRequest(headers) {
+    var names = ['x-codec-trace-id', 'x-codec-chunk-index', 'x-codec-chunk-total'];
+    for (var i = 0; i < names.length; i++) {
+      try {
+        if (headers && typeof headers.get === 'function' && headers.get(names[i])) return true;
+        if (Array.isArray(headers) && headers.some(function (pair) {
+          return pair && String(pair[0]).toLowerCase() === names[i];
+        })) return true;
+        if (headers) {
+          for (var key in headers) {
+            if (Object.prototype.hasOwnProperty.call(headers, key)
+                && String(key).toLowerCase() === names[i] && headers[key] != null) return true;
+          }
+        }
+      } catch (e) { /* 忽略 */ }
+    }
+    return false;
+  }
+
+  function isLoggerRequest(url, headers) {
+    var value = String(url || '');
+    return value.indexOf('/v2/logger/') !== -1 || value.indexOf(config.endpoint) !== -1 || isCodecRequest(headers);
+  }
+
+  /** 不给跨源业务请求添加自定义 trace 头，避免新增 CORS 预检并改变原请求结果。 */
+  function isSameOriginRequest(url) {
+    try {
+      var location = global.location;
+      if (!location || !location.href || !location.origin) return false;
+      return new URL(String(url), location.href).origin === location.origin;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function endpointFor(suffix) {
+    return String(config.endpoint).replace(/\/ingest\/?$/, suffix);
+  }
+
+  function safePath(url) {
+    try { return new URL(String(url), global.location && global.location.href || 'http://localhost').pathname; }
+    catch (e) { return String(url || '').split('?')[0].slice(0, 512); }
+  }
+
+  function postJson(url, body, rawFetch, signal) {
+    if (localBlockedUntil > Date.now()) return Promise.reject(new Error('logger locally paused'));
+    if (signal && signal.aborted) return Promise.reject(abortError());
+    var headers = { 'Content-Type': 'application/json', 'x-logger-app': config.app };
+    if (config.token) headers['x-logger-token'] = config.token;
+    if (config.headers) {
+      for (var key in config.headers) {
+        if (Object.prototype.hasOwnProperty.call(config.headers, key)) headers[key] = config.headers[key];
+      }
+    }
+    var transport = global.__LOGGER_SDK_TRANSPORT__;
+    var sending;
+    try {
+    if (typeof transport === 'function') {
+        sending = transport({
+          url: url,
+           method: 'POST',
+           headers: headers,
+           body: body,
+           signal: signal,
+           hc: { codec: true, noToast: true, showLoading: false, retry: false }
+        });
+    } else {
+      sending = rawFetch.call(global, url, {
+        method: 'POST', headers: headers,
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+        credentials: 'same-origin', signal: signal
+      }).then(function (response) {
+      return response.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+        return { status: response.status, data: data, headers: response.headers };
+      });
+      });
+    }
+    } catch (error) { sending = Promise.reject(error); }
+    return Promise.resolve(sending).then(function (response) {
+      markBlocked(response && response.status);
+      markBlocked(response && response.data && response.data.code);
+      return response;
+    }, function (error) {
+      markBlocked(error && (error.status || (error.response && error.response.status)));
+      var data = error && (error.data || (error.response && error.response.data));
+      markBlocked(data && data.code);
+      throw error;
+    });
+  }
+
+  function protocolPost(url, body, rawFetch, signal) {
+    return postJson(url, body, rawFetch, signal).then(function (response) {
+      if (!response || response.status < 200 || response.status >= 300) {
+        markBlocked(response && response.status);
+        var failure = new Error('logger protocol http ' + (response && response.status));
+        failure.status = response && response.status;
+        failure.data = response && response.data;
+        throw failure;
+      }
+      var envelope = response.data;
+      if (envelope && typeof envelope === 'object'
+          && (envelope.success === false || (envelope.code !== undefined && envelope.code !== 0 && envelope.code !== '0'
+          && envelope.code !== '00000' && envelope.success !== true))) {
+        var rejected = new Error(envelope.message || 'logger protocol rejected');
+        rejected.status = response.status;
+        rejected.data = envelope;
+        throw rejected;
+      }
+      return envelope && typeof envelope === 'object' && Object.prototype.hasOwnProperty.call(envelope, 'data')
+        ? envelope.data : envelope;
+    });
+  }
+
+  function createLinkedAbortController(parentSignal) {
+    if (typeof global.AbortController !== 'function') return null;
+    var controller = new global.AbortController();
+    var onAbort = null;
+    if (parentSignal && typeof parentSignal.addEventListener === 'function') {
+      onAbort = function () { controller.abort(); };
+      if (parentSignal.aborted) {
+        controller.abort();
+      } else {
+        parentSignal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+    return { controller: controller, signal: controller.signal, parent: parentSignal, onAbort: onAbort };
+  }
+
+  function disposeLinkedAbortController(linked) {
+    if (!linked || !linked.parent || !linked.onAbort
+        || typeof linked.parent.removeEventListener !== 'function') return;
+    linked.parent.removeEventListener('abort', linked.onAbort);
+  }
+
+  function abortError() {
+    var error = new Error('logger request aborted');
+    error.name = 'AbortError';
+    return error;
+  }
+
+  /** XHR.send 已经向调用方返回后才可能完成 trace；此时不能同步抛回原始异常，
+   * 但也不能静默吞掉业务 send 的失败。用下一个任务抛出，保持 window.onerror 可见。 */
+  function surfaceDelayedSendError(error) {
+    if (typeof global.setTimeout === 'function') {
+      global.setTimeout(function () { throw error; }, 0);
+    } else if (global.console && typeof global.console.error === 'function') {
+      try { global.console.error(error); } catch (ignored) { /* 忽略 */ }
+    }
+  }
+
+  function bounded(promise, timeoutMs, linked, parentSignal) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var finish = function (error, value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timerId);
+        if (parentSignal && typeof parentSignal.removeEventListener === 'function') {
+          parentSignal.removeEventListener('abort', onAbort);
+        }
+        if (error) reject(error); else resolve(value);
+      };
+      var onAbort = function () { finish(abortError()); };
+      var timerId = setTimeout(function () {
+        if (!settled) {
+          finish(new Error('logger protocol timeout'));
+          if (linked && linked.controller) {
+            try { linked.controller.abort(); } catch (e) { /* 忽略 */ }
+          }
+        }
+      }, timeoutMs);
+      if (parentSignal && typeof parentSignal.addEventListener === 'function') {
+        parentSignal.addEventListener('abort', onAbort, { once: true });
+        if (parentSignal.aborted) onAbort();
+      }
+      Promise.resolve(promise).then(function (value) {
+        finish(null, value);
+      }, function (error) {
+        finish(error);
+      });
+    });
+  }
+
+  /** 协议调用超时必须同时中止底层 fetch，不能只让包装 Promise 超时。 */
+  function protocolCall(url, body, rawFetch, parentSignal) {
+    var linked = createLinkedAbortController(parentSignal);
+    var signal = linked ? linked.signal : parentSignal;
+    var promise = protocolPost(url, body, rawFetch, signal);
+    return bounded(promise, 1200, linked, parentSignal).then(function (value) {
+      disposeLinkedAbortController(linked);
+      return value;
+    }, function (error) {
+      disposeLinkedAbortController(linked);
+      throw error;
+    });
+  }
+
+  function beginRequestTrace(method, url, rawFetch, state, signal) {
+    if (!config.trace || state.cancelled || (signal && signal.aborted) || localBlockedUntil > Date.now()) {
+      return Promise.resolve(null);
+    }
+    return protocolCall(endpointFor('/trace/register'), {}, rawFetch, signal)
+      .then(function (registered) {
+        if (!registered || !registered.traceId || state.cancelled || (signal && signal.aborted)
+            || localBlockedUntil > Date.now()) return null;
+        var traceId = String(registered.traceId);
+        return protocolCall(endpointFor('/trace/report'), {
+          traceId: traceId,
+          phase: 'request',
+          method: method,
+          path: safePath(url),
+          durationMs: 0
+        }, rawFetch, signal).then(function () {
+          return state.cancelled || (signal && signal.aborted) || localBlockedUntil > Date.now() ? null : traceId;
+        });
+      }).catch(function (error) {
+        var status = Number(error && (error.status || (error.response && error.response.status)));
+        markBlocked(status);
+        return null;
+      });
+  }
+
+  function reportResponse(traceId, method, url, status, durationMs, rawFetch, state, signal) {
+    if (!traceId || (state && state.cancelled) || localBlockedUntil > Date.now()) return;
+    try {
+      Promise.resolve(protocolCall(endpointFor('/trace/report'), {
+        traceId: traceId,
+        phase: 'response',
+        method: method,
+        path: safePath(url),
+        status: status,
+        durationMs: Math.max(0, durationMs)
+      }, rawFetch, signal)).catch(function (error) {
+        markBlocked(error && (error.status || (error.response && error.response.status)));
+        /* 追踪失败不影响业务 */
+      });
+    } catch (error) {
+      markBlocked(error && (error.status || (error.response && error.response.status)));
+    }
+  }
+
+  /** fetch / XHR 统一包装：请求各自持有 traceId，Logger 协议与 codec 分块不递归。 */
   function installHttp() {
     if (typeof global.fetch === 'function') {
       var originalFetch = global.fetch;
       global.fetch = function () {
+        var self = this;
         var args = Array.prototype.slice.call(arguments);
-        var url = '';
-        var method = 'GET';
+        var input = args[0];
+        var init = args[1] || {};
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        var method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+        var headers;
         try {
-          var input = args[0];
-          url = typeof input === 'string' ? input : (input && input.url) || '';
-          var init = args[1] || {};
-          method = String(init.method || (input && input.method) || 'GET').toUpperCase();
-          if (config.trace && url.indexOf(config.endpoint) === -1) {
-            var headers = new Headers(init.headers || (input && input.headers) || {});
-            if (!headers.has('x-trace-id')) {
-              headers.set('x-trace-id', traceId);
-            }
-            init.headers = headers;
-            args[1] = init;
-          }
-        } catch (e) {
-          /* 头注入失败按原样请求 */
+          headers = new Headers(init.headers !== undefined ? init.headers : (input && input.headers || {}));
+        } catch (e) { headers = {}; }
+        var excluded = isLoggerRequest(url, headers);
+        var sameOrigin = isSameOriginRequest(url);
+        // null 明确解除 Request.signal；只有 undefined 才继承原 Request 的信号。
+        var signal = init.signal !== undefined ? init.signal : (input && input.signal) || null;
+          if (excluded || !config.trace || !sameOrigin) {
+           var direct = originalFetch.apply(self, args);
+          if (!excluded && config.network && url) observeFetch(direct, method, url);
+          return direct;
         }
-        var promise = originalFetch.apply(this, args);
-        if (config.network && url && url.indexOf(config.endpoint) === -1) {
-          try {
-            promise.then(function (res) {
-              try {
-                var status = res && res.status;
-                if (status >= 400) {
-                  push({
-                    level: 'ERROR',
-                    logger: 'network.fetch',
-                    message: method + ' ' + url + ' -> HTTP ' + status
-                  });
-                }
-              } catch (e) {
-                /* 忽略 */
-              }
+
+         if (signal && signal.aborted) return originalFetch.apply(self, args);
+         var state = { cancelled: false };
+          var tracePromise = Promise.resolve().then(function () {
+            return beginRequestTrace(method, url, originalFetch, state, signal);
+          }).catch(function () {
+            return null;
+          });
+         var callBusiness = function (traceId) {
+           if (signal && signal.aborted) state.cancelled = true;
+           if (state.cancelled) return originalFetch.apply(self, args);
+           var callArgs = args.slice();
+          if (traceId && !state.cancelled) {
+            try {
+              var callInit = Object.assign({}, callArgs[1] || {});
+               var outgoing = new Headers(callInit.headers !== undefined
+                 ? callInit.headers : (input && input.headers || {}));
+              outgoing.set('x-trace-id', traceId);
+              callInit.headers = outgoing;
+              callArgs[1] = callInit;
+            } catch (e) { /* 原请求仍照常执行 */ }
+          }
+           var startedAt = Date.now();
+           var business = originalFetch.apply(self, callArgs);
+           try {
+           var onBusinessAbort = function () { state.cancelled = true; };
+           if (signal && typeof signal.addEventListener === 'function') {
+             signal.addEventListener('abort', onBusinessAbort, { once: true });
+           }
+           var finishBusiness = function () {
+             if (signal && typeof signal.removeEventListener === 'function') {
+               signal.removeEventListener('abort', onBusinessAbort);
+             }
+           };
+            Promise.resolve(business).then(function (response) {
+             finishBusiness();
+             reportResponse(traceId, method, url, response && response.status,
+               Date.now() - startedAt, originalFetch, state, signal);
+           }, function () {
+              finishBusiness();
+              reportResponse(traceId, method, url, 0, Date.now() - startedAt, originalFetch, state, signal);
             }).catch(function () {
-              push({ level: 'ERROR', logger: 'network.fetch', message: method + ' ' + url + ' -> 网络失败' });
+              finishBusiness();
+              /* 分离的观测链只做尽力而为；不得产生 unhandledrejection。 */
             });
-          } catch (e) {
-            /* 忽略 */
-          }
+             if (config.network) observeFetch(business, method, url);
+           } catch (e) { /* 日志观测失败仍返回原业务 Promise */ }
+          return business;
+        };
+
+        if (signal && typeof signal.addEventListener === 'function') {
+          if (signal.aborted) return originalFetch.apply(self, args);
+          return new Promise(function (resolve, reject) {
+            var settled = false;
+            var onAbort = function () {
+              if (settled) return;
+              settled = true;
+              state.cancelled = true;
+              signal.removeEventListener('abort', onAbort);
+              Promise.resolve().then(function () {
+                try { resolve(originalFetch.apply(self, args)); } catch (error) { reject(error); }
+              });
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+            var startBusiness = function (traceId) {
+              if (settled) return;
+              settled = true;
+              signal.removeEventListener('abort', onAbort);
+              try { resolve(callBusiness(traceId)); } catch (error) { reject(error); }
+            };
+            tracePromise.then(startBusiness, function () { startBusiness(null); }).catch(function () {
+              /* 业务失败已由 resolve/reject 交还 fetch 调用方。 */
+            });
+          });
         }
-        try {
-          promise.then(function (res) {
-            var serverTrace = res.headers && res.headers.get ? res.headers.get('x-trace-id') : null;
-            if (serverTrace) {
-              traceId = serverTrace;
-            }
-          }).catch(function () { /* 忽略 */ });
-        } catch (e) {
-          /* 忽略 */
-        }
-        return promise;
+        return tracePromise.then(callBusiness, function () { return callBusiness(null); });
       };
     }
+
     if (typeof global.XMLHttpRequest === 'function') {
-      var originalOpen = global.XMLHttpRequest.prototype.open;
-      var originalSend = global.XMLHttpRequest.prototype.send;
-      global.XMLHttpRequest.prototype.open = function (method, url) {
-        try {
-          this.__loggerUrl = String(url || '');
-          this.__loggerMethod = String(method || 'GET').toUpperCase();
-        } catch (e) {
-          /* 忽略 */
-        }
+       var originalOpen = global.XMLHttpRequest.prototype.open;
+       var originalSend = global.XMLHttpRequest.prototype.send;
+       var originalSetRequestHeader = global.XMLHttpRequest.prototype.setRequestHeader;
+       var originalAbort = global.XMLHttpRequest.prototype.abort;
+        var removeTraceListener = function (xhr) {
+         var listener = xhr.__loggerLoadendHandler;
+         if (!listener) return;
+         try { xhr.removeEventListener('loadend', listener); } catch (e) { /* 忽略 */ }
+          xhr.__loggerLoadendHandler = null;
+        };
+        var removeNetworkListener = function (xhr) {
+          var listener = xhr.__loggerNetworkLoadendHandler;
+          if (!listener) return;
+          try { xhr.removeEventListener('loadend', listener); } catch (e) { /* 忽略 */ }
+          xhr.__loggerNetworkLoadendHandler = null;
+        };
+          var dispatchTerminalEvents = function (xhr, type, generation) {
+            var EventConstructor = typeof global.ProgressEvent === 'function'
+              ? global.ProgressEvent : global.Event;
+            if (typeof EventConstructor !== 'function') return;
+            try { xhr.dispatchEvent(new EventConstructor(type)); } catch (e) { /* 忽略 */ }
+            // error/abort 处理器可能立即 open/send；旧 loadend 不得结算新请求。
+            if (generation !== xhr.__loggerGeneration) return;
+            try { xhr.dispatchEvent(new EventConstructor('loadend')); } catch (e) { /* 忽略 */ }
+          };
+          var finishDelayedSend = function (xhr, state, controller, error) {
+           state.cancelled = true;
+           if (controller) {
+             try { controller.abort(); } catch (e) { /* 忽略 */ }
+           }
+           if (xhr.__loggerTraceState !== state) {
+             surfaceDelayedSendError(error);
+             return;
+           }
+           var generation = xhr.__loggerGeneration;
+          xhr.__loggerStarted = false;
+         xhr.__loggerPendingSend = false;
+         xhr.__loggerTraceState = null;
+          xhr.__loggerTraceController = null;
+           removeTraceListener(xhr);
+           removeNetworkListener(xhr);
+           dispatchTerminalEvents(xhr, 'error', generation);
+           surfaceDelayedSendError(error);
+        };
+        global.XMLHttpRequest.prototype.open = function (method, url, async) {
+            removeTraceListener(this);
+            removeNetworkListener(this);
+           if (this.__loggerTraceController) {
+             try { this.__loggerTraceController.abort(); } catch (e) { /* 忽略 */ }
+           }
+          if (this.__loggerTraceState) this.__loggerTraceState.cancelled = true;
+          this.__loggerGeneration = (this.__loggerGeneration || 0) + 1;
+         this.__loggerUrl = String(url || '');
+         this.__loggerMethod = String(method || 'GET').toUpperCase();
+         this.__loggerAsync = async !== false;
+         this.__loggerHeaders = {};
+         this.__loggerAborted = false;
+         this.__loggerStarted = false;
+          this.__loggerTraceState = null;
+          this.__loggerTraceController = null;
+          this.__loggerPendingSend = false;
         return originalOpen.apply(this, arguments);
       };
-      global.XMLHttpRequest.prototype.send = function () {
-        var xhr = this;
-        try {
-          if (String(xhr.__loggerUrl || '').indexOf(config.endpoint) === -1) {
-            xhr.addEventListener('load', function () {
-              try {
-                var serverTrace = xhr.getResponseHeader && xhr.getResponseHeader('x-trace-id');
-                if (serverTrace) {
-                  traceId = serverTrace;
-                }
-              } catch (e) {
-                /* 忽略 */
-              }
-            });
-            if (config.network) {
-              xhr.addEventListener('loadend', function () {
-                try {
-                  var status = xhr.status;
-                  if (status === 0 || status >= 400) {
-                    push({
-                      level: 'ERROR',
-                      logger: 'network.xhr',
-                      message: (xhr.__loggerMethod || 'GET') + ' ' + (xhr.__loggerUrl || '') + ' -> '
-                        + (status === 0 ? '网络失败' : 'HTTP ' + status)
-                    });
-                  }
-                } catch (e) {
-                  /* 忽略 */
-                }
-              });
-            }
-            if (config.trace && xhr.setRequestHeader) {
-              xhr.setRequestHeader('x-trace-id', traceId);
-            }
+      global.XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+        try { this.__loggerHeaders[String(name).toLowerCase()] = String(value); } catch (e) { /* 忽略 */ }
+        return originalSetRequestHeader.apply(this, arguments);
+      };
+        global.XMLHttpRequest.prototype.abort = function () {
+          var delayedSend = this.__loggerPendingSend;
+          this.__loggerAborted = true;
+         this.__loggerGeneration = (this.__loggerGeneration || 0) + 1;
+         if (this.__loggerTraceState) this.__loggerTraceState.cancelled = true;
+          if (this.__loggerTraceController) {
+            try { this.__loggerTraceController.abort(); } catch (e) { /* 忽略 */ }
           }
-        } catch (e) {
-          /* 忽略 */
+           removeTraceListener(this);
+           removeNetworkListener(this);
+          this.__loggerPendingSend = false;
+          this.__loggerStarted = false;
+          this.__loggerTraceState = null;
+          this.__loggerTraceController = null;
+            var generation = this.__loggerGeneration;
+            var result = originalAbort.apply(this, arguments);
+           // send() 已返回给调用方，但 trace 尚未完成时，原生 XHR 尚未真正发送；
+           // abort() 因此不会触发标准 abort/loadend。补发这两个事件，维持调用方契约。
+            if (delayedSend && generation === this.__loggerGeneration) {
+              dispatchTerminalEvents(this, 'abort', generation);
+           }
+           return result;
+         };
+       global.XMLHttpRequest.prototype.send = function () {
+         var xhr = this;
+        var url = String(xhr.__loggerUrl || '');
+        var method = String(xhr.__loggerMethod || 'GET');
+        var headers = xhr.__loggerHeaders || {};
+        var excluded = isLoggerRequest(url, headers);
+        if (excluded || !config.trace || !isSameOriginRequest(url)) {
+          if (config.network && url && !excluded) observeXhr(xhr, method, url);
+          return originalSend.apply(xhr, arguments);
         }
-        return originalSend.apply(this, arguments);
+          var body = arguments[0];
+          var generation = xhr.__loggerGeneration;
+          if (xhr.readyState !== 1) return originalSend.apply(xhr, arguments);
+          if (xhr.__loggerPendingSend || xhr.__loggerStarted) {
+            throw new Error('Failed to execute send: XMLHttpRequest is already sending');
+          }
+          xhr.__loggerAborted = false;
+         if (xhr.__loggerAsync === false) {
+           if (config.network) observeXhr(xhr, method, url);
+           return originalSend.apply(xhr, arguments);
+         }
+          var state = { cancelled: false };
+          var traceController = typeof global.AbortController === 'function'
+            ? new global.AbortController() : null;
+           xhr.__loggerTraceState = state;
+           xhr.__loggerTraceController = traceController;
+           xhr.__loggerPendingSend = true;
+         var startedAt = 0;
+         var traceId = null;
+         var measured = false;
+          var loadendHandler = function () {
+             if (generation !== xhr.__loggerGeneration) return;
+            try {
+              if (!measured && xhr.__loggerStarted && traceId && !state.cancelled) {
+             measured = true;
+              reportResponse(traceId, method, url, xhr.status || 0, Date.now() - startedAt,
+                 global.fetch, state, traceController && traceController.signal);
+            }
+             } catch (e) { /* 响应采集失败不影响业务 loadend */ }
+             finally {
+               if (generation !== xhr.__loggerGeneration) return;
+               xhr.__loggerLoadendHandler = null;
+              xhr.__loggerStarted = false;
+              xhr.__loggerPendingSend = false;
+              xhr.__loggerTraceState = null;
+              xhr.__loggerTraceController = null;
+            }
+         };
+         xhr.__loggerLoadendHandler = loadendHandler;
+          try { xhr.addEventListener('loadend', loadendHandler, { once: true }); }
+          catch (e) { /* 日志监听失败不阻止 send */ }
+         if (config.network) observeXhr(xhr, method, url);
+          var startBusiness = function (id) {
+            if (generation !== xhr.__loggerGeneration || xhr.__loggerAborted || state.cancelled
+                || xhr.__loggerStarted) return;
+            traceId = id;
+            if (traceId) {
+              try { originalSetRequestHeader.call(xhr, 'x-trace-id', traceId); }
+              catch (e) { traceId = null; }
+            }
+            xhr.__loggerStarted = true;
+            xhr.__loggerPendingSend = false;
+            try {
+              startedAt = Date.now();
+              originalSend.call(xhr, body);
+            } catch (error) {
+              finishDelayedSend(xhr, state, traceController, error);
+            }
+          };
+           Promise.resolve().then(function () {
+             return beginRequestTrace(method, url, global.fetch, state,
+               traceController && traceController.signal);
+            }).then(startBusiness, function () {
+              startBusiness(null);
+            }).catch(function (error) {
+              /* 终结分离的异步链；发生在业务 send 之后的异常不能再次发送。 */
+              if (generation !== xhr.__loggerGeneration || state.cancelled) return;
+              finishDelayedSend(xhr, state, traceController, error);
+            });
       };
     }
+  }
+
+  function observeFetch(promise, method, url) {
+    try {
+      Promise.resolve(promise).then(function (response) {
+        if (response && response.status >= 400) {
+          push({ level: 'ERROR', logger: 'network.fetch', message: method + ' ' + url + ' -> HTTP ' + response.status });
+        }
+      }).catch(function () {
+        push({ level: 'ERROR', logger: 'network.fetch', message: method + ' ' + url + ' -> 网络失败' });
+      });
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function observeXhr(xhr, method, url) {
+    try {
+      var previous = xhr.__loggerNetworkLoadendHandler;
+      if (previous) xhr.removeEventListener('loadend', previous);
+      var generation = xhr.__loggerGeneration;
+      var handler = function () {
+        if (generation !== xhr.__loggerGeneration) return;
+        xhr.__loggerNetworkLoadendHandler = null;
+        var status = xhr.status;
+        if (status === 0 || status >= 400) {
+          push({ level: 'ERROR', logger: 'network.xhr', message: method + ' ' + url + ' -> '
+            + (status === 0 ? '网络失败' : 'HTTP ' + status) });
+        }
+      };
+      xhr.__loggerNetworkLoadendHandler = handler;
+      xhr.addEventListener('loadend', handler, { once: true });
+    } catch (e) { /* 忽略 */ }
   }
 
   global.LoggerJS = {
@@ -490,11 +910,11 @@
         installed = true;
         schedule();
         global.addEventListener('pagehide', function () {
-          flush(true);
+          flush();
         });
         global.addEventListener('visibilitychange', function () {
           if (global.document && global.document.visibilityState === 'hidden') {
-            flush(true);
+             flush();
           }
         });
       } catch (e) {
@@ -507,9 +927,7 @@
     warn: function () { log.apply(null, ['WARN'].concat(Array.prototype.slice.call(arguments))); },
     error: function () { log.apply(null, ['ERROR'].concat(Array.prototype.slice.call(arguments))); },
     debug: function () { log.apply(null, ['DEBUG'].concat(Array.prototype.slice.call(arguments))); },
-    setTraceId: function (id) { if (id) { traceId = String(id); } },
-    getTraceId: function () { return traceId; },
     getSessionId: function () { return config.sessionId; },
-    flush: function () { flush(false); }
+     flush: function () { flush(); }
   };
 })(typeof window !== 'undefined' ? window : this);

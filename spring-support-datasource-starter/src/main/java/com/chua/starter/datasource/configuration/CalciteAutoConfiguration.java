@@ -1,20 +1,20 @@
 package com.chua.starter.datasource.configuration;
 
-import com.chua.calcite.support.conversion.CalciteDataSourceConversion;
 import com.chua.datasource.support.engine.DataSourceConversion;
 import com.chua.datasource.support.engine.DataSourceEnvironment;
 import com.chua.starter.datasource.properties.CalciteDataSourceProperties;
 import com.chua.starter.datasource.support.DataSourceContextSupport;
+import com.chua.starter.datasource.support.DataSourceConversionSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
@@ -35,8 +35,8 @@ import com.chua.common.support.utils.CollectionUtils;
  * </p>
  *
  * <p>
- * 用户可自行注册 {@link CalciteDataSourceConversion} 或
- * {@link DataSourceConversion} 类型的 Bean 来覆盖默认行为；
+ * 用户可注册名为 {@code calciteDataSourceConversion} 的 {@link DataSourceConversion}
+ * Bean 覆盖默认行为；否则在实际构建时查询当前 SPI 扩展；
  * {@code plugin.datasource.calcite.bean-name} 可为聚合数据源追加注入别名，
  * {@code plugin.datasource.calcite.data-sources} 可限定参与聚合的数据源名单，
  * {@code plugin.datasource.calcite.register-mode} 控制注册语义：
@@ -49,7 +49,6 @@ import com.chua.common.support.utils.CollectionUtils;
  */
 @Slf4j
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnClass(CalciteDataSourceConversion.class)
 @ConditionalOnProperty(prefix = "plugin.datasource.calcite", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(CalciteDataSourceProperties.class)
 public class CalciteAutoConfiguration {
@@ -60,20 +59,6 @@ public class CalciteAutoConfiguration {
      * 自定义 {@code bean-name} 只能以别名形式注册。
      */
     private static final String CANONICAL_BEAN_NAME = "calciteDataSource";
-
-    /**
-     * 注册 Calcite 数据源转换器 Bean
-     * @return calcite数据源转换的结果
-     */
-    @Bean
-    @ConditionalOnMissingBean(name = "calciteDataSourceConversion")
-    public DataSourceConversion calciteDataSourceConversion() {
-        /**
-         * calcite数据源转换。
-         * @return calcite数据源转换的结果
-         */
-        return new CalciteDataSourceConversion();
-    }
 
     /**
      * 处理 {@code plugin.datasource.calcite.register-mode} 与 {@code bean-name}。
@@ -205,14 +190,14 @@ public class CalciteAutoConfiguration {
      * 宿主启动失败而非静默缺主数据源）；{@code derive} 模式保持历史行为，
      * 告警并返回 {@code null}。</p>
      *
-     * @param calciteDataSourceConversion Calcite 数据源转换器
+     * @param beanFactory                 自定义转换器 Bean 的取用入口
      * @param properties                  Calcite 数据源配置
      * @return 聚合数据源；derive 模式下未注册数据源或创建失败返回 {@code null}
      */
     @Bean
     @ConditionalOnMissingBean(name = "calciteDataSource")
     public DataSource calciteDataSource(
-            DataSourceConversion calciteDataSourceConversion,
+            BeanFactory beanFactory,
             CalciteDataSourceProperties properties) {
 
         boolean replaceMode = isReplaceMode(properties);
@@ -230,6 +215,8 @@ public class CalciteAutoConfiguration {
         environment.setDatabaseType("CALCITE");
 
         try {
+            DataSourceConversion calciteDataSourceConversion = DataSourceConversionSupport.resolve(
+                    beanFactory, "calciteDataSourceConversion", "CALCITE");
             DataSource calciteDataSource = calciteDataSourceConversion.convert(dataSources, environment);
             log.info("[Calcite] 聚合数据源创建成功，已聚合 {} 个数据源", dataSources.size());
             return calciteDataSource;

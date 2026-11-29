@@ -38,9 +38,9 @@ flowchart TB
 
 要点：
 
-- **编译期依赖**只有 `spring-support-common-starter`、`utils-support-osgi-starter`、`spring-boot-autoconfigure`（见 `pom.xml`）；`spring-boot-configuration-processor` 与 `lombok` 为 `optional`。
-- **运行期协作**：本模块不创建 `OsgiLauncher`，只消费它。`osgiLauncher` Bean 由 `spring-support-osgi-starter` 的 `OsgiAutoConfiguration#osgiLauncher` 注册（`@Bean(destroyMethod = "stop")`，条件 `plugin.osgi.enabled`，`matchIfMissing = true`）。只引本模块不引 `spring-support-osgi-starter` 时，容器里没有 `OsgiLauncher` 可注入，`bundleManagerService` 装配失败。
-- 两个 starter 是**并列引入**关系：仓库内没有 starter 把本模块声明为 Maven 依赖，本模块自身也只依赖 `spring-support-common-starter` 与 `utils-support-osgi-starter`，不依赖任何兄弟业务 starter。
+- **编译期依赖**为 `spring-support-osgi-starter` 与 `spring-boot-autoconfigure`（见 `pom.xml`）；前者已传递提供 logger 的 `ServiceInfoContributor`、Felix 实现和 OSGi 契约，不重复声明底层实现，也不再经 common 引入无关 Web/鉴权设施。`spring-boot-configuration-processor` 仅用于构建。
+- **运行期协作**：本模块不创建 `OsgiLauncher`，只消费它。`spring-support-osgi-starter` 由本模块直接依赖，其 `OsgiAutoConfiguration#osgiLauncher` 注册启动器（`@Bean(destroyMethod = "stop")`）。该配置要求 `plugin.osgi.enabled=true`（缺省 true）且 `plugin.osgi.server.enabled=true`（缺省 false）；启用 bundle 管理时必须同时开启服务器设施或提供自己的启动器 Bean。
+- 宿主只需引入本模块即可获得所需的 Spring OSGi 装配依赖；框架启动仍受原有属性门控，不由新增直接依赖自动开启。
 
 ## 2. 核心流程图
 
@@ -191,9 +191,11 @@ spring:
     name: bundle-host-demo
 
 plugin:
-  # 相邻模块 spring-support-osgi-starter 的框架开关（其 osgiLauncher Bean 是本模块的运行前提）
+  # 本模块传递带入 spring-support-osgi-starter，其 osgiLauncher Bean 是运行前提
   osgi:
     enabled: true
+    server:
+      enabled: true
   bundle:
     # 总开关：默认 false，必须显式开启，否则本模块自动配置整体不生效
     enabled: true
@@ -228,7 +230,7 @@ public class BundleStartupGuard implements ApplicationRunner {
 
 ### 5.3 生产注意事项
 
-1. **必须并列引入 `spring-support-osgi-starter`**：本模块只消费 `OsgiLauncher` Bean、不创建它；缺失时 `bundleManagerService` 装配失败。
+1. **必须提供 `OsgiLauncher` Bean**：所需的 `spring-support-osgi-starter` 已由本模块带入；需同时开启 `plugin.osgi.enabled` 与 `plugin.osgi.server.enabled`，或由宿主提供自己的启动器。框架开关关闭且没有替代 Bean 时，启用 bundle 管理仍会装配失败。
 2. **默认关闭**：`plugin.bundle.enabled` 默认 `false`，开启前确认宿主确实需要 OSGi 插件化能力。
 3. **启动期装卸不阻断启动**：`install-at-startup` / `uninstall-at-startup` 单项失败仅记录 warn；关键插件建议启动后用 `isInstalled` / `getStatus` 主动校验并接告警。
 4. **仓库无认证、无传递依赖**：`repository-url` 只参与 URL 拼接，不读 POM、不装依赖、不支持账号/令牌。私服需匿名可读或经网关代理；Bundle 建议打成自带依赖的 fat bundle，或提前安装其依赖 Bundle。
@@ -284,13 +286,12 @@ public class BundleBootstrap {
 
 | 依赖 | 作用 | 可选性 | 缺失后果 |
 |---|---|---|---|
-| `spring-support-common-starter` | `ServiceInfoContributor` 服务信息登记 | 必需 | 编译失败 |
-| `utils-support-osgi-starter`（`${utils.version}`） | `FelixOsgiLauncher` 实现；`OsgiLauncher` 契约经其传递自 `utils-support-common-starter` | 必需 | `@ConditionalOnClass` 不满足，自动配置整体不生效 |
+| `spring-support-osgi-starter` | Spring 启动器装配；传递提供 logger 服务信息契约、`utils-support-osgi-starter` 的 Felix 实现与 OSGi 契约 | 必需 | 启动器装配与相关类型不可用；不再重复声明其底层依赖 |
 | `spring-boot-autoconfigure` | `@AutoConfiguration` 等自动装配设施 | 必需 | 无法自动装配 |
 | `spring-boot-configuration-processor` | 生成配置元数据 | `optional` | 仅失去 IDE 配置提示，不影响运行 |
 | `lombok` | `@Slf4j` / `@Data` | `optional` | 仅影响本模块源码编译，依赖方无感 |
 
-**运行期还需并列引入 `spring-support-osgi-starter`**（不在本模块 pom 中声明）：它注册 `OsgiLauncher` Bean，并负责 Felix 框架启动、目录热部署、SSH/Telnet 管理通道与 `/osgi/*` 观测端点。
+**运行期由直接依赖的 `spring-support-osgi-starter` 提供启动器装配**：它在两个 OSGi 总开关满足时注册 `OsgiLauncher` Bean，并按各自开关负责 Felix 框架启动、目录热部署、SSH/Telnet 管理通道与 `/osgi/*` 观测端点。
 
 ## 7. 使用场景
 
@@ -311,7 +312,7 @@ public class BundleBootstrap {
 |---|---|---|
 | 职责 | Maven 坐标 → 远程 jar → 安装/升级/卸载；启动期批量装卸配置 | Felix 框架启动、`OsgiLauncher` Bean、目录热部署、Gogo/SSHD 管理、`/osgi/*` 观测端点 |
 | 入口 | Java API（`BundleManagerService`） | REST + SSH(8122)/Telnet(6666) |
-| 引入关系 | 并列引入，互不依赖 | 并列引入；为本模块提供 `OsgiLauncher` Bean |
+| 引入关系 | 直接依赖 `spring-support-osgi-starter`，不再依赖 common | 为本模块提供 `OsgiLauncher` Bean，并传递 logger 与底层 OSGi 实现 |
 | 选择建议 | 只要「按坐标装/卸/查」的程序化能力 | 要框架托管、热部署、控制台与运维通道 |
 
 ## 8. 扩展点
@@ -328,10 +329,10 @@ public class BundleBootstrap {
 
 ## 9. 常见问题
 
-**1. 引入后没有任何 Bean / `BundleManagerService` 注入失败？** 按序排查：① `plugin.bundle.enabled` 是否为 `true`（默认 `false`，不开则 `BundleAutoConfiguration` 整体不生效）；② 类路径是否同时有 `FelixOsgiLauncher` 与 `OsgiLauncher`（即是否引入 `utils-support-osgi-starter`）；③ 容器里是否已有 `OsgiLauncher` Bean——本模块只消费不创建，需引入 `spring-support-osgi-starter`（其开关 `plugin.osgi.enabled` 默认放行，`matchIfMissing = true`）；④ 三个 Bean 均无 `@ConditionalOnMissingBean`，宿主定义同类型 Bean 时同名替换需 `spring.main.allow-bean-definition-overriding=true`，不同名会二义性冲突，建议改为包装扩展。
+**1. 引入后没有任何 Bean / `BundleManagerService` 注入失败？** 按序排查：① `plugin.bundle.enabled` 是否为 `true`（默认 `false`，不开则 `BundleAutoConfiguration` 整体不生效）；② 类路径是否有本模块直接依赖的 `spring-support-osgi-starter` 及其传递提供的 `FelixOsgiLauncher` / `OsgiLauncher`；③ 容器里是否已有 `OsgiLauncher` Bean——本模块只消费不创建，Spring OSGi 的 `plugin.osgi.enabled` 缺省 true，但 `plugin.osgi.server.enabled` 缺省 false，使用默认启动器需显式开启后者；④ 三个 Bean 均无 `@ConditionalOnMissingBean`，宿主定义同类型 Bean 时同名替换需 `spring.main.allow-bean-definition-overriding=true`，不同名会二义性冲突，建议改为包装扩展。
 
 **2. 为什么 install 提示「已是最新」跳过安装？安装还有哪些行为细节？** 已装同 artifactId 的 Bundle 时，`auto-upgrade=false` 或请求版本不高于已装版本都会跳过安装，返回 `success` 的既有版本；版本比较只取前三段数字（`(\d+)\.(\d+)\.(\d+)`，取不到三段数字时视为相等）。其它细节：安装按 artifactId 查找已装 Bundle（`findExisting` 三级匹配：符号名精确相等 → 来源文件名含 `-{artifactId}-`/`-{artifactId}.` 或以 `{artifactId}-数字` 开头 → 符号名子串退化）；卸载与 `isInstalled` 按符号名；`getManagedBundles()` 对外返回 artifactId，内部 `managedBundles` 以符号名为键；回退重装等待旧 bundle 卸载最长 5000ms（每 50ms 轮询），超时仍会尝试安装新版；启动期装卸（`bundleStartupProcessor`）只在容器刷新后执行一次，单项失败仅 warn。
 
 **3. 与 Spring Boot 4 兼容性如何？** 注册机制是 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（Boot 2.7+ 标准；本模块**没有** `spring.factories`，不依赖已移除的旧注册方式），Boot 4 下正常生效。父工程已随 Spring Boot `4.1.2` 升级（Java 25 基线）；本模块仅依赖 `spring-boot-autoconfigure` 与配置处理器，未引入 servlet/jakarta 相关 API；代码使用 `record` 等 API，需 Java 17+。
 
-**4. 与兄弟模块会冲突吗？** 本模块不监听任何端口、无网络服务；OSGi 管理端口属于 `spring-support-osgi-starter`（SSH 默认 `8122`，Telnet 回退 `6666`，由 `plugin.osgi.shell.protocol` 决定）。两个 starter 并列引入、互不依赖。注意开关组合：`plugin.bundle.enabled=true` 而 `plugin.osgi.enabled=false` 时，本模块会因缺少 `OsgiLauncher` Bean 而无法装配。
+**4. 与兄弟模块会冲突吗？** 本模块不监听任何端口、无网络服务；OSGi 管理端口属于本模块直接依赖的 `spring-support-osgi-starter`（SSH 默认 `8122`，Telnet 回退 `6666`，由 `plugin.osgi.shell.protocol` 决定）。注意开关组合：`plugin.bundle.enabled=true` 而 OSGi 任一总开关不满足、且宿主没有替代启动器时，本模块会因缺少 `OsgiLauncher` Bean 而无法装配。

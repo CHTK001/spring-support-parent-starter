@@ -13,7 +13,6 @@ import com.chua.starter.account.mail.temp.TempMailController;
 import com.chua.starter.account.mail.temp.TempMailIoService;
 import com.chua.starter.account.mail.temp.TempMailService;
 import com.chua.starter.account.schedule.MailNewMessagePoller;
-import com.chua.starter.account.mail.notify.SocketNewMailPublisher;
 import com.chua.starter.account.manage.event.AccountEventController;
 import com.chua.starter.account.manage.event.AccountEventSseService;
 import com.chua.starter.account.schedule.SmsDirectoryPoller;
@@ -21,6 +20,10 @@ import com.chua.starter.account.phone.TempPhoneController;
 import com.chua.starter.account.phone.TempPhonePoolService;
 import com.chua.starter.account.phone.TempPhoneService;
 import com.chua.starter.account.manage.controller.AccountAppKeyController;
+import com.chua.starter.account.manage.controller.AccountChannelCatalogController;
+import com.chua.starter.account.manage.controller.AccountChannelConnectionController;
+import com.chua.starter.account.manage.controller.AccountChannelManagementController;
+import com.chua.starter.account.manage.controller.AccountChannelModelController;
 import com.chua.starter.account.manage.controller.AccountController;
 import com.chua.starter.account.manage.controller.AccountCookieController;
 import com.chua.starter.account.manage.controller.AccountCreditConfigController;
@@ -36,9 +39,30 @@ import com.chua.starter.account.manage.support.AccountApiExceptionAdvice;
 import com.chua.starter.account.channel.free.KeylessGenerateModelMaterializer;
 import com.chua.starter.account.channel.migrator.ChannelConnectionSchemaMigrator;
 import com.chua.starter.account.channel.service.AccountChannelConnectionService;
+import com.chua.starter.account.channel.service.AccountChannelCreditCredentialService;
+import com.chua.starter.account.channel.service.AccountChannelCreditProviderService;
+import com.chua.starter.account.channel.service.AccountChannelCreditQueryService;
+import com.chua.starter.account.channel.service.AccountChannelCreditRenewalService;
+import com.chua.starter.account.channel.service.AccountChannelCatalogService;
+import com.chua.starter.account.channel.service.AccountChannelCatalogSyncService;
+import com.chua.starter.account.channel.service.AccountChannelSyncService;
+import com.chua.starter.account.channel.service.AccountChannelSyncTaskService;
+import com.chua.starter.account.manage.controller.AccountChannelSyncController;
+import com.chua.starter.account.channel.service.AccountChannelChatClientService;
 import com.chua.starter.account.channel.service.AccountChannelHealthService;
+import com.chua.starter.account.channel.service.AccountChannelManagementService;
+import com.chua.starter.account.channel.service.AccountChannelModelManagementService;
 import com.chua.starter.account.channel.service.AccountChannelModelService;
+import com.chua.starter.account.channel.service.AccountChannelModelCatalogService;
+import com.chua.starter.account.channel.service.AccountChannelModelDirectoryService;
+import com.chua.starter.account.channel.service.AccountChannelModelImportService;
+import com.chua.starter.account.manage.controller.AccountChannelModelDirectoryController;
+import com.chua.starter.account.manage.controller.AccountChannelModelImportController;
 import com.chua.starter.account.channel.service.AccountChannelService;
+import com.chua.starter.account.channel.service.ProviderCreditLoginService;
+import com.chua.starter.account.channel.support.AccountChannelManagementIdentity;
+import com.chua.starter.account.channel.view.AccountChannelModelView;
+import com.chua.starter.account.channel.view.AccountChannelView;
 import com.chua.starter.account.web.ApiChannelAuthController;
 import com.chua.starter.account.web.ChannelConfigImportController;
 import com.chua.starter.account.web.ChatChannelController;
@@ -112,6 +136,32 @@ import org.springframework.context.annotation.FilterType;
                         // 渠道健康记录：ai 侧 ChannelHealthServiceImpl 以构造注入依赖它，
                         // 白名单漏登记会让宿主启动直接失败（Parameter 0 ... could not be found）
                         AccountChannelHealthService.class,
+                        // 渠道管理迁入本模块后，身份、投影、业务编排和入口均由本模块自足装配。
+                        AccountChannelManagementIdentity.class,
+                        AccountChannelModelView.class,
+                        AccountChannelView.class,
+                        AccountChannelChatClientService.class,
+                        AccountChannelManagementService.class,
+                        AccountChannelModelManagementService.class,
+                        AccountChannelCatalogService.class,
+                        AccountChannelCatalogSyncService.class,
+                        AccountChannelSyncService.class,
+                        AccountChannelSyncTaskService.class,
+                        AccountChannelSyncController.class,
+                        AccountChannelModelCatalogService.class,
+                        AccountChannelModelDirectoryService.class,
+                        AccountChannelModelImportService.class,
+                        ProviderCreditLoginService.class,
+                        AccountChannelCreditCredentialService.class,
+                        AccountChannelCreditProviderService.class,
+                        AccountChannelCreditQueryService.class,
+                        AccountChannelCreditRenewalService.class,
+                        AccountChannelManagementController.class,
+                        AccountChannelModelController.class,
+                        AccountChannelConnectionController.class,
+                        AccountChannelCatalogController.class,
+                        AccountChannelModelDirectoryController.class,
+                        AccountChannelModelImportController.class,
                         ChatChannelController.class,
                         ApiChannelAuthController.class,
                         // 从配置导入供应商：POST /api/providers/import/parse
@@ -153,9 +203,8 @@ import org.springframework.context.annotation.FilterType;
                         // 账号页统一 SSE 事件推送（manage.event 归 manage 包扫描覆盖）
                         AccountEventController.class,
                         AccountEventSseService.class,
-                        // 新邮件轮询 / Socket 推送：@ConditionalOnClass + @ConditionalOnProperty 门控
-                        MailNewMessagePoller.class,
-                        SocketNewMailPublisher.class
+                        // 新邮件轮询：@ConditionalOnProperty 门控；通知实现（Socket 推送）由独立扩展提供
+                        MailNewMessagePoller.class
                 })
 )
 @MapperScan({

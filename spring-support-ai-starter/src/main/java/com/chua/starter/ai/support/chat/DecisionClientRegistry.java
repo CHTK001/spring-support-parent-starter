@@ -13,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 决策能力入口（Spring Bean）。
@@ -29,7 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *   DecisionsResult result = client.question(DecisionQuestion.choice(...)).decide(text);
  * }</pre>
  *
- * <p>客户端按 providerId 缓存；供应商配置变化后调用 {@link #invalidate(String)}。</p>
+ * <p>每次从账号模块读取当前可供给渠道并创建独立客户端。决策客户端含有请求级可变状态，
+ * 不可在不同 Agent 之间共享，也不可缓存后绕过渠道停用和配置热更新。</p>
  *
  * @author CH
  * @since 4.0.0.52
@@ -45,11 +45,6 @@ public class DecisionClientRegistry {
     private final AccountChannelService channelService;
 
     /**
-     * providerId → 决策客户端（懒创建，失败不缓存）
-     */
-    private final Map<String, DecisionsClient> cache = new ConcurrentHashMap<>(4);
-
-    /**
      * 平台是否属于决策协议（System one / decisions）。
      *
      * @param platform 供应商平台标识
@@ -60,7 +55,8 @@ public class DecisionClientRegistry {
             return false;
         }
         String p = platform.toLowerCase(Locale.ROOT);
-        return p.contains("system-one") || p.contains("systemone") || p.contains("decisions");
+        return p.contains("system-one") || p.contains("systemone") || p.contains("decisions")
+                || "typesafe".equals(p);
     }
 
     /**
@@ -95,12 +91,10 @@ public class DecisionClientRegistry {
         if (providerId == null || providerId.isBlank()) {
             return null;
         }
-        DecisionsClient cached = cache.get(providerId);
-        if (cached != null) {
-            return cached;
-        }
-        SysAccountChannel p = channelService.find(providerId);
-        if (p == null || Boolean.FALSE.equals(p.getEnabled())) {
+        SysAccountChannel p = channelService.listEnabled().stream()
+                .filter(channel -> providerId.equals(channel.getProviderId()))
+                .findFirst().orElse(null);
+        if (p == null || !isDecisionPlatform(p.getPlatform())) {
             return null;
         }
         DecisionsSetting setting = DecisionsSetting.builder()
@@ -114,29 +108,11 @@ public class DecisionClientRegistry {
                 .authPrefix(extraString(p, "auth_prefix"))
                 .build();
         DecisionsClient client = DecisionsClient.create(setting);
-        if (client != null) {
-            cache.put(providerId, client);
-        } else {
+        if (client == null) {
             log.warn("[Decision] 供应商 {} 无法创建决策客户端（platform={} baseUrl={}）",
                     providerId, p.getPlatform(), p.getBaseUrl());
         }
         return client;
-    }
-
-    /**
-     * 供应商配置变化后让缓存失效。
-     *
-     * @param providerId 供应商 ID
-     */
-    public void invalidate(String providerId) {
-        cache.remove(providerId);
-    }
-
-    /**
-     * 清空全部决策客户端缓存。
-     */
-    public void invalidateAll() {
-        cache.clear();
     }
 
     /**

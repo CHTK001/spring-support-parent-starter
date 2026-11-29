@@ -64,6 +64,7 @@ flowchart LR
 - **异步支撑**：`asyncExecutor`（@Async）与 `sharedThreadPoolTaskExecutor` 双执行器、`MdcTaskDecorator` / `MdcWrap` 跨线程 MDC 透传、Reactor 自动上下文传播。
 - **业务支撑**：图形验证码（内置 5 种形态 + yescaptcha / captcha-run 外部打码）、IP 归属地（ip2region / ip2proxy）、IP 质量检测（代理 / VPN / Tor / 数据中心）、邮件通知、Jackson 定制、通用类型转换、Freemarker / Profile 环境后处理。
 - **渠道契约**：`channel` 包 7 个 SPI 契约 + `ChannelHttp` / `ChannelException` / `MagpieSupport`，是 account 与 ai 渠道能力的共享契约层（见「四、渠道契约层」）。
+- **AI 消费契约**：`ai.TextChatService` 定义模型探测与同步文本生成，`ai.ChatClientCatalog` 提供只读客户端目录；均不引用 AI 实现。datapool 的 text2sql 和 server 的发布 AI 仅消费这些契约，缺少实现时上报不可用。标准实现由 AI 模块的 `TextChatServiceAdapter` 与 `ChatClientRegistry` 提供。
 - **数据与集成支撑**：物化视图 SQL 路由契约、MySQL binlog 客户端骨架、ShardingSphere 5.x 数据源构建器、单机幂等模板、对象树/图表结构、隧道配置存储与 SSE 推送（见「六、数据与集成支撑」）。
 
 ## 四、渠道契约层（channel 包）

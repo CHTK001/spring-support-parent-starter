@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+    <artifactId>spring-support-ai-actuator-starter</artifactId>
+    <description>AI 只读诊断扩展：配置、模型、客户端与缓存端点</description>
+    <dependencies>
+        <!-- AI 查询契约：读取设置、模型解析与客户端注册状态 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-ai-starter</artifactId>
+        </dependency>
+        <!-- Actuator 端点基础：完整提供诊断端点发现与管理能力 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- 本地缓存统计类型：读取 Caffeine 计数，不主动遍历 Redis -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+    </dependencies>
+</project>

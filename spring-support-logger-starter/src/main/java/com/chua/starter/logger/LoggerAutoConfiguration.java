@@ -12,6 +12,7 @@ import com.chua.starter.logger.server.LoggerController;
 import com.chua.starter.logger.server.LoggerSseBroker;
 import com.chua.starter.logger.server.LoggerTcpServer;
 import com.chua.starter.logger.server.LoggerTraceRegistry;
+import com.chua.starter.logger.server.LoggerIdentityProvider;
 import com.chua.starter.logger.store.LoggerEventBus;
 import com.chua.starter.logger.store.LoggerEventStore;
 import com.chua.starter.logger.store.LoggerStores;
@@ -182,15 +183,13 @@ public class LoggerAutoConfiguration {
                                                        LoggerEventBus loggerEventBus,
                                                        LoggerTraceStateStore loggerTraceStateStore,
                                                        LoggerProperties properties) {
-            return new LoggerTraceRegistry(loggerEventStore, loggerEventBus, loggerTraceStateStore, properties);
+            return new LoggerTraceRegistry(loggerEventBus, loggerTraceStateStore, properties);
         }
 
-        /** SDK trace 生命周期状态：优先 JDBC/Redis，缺少共享 KV 时落本地磁盘。 */
+        /** SDK trace 与事件共用 JDBC 事务；不可用时由 trace 接口明确返回 503。 */
         @Bean
-        public LoggerTraceStateStore loggerTraceStateStore(LoggerProperties properties,
-                                                           ObjectProvider<DataSource> dataSourceProvider) {
-            return LoggerStores.createTraceStateStore(properties.getStorage().getEngine(),
-                    properties.getStorage().getTraceStatePath(), dataSourceProvider.getIfAvailable());
+        public LoggerTraceStateStore loggerTraceStateStore(LoggerEventStore loggerEventStore) {
+            return LoggerStores.createTraceStateStore(loggerEventStore);
         }
 
         /**
@@ -212,11 +211,11 @@ public class LoggerAutoConfiguration {
         public LoggerController loggerController(LoggerEventStore loggerEventStore,
                                                   LoggerSseBroker loggerSseBroker,
                                                   LoggerEventBus loggerEventBus,
-                                                  LoggerTraceRegistry loggerTraceRegistry,
-                                                  LoggerProperties properties,
-                                                  Environment environment) {
-            return new LoggerController(loggerEventStore, loggerSseBroker, loggerEventBus,
-                    loggerTraceRegistry, properties, environment);
+                                                   LoggerTraceRegistry loggerTraceRegistry,
+                                                   ObjectProvider<LoggerIdentityProvider> identityProvider,
+                                                   LoggerProperties properties) {
+            return new LoggerController(loggerEventStore, loggerSseBroker,
+                    loggerTraceRegistry, identityProvider.getIfAvailable(() -> () -> null), properties);
         }
     }
 }

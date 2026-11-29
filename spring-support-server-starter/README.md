@@ -37,8 +37,9 @@ flowchart TB
     C --> D["@Bean serverServiceInfoContributor<br/>（服务信息面板 server 旗标）"]
     C --> E["装配全部 @Service / @Component / Controller<br/>/ WS Handler / SSE Hub / Scheduler / Registry"]
     E --> F["TerminalWebSocketConfig 注册 5 个<br/>/ws/ms/server/terminal* 端点"]
-    C --> G{"classpath 存在<br/>ChatClientRegistry？"}
-    G -- 是 --> H["ReleaseAiConfiguration 装配 releaseAiCapability"]
+    C --> H["ReleaseAiConfiguration 装配 releaseAiCapability"]
+    H --> G{"取用时存在可用的<br/>ChatClientCatalog Bean？"}
+    G -- 是 --> M["发布 AI 能力可用"]
     G -- 否 --> I["AI 入口自动隐藏"]
     C --> J{"容器存在 JobOperator Bean？"}
     J -- 是 --> K["ReleaseScheduleServiceImpl 装配<br/>（定时发布 / Git 轮询）"]
@@ -84,7 +85,7 @@ flowchart TB
 | `credentialCipher` | `CredentialCipher`（`@Component`） | `@ComponentScan` | 同上 | 凭据列加解密 |
 | `terminalWebSocketConfig` | `@Configuration` + `@EnableWebSocket` | `@ComponentScan` | 不建议（5 个 WS 端点集中在此注册） | — |
 | `serverTaskScheduler` / `execJobScheduler` / `sessionIdleSweeper` | `@Component` | `@ComponentScan` | 同上 | 周期任务与空闲会话清理 |
-| `releaseAiCapability` | `RegistryReleaseAiCapability` | `@ConditionalOnClass(name="com.chua.starter.ai.support.registry.ChatClientRegistry")` + `@ConditionalOnMissingBean(ReleaseAiCapability.class)` | 可：自定义 `ReleaseAiCapability` Bean 时默认实现让位 | 发布 AI 门面 |
+| `releaseAiCapability` | `RegistryReleaseAiCapability` | `@ConditionalOnMissingBean(ReleaseAiCapability.class)`；延迟取用 common 的 `ChatClientCatalog` | 可：自定义 `ReleaseAiCapability` Bean 时默认实现让位 | 发布 AI 门面；无目录或无客户端时不可用 |
 | `releaseScheduleServiceImpl` | `ReleaseScheduleServiceImpl` | `@ConditionalOnBean(JobOperator.class)`（宿主引入 job-starter 才有） | 可：自定义同接口 Bean（注入处用集合 / `ObjectProvider`） | 定时发布 / Git 轮询 |
 | 8 个 SPI 注册 / 路由组件（7 个 `*Registry` + `PackageManagerRouter`） | `@Component` | `@ComponentScan` | 可覆盖 | SPI 实现索引与路由 |
 | 各 `@Spi` 实现 | 非 Spring Bean | `META-INF/extensions/<接口全限定名>` 登记 | 新增实现即扩展 | 经对应 Registry 按类型路由 |
@@ -318,7 +319,7 @@ public class ServerOpsDemo {
 
 | 依赖 | 作用 | 不引入时 |
 |---|---|---|
-| `spring-support-ai-starter` | 发布 AI 门面（`ReleaseAiCapability`） | `ReleaseAiConfiguration` 因 `@ConditionalOnClass` 不装配，AI 入口自动隐藏 |
+| `ChatClientCatalog` Bean（契约在 common） | 发布 AI 门面（`ReleaseAiCapability`） | 取不到目录或可用客户端时，能力探测返回不可用，AI 入口自动隐藏 |
 | `spring-support-job-starter` | 定时发布 / Git 定时轮询 | 无 `JobOperator` Bean，`ReleaseScheduleServiceImpl` 因 `@ConditionalOnBean` 不装配，仅影响定时能力 |
 
 主机运行时统一经 `SystemInfoProvider` / `HostOperationsProvider` SPI 路由到本机 OSHI、Agent HTTP、SSH 或 WinRM；`/ms/server/host/file|network|profile` 与 `/ms/system` 路径保持不变。SSH/SFTP 复用 `ConnectionManager`，monitor 只通过 `HostPushStateQuery` 与 `HostAgentHistoryWriter` 适配监控在线态和历史。
@@ -345,7 +346,7 @@ public class ServerOpsDemo {
 |---|---|---|
 | `spring-support-monitor-starter` | 依赖本模块台账与 SSH 通道做指标 / 日志采集与告警 | 资产底座在本模块，展示与告警在 monitor |
 | `spring-api-support-common-docker-starter` | 依赖本模块主机台账做容器编排扩展 | 单机 Docker 用本模块工作台；跨主机编排走 docker-starter |
-| `spring-support-ai-starter` | 提供发布 AI 门面实现（`ChatClientRegistry`） | 只做发布辅助；模型路由 / 渠道管理不属于本模块 |
+| `ChatClientCatalog`（common 契约） | 提供只读客户端、供应商和模型目录 | 本模块没有 AI 实现依赖；标准实现由 AI 模块的 `ChatClientRegistry` 提供 |
 | `spring-support-job-starter` | 分布式任务调度 | 内建时间轮够用；需分布式调度 / 分片再引入 |
 | `spring-support-swagger-starter` | 接口文档 | 随宿主装配，无需单独配置 |
 
@@ -380,4 +381,4 @@ Spring 层扩展：自定义 `ReleaseAiCapability` Bean 替换默认实现（带
 分两段排查：后端 → guacd，检查 `guacd.host` / `guacd.port`（默认 `127.0.0.1:4822`，guacd 须作为外部进程先行部署）；浏览器 → 后端，检查 `guacd.client-host`（或配置表 `guacd.client.host` / `guacd.client.port`）与浏览器实际回连地址是否一致，前后端同域部署时置空即可。
 
 **Q4：AI 入口 / 定时发布不生效，或与 Boot 4 兼容性存疑？**
-两者均为可选能力：AI 门面需宿主引入 `spring-support-ai-starter`（classpath 出现 `ChatClientRegistry`）；定时发布需引入 `spring-support-job-starter`（容器出现 `JobOperator` Bean），缺省时静默隐藏、不影响其余能力。兼容性方面：`EnvironmentPostProcessor` 仍按 spring.factories 注册，源码为 Jakarta 命名空间，编译目标 Java 25，宿主需使用同代 Spring Boot 4.x 与 JDK 25。
+两者均按可用能力取用：AI 门面消费 common 的 `ChatClientCatalog` Bean，不再以实现类名作为装配条件，缺少目录或客户端时上报不可用；定时发布需容器出现 `JobOperator` Bean。兼容性方面：`EnvironmentPostProcessor` 仍按 spring.factories 注册，源码为 Jakarta 命名空间，编译目标 Java 25，宿主需使用同代 Spring Boot 4.x 与 JDK 25。

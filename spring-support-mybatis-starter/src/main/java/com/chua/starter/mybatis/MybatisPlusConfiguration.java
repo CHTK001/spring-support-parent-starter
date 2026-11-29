@@ -16,9 +16,6 @@ import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import com.chua.starter.common.support.oauth.AuthService;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoRegistry;
-import com.chua.starter.common.support.data.materialized.MaterializedSqlDataSourceRouter;
-import com.chua.starter.datasource.properties.MultiDataSourceSettingProperties;
-import com.chua.starter.datasource.properties.MaterializedRouteProperties;
 import com.chua.starter.mybatis.endpoint.MybatisEndpoint;
 import com.chua.starter.mybatis.interceptor.*;
 import com.chua.starter.mybatis.logger.SysLoggerPointcutAdvisor;
@@ -271,30 +268,24 @@ public class MybatisPlusConfiguration {
        * MyBatis配置customizer
        *
        * @param mybatisProperties MyBatis属性
-       * @param materializedSqlRouter 物化SQL数据源路由器（可空）
-       * @param materializedRouteProperties 物化路由属性（可空）
-       * @param multiDataSourceSettingProperties 多数据源设置属性
-       * @param applicationContext 应用上下文
+        * @param routingCustomizerProvider 独立数据源扩展提供的路由定制器（可空）
        * @param slowSqlDetectInterceptorProvider 慢SQL检测拦截器提供者
        * @return MyBatis配置定制器
        */
     @Bean
     @ConditionalOnMissingBean
     public ConfigurationCustomizer mybatisConfigurationCustomizer(MybatisPlusProperties mybatisProperties,
-                                                                 @Autowired(required = false) MaterializedSqlDataSourceRouter materializedSqlRouter,
-                                                                 @Autowired(required = false) MaterializedRouteProperties materializedRouteProperties,
-                                                                 MultiDataSourceSettingProperties multiDataSourceSettingProperties,
-                                                                 ApplicationContext applicationContext,
+                                                                 ObjectProvider<MybatisRoutingCustomizer> routingCustomizerProvider,
                                                                  ObjectProvider<SlowSqlDetectInterceptor> slowSqlDetectInterceptorProvider) {
         return configuration -> {
               // 只读拦截器优先级最高，需要第一个添加
             if (mybatisProperties.isReadOnly()) {
                 configuration.addInterceptor(new ReadOnlyInterceptor(mybatisProperties));
             }
-            if (materializedSqlRouter != null && materializedRouteProperties != null && materializedRouteProperties.isEnabled()) {
-                configuration.addInterceptor(new MaterializedSqlInterceptor(materializedSqlRouter, materializedRouteProperties));
+            MybatisRoutingCustomizer routingCustomizer = routingCustomizerProvider.getIfAvailable();
+            if (routingCustomizer != null) {
+                routingCustomizer.customize(configuration);
             }
-            configuration.addInterceptor(new MapperDataSourceInterceptor(applicationContext, multiDataSourceSettingProperties));
               // 添加追踪拦截器
             configuration.addInterceptor(new MapperTracingInterceptor());
             SlowSqlDetectInterceptor slowSqlDetectInterceptor = slowSqlDetectInterceptorProvider.getIfAvailable();

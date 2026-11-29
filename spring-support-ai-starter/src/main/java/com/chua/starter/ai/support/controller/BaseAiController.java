@@ -4,6 +4,7 @@ package com.chua.starter.ai.support.controller;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.ai.support.entity.SysAiAppKey;
 import com.chua.starter.ai.support.manage.LocalTrustAuthFilter;
+import com.chua.starter.ai.support.security.AiGatewayCredential;
 import com.chua.starter.ai.support.service.AiAccessGuardService;
 import com.chua.starter.ai.support.service.AppKeyModelScope;
 import com.chua.starter.ai.support.service.SysAiAppKeyService;
@@ -107,7 +108,7 @@ public abstract class BaseAiController {
     /**
      * Bearer 令牌 鉴权校验。
      *
-     * <p>从请求头 {@code Authorization} 中提取 Bearer Token，
+     * <p>从 Bearer、Gemini 或 Claude 标准请求头中提取凭证，
      * 委托 {@link AiAccessGuardService#verifyBearerToken(String, String)} 进行校验。</p>
      *
      * @param request HTTP 请求
@@ -119,7 +120,8 @@ public abstract class BaseAiController {
         if (Boolean.TRUE.equals(trusted)) {
             return true;
         }
-        String auth = request.getHeader("Authorization");
+        String token = extractBearerToken(request);
+        String auth = token == null ? null : BEARER_PREFIX + token;
         return aiAccessGuardService.verifyBearerToken(auth, request.getRemoteAddr());
     }
 
@@ -138,26 +140,19 @@ public abstract class BaseAiController {
         if (Boolean.TRUE.equals(trusted)) {
             return true;
         }
-        String auth = request.getHeader("Authorization");
+        String token = extractBearerToken(request);
+        String auth = token == null ? null : BEARER_PREFIX + token;
         return aiAccessGuardService.verifyBearerTokenReadOnly(auth, request.getRemoteAddr());
     }
 
     /**
-     * 从 授权 请求头中提取 Bearer 令牌。
+     * 从协议标准请求头中提取凭证，鉴权、模型范围与用量记账共用同一结果。
      *
      * @param request HTTP 请求
      * @return Bearer 令牌，无法提取时返回 {@code null}
      */
     private String extractBearerToken(HttpServletRequest request) {
-        String auth = request.getHeader("Authorization");
-        if (StringUtils.isBlank(auth) || !auth.startsWith(BEARER_PREFIX)) {
-            return null;
-        }
-        String token = auth.substring(BEARER_PREFIX_LENGTH).trim();
-        if (StringUtils.isBlank(token)) {
-            return null;
-        }
-        return token;
+        return AiGatewayCredential.extract(request::getHeader);
     }
 
     /**
@@ -175,7 +170,7 @@ public abstract class BaseAiController {
             return null;
         }
         Integer gid = sysAiAppKeyService.getGroupIdByAppKey(token);
-        log.debug("resolveGroupId: token={}, groupId={}", token, gid);
+        log.debug("resolveGroupId: groupId={}", gid);
         return gid;
     }
 

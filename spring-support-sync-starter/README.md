@@ -69,7 +69,7 @@ flowchart TB
 | 传输加密 | `com.chua.starter.sync.support.security.SyncCryptoUtils`（AES-256-GCM + HKDF-SHA256，v1 密文兼容读取） | `plugin.sync.crypto-secret` / `crypto-version` |
 | 服务发现 | `com.chua.common.support.network.discovery.ServiceDiscovery`、`SyncServerRegistrar` | `server.service-name` / `client.discovery-name`，容器唯一时接入 |
 | 数据交换 | `com.chua.starter.sync.support.data.SyncDataExchangeService`、`SyncDataEnvelope`、`SyncResponse` | Bean `syncDataExchangeService`，`plugin.sync.data-sync.*` |
-| DataSync 桥接 | `datasync.DataSyncAgentLifecycleConfiguration`、`SyncDataSyncConfiguration` | `utils-support-datasync-starter` 在 classpath 且被扫描/`@Import`（见 9.3） |
+| DataSync 桥接（独立扩展） | `spring-support-sync-datasync-starter` | 安装扩展后自动登记消息与 Agent 生命周期桥接（见 9.3） |
 | 服务信息 | `SyncAutoConfiguration#syncServiceInfoContributor` | 无条件装配，注册 `sync` 标志 |
 
 ## 4. Bean 能力矩阵
@@ -83,7 +83,7 @@ flowchart TB
 
 `@EnableConfigurationProperties(SyncProperties.class)` 另注册属性 Bean `plugin.sync-com.chua.starter.sync.support.properties.SyncProperties`。
 
-注意：`datasync` 包下两个 `@AutoConfiguration`（`DataSyncAgentLifecycleConfiguration`、`SyncDataSyncConfiguration`）未登记进 `AutoConfiguration.imports`，Boot 不会自动加载，仅当组件扫描覆盖 `com.chua.starter.sync.support.datasync` 包或显式 `@Import` 时生效。
+DataSync 桥接已整体迁至独立的 `spring-support-sync-datasync-starter`；本模块仅登记 `SyncAutoConfiguration`，不携带 DataSync 实现依赖，安装桥接扩展后由扩展自己的 imports 完成装配。
 
 ## 5. 完整配置
 
@@ -455,17 +455,16 @@ syncClient.subscribe("order", "notice");                       // 客户端：�
 syncClient.publish("order", Map.<String, Object>of("orderId", 1, "amount", 100)); // 客户端：发布结构化数据（形参是 Map<String, Object>，需显式类型参数；无链式 API，收发返回 void/int）
 ```
 
-可选依赖说明（与 pom.xml 一致）：
+直接依赖与独立扩展：
 
 | 依赖 | 作用域 | 缺失影响 |
 |---|---|---|
-| `spring-boot-starter`、`spring-support-common-starter` | compile | 必需：后者提供 `ModuleLog` 日志与 `ServiceInfoContributor` |
+| `spring-support-logger-starter` | compile | `ModuleLog` 与 `ServiceInfoContributor` 的实际提供者；其 utils 基础链同时提供同步通道契约 |
 | `spring-boot-configuration-processor` | optional | 仅影响配置元数据生成，不影响运行 |
-| `spring-support-job-starter` / `spring-support-swagger-starter` | provided | 任务 / 接口文档能力由使用方自行引入 |
-| `utils-support-datasync-starter` | optional | 缺失时 DataSync 桥接不生效，本模块其余功能不受影响 |
-| `io.rsocket:rsocket-core` / `rsocket-transport-netty`、`com.corundumstudio.socketio:netty-socketio` | provided | 编译期依赖；运行期需引入 `utils-support-rsocket-starter` / `utils-support-socketio-starter` 才注册 `rsocket` / `socketio` 协议键 |
+| `spring-support-sync-datasync-starter` | 独立扩展，本模块不依赖 | 安装时一并带入 DataSync 实现及桥接配置 |
+| `utils-support-rsocket-starter` / `utils-support-socketio-starter` | 独立协议实现，本模块不依赖 | 按需安装后注册相应协议键 |
 
-协议键注册位置：本模块 `META-INF/extensions` 只注册 `http`、`websocket`；`tcp`、`udp` 在 `utils-support-common-starter`（本模块经 `spring-support-common-starter` 传递引入，开箱可用）；`rsocket`、`socketio`、`kcp` 在对应 utils starter（需显式引入）。不额外引入 utils starter 时，`protocol` 可取 `http` / `websocket` / `tcp` / `udp`。
+协议键注册位置：本模块 `META-INF/extensions` 只注册 `http`、`websocket`；`tcp`、`udp` 在 `utils-support-common-starter`（本模块经 `spring-support-logger-starter` 的 utils 基础链传递引入，开箱可用）；`rsocket`、`socketio`、`kcp` 在对应 utils starter（需显式引入）。不额外引入 utils starter 时，`protocol` 可取 `http` / `websocket` / `tcp` / `udp`。本模块不再为日志登记带入 common 的 Web 拦截器、鉴权与 OSGi 自动配置；服务发现仍经 `ObjectProvider<ServiceDiscovery>` 消费宿主已有实例，未改变寻址与回落语义。
 
 ## 7. 使用场景
 
@@ -482,7 +481,7 @@ syncClient.publish("order", Map.<String, Object>of("orderId", 1, "amount", 100))
 **与相邻模块的取舍**：
 - `spring-support-job-starter`：任务模块借用同一套 `SyncClient` / `SyncServer` 下发指令（`provided` 依赖），两者常配对；任务编排属于 job，通道属于本模块。
 - `spring-support-rpc-starter`：方法级 RPC 与本模块的主题消息是两种形态，互不替代。
-- `spring-support-datapool-starter` + `utils-support-datasync-starter`：数据同步业务与映射加载归 datapool，底层 DataSyncServer/Agent 能力由 utils 提供；本模块经 `SyncDataSyncConfiguration` / `DataSyncAgentLifecycleConfiguration` 把同步结果沿通道下发并维护 Agent 生命周期。
+- `spring-support-datapool-starter`：提供同步任务编排与字段映射；Sync 通道与独立 DataSyncServer/Agent API 的桥接归 `spring-support-sync-datasync-starter`，由扩展完整声明其实现依赖和自动配置。datapool 的任务引擎不负责创建这些服务端 Bean。
 
 ## 8. 扩展点
 
@@ -511,7 +510,7 @@ public SyncClientInfoCustomizer tenantCustomizer() {
 
 **9.2 端口、协议与服务发现**：`server.instances[].protocol` 字段默认值是 `rsocket-sync`，但已注册的键只有 `http` / `websocket` / `tcp` / `udp` / `rsocket` / `socketio` / `kcp`（其中 `socketio` 目前只注册了客户端键，服务端 `instances[].protocol` 取它取不到实例）——手写 `instances[]` 必须显式写出服务端已注册的协议名，否则 `ServiceProvider.getNewExtension` 取不到实例；不配 `instances` 时只生成一个 `default` 实例，多端口必须显式写 `instances[]`。客户端侧 `SyncClientWrapper` 在 `delegate.getClientId()==null` 时兜底改用 `WebSocketSyncClient`。服务发现：容器中存在多个 `ServiceDiscovery` 时不接入并回落显式地址（`@Primary` 也不接入）；`client.discovery-name` 必须与服务端注册名一致——有 `server.service-name` 用它的值，没有则用该实例的 `instances[].name`；协议名（redis/nacos 等）由 discovery Bean 决定，不在这两个配置项里。
 
-**9.3 DataSync 桥接为何没生效**：`DataSyncAgentLifecycleConfiguration`（`@ConditionalOnClass(name="com.chua.starter.datasync.agent.DataSyncAgentServer")`）与 `SyncDataSyncConfiguration` 虽标注 `@AutoConfiguration`，但未登记进 `AutoConfiguration.imports`（该文件只有 `SyncAutoConfiguration` 一行），Boot 4 不会自动加载。需 `utils-support-datasync-starter` 在 classpath（本模块中为 optional），且宿主组件扫描覆盖 `com.chua.starter.sync.support.datasync` 包或显式 `@Import`，再配合 `plugin.sync.datasync.enabled=true`（`@ConditionalOnProperty` 缺省视为 true）。注意 `SyncDataSyncConfiguration#init()` 内读同一个键时缺省是 `false`，未显式配置时桥接 Bean 仍会创建，但服务信息标志与启动日志会显示未启用。
+**9.3 DataSync 桥接装配**：安装 `spring-support-sync-datasync-starter`，显式配置 `plugin.sync.datasync.enabled=true`，无需宿主扫描或导入内部配置类。扩展通过自身 `AutoConfiguration.imports` 登记消息与 Agent 生命周期配置；Agent 注销还要求宿主已有 `SyncServer` 与 `DataSyncAgentServer` Bean。仅安装本模块不会带入 DataSync 实现或桥接。桥接条件缺省仍视为 true；原消息配置的服务信息标志缺省 false，建议显式配置以使日志与装配状态一致。
 
 **9.4 数据交换、主题路由与加密**：`SyncDataExchangeService#request(channel, payload)` 是发送后立即返回本地 `SyncResponse.success(...)`，不挂起等待远端回执（`data-sync.request-timeout` 未参与该路径）；真正往返请用主题 handler + `sync/response` 自行编排，或改用 RPC 模块。`plugin.sync.topics` 的 Value 在 `SyncServer#registerHandlersToInstance` 中不用于选择处理器（实现是把所有已注册处理器挂到配置的每个主题上），精确绑定请用 `registerHandler(topic, handler)`；系统主题里 `sync/health`、`sync/client/register`、`sync/client/heartbeat`、`sync/client/offline` 由服务端 `handleSystemTopic` 内部消化，`sync/response`、`sync/connect`、`sync/disconnect` 由服务端主动下发，业务主题避开这些名字。加密：`crypto-secret` 未配置即明文，配置后两端必须一致；加解密失败抛异常并丢弃消息，不静默降级为明文；滚动升级先让新节点以 `crypto-version=1` 与旧节点互通，全部升级后统一改回 `2`。
 
@@ -526,4 +525,4 @@ public SyncClientInfoCustomizer tenantCustomizer() {
 7. **主题命名避让**：业务主题避开系统主题 `sync/health`、`sync/client/register`、`sync/client/heartbeat`、`sync/client/offline`、`sync/response`、`sync/connect`、`sync/disconnect`。
 8. **不要当 RPC 用**：`SyncDataExchangeService#request()` 即发即忘、不等待远端回执；可靠往返用主题 handler + `sync/response` 自行编排，或改用 `spring-support-rpc-starter`。
 9. **心跳/重连参数按网络调整**：`heartbeat-interval` 单位是秒、`reconnect-interval` 单位是毫秒，注意单位差异；弱网环境适当调大 `connect-timeout` 与 `reconnect-interval`。
-10. **DataSync 桥接需显式引入**：`utils-support-datasync-starter` 为 optional 依赖，且桥接配置类不在 `AutoConfiguration.imports` 中，需组件扫描覆盖 `datasync` 包或显式 `@Import`（见 9.3）。
+10. **DataSync 桥接按扩展安装**：安装 `spring-support-sync-datasync-starter` 即带入所需实现及自动配置；本模块不再通过 optional 依赖隐藏该实现（见 9.3）。

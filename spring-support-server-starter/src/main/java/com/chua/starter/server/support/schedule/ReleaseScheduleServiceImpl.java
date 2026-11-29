@@ -2,21 +2,13 @@ package com.chua.starter.server.support.schedule;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.chua.common.support.lang.code.ReturnResult;
-import com.chua.starter.job.support.dispatch.JobRuntime;
-import com.chua.starter.job.support.dispatch.JobSpec;
-import com.chua.starter.job.support.handler.JobDispatchContext;
-import com.chua.starter.job.support.handler.JobHandler;
-import com.chua.starter.job.support.handler.JobHandlerFactory;
-import com.chua.starter.job.support.operate.JobOperator;
 import com.chua.starter.server.support.entity.MsServerProject;
 import com.chua.starter.server.support.mapper.MsServerProjectMapper;
 import com.chua.starter.server.support.service.ReleaseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -24,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 基于 job-starter 的发布定时任务实现。
+ * 发布定时任务的业务实现，通过排期契约登记任务。
  *
  * <p>每个项目按需登记两类任务：</p>
  * <ul>
@@ -34,16 +26,14 @@ import java.util.Map;
  *     fetch 远端，有更新才触发构建发布。</li>
  * </ul>
  *
- * <p>任务处理器按项目动态注册到 {@link JobHandlerFactory}，任务键与处理器名保持一致；
+ * <p>任务处理器按项目动态注册到 {@link ReleaseTaskScheduler}，任务键与处理器名保持一致；
  * 项目删除、关闭开关或应用启动全量同步时都会重新登记/撤销。</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
 @Slf4j
-@Component
 @RequiredArgsConstructor
-@ConditionalOnBean(JobOperator.class)
 public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
 
     /**
@@ -66,7 +56,7 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
      */
     private static final String DEFAULT_GIT_CRON = "0 */5 * * * ?";
 
-    private final JobOperator jobOperator;
+    private final ReleaseTaskScheduler scheduler;
     private final MsServerProjectMapper projectMapper;
     private final ReleaseService releaseService;
 
@@ -101,12 +91,12 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
             byId.put(project.getId(), project);
         }
         try {
-            List<JobRuntime> jobs = jobOperator.list(JOB_GROUP);
+            List<ReleaseTaskScheduler.TaskState> jobs = scheduler.list(JOB_GROUP);
             if (jobs == null) {
                 return;
             }
-            for (JobRuntime job : jobs) {
-                String key = job.getJobKey();
+            for (ReleaseTaskScheduler.TaskState job : jobs) {
+                String key = job.jobKey();
                 Long projectId = parseProjectId(key);
                 if (projectId == null) {
                     continue;
@@ -120,8 +110,8 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
                         && key.startsWith(GIT_POLL_PREFIX)
                         && Boolean.TRUE.equals(project.getGitPollEnabled());
                 if (!publishAlive && !pollAlive) {
-                    jobOperator.remove(key);
-                    JobHandlerFactory.getInstance().deregister(key);
+                    scheduler.remove(key);
+                    scheduler.deregister(key);
                 }
             }
         } catch (Exception e) {
@@ -163,12 +153,10 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
             return;
         }
         String jobKey = PUBLISH_PREFIX + project.getId();
-        JobHandlerFactory.getInstance().register(new PublishJobHandler(jobKey, project.getId()));
-        JobSpec spec = baseSpec(jobKey, "定时发布-" + project.getProjectName(), project.getId());
-        spec.setScheduleType(JobSpec.TYPE_CRON);
-        spec.setScheduleTime(toCron(time));
-        spec.setDesc("项目「" + project.getProjectName() + "」于 " + time + " 执行一次发布");
-        boolean ok = jobOperator.declare(spec);
+        scheduler.register(new PublishJobHandler(jobKey, project.getId()));
+        ReleaseTaskScheduler.Task spec = baseSpec(jobKey, "定时发布-" + project.getProjectName(), project.getId(),
+                toCron(time), "项目「" + project.getProjectName() + "」于 " + time + " 执行一次发布");
+        boolean ok = scheduler.declare(spec);
         log.info("[发布定时] 项目 {} 登记一次性发布任务 {}，计划时间 {}，结果={}",
                 project.getId(), jobKey, time, ok);
     }
@@ -188,12 +176,10 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
             cron = DEFAULT_GIT_CRON;
         }
         String jobKey = GIT_POLL_PREFIX + project.getId();
-        JobHandlerFactory.getInstance().register(new GitPollJobHandler(jobKey, project.getId()));
-        JobSpec spec = baseSpec(jobKey, "Git轮询-" + project.getProjectName(), project.getId());
-        spec.setScheduleType(JobSpec.TYPE_CRON);
-        spec.setScheduleTime(cron.trim());
-        spec.setDesc("项目「" + project.getProjectName() + "」定时拉取 Git，有更新自动发布");
-        boolean ok = jobOperator.declare(spec);
+        scheduler.register(new GitPollJobHandler(jobKey, project.getId()));
+        ReleaseTaskScheduler.Task spec = baseSpec(jobKey, "Git轮询-" + project.getProjectName(), project.getId(),
+                cron.trim(), "项目「" + project.getProjectName() + "」定时拉取 Git，有更新自动发布");
+        boolean ok = scheduler.declare(spec);
         log.info("[发布定时] 项目 {} 登记 Git 轮询任务 {}，cron={}，结果={}",
                 project.getId(), jobKey, cron, ok);
     }
@@ -205,20 +191,10 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
      * @param projectId 长整数
      * @return 返回值
     */
-    private JobSpec baseSpec(String jobKey, String jobName, Long projectId) {
-        JobSpec spec = new JobSpec();
-        spec.setJobNo(jobKey);
-        spec.setJobKey(jobKey);
-        spec.setJobName(jobName);
-        spec.setGroup(JOB_GROUP);
-        spec.setEnabled(true);
-        spec.setExecuteParam(String.valueOf(projectId));
-        spec.setDispatchMode(JobSpec.DISPATCH_LOCAL);
-        spec.setGlueType(JobSpec.GLUE_BEAN);
-        spec.setMisfireStrategy(JobSpec.MISFIRE_DO_NOTHING);
-        spec.setConcurrentPolicy(JobSpec.CONCURRENT_SKIP);
-        spec.setAuthor("release");
-        return spec;
+    private ReleaseTaskScheduler.Task baseSpec(String jobKey, String jobName, Long projectId,
+                                                String cron, String description) {
+        return new ReleaseTaskScheduler.Task(jobKey, jobName, JOB_GROUP, cron,
+                description, String.valueOf(projectId), "release");
     }
 
     @Override
@@ -229,17 +205,17 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
         String publishKey = PUBLISH_PREFIX + projectId;
         String gitKey = GIT_POLL_PREFIX + projectId;
         try {
-            jobOperator.remove(publishKey);
+            scheduler.remove(publishKey);
         } catch (Exception ignored) {
             // 任务不存在时 remove 返回 false；异常仅记录不影响后续撤销
         }
         try {
-            jobOperator.remove(gitKey);
+            scheduler.remove(gitKey);
         } catch (Exception ignored) {
             // 同上
         }
-        JobHandlerFactory.getInstance().deregister(publishKey);
-        JobHandlerFactory.getInstance().deregister(gitKey);
+        scheduler.deregister(publishKey);
+        scheduler.deregister(gitKey);
     }
 
     @Override
@@ -263,18 +239,18 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
      * @return 返回值
     */
     private void fillRuntime(Map<String, Object> out, String jobKey, String prefix) {
-        JobRuntime runtime = null;
+        ReleaseTaskScheduler.TaskState runtime = null;
         try {
-            runtime = jobOperator.runtime(jobKey);
+            runtime = scheduler.runtime(jobKey);
         } catch (Exception e) {
             log.debug("[发布定时] 读取任务 {} 运行态失败: {}", jobKey, e.getMessage());
         }
         out.put(prefix + "JobKey", jobKey);
         out.put(prefix + "Registered", runtime != null);
         if (runtime != null) {
-            out.put(prefix + "NextFireMs", runtime.getNextFireMs());
-            out.put(prefix + "LastFireMs", runtime.getLastFireMs());
-            out.put(prefix + "Enabled", runtime.isEnabled());
+            out.put(prefix + "NextFireMs", runtime.nextFireMs());
+            out.put(prefix + "LastFireMs", runtime.lastFireMs());
+            out.put(prefix + "Enabled", runtime.enabled());
         }
     }
 
@@ -313,7 +289,7 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
     /**
      * 一次性发布处理器。
      */
-    private final class PublishJobHandler implements JobHandler {
+    private final class PublishJobHandler implements ReleaseTaskScheduler.Handler {
 
         private final String name;
         private final Long projectId;
@@ -340,8 +316,7 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
         }
 
         @Override
-        public void execute() {
-            String param = JobDispatchContext.param();
+        public void execute(String param) {
             Long id = projectId;
             if (param != null && !param.trim().isEmpty()) {
                 try {
@@ -352,14 +327,14 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
             }
             MsServerProject project = projectMapper.selectById(id);
             if (project == null) {
-                jobOperator.remove(name);
-                JobHandlerFactory.getInstance().deregister(name);
+                scheduler.remove(name);
+                scheduler.deregister(name);
                 return;
             }
             if (!"PENDING".equals(project.getScheduleStatus())) {
                 // 已被取消/已执行：直接撤销任务
-                jobOperator.remove(name);
-                JobHandlerFactory.getInstance().deregister(name);
+                scheduler.remove(name);
+                scheduler.deregister(name);
                 return;
             }
             boolean success = false;
@@ -378,8 +353,8 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
                 update.setScheduleStatus(success ? "DONE" : "FAILED");
                 update.setUpdateTime(LocalDateTime.now());
                 projectMapper.updateById(update);
-                jobOperator.remove(name);
-                JobHandlerFactory.getInstance().deregister(name);
+                scheduler.remove(name);
+                scheduler.deregister(name);
             }
             if (!success) {
                 log.warn("[发布定时] 项目 {} 定时发布失败: {}", id, message);
@@ -392,7 +367,7 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
     /**
      * Git 轮询处理器。
      */
-    private final class GitPollJobHandler implements JobHandler {
+    private final class GitPollJobHandler implements ReleaseTaskScheduler.Handler {
 
         private final String name;
         private final Long projectId;
@@ -419,8 +394,7 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
         }
 
         @Override
-        public void execute() {
-            String param = JobDispatchContext.param();
+        public void execute(String param) {
             Long id = projectId;
             if (param != null && !param.trim().isEmpty()) {
                 try {
@@ -431,8 +405,8 @@ public class ReleaseScheduleServiceImpl implements ReleaseScheduleService {
             }
             MsServerProject project = projectMapper.selectById(id);
             if (project == null || !Boolean.TRUE.equals(project.getGitPollEnabled())) {
-                jobOperator.remove(name);
-                JobHandlerFactory.getInstance().deregister(name);
+                scheduler.remove(name);
+                scheduler.deregister(name);
                 return;
             }
             try {

@@ -38,7 +38,7 @@
 - 业务 / 库模块需要 `@Tag` / `@Operation` / `@Schema` 时，声明 `spring-support-swagger-starter` + `<scope>provided</scope>`：注解编译期可见，knife4j 与 springdoc 不随之传染给宿主（`mvn dependency:tree` 可验证整棵子树都是 provided）。
 - **唯一例外 `spring-support-common-starter`**：swagger-starter 以 provided 依赖 common（`Knife4jConfiguration` 需要 `ServiceInfoContributor` / `ServiceInfoRegistry`），反向声明会构成 Maven 环（各 scope 一律拒绝），故 common 保留对注解制品的直接 `provided` 声明；解开该环的正路是把这两个 serviceinfo 类下沉到 utils 层。
 - 部署壳 / 宿主用 `compile` 声明 `spring-support-swagger-starter` 才会带 knife4j 运行时（monitor-starter 即如此）；壳已由业务模块传递获得时不要重复声明（R7）。
-- 本轮已收敛 12 个模块：**库模块用 `provided`**（ai-training / cdp / collect / account / tunnel / tunnel-tailscale / docker / message / datasearch，knife4j 不再传染宿主）；**自带启动类的宿主用 `compile`**（ai / eduai / job，注解与 knife4j 必须进运行时）。存量 `compile` 声明（common-system / oauth / oauth-third / payment / server / datapool / device）属待整改：翻转前先给每个消费宿主补显式 `compile`，不得只翻库模块让宿主丢文档端点。`--include=pom.xml` 全仓 grep 现在只剩根 POM 的两条 `dependencyManagement`、common-starter 的例外声明、以及 swagger / swagger2 两个提供者自身。
+- 全仓已收敛（2026-11-28）：**库模块统一 `provided`**（ai-training / cdp / collect / account / tunnel / tunnel-tailscale / docker / message / datasearch / common-system / oauth / oauth-third / server / datapool / signin / device / entity / common-payment / common-monitor / configuration，knife4j 不再传染宿主）；**自带启动类的宿主用 `compile`**（ai / job / eduai / system / tenanted / monitor / oauth / payment / collect-scheduler / geo）。实测：宿主内 `knife4j-openapi3-jakarta-spring-boot-starter:compile`，库模块内同名制品 `provided`。`--include=pom.xml` 全仓 grep 只剩根 POM 的 `dependencyManagement`、common-starter 的例外声明、以及 `spring-support-swagger-starter` 自身（v3 与 v1 兼容注解的唯一提供者）。
 
 ## 依赖即带入（R5）
 
@@ -47,11 +47,20 @@
 ## 依赖声明与鉴权契约（2026-11-28 定版）
 
 - **只声明源码直接使用的依赖**：以 import、注解、SPI 索引、自动配置和构造签名为证据；`dependency:tree` 只能辅助判断传递重复，不能证明编译通过。
+- **直接 `import com.chua.starter.common.*` 就直声明 `spring-support-common-starter`，哪怕它已由业务模块传递带入**（2026-11-29 定版，`mail-starter` 同口径）：底层依赖一旦被上游模块收回，靠传递的模块立刻编译失败。出现该包前缀的 import 就说明漏声明，必须补而不是靠「上游已带入」解释。
+- **例外：`com.chua.starter.common.support.*` 子包寄宿在 `spring-support-logger-starter`**（`ServiceInfoContributor`、`ModuleLog` 等约 44 个类，见 `../规则.md` §8.2）。只 import `...common.support.*` 的模块直声明 logger-starter 即可，不必补 common-starter——2026-11-30 实证：`sync-starter` 只引这两个类，删掉 common-starter 后它的 runtime classpath 确无 common（`dependency:build-classpath` 只有 logger + utils-common），`clean compile` 仍 EXIT=0，启动侧由 logger 供类。
+- **本仓 `mvn dependency:analyze` 不可用**（ASM 读不了 Java 25 产物，`Unsupported class file major version 69`，候选模块全部 EXIT=1），不得拿它当证据。判定「依赖是否真被用」走三层：① 源码 `import <真实包名>.`；② 源码里 `<真实包名>.` 字面量（反射 / `Class.forName` / SPI 索引 / 配置字符串）；③ `target\classes` 的 `.class` 与 `META-INF` 资源里搜 slash 形式前缀（`com/chua/x/`）。三层全 0 才可删，且必须配 `clean compile`。**包名必须查 jar 内真实前缀，不能按 artifactId 猜**（`utils-support-datasync-starter` 的真实包是 `com.chua.starter.datasync`，按 `com.chua.datasync` 扫只会得到假 0）；同理「jar 不在本模块 runtime classpath」也要先看是否已被等价 aggregate starter 替换（`spring-boot-starter-web` → `spring-boot-webmvc`）再判删除。脚本 `temp/slim-audit/{cp-check,audit3,audit3b,control}.ps1`，阳性对照（`control.ps1`）必跑，否则全 0 无法区分「确实没用」与「脚本没读到文件」。
+- **Spring 框架契约与 `slf4j-api` 除外**：`spring-beans` / `spring-context` / `spring-boot-autoconfigure` / `slf4j-api` 经父链获得（`slf4j-api` 全仓只由根 POM 管理，约 90 个 starter 零直声明；`spring-boot-autoconfigure` 仅约 10 个模块直声明），`dependency:analyze` 会把它们列进 `Used undeclared`，属既有口径，不新增直声明。父 POM `<dependencies>` 里的 `lombok`（provided）与 `jakarta.servlet-api`（provided）会出现在每个模块的 `Unused declared` 中，属继承项，不按零引用删。
 - **删除依赖同步删除注释**：`<dependencies>` 内不得留下孤立说明，交付前 `ORPHAN=0`。
 - **版本单源**：内部 starter 与 utils 制品都在根 POM `dependencyManagement` 托管，子模块不写 inline 版本；带 classifier 的制品同步托管 classifier。**三方制品同样单源**：`redisson` / `okhttp` 等第三方版本一律进根 POM 属性 + `dependencyManagement`，子模块只写 GAV。
 - **web 容器只归宿主**：库模块需要 MVC 类型时用 `spring-boot-webmvc`（不带 Tomcat），`spring-boot-starter-web` 只允许出现在自带 `@SpringBootApplication` 的宿主；判据 `mvn dependency:tree -Dincludes=org.apache.tomcat.embed:tomcat-embed-core` 库模块为 0、宿主为 1。
+  - Boot 4.1.2 实测陷阱：`spring-boot-starter-websocket` 会经 `spring-boot-starter-webmvc` → `spring-boot-starter-tomcat` → `tomcat-embed-core` 把容器带进库模块；只用 `spring-websocket`/`spring-messaging` API 的模块应改声明 **`spring-boot-websocket`**（只带 `spring-boot` + `spring-messaging` + `spring-websocket`，版本由 Boot BOM 管）。已按此整改 `server` / `cdp`，`utils-support-webrtc-starter` 因零引用直接删除该依赖。
+  - 允许的传递例外：`collect` 的 `spring-boot-tomcat`（**provided**，`TomcatServletWebServerFactory`/`MimeMappings` 编译期契约）、`common-eduai`/`common-monitor` 经宿主型 `ai-starter` 传递。`server`/`datapool` 已移除 AI 实现依赖：分别延迟消费 common 的 `ChatClientCatalog` / `TextChatService` Bean，不得恢复实现类名条件或让部署壳补 AI 依赖。
 - **数据库驱动归部署壳**：`mysql-connector-j` 等驱动只在可部署壳以 `runtime` 声明，业务/公共模块用 `DataSource` 契约表达需求。
 - **通用模块只依赖 common 的鉴权契约**：`@Permission`、`PermissionRules`、`AuthService`、`CurrentUser`、`TokenForIgnore` 归 `spring-support-common-starter`。只有直接使用 OAuth 客户端实现时才声明 `spring-support-oauth-starter`。
+- **可选能力一律拆独立 starter，不用 `optional` 保留桥接实现**（2026-11-29 定版）：业务模块只留「契约 + 自己的业务」，实现落 `spring-support-<业务>-<能力>-starter`，宿主按需引入或经 OSGi 后装；业务模块不得 import 该能力的传输类型（否则缺装即编译失败）。样板：
+  - `account` 新邮件通知：契约 `NewMailNotifier` 留 account，Socket 实现落 `spring-support-account-socket-starter`；未安装时轮询与 SSE 照常，`ObjectProvider` 取不到实现即跳过。
+  - 同类已拆模块：`mail` / `socket-queue` / `socket-discovery` / `sync-datasync` / `job-redis` / `job-mybatis` / `mybatis-datasource` / `ai-actuator` / `ai-application` / `server-job` / `collect-job`。默认实现（如 `cluster.resolver=mysql`）必须在核心模块内，扩展只提供非默认档。
 
 ## 交付闸门
 

@@ -3,10 +3,7 @@ package com.chua.starter.datapool.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
-import com.chua.starter.ai.support.configuration.client.EffectiveChatModelResolver;
-import com.chua.starter.ai.support.model.AiChatRequest;
-import com.chua.starter.ai.support.model.AiChatResult;
-import com.chua.starter.ai.support.model.AiClientProbe;
+import com.chua.starter.common.support.ai.TextChatService;
 // 控制台的写操作留痕：@SysLog 事件由 DatasourceOperLogListener 消费落 datasource_oper_log
 import com.chua.starter.common.support.annotations.SysLog;
 import com.chua.starter.datapool.support.dbconsole.DbAiStatusVO;
@@ -151,18 +148,7 @@ public class DbConsoleController {
      * AI 对话门面（可选）：宿主应用未集成 ai-starter 时取不到实现，
      * text2sql 能力整体上报为不可用（前端据此隐藏入口），不阻断控制台其余功能。
      */
-    private final ObjectProvider<com.chua.starter.ai.support.service.AiChatFacadeService> aiChatFacadeProvider;
-
-    /**
-     * 生效对话模型解析器（可选）：全项目统一的「该用哪个模型对话」解析入口
-     * （bot/default_model → runtime/default_model → 旧键兜底，并校验模型已启用）。
-     *
-     * <p>text2sql 若不显式带模型，AiChatFacade 会回退到注册中心默认客户端，
-     * 在「未配置 YAML 密钥」的宿主里那是个必然失败的空聚合壳——表现为按钮可用、
-     * 点下去报「未生成出 SQL」。这里与聊天入口同一条解析链，把请求落到具体模型上，
-     * 由 facade 走 DB 提供商配置（sys_ai_provider*）构建真实客户端。</p>
-     */
-    private final ObjectProvider<EffectiveChatModelResolver> effectiveChatModelResolverProvider;
+    private final ObjectProvider<TextChatService> aiChatFacadeProvider;
 
     /**
      * 表结构版本控制（DDL 快照 + 回滚）。
@@ -2082,36 +2068,14 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
      * @return 返回值
     */
     public ReturnResult<DbAiStatusVO> aiText2SqlStatus() {
-        com.chua.starter.ai.support.service.AiChatFacadeService facade = aiChatFacadeProvider.getIfAvailable();
+        TextChatService facade = aiChatFacadeProvider.getIfAvailable();
         if (facade == null) {
             return ReturnResult.ok(new DbAiStatusVO(false, null,
                     "应用未集成 AI 对话能力（spring-support-ai-starter 未引入）"));
         }
-        // 与真实对话同一条解析链路：「状态可用」即「点下去真能生成」，避免两套判据。
-        // 显式带上「默认模型」解析结果：不带模型时 facade 会落到注册中心默认客户端，
-        // 未配置 YAML 密钥的宿主里那是空聚合壳，会给出假阳性的「可用」。
-        AiClientProbe probe = facade.probeChatClient(resolveDefaultChatModel());
+        // 探测与生成统一由实现方解析当前默认模型，避免两套可用性判据。
+        TextChatService.Status probe = facade.probe(null);
         return ReturnResult.ok(new DbAiStatusVO(probe.available(), probe.model(), probe.reason()));
-    }
-
-    /**
-     * 解析当前生效的默认对话模型（全项目统一解析链），解析失败或无可用模型时返回 空。
-     *
-     * <p>宿主未集成 ai-starter 时解析器不存在，返回 空，由调用方维持原有兜底行为。</p>
-     *
-     * @return 生效模型名；不可用时为 空
-     */
-    private String resolveDefaultChatModel() {
-        EffectiveChatModelResolver resolver = effectiveChatModelResolverProvider.getIfAvailable();
-        if (resolver == null) {
-            return null;
-        }
-        try {
-            return resolver.resolve(null);
-        } catch (Exception e) {
-            log.warn("[DbConsole] 解析默认对话模型失败: {}", e.getMessage());
-            return null;
-        }
     }
 
     @Operation(summary = "AI 文本生成 SQL")
@@ -2126,7 +2090,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
         if (text.isEmpty()) {
             return ReturnResult.error("请先输入查询需求");
         }
-        com.chua.starter.ai.support.service.AiChatFacadeService facade = aiChatFacadeProvider.getIfAvailable();
+        TextChatService facade = aiChatFacadeProvider.getIfAvailable();
         if (facade == null) {
             return ReturnResult.error("应用未集成 AI 对话能力，无法使用 text2sql");
         }
@@ -2135,18 +2099,8 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             system.append("\n\n目标数据库结构（仅按此结构生成，不要虚构不存在的表或列）：\n")
                     .append(request.context().trim());
         }
-        AiChatRequest chat = new AiChatRequest();
-        chat.setSystemPrompt(system.toString());
-        chat.setPrompt(text);
-        chat.setCallType("db_text2sql");
-        chat.setStream(Boolean.FALSE);
-        // 显式落到「默认模型」解析结果上：不带模型时 facade 会回退到注册中心默认客户端，
-        // 未配置 YAML 密钥的宿主里那是空聚合壳，会让生成必然失败。
-        String model = resolveDefaultChatModel();
-        if (model != null && !model.isBlank()) {
-            chat.setModel(model);
-        }
-        AiChatResult result = facade.callForResult(chat);
+        TextChatService.Result result = facade.generate(
+                new TextChatService.Request(text, null, system.toString(), "db_text2sql"));
         if (!result.success()) {
             return ReturnResult.error("AI 生成失败: " + result.errorMessage());
         }

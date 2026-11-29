@@ -1950,15 +1950,8 @@ public class ServiceInstanceManager {
      * @return 去除首尾空白的凭证；三个请求头都缺失时返回 null
      */
     private String extractPresentedToken(GatewayExchange exchange) {
-        String auth = exchange.getRequestHeaders().getFirst("Authorization");
-        if (auth != null && auth.startsWith("Bearer ")) {
-            return auth.substring(7).trim();
-        }
-        String key = exchange.getRequestHeaders().getFirst("x-goog-api-key");
-        if (key == null || key.isBlank()) {
-            key = exchange.getRequestHeaders().getFirst("x-api-key");
-        }
-        return key == null ? null : key.trim();
+        return com.chua.starter.ai.support.security.AiGatewayCredential.extract(
+                name -> exchange.getRequestHeaders().getFirst(name));
     }
 
     /**

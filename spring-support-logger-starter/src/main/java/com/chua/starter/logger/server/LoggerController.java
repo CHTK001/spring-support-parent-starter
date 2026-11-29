@@ -1,18 +1,14 @@
 package com.chua.starter.logger.server;
 
 import com.chua.common.support.lang.code.ReturnResult;
-import com.chua.starter.logger.constant.MdcConstant;
-import com.chua.starter.logger.LoggerAutoConfiguration;
 import com.chua.starter.logger.event.LoggerEvent;
 import com.chua.starter.logger.properties.LoggerProperties;
-import com.chua.starter.logger.store.LoggerEventBus;
 import com.chua.starter.logger.store.LoggerEventStore;
 import com.chua.starter.logger.store.LoggerPage;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,7 +27,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.security.Principal;
 
 /**
  * 日志检索 API（{@code /v2/logger}）。
@@ -71,26 +66,23 @@ public class LoggerController {
 
     private final LoggerEventStore store;
     private final LoggerSseBroker broker;
-    private final LoggerEventBus bus;
     private final LoggerTraceRegistry traceRegistry;
+    private final LoggerIdentityProvider identityProvider;
     private final LoggerProperties properties;
-    private final String defaultApp;
 
     /**
      * @param store       日志存储
      * @param broker      SSE 推送
-     * @param bus         事件总线（ingest 后转发，与 TCP 通道同构）
      * @param properties  模块配置
-     * @param environment 容器环境（解析缺省应用名）
      */
-    public LoggerController(LoggerEventStore store, LoggerSseBroker broker, LoggerEventBus bus,
-                            LoggerTraceRegistry traceRegistry, LoggerProperties properties, Environment environment) {
+    public LoggerController(LoggerEventStore store, LoggerSseBroker broker,
+                            LoggerTraceRegistry traceRegistry, LoggerIdentityProvider identityProvider,
+                            LoggerProperties properties) {
         this.store = store;
         this.broker = broker;
-        this.bus = bus;
         this.traceRegistry = traceRegistry;
+        this.identityProvider = identityProvider;
         this.properties = properties;
-        this.defaultApp = LoggerAutoConfiguration.resolveAppName(properties, environment);
     }
 
     /**
@@ -194,10 +186,9 @@ public class LoggerController {
      * 浏览器/JS 日志推送入口。请求体支持三种形态：事件数组、单事件对象、
      * {@code {"events":[...]}} 包装；单批上限 {@value #MAX_BATCH} 条。
      *
-     * <p>缺省补齐：ts（当前时间）、level（INFO）、app（x-logger-app 头 → 宿主应用名）、
-     * instance（服务端实例标识）、traceId（请求头 x-trace-id，与后端 MDC 链路对齐）。
-     * 可选共享密钥：{@code plugin.logger.server.ingest-token} 非空时校验
-     * {@code x-logger-token} 请求头。</p>
+     * <p>必须经过宿主认证并提供合法 {@code x-logger-app}。事件中的 app、traceId
+     * 与 phase 字段不会作为服务端请求生命周期记录。可选共享密钥
+     * {@code plugin.logger.server.ingest-token} 作为额外校验。</p>
      *
      * @param request 请求（取头）
      * @param body    事件载荷
@@ -206,6 +197,7 @@ public class LoggerController {
     @PostMapping(value = "/ingest", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ReturnResult<Integer> ingest(HttpServletRequest request,
                                         @RequestBody(required = false) JsonNode body) {
+        LoggerIdentityProvider.Identity identity = requireIdentity();
         String expected = properties.getServer().getIngestToken();
         if (expected != null && !expected.isBlank()) {
             String token = request.getHeader("x-logger-token");
@@ -213,55 +205,36 @@ public class LoggerController {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "ingest token 不匹配");
             }
         }
+        String app = requireApp(identity, request.getHeader("x-logger-app"));
         List<LoggerEvent> events = parseEvents(body);
-        if (events.isEmpty()) {
-            return ReturnResult.ok(0);
-        }
-        String headerApp = request.getHeader("x-logger-app");
-        String headerTraceId = request.getHeader(MdcConstant.X_TRACE_ID);
         long now = System.currentTimeMillis();
         for (LoggerEvent event : events) {
             if (event.getTs() <= 0) {
                 event.setTs(now);
             }
-            if (event.getApp() == null || event.getApp().isBlank()) {
-                event.setApp(headerApp == null || headerApp.isBlank() ? defaultApp : headerApp.trim());
-            }
-            if (event.getInstance() == null || event.getInstance().isBlank()) {
-                event.setInstance(LoggerAutoConfiguration.instanceId());
-            }
+            event.setApp(app).setTraceId(null);
             if (event.getLevel() == null || event.getLevel().isBlank()) {
                 event.setLevel("INFO");
             }
-            if ((event.getTraceId() == null || event.getTraceId().isBlank())
-                    && headerTraceId != null && !headerTraceId.isBlank()) {
-                event.setTraceId(headerTraceId);
-            }
         }
-        try {
-            store.append(events);
-        } catch (Exception ignored) {
-            // 入库失败不影响实时转发
-        }
-        bus.publish(events);
-        return ReturnResult.ok(events.size());
+        return ReturnResult.ok(traceRegistry.ingest(identity.userId(), app, events));
     }
 
     /** 为当前已认证用户与应用登记一个新的请求级 traceId。 */
     @PostMapping(value = "/trace/register", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ReturnResult<Map<String, Object>> registerTrace(HttpServletRequest request,
                                                            @RequestBody(required = false) JsonNode body) {
-        String userId = requireUserId(request);
-        String app = requireApp(firstNonBlank(request.getHeader("x-logger-app"), text(body, "app")));
-        return ReturnResult.ok(traceRegistry.register(userId, app));
+        LoggerIdentityProvider.Identity identity = requireIdentity();
+        String app = requireApp(identity, firstNonBlank(request.getHeader("x-logger-app"), text(body, "app")));
+        return ReturnResult.ok(traceRegistry.register(identity.userId(), app));
     }
 
     /** 登记请求前/响应后阶段；任一阶段对同一 traceId 只允许成功一次。 */
     @PostMapping(value = "/trace/report", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ReturnResult<Void> reportTrace(HttpServletRequest request, @RequestBody JsonNode body) {
-        String userId = requireUserId(request);
-        String app = requireApp(request.getHeader("x-logger-app"));
-        traceRegistry.report(userId, app,
+        LoggerIdentityProvider.Identity identity = requireIdentity();
+        String app = requireApp(identity, request.getHeader("x-logger-app"));
+        traceRegistry.report(identity.userId(), app,
                 text(body, "traceId"), text(body, "phase"), text(body, "method"), text(body, "path"),
                 integer(body, "status"), longValue(body, "durationMs"));
         return ReturnResult.ok(null);
@@ -270,41 +243,40 @@ public class LoggerController {
     /** 管理员查看仍处于封锁期的 SDK 身份。 */
     @GetMapping("/trace/blocked")
     public ReturnResult<List<Map<String, Object>>> blockedTraces(HttpServletRequest request) {
-        requireAdmin(request);
+        requireAdmin();
         return ReturnResult.list(traceRegistry.blocked());
     }
 
     /** 管理员按应用或用户解除 SDK 频控封锁。 */
     @PostMapping(value = "/trace/unblock", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ReturnResult<Integer> unblockTrace(HttpServletRequest request, @RequestBody JsonNode body) {
-        requireAdmin(request);
+        requireAdmin();
         return ReturnResult.ok(traceRegistry.unblock(text(body, "scope"), text(body, "value")));
     }
 
-    private String requireUserId(HttpServletRequest request) {
-        Object userId = request.getAttribute("userId");
-        if (userId != null && !userId.toString().isBlank()) {
-            return userId.toString();
+    private LoggerIdentityProvider.Identity requireIdentity() {
+        LoggerIdentityProvider.Identity identity = identityProvider.currentIdentity();
+        if (identity != null && identity.userId() != null && !identity.userId().isBlank()) {
+            return identity;
         }
-        Principal principal = request.getUserPrincipal();
-        if (principal != null && principal.getName() != null && !principal.getName().isBlank()) {
-            return principal.getName();
-        }
-        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SDK trace API 需要有效登录身份");
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Logger 写入与封锁管理 API 需要有效登录身份");
     }
 
-    private void requireAdmin(HttpServletRequest request) {
-        requireUserId(request);
-        if (!request.isUserInRole("ADMIN")) {
+    private void requireAdmin() {
+        if (!requireIdentity().admin()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅管理员可管理 SDK 封锁");
         }
     }
 
-    private String requireApp(String app) {
-        if (app == null || app.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "x-logger-app 不能为空");
+    private String requireApp(LoggerIdentityProvider.Identity identity, String app) {
+        if (app == null || !app.trim().matches("[A-Za-z0-9_.-]{1,128}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "x-logger-app 仅支持 1~128 位字母、数字、点、横线或下划线");
         }
-        return app.trim();
+        String normalized = app.trim();
+        if (!identity.canWriteApp(normalized)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前身份无该应用的日志写入权限");
+        }
+        return normalized;
     }
 
     private static String firstNonBlank(String first, String second) {

@@ -1,0 +1,2 @@
+# Redis 租约实现由本扩展提供，核心索引中的其他实现按类加载器资源合并。
+redis=com.chua.starter.job.redis.RedisLeaderElectionResolver

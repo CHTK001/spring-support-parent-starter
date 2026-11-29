@@ -12,7 +12,7 @@ flowchart TB
 
     subgraph SELF["spring-support-socket-starter（抽象 + 装配 + SPI）"]
         CFG["装配层<br/>SocketConfiguration（AutoConfiguration.imports）<br/>SocketProperties（plugin.socket.*）"]
-        SVC["核心服务层<br/>SocketSessionTemplate / SocketSession / SocketUser<br/>MsgEvent / MsgStep / EventListenerProcessor<br/>SocketServerRegistry / SocketQueueBridge"]
+        SVC["核心服务层<br/>SocketSessionTemplate / SocketSession / SocketUser<br/>MsgEvent / MsgStep / EventListenerProcessor"]
         SPIL["SPI 层<br/>SocketProvider / SocketAuthFactory<br/>SocketListener + @OnEvent / @OnConnect / @OnDisconnect"]
         CFG --> SVC
         CFG -->|"SPI 发现"| SPIL
@@ -25,7 +25,7 @@ flowchart TB
     end
 
     BASE["spring-support-common-starter：ServiceProvider / Json / ReflectUtils / ServiceInfoContributor"]
-    OPT["optional：spring-support-queue-starter（队列桥接）、spring-boot-starter-data-redis（服务注册）"]
+    EXT["独立扩展：socket-queue（队列桥接）、socket-discovery（统一服务发现）"]
 
     APP --> SVC
     APP -->|"注册监听器"| SPIL
@@ -33,7 +33,7 @@ flowchart TB
     SPIL -.->|"sse / sse-server"| SSE
     SPIL -.->|"rsocket（缺登记文件）"| RS
     SVC --> BASE
-    SVC -.-> OPT
+    EXT --> SVC
 ```
 
 依赖方向单向：本模块不依赖任何实现模块。`spring-support-socket-websocket-starter` 自带 `plugin.websocket` 配置体系，不参与 `plugin.socket` 装配。例外：`ndjson` 协议的 Provider 与连接端点由本模块内置（`NdjsonSocketProvider` / `NdjsonSocketController`），无需额外依赖即可启用。
@@ -77,9 +77,8 @@ sequenceDiagram
 | 消息载体 | `MsgEvent`、`MsgStep` | `broadcast(event, msgEvent)`，`toString()` 输出 JSON |
 | 事件分发 | `EventListenerProcessor` + `@OnEvent` | 实现 `SocketListener` 的 Bean 被收集后交给 Provider |
 | 握手鉴权 | `SocketAuthFactory` | `plugin.socket.auth-factory`（由实现模块加载） |
-| 队列→Socket 桥接 | `SocketQueueBridge` | `plugin.queue.enable=true`，订阅 topic `socket:push` |
-| 服务端注册/发现 | `SocketServerRegistry`、`SocketHeartbeatTask` | Redis key `socket:servers:*`，30s 心跳、120s 判离线 |
-| 查询端点 | `SocketServerController` | `GET /socket/servers`、`GET /socket/addresses` |
+| 队列→Socket 桥接扩展 | `spring-support-socket-queue-starter` | 独立引入，完整提供 `socket:push` 订阅、广播与消息确认 |
+| 实例发现扩展 | `spring-support-socket-discovery-starter` | 独立引入，经统一发现服务注册、续期、摘除并聚合存活实例 |
 | NDJSON 连接端点 | `NdjsonSocketController`（经 `NdjsonSocketAutoConfiguration` 装配） | `POST /ndjson/connect`、`GET /ndjson/status`、`POST /ndjson/bind`、`POST /ndjson/disconnect` |
 | 服务信息登记 | `socketServiceInfoContributor` → `ServiceInfoContributor` | 无条件注册 `socket` 能力标志 |
 
@@ -87,7 +86,7 @@ sequenceDiagram
 
 ## 4. Bean 能力矩阵
 
-`SocketConfiguration` 通过 `@EnableConfigurationProperties(SocketProperties.class)` 绑定配置，`@ComponentScan(basePackages = "com.chua.socket.support.bridge")` 只扫桥接包；`session` / `schedule` / `controller` 包下的组件依赖**宿主**组件扫描（宿主主类位于 `com.chua` 之下时默认覆盖）。
+`SocketConfiguration` 通过 `@EnableConfigurationProperties(SocketProperties.class)` 绑定配置，`@ComponentScan(basePackages = "com.chua.socket.support.bridge")` 扫描本模块事件桥。队列与实例发现扩展分别登记自身自动配置，无需宿主补扫描包。
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |---|---|---|---|---|
@@ -95,10 +94,6 @@ sequenceDiagram
 | `socketSessionTemplate` | `SocketSessionTemplate`（`@Primary`，取 map 中第一个协议） | `plugin.socket.enable=true`；map 为空抛 `IllegalStateException` | 不退让（无 `@ConditionalOnMissingBean`）；自定义同类型 Bean 与之并存但不会顶替本 Bean（按类型注入仍命中 `@Primary`），需用 `@Qualifier` 指定自定义 Bean 名 | 业务直接注入发消息 |
 | `socketLifecycle` | `SocketConfiguration.SocketLifecycle`（`InitializingBean`+`DisposableBean`） | `plugin.socket.enable=true` | 否 | `auto-start=true` 时启动，容器关闭逐协议 `stop()` |
 | `socketServiceInfoContributor` | `ServiceInfoContributor` | 无条件 | 否 | 向服务信息面板登记 `socket` 能力 |
-| `socketQueueBridge`（模块扫描） | `SocketQueueBridge`（`@Component`） | `plugin.queue.enable=true`（默认 false）且无名为 `monitorSocketQueueBridge` 的 Bean | 可：定义名为 `monitorSocketQueueBridge` 的 Bean 覆盖 | 业务只向 `socket:push` 发 JSON 即广播前端 |
-| `socketServerRegistry`（宿主扫描） | `SocketServerRegistry`（`@Service`） | 宿主扫描覆盖 `...support.session`；构造器需 `RedisTemplate<String,Object>` | 可（常规组件） | Socket 服务动态注册与地址发现 |
-| `socketHeartbeatTask`（宿主扫描） | `SocketHeartbeatTask`（`@Component`） | 宿主扫描覆盖 `...support.schedule`，且宿主开启 `@EnableScheduling` | 可 | 每 30s 触发 `registry.heartbeat()` |
-| `socketServerController`（宿主扫描） | `SocketServerController`（`@RestController`） | 宿主扫描覆盖 `...support.controller`，Web 环境 | 可 | 前端查询 `/socket/servers`、`/socket/addresses` |
 | `ndjsonSocketController`（`NdjsonSocketAutoConfiguration`） | `NdjsonSocketController`（`@RestController`） | `plugin.socket.enable=true` 且 `socketSessionTemplates` 含 `ndjson` 模板；否则 Bean 方法返回 null、不注册 | 否 | NDJSON 长连接端点 `/ndjson/*` |
 
 注：`EventListenerProcessor` 不是 Spring Bean，由实现模块在 `createSessionTemplate` 时以 `List<SocketListener>` 构造。
@@ -140,7 +135,7 @@ sequenceDiagram
 | `...room[].auth-factory` | `String` | 空 | 该实例专属鉴权工厂类名 |
 | `...room[].enable` | `boolean` | `true` | 是否启用该实例 |
 
-相邻开关：`plugin.queue.enable`（`spring-support-queue-starter`，默认 `false`）打开后 `SocketQueueBridge` 才装配并监听 `socket:push`；`plugin.websocket.*` 属 `spring-support-socket-websocket-starter`，独立 WebSocket 实现，不走本模块装配。
+相邻能力：独立引入 `spring-support-socket-queue-starter` 后，通用信封模式在 `plugin.queue.enable=true` 时订阅配置类型的模板；监控模块选择原文转发模式，保留原有模板订阅语义。`plugin.websocket.*` 属 `spring-support-socket-websocket-starter`，独立 WebSocket 实现，不走本模块装配。
 
 单协议最小配置：
 
@@ -297,7 +292,8 @@ plugin:
 ```yaml
 plugin:
   queue:
-    enable: true   # 需已引入 spring-support-queue-starter；打开后向 topic socket:push 发 JSON 即广播
+    enable: true   # 引入 spring-support-socket-queue-starter，完整带入队列桥接
+    type: local
 ```
 
 ### 5.3 生产注意事项
@@ -305,8 +301,8 @@ plugin:
 1. **必须引入实现模块**：只引本模块并设 `enable=true`，除内置 `ndjson` 外的协议都会在装配期抛 `IllegalStateException`（找不到 `SocketProvider`），不会静默降级。
 2. **`ignoreInvalidFields=true`**：配置项写错（类型不符、键名拼错）不会启动报错，而是被静默忽略——上线前建议用 `/actuator/configprops` 或启动日志核对实际绑定值。
 3. **NDJSON 连接超时**：`ndjson` 传输复用 `ping-timeout` 作为连接超时；若设为 0 或负数会回落 30 分钟，按需调整。
-4. **心跳与服务发现依赖宿主**：`SocketHeartbeatTask` 需宿主开启 `@EnableScheduling`，`SocketServerRegistry` 需 Redis 连接；缺任一则 `/socket/servers` 心跳不更新。
-5. **队列桥接**：开 `plugin.queue.enable=true` 前必须引入 `spring-support-queue-starter`，否则 `SocketQueueBridge` 实例化报 `NoClassDefFoundError`。
+4. **实例发现**：引入 `spring-support-socket-discovery-starter`，统一发现服务承接注册、心跳续期和停机摘除；实现后端由服务发现模块选择。
+5. **队列桥接**：引入 `spring-support-socket-queue-starter` 即获得完整桥接与队列依赖；只引 Socket 基础层不会装配队列消费者。
 6. **反向代理场景**：SSE / NDJSON 为流式响应，Nginx 等代理需关闭缓冲（如 `proxy_buffering off` 或响应头 `X-Accel-Buffering: no`），否则消息会被攒包延迟送达。
 7. **多实例端口规划**：同进程多协议/多实例用 `room[].port` 的 `-2、-3…` 偏移或正数独立端口错开，避免端口冲突；跨实例用 `client-id` 区分。
 8. **GraalVM native-image**：新增 `SocketProvider` / `SocketAuthFactory` 实现需同步补 reflect-config，否则反射构造失败。
@@ -330,8 +326,8 @@ plugin:
 | `com.chua:spring-support-common-starter` | SPI 容器 `ServiceProvider`、`Json`、`ReflectUtils`、`ServiceInfoContributor`、日志 | 必需 |
 | `org.springframework.boot:spring-boot-starter` | Spring 基础容器 | 必需 |
 | `org.springframework.boot:spring-boot-configuration-processor` | 生成配置元数据 | `optional`，仅编译期，缺失不影响运行 |
-| `com.chua:spring-support-queue-starter` | `SocketQueueBridge` 依赖的 `Message` / `@QueueListener` | `optional`；不引入时勿开 `plugin.queue.enable=true`，否则桥接 Bean 实例化报 `NoClassDefFoundError` |
-| `org.springframework.boot:spring-boot-starter-data-redis` | `SocketServerRegistry` 动态注册 | `optional`；不引入时宿主不应把 `session` 包扫进容器 |
+
+队列桥接和实例发现分别由独立扩展提供，本模块不声明 queue 或 Redis 实现依赖。
 
 本模块除内置 `ndjson` 外**不含其他传输实现**：只引它并配置 socketio/sse 等协议，装配期会因找不到对应 `SocketProvider` 抛 `IllegalStateException`，不会静默降级。按第 5 节示例配置后，注入模板即可发消息：
 
@@ -357,7 +353,7 @@ public class PushService {
 - 向浏览器/前端实时推送：聊天、任务进度（`MsgStep`）、告警、状态变更。
 - 一套业务代码在多种推送协议间切换，或同时启用多协议（`protocols`）。
 - 同一服务暴露多个 Socket 实例（`room`：多端口 / 多上下文路径）。
-- 业务方不想依赖 Socket API：向队列 topic `socket:push` 发 JSON，由 `SocketQueueBridge` 广播。
+- 业务方通过队列推送：引入独立 `spring-support-socket-queue-starter`，向 `socket:push` 发 JSON，由扩展广播。
 
 **不适用/慎用：**
 
@@ -395,11 +391,11 @@ public class PushService {
 
 **模板 default 方法**：`isReady()`（默认 true）、`protocol()`（默认 "unknown"）、`supportsUserTargeting()`（默认 false）、`sendObject*` / `sendBinary*` / `broadcastBinary` / `sendToUserObject` 均可按需覆盖。
 
-**注册表数据源**：`SocketServerRegistry.getDatabaseServers()` 为 `protected`，默认返回空列表；可子类化合并数据库侧 Socket 服务配置，`/socket/servers` 会自动去重合并。
+**实例发现**：`spring-support-socket-discovery-starter` 暴露 `SocketInstanceRegistrar.resolveAggregate()` / `resolveInstances()`，供设置接口读取存活地址与实例明细。
 
 ## 9. 常见问题
 
 1. **启动报「[Socket] 未找到协议 [xxx] 的 SPI 实现」**：只引了抽象层未引实现模块，或配置了 `rsocket`（该 Provider 类存在但未登记 extensions 文件）。引入 `spring-support-socket-io-starter` / `spring-support-socket-sse-starter`，或先补登记文件。
 2. **配置了 `plugin.socket` 却没有模板 Bean**：`enable` 未设 `true`（默认 `false` 时本模块不产出任何模板 Bean）；或容器已有同类型 Bean 触发 `@ConditionalOnMissingBean` 退让。想先启动应用、稍后手动开 Socket 用 `auto-start=false`。
-3. **`GET /socket/servers` 404 或心跳不跑**：`SocketServerController` / `SocketHeartbeatTask` / `SocketServerRegistry` 不在本模块的 `@ComponentScan`（只扫 bridge 包）内，需宿主组件扫描覆盖 `com.chua.socket.support.*`（宿主主类在 `com.chua` 下默认覆盖）；心跳还需宿主 `@EnableScheduling`，注册表还需 Redis 连接。
+3. **存活地址没有聚合**：确认已引入实例发现扩展、`plugin.socket.enable=true`、发布地址配置正确，并检查统一发现服务的实例列表及注册错误。
 4. **与 Spring Boot 4 的兼容性**：本模块经 `META-INF/spring/...AutoConfiguration.imports` 注册（Boot 3 起已移除 `spring.factories` 自动配置方式），Spring Boot 4.1.2 + Java 25 下按标准机制装配，实现模块需使用同一 Boot 4 基线。另注意 `sendToUser` 依赖实现的 `supportsUserTargeting()`（默认 false），未建立可信用户身份时应继续用广播。

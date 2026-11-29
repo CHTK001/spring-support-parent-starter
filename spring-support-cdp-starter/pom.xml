@@ -38,10 +38,10 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-webmvc</artifactId>
         </dependency>
-        <!-- /ws/cdp WebSocket 透传端点 -->
+        <!-- /ws/cdp WebSocket 透传端点：库模块 spring-boot-websocket，不带 Tomcat（容器由宿主提供） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-websocket</artifactId>
+            <artifactId>spring-boot-websocket</artifactId>
         </dependency>
     </dependencies>
 </project>

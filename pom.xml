@@ -72,30 +72,34 @@
         <!-- <module>spring-support-bom</module> -->
         <module>spring-support-datasource-starter</module>
         <module>spring-support-common-starter</module>          <!-- 通用功能和工具类 -->
+        <module>spring-support-mail-starter</module>            <!-- SMTP 邮件发送实现，独立按需安装 -->
         <module>spring-support-oauth-third-starter</module>              <!-- 第三方登录/绑定/回调编排共享能力 -->
         <module>spring-support-account-starter</module>         <!-- 账号/模板管理（eduai 依赖） -->
+        <module>spring-support-account-socket-starter</module>  <!-- 新邮件通知的 Socket 推送实现，可选安装 -->
         <module>spring-support-collect-starter</module>         <!-- 采集平台 /v2/collect/**（eduai 依赖） -->
         <module>spring-support-cache-starter</module>           <!-- 缓存功能模块 -->
         <module>spring-support-mybatis-starter</module>         <!-- MyBatis Plus集成 -->
+        <module>spring-support-mybatis-datasource-starter</module><!-- MyBatis 数据源路由扩展 -->
         <!-- 认证和安全模块 -->
         <module>spring-support-oauth-starter</module>
-        <module>spring-support-console-starter</module>             <!-- 管理控制台：FTL 页面鉴权 + SQLite 持久化覆盖 -->
         <!-- 缓存和存储模块 -->
         <module>spring-support-redis-starter</module>           <!-- Redis缓存集成 -->
         <module>spring-support-filesystem-starter</module>      <!-- 统一文件存储抽象层 -->
         <!-- API文档和接口模块 -->
         <module>spring-support-swagger-starter</module>         <!-- Swagger API文档 -->
-        <module>spring-support-swagger2-starter</module>         <!-- Swagger 2.x 兼容模块 -->
         <!-- 消息与队列抽象 -->
         <module>spring-support-queue-starter</module>
         <!-- Socket 通信模块系列 -->
         <module>spring-support-socket-starter</module>          <!-- Socket 基础抽象层 -->
+        <module>spring-support-socket-queue-starter</module>    <!-- 消息队列到 Socket 的独立桥接 -->
+        <module>spring-support-socket-discovery-starter</module><!-- Socket 实例服务发现扩展 -->
         <module>spring-support-socket-websocket-starter</module><!-- WebSocket 实现（同端口） -->
         <module>spring-support-socket-io-starter</module>        <!-- Socket.IO 实现 -->
         <module>spring-support-socket-rsocket-starter</module>         <!-- RSocket 实现 -->
         <module>spring-support-socket-sse-starter</module>             <!-- SSE 实现 -->
         <module>spring-support-rpc-starter</module>             <!-- RPC远程调用 -->
          <module>spring-support-sync-starter</module>
+         <module>spring-support-sync-datasync-starter</module>   <!-- Sync 与 DataSync 的独立桥接扩展 -->
          <module>spring-support-osgi-starter</module>
          <module>spring-support-bundle-starter</module>
          <!-- 数据中台管理：/v2/datalake/** 管理端点 + 管线配置落库（宿主 datalake.enabled=true 时生效） -->
@@ -116,6 +120,9 @@
         <module>spring-support-ssh-starter</module>
         <!-- 定时任务模块 -->
         <module>spring-support-job-starter</module>             <!-- 定时任务调度模块 -->
+        <module>spring-support-job-mybatis-starter</module>     <!-- 持久化台账、日志及数据库选主 -->
+        <module>spring-support-job-redis-starter</module>       <!-- 按需安装的 Redis 租约选主实现 -->
+        <module>spring-support-collect-job-starter</module>     <!-- 采集排期与调度告警适配 -->
         <!-- 内网穿透标准 starter（SPI + 统一入口 /ms/tunnel），
              下列 ngrok / cloudflared / tailscale 模块均为其提供方实现 -->
         <module>spring-support-tunnel-starter</module>
@@ -128,6 +135,7 @@
         <!-- 服务器与中间件监控模块 -->
         <module>spring-support-datapool-starter</module>
         <module>spring-support-server-starter</module>
+        <module>spring-support-server-job-starter</module>         <!-- 发布排期的调度引擎适配 -->
         <module>spring-support-control-starter</module>          <!-- WebRTC 远程控制：信令/桌面采集/键鼠注入 -->
         <!-- CDP 调试模块：headless Chromium + /ms/cdp REST + /ws/cdp WebSocket + 实时页面反向代理，
              独立成模块，宿主引入依赖即可使用；monitor-starter 作为聚合方依赖它 -->
@@ -135,6 +143,8 @@
 
         <!-- AI深度学习模块 -->
         <module>spring-support-ai-starter</module>
+        <module>spring-support-ai-actuator-starter</module>        <!-- AI 只读诊断扩展 -->
+        <module>spring-support-ai-application-starter</module>     <!-- AI 独立部署装配 -->
         <!-- AI训练平台模块 -->
         <module>spring-support-ai-training-starter</module>
         <!-- UEBA 用户实体行为分析模块 -->
@@ -220,12 +230,10 @@
         <slf4j.version>2.0.20</slf4j.version>                           <!-- SLF4J版本（对齐 Boot 4.1 BOM 托管值 2.0.20，勿用 2.1.0-alpha 预发布） -->
         <unirest.version>3.14.5</unirest.version>
         <justauth.version>1.16.7</justauth.version>
-        <lock4j.version>2.2.7</lock4j.version>
         <fastjson2.version>2.0.66</fastjson2.version>
         <arthas.version>4.3.5</arthas.version>
         <sshd.version>2.20.1</sshd.version>
         <hutool.version>5.8.48</hutool.version>
-        <freemarker.version>2.3.34</freemarker.version>     <!-- FreeMarker模板引擎版本（对齐 Boot 4.1 BOM：2.3.34 起含 freemarker.ext.jakarta 包，Boot starter 需要） -->
         <jsch.version>0.1.55</jsch.version>                 <!-- JSch SSH 客户端版本 -->
         <influxdb-client.version>8.0.0</influxdb-client.version> <!-- InfluxDB 2.x 客户端版本 -->
         <ip2proxy.version>3.6.0</ip2proxy.version>                 <!-- IP2Proxy Java库版本 -->
@@ -249,7 +257,6 @@
        导致任何经 groovy-all -> groovy-test 传递引入 junit:junit 的模块解析失败
        （实测曾报 junit:junit:jar:6.0.3 缺失）。 -->
   <junit.jupiter.version>6.1.3</junit.jupiter.version>
-        <surefire.jvm.args></surefire.jvm.args>
         <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
         <maven-release-plugin.version>3.3.1</maven-release-plugin.version>
         <versions-maven-plugin.version>2.25.2</versions-maven-plugin.version>
@@ -261,9 +268,7 @@
         <skipTests>true</skipTests>  <!-- 默认跳过测试，可通过 mvn clean install -DskipTests=false 执行测试 -->
         <maven.source.skip>true</maven.source.skip>
         <!-- 空安全注解与编译期检查版本(Java 25 兼容矩阵) -->
-        <error.prone.version>2.50.0</error.prone.version>
         <nullaway.version>0.13.8</nullaway.version>
-        <nullaway.mode>WARN</nullaway.mode>
         
         <!-- Maven仓库配置 - 可通过profile或-D参数覆盖 -->
         <maven.repo.releases.id>maven-releases</maven.repo.releases.id>
@@ -515,6 +520,12 @@
                 <artifactId>spring-support-common-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- SMTP 邮件实现：common 只保留 MailService 契约 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-mail-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-oauth-third-starter</artifactId>
@@ -536,16 +547,17 @@
                 <artifactId>spring-support-mybatis-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- MyBatis 与数据源路由的独立适配扩展版本 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-mybatis-datasource-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             
             <!-- 认证和安全模块 -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-oauth-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-console-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             
@@ -566,11 +578,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-swagger-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-swagger2-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             
@@ -595,6 +602,18 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-socket-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 消息队列到 Socket 桥接扩展的统一版本 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-socket-queue-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Socket 实例服务发现扩展的统一版本 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-socket-discovery-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             
@@ -631,6 +650,13 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-sync-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Sync 与 DataSync 桥接扩展的统一版本 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-sync-datasync-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
@@ -681,6 +707,12 @@
                 <artifactId>spring-support-account-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 账号模块的可选 Socket 通知扩展：按需引入或 OSGi 后装 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-account-socket-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-server-starter</artifactId>
@@ -729,11 +761,47 @@
                 <artifactId>spring-support-job-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 作业持久化扩展：台账、日志、数据库选主及路由适配 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-job-mybatis-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Redis 选主扩展：实现与客户端依赖一并按需引入 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-job-redis-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 采集调度扩展：流程台账桥、自检任务与调度告警 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-collect-job-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             
+            <!-- 发布调度适配：发布规则留在 server，扩展只连接 job 引擎 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-server-job-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <!-- AI深度学习模块 -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-ai-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- AI 只读诊断扩展 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-ai-actuator-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- AI 独立部署宿主 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-ai-application-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- UEBA 用户实体行为分析模块 -->
@@ -1106,11 +1174,6 @@
                 <version>${justauth.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.baomidou</groupId>
-                <artifactId>lock4j-redis-template-spring-boot-starter</artifactId>
-                <version>${lock4j.version}</version>
-            </dependency>
-            <dependency>
                 <groupId>io.swagger</groupId>
                 <artifactId>swagger-annotations</artifactId>
                 <version>${swagger.annotations.v2.version}</version>
@@ -1150,9 +1213,16 @@
                 <artifactId>sshd-sftp</artifactId>
                 <version>${sshd.version}</version>
             </dependency>
+            <!-- Hutool 核心工具：统一版本管理 -->
             <dependency>
                 <groupId>cn.hutool</groupId>
                 <artifactId>hutool-core</artifactId>
+                <version>${hutool.version}</version>
+            </dependency>
+            <!-- APM 上游报文解析：与核心工具使用同一版本 -->
+            <dependency>
+                <groupId>cn.hutool</groupId>
+                <artifactId>hutool-all</artifactId>
                 <version>${hutool.version}</version>
             </dependency>
             <!-- SSH 客户端工具（包含 JSch） -->
@@ -1772,26 +1842,8 @@
                 <skipTests>true</skipTests>
                 <maven.javadoc.skip>true</maven.javadoc.skip>
                 <maven.source.skip>true</maven.source.skip>
-                <nullaway.mode>ERROR</nullaway.mode>
             </properties>
         </profile>
-        <!-- 警告模式:NullAway 降级为 WARN,只报警告不阻断:
-             用法: mvn clean install -Pnullaway-warn -->
-        <profile>
-            <id>nullaway-warn</id>
-            <properties>
-                <nullaway.mode>WARN</nullaway.mode>
-            </properties>
-        </profile>
-        <!-- 关闭空安全检查,适合离线或临时跳过:
-             用法: mvn clean install -Pnullaway-off -->
-        <profile>
-            <id>nullaway-off</id>
-            <properties>
-                <nullaway.mode>OFF</nullaway.mode>
-            </properties>
-        </profile>
-        
         <!-- 生产环境 -->
         <profile>
             <id>prod</id>

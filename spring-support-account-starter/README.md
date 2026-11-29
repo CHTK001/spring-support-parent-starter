@@ -86,7 +86,7 @@ sequenceDiagram
 | 打印模板（hiprint） | `TemplateController`、`TemplateServiceImpl`、`SourceSyncerRegistry` | `/api/template`：分页 / 设计器 / 打印机 / sync 来源同步 |
 | 发送日志 | `SendLogController`、`SendLogService` | `/api/accounts/send-logs`（分页查询 / `?before=` 清理） |
 | 账号事件推送 | `AccountEventController`、`AccountEventSseService` | `/api/accounts/events`（GET / POST SSE） |
-| 定时任务 | `SmsDirectoryPoller`、`MailNewMessagePoller`、`ChannelHealthLogCleaner`（Socket 推送协作方 `SocketNewMailPublisher` 本身不是定时任务） | `@Scheduled`，全部有开关门控（见第 5 节） |
+| 定时任务 | `SmsDirectoryPoller`、`MailNewMessagePoller`、`ChannelHealthLogCleaner`（新邮件通知的 Socket 实现在独立扩展 `spring-support-account-socket-starter`） | `@Scheduled`，全部有开关门控（见第 5 节） |
 | 自动装配 | `AccountAutoConfiguration`、`AccountChannelCacheConfiguration`、`TemplateAutoConfiguration` | `META-INF/spring/...AutoConfiguration.imports` |
 
 建表脚本集中在 `src/main/resources/db/init/V8.0__init_all_account.sql`（16 张表，`CREATE TABLE IF NOT EXISTS` 幂等）与 `V8.0__initdata_all_account.sql`（种子数据），由宿主的 FlywayLike 机制按版本执行；`ChannelConnectionSchemaMigrator` 启动后为 `sys_account_channel_connection` 幂等补列与联合索引。
@@ -290,7 +290,7 @@ curl -X POST http://localhost:8080/api/channels/chat-duckduckgo/chat \
 
 可选 / 特殊依赖说明：
 
-- `spring-support-socket-starter`：POM 中 `<optional>true</optional>`。宿主不装时 `MailNewMessagePoller` / `SocketNewMailPublisher` 因 `@ConditionalOnClass(SocketSessionTemplate)` 不装配，新邮件只走 SSE 通道，无任何报错。
+- 新邮件通知：SSE 由账号模块自带（`AccountEventSseService`），通过 `NewMailNotifier` 契约支持可安装的通知实现。Socket 推送实现在独立扩展 `spring-support-account-socket-starter`（按需引入或经 OSGi 后装）；未安装时轮询器取不到实现，只走 SSE 通道，不报错、不影响轮询。
 - `utils-support-duckduckgo-starter`：免登录渠道的 ChatClient 扩展。渠道侧只按扩展名解析，缺失时优雅降级为「空模型 + 明确提示」（`available=false`），不需要可在宿主 POM 里排除。
 - `lombok`、`jakarta.servlet-api` 为 `provided`，由宿主编译环境提供；其余依赖（common / mybatis / datasearch / email 等）随坐标必选带入，缺失会直接影响对应能力装配。
 

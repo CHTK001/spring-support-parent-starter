@@ -29,7 +29,9 @@
             <groupId>org.springframework</groupId>
             <artifactId>spring-webmvc</artifactId>
             <scope>provided</scope>
-        </dependency>        <dependency>
+        </dependency>
+        <!-- Tunnel 配置属性元数据：只供编译期处理，不传递给宿主 -->
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
             <optional>true</optional>

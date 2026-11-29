@@ -1,16 +1,16 @@
 package com.chua.starter.server.support.ai;
 
 import com.chua.common.support.ai.chat.ChatClient;
-import com.chua.starter.ai.support.registry.ChatClientRegistry;
+import com.chua.starter.common.support.ai.ChatClientCatalog;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * 基于 ai-starter 注册中心的实现。
+ * 基于共享只读对话目录的发布能力适配。
  *
- * <p>只在 {@link ReleaseAiConfiguration} 里实例化，因此宿主没装 ai-starter 时
- * 这个类不会被加载，也就不会因缺类启动失败。</p>
+ * <p>每次取用当前目录 Bean；未装配目录时返回不可用，允许宿主提供任意契约实现。</p>
  *
  * <p>客户端选择顺序：默认客户端优先（UI 里通常配的是默认模型），
  * 拿不到再取注册表里的第一个——只要求「能对话」，不在这里做模型路由。</p>
@@ -21,17 +21,17 @@ import java.util.Set;
 public class RegistryReleaseAiCapability implements ReleaseAiCapability {
 
     /**
-     * 对话客户端注册中心
+     * 只读对话目录提供者
      */
-    private final ChatClientRegistry registry;
+    private final ObjectProvider<ChatClientCatalog> registryProvider;
 
     /**
      * 构造
      *
-     * @param registry 注册中心
+     * @param registryProvider 只读对话目录提供者
      */
-    public RegistryReleaseAiCapability(ChatClientRegistry registry) {
-        this.registry = registry;
+    public RegistryReleaseAiCapability(ObjectProvider<ChatClientCatalog> registryProvider) {
+        this.registryProvider = registryProvider;
     }
 
     @Override
@@ -42,6 +42,10 @@ public class RegistryReleaseAiCapability implements ReleaseAiCapability {
     @Override
     public Set<String> providers() {
         try {
+            ChatClientCatalog registry = registryProvider.getIfAvailable();
+            if (registry == null) {
+                return Set.of();
+            }
             return new LinkedHashSet<>(registry.getProviders());
         } catch (Exception e) {
             return Set.of();
@@ -51,6 +55,10 @@ public class RegistryReleaseAiCapability implements ReleaseAiCapability {
     @Override
     public Set<String> models() {
         try {
+            ChatClientCatalog registry = registryProvider.getIfAvailable();
+            if (registry == null) {
+                return Set.of();
+            }
             return new LinkedHashSet<>(registry.getModels());
         } catch (Exception e) {
             return Set.of();
@@ -72,6 +80,10 @@ public class RegistryReleaseAiCapability implements ReleaseAiCapability {
      * @return 客户端；都没有返回 null
      */
     private ChatClient client() {
+        ChatClientCatalog registry = registryProvider.getIfAvailable();
+        if (registry == null) {
+            return null;
+        }
         ChatClient def = registry.getDefault();
         if (def != null) {
             return def;

@@ -29,7 +29,8 @@ import static com.chua.starter.common.support.constant.CacheConstant.*;
  */
 @Configuration
 @EnableConfigurationProperties(CacheProperties.class)
-@AutoConfigureAfter(name = "com.chua.starter.redis.support.CacheConfiguration")
+@AutoConfigureAfter(name = {"com.chua.starter.redis.support.CacheConfiguration",
+        "com.chua.starter.redis.support.RedisCacheManagerConfiguration"})
 public class CacheConfiguration {
 
     /**

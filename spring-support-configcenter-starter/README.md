@@ -12,7 +12,7 @@ flowchart LR
 
     subgraph REPO["spring-support-parent-starter"]
         CC["spring-support-configcenter-starter（本模块）"]
-        COMMON["spring-support-common-starter<br/>ServiceInfoRegistry /<br/>ModuleEnvironmentRegistration"]
+        COMMON["spring-support-logger-starter<br/>ServiceInfoRegistry /<br/>ModuleEnvironmentRegistration"]
     end
 
     subgraph UTILS["utils-support-* 底层生态"]
@@ -22,7 +22,7 @@ flowchart LR
 
     APP -->|"pom 依赖"| CC
     CC --> COMMON
-    CC -->|"pom 直接依赖（默认协议）"| NACOS["utils-support-nacos-starter<br/>@Spi(nacos) NacosConfigCenter"]
+    CC -.->|"按需安装协议实现"| NACOS["utils-support-nacos-starter<br/>@Spi(nacos) NacosConfigCenter"]
     CC -.->|"宿主按需引入"| APOLLO
     NACOS --> SPI
     APOLLO --> SPI
@@ -235,7 +235,7 @@ public class DemoConfigBean {
 
 传统 `@ConfigurationProperties` 继续可用——远程配置在环境准备阶段已进入 `Environment`，早于容器刷新与属性绑定。
 
-可选依赖说明：pom 直接依赖只有 `spring-support-common-starter`（`ServiceInfoRegistry` / `ModuleEnvironmentRegistration` 等登记能力，必需）与 `utils-support-nacos-starter`（默认协议实现，必需）；`utils-support-apollo-starter` / `utils-support-zookeeper-starter` / `utils-support-redis-starter` 不是本模块的依赖，宿主要用对应协议时自行引入。未引入实现就配置其 `protocol` 时，启动日志出现「暂不支持 {protocol}」，不抛异常，但没有任何远程配置。
+依赖说明：pom 直接依赖只有 `spring-support-logger-starter`，它实际定义 `ServiceInfoRegistry` / `ModuleEnvironmentRegistration` 等登记设施，并经 utils 基础链提供 `ConfigCenter` 契约。Nacos、Apollo、ZooKeeper、Redis 等具体协议实现均由宿主按需引入或经 OSGi 安装，本模块不再默认携带 `utils-support-nacos-starter`。`protocol` 的默认名称仍为 `nacos`，默认名称不表示实现已安装；未引入所选实现时，环境后置处理器记录「暂不支持 {protocol}」并跳过远程配置加载，不能据此宣称远程配置可用。
 
 ### 6.1 完整配置示例
 
@@ -295,7 +295,7 @@ plugin:
 
 **与相邻模块的取舍**：
 
-- vs **`spring-support-common-starter`**：common 提供 `ServiceInfoRegistry` / `ModuleEnvironmentRegistration` 等登记设施；本模块负责远程拉取与热更新，通过这两个设施衔接，业务无重叠。
+- vs **`spring-support-logger-starter`**：logger 提供 `ServiceInfoRegistry` / `ModuleEnvironmentRegistration` 等登记设施（Java 包名仍为 `com.chua.starter.common.support.*`）；本模块负责远程拉取与热更新，通过这些设施衔接，不为登记能力引入 common 的 Web/鉴权/OSGi 装配。
 - vs **直接用 `utils-support-*-starter` SDK**：utils 层的 `ConfigCenter` 实现是纯 Java 客户端；本模块补齐 Spring 装配、`Environment` 集成与注解热更新，是「Spring 粘合层」。
 - vs **Spring Cloud Alibaba Nacos Config / Spring Cloud Config**：本模块不依赖 Spring Cloud，概念少（1 个前缀 + 4 类 dataId）；代价是没有 bus、加密、灰度等能力。
 

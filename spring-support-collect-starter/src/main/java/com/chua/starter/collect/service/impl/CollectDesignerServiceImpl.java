@@ -19,7 +19,7 @@ import com.chua.starter.collect.engine.CollectExecutionAdmission;
 import com.chua.starter.collect.engine.spi.CollectParamMeta;
 import com.chua.starter.collect.engine.spi.CollectShapeMeta;
 import com.chua.starter.collect.entity.CollectFlow;
-import com.chua.starter.collect.job.CollectFlowJobHandler;
+import com.chua.starter.collect.schedule.CollectFlowScheduleKeys;
 import com.chua.starter.collect.mapper.CollectFlowMapper;
 import com.chua.starter.collect.mapper.CollectTaskMapper;
 import com.chua.starter.collect.properties.CollectProperties;
@@ -133,7 +133,7 @@ public class CollectDesignerServiceImpl implements CollectDesignerService {
                 .eq(CollectFlow::getCollectFlowStatus, ENABLED)));
         vo.setTaskCount(taskMapper.selectCount(null));
         vo.setRecordCount(recordService.countRecords(null));
-        vo.setSchedulerGroup(CollectFlowJobHandler.JOB_GROUP);
+        vo.setSchedulerGroup(CollectFlowScheduleKeys.JOB_GROUP);
         vo.setScheduledJobCount((long) flowService.scheduledJobCount());
         vo.setTaskTimeoutMs(properties.getTaskTimeoutMs());
         vo.setMaxRecordPerTask(properties.getMaxRecordPerTask());

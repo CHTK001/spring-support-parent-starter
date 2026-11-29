@@ -43,12 +43,5 @@
             <artifactId>spring-support-common-starter</artifactId>
         </dependency>
 
-        <!-- Redis 缓存实现：宿主显式引入时装配 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
-            <optional>true</optional>
-        </dependency>
-
     </dependencies>
 </project>

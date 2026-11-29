@@ -38,10 +38,11 @@
       <groupId>com.chua</groupId>
       <artifactId>spring-support-mybatis-starter</artifactId>
     </dependency>
-    <!-- OpenAPI 注解：本模块控制器与 VO 的 @Tag/@Operation/@Schema 描述 -->
+    <!-- OpenAPI 注解：本模块控制器与 VO 的 @Tag/@Operation/@Schema 描述（provided，knife4j 由部署壳提供） -->
     <dependency>
       <groupId>com.chua</groupId>
       <artifactId>spring-support-swagger-starter</artifactId>
+      <scope>provided</scope>
     </dependency>
     <!-- Web 契约（provided）：回调控制器依赖的 MVC 类型，容器由宿主提供 -->
     <dependency>

@@ -115,7 +115,7 @@ public class AiOpenaiController extends BaseAiController {
         // 模型范围闸门：appKey 只能调用「分组清单 ∩ 限定模型」内的模型，流式也要在开流前拦
         String violation = modelScopeViolation(servletRequest, request.getModel());
         if (violation != null) {
-            log.warn("[ai] chat/completions 模型越权: appKey={}, model={}", appKey, request.getModel());
+            log.warn("[ai] chat/completions 模型越权: model={}", request.getModel());
             if (Boolean.TRUE.equals(request.getStream())) {
                 return modelNotAllowedEmitter(violation);
             }
@@ -129,6 +129,9 @@ public class AiOpenaiController extends BaseAiController {
         try {
             AiChatRequest chatRequest = convertToChatRequest(request, groupId, appKey);
             Map<String, Object> result = aiChatFacadeService.call(chatRequest);
+            if (result != null && result.containsKey("error")) {
+                return upstreamError(result.get("error"));
+            }
             // 透传响应头：供应商配置了 passthrough_response_headers 时，把上游返回的
             // 同名头写回本次响应（仅同步调用；SSE 开流后无法再补头）
             ResponseEntity.BodyBuilder builder = ResponseEntity.ok();
@@ -143,7 +146,7 @@ public class AiOpenaiController extends BaseAiController {
             }
             return builder.body(buildOpenAiChatResponse(result, request.getModel()));
         } catch (IllegalStateException ex) {
-            return ResponseEntity.ok(buildOpenAiChatError(request.getModel(), ex.getMessage()));
+            return upstreamError(ex.getMessage());
         }
     }
 
@@ -179,10 +182,25 @@ public class AiOpenaiController extends BaseAiController {
         try {
             AiChatRequest chatRequest = convertCompletionToChatRequest(request);
             Map<String, Object> result = aiChatFacadeService.call(chatRequest);
+            if (result != null && result.containsKey("error")) {
+                return upstreamError(result.get("error"));
+            }
             return ResponseEntity.ok(buildOpenAiCompletionResponse(result, request.getModel(), request.getPrompt()));
         } catch (IllegalStateException ex) {
-            return ResponseEntity.ok(buildOpenAiCompletionError(request.getModel(), request.getPrompt(), ex.getMessage()));
+            return upstreamError(ex.getMessage());
         }
+    }
+
+    /**
+     * 将模型上游失败返回为协议错误，避免当成正常助手正文。
+     *
+     * @param error 门面错误或异常消息
+     * @return HTTP 502 和 OpenAI 错误体
+     */
+    private static ResponseEntity<Map<String, Object>> upstreamError(Object error) {
+        Object message = error instanceof Map<?, ?> map ? map.get("message") : error;
+        return ResponseEntity.status(502).body(Map.of("error", Map.of(
+                "type", "upstream_error", "message", message == null ? "模型调用失败" : String.valueOf(message))));
     }
 
     /**
@@ -639,6 +657,7 @@ public class AiOpenaiController extends BaseAiController {
      */
     private AiChatRequest convertToChatRequest(OpenAiChatRequest request, Integer groupId, String appKey) {
         AiChatRequest chatRequest = new AiChatRequest();
+        chatRequest.setUsageSource("service");
         chatRequest.setModel(request.getModel());
  // 注入分组 标识 到 参数，供 AI对话facade服务 进行模型隔离
         if (groupId != null || StringUtils.isNotBlank(appKey)) {
@@ -678,6 +697,7 @@ public class AiOpenaiController extends BaseAiController {
      */
     private AiChatRequest convertCompletionToChatRequest(OpenAiCompletionRequest request) {
         AiChatRequest chatRequest = new AiChatRequest();
+        chatRequest.setUsageSource("service");
         chatRequest.setModel(request.getModel());
         chatRequest.setPrompt(request.getPrompt());
         return chatRequest;

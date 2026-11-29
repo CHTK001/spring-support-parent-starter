@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+    <artifactId>spring-support-socket-queue-starter</artifactId>
+    <description>消息队列到 Socket 广播的独立桥接扩展</description>
+    <dependencies>
+        <!-- Socket 会话广播契约与基础装配 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-socket-starter</artifactId>
+        </dependency>
+        <!-- 消息队列订阅、监听器处理与消息确认 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-queue-starter</artifactId>
+        </dependency>
+    </dependencies>
+</project>

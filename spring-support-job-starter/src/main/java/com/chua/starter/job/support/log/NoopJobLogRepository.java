@@ -11,7 +11,7 @@ import com.chua.common.support.spi.annotations.SpiDefault;
  * 只是列表为空，而不是抛「没有实现」。</p>
  *
  * <p>注册名 {@code none}，{@code noop} 是同义键；对偶的持久化实现在
- * {@code com.chua.starter.job.support.store.MybatisJobLogRepository}（由自动配置显式装配）。</p>
+ * {@code job-mybatis} 扩展的持久化查询实现（由扩展自动配置装配）。</p>
  *
  * @since 4.0.0.51
  * @author CH

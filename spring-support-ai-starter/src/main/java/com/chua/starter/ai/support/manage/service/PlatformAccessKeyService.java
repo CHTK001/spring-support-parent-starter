@@ -1,6 +1,7 @@
 // [P3C A20 豁免] A20/A30/A31: 含日志/界面文案等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.manage.service;
 
+import com.chua.starter.account.channel.service.AccountChannelPlatformAccess;
 import com.chua.starter.ai.support.configuration.client.GlobalSettingReader;
 import com.chua.starter.ai.support.configuration.platform.PlatformAccessGlobalSettingProvider;
 import com.chua.starter.ai.support.manage.common.ApiErrorCode;
@@ -37,27 +38,27 @@ import java.security.MessageDigest;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class PlatformAccessKeyService {
+public class PlatformAccessKeyService implements AccountChannelPlatformAccess {
 
     /**
      * ONNX 平台标识
      */
-    public static final String PLATFORM_ONNX = "onnx";
+    public static final String PLATFORM_ONNX = AccountChannelPlatformAccess.PLATFORM_ONNX;
 
     /**
      * Web 浏览器推理平台标识
      */
-    public static final String PLATFORM_WEB = "web";
+    public static final String PLATFORM_WEB = AccountChannelPlatformAccess.PLATFORM_WEB;
 
     /**
      * ONNX 平台密钥请求头
      */
-    public static final String HEADER_ONNX_APP_KEY = "X-Onnx-App-Key";
+    public static final String HEADER_ONNX_APP_KEY = AccountChannelPlatformAccess.HEADER_ONNX_APP_KEY;
 
     /**
      * Web 平台密钥请求头
      */
-    public static final String HEADER_WEB_APP_KEY = "X-Web-App-Key";
+    public static final String HEADER_WEB_APP_KEY = AccountChannelPlatformAccess.HEADER_WEB_APP_KEY;
 
     /**
      * 全局设置读取器（直读全局层：管理员专属字段不存在用户覆盖层）
@@ -137,6 +138,7 @@ public class PlatformAccessKeyService {
      * @param key      请求携带的密钥，可为空
      * @return true=允许访问（未启用校验、管理员、或密钥匹配）
      */
+    @Override
     public boolean verify(String platform, String key) {
         String p = normalizePlatform(platform);
         if (p == null) {

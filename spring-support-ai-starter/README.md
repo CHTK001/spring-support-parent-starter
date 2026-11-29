@@ -1,6 +1,6 @@
 # spring-support-ai-starter
 
-把 AI 能力以 Spring Boot Starter 形式装配进宿主：对话（同步 / SSE 流式）、Agent 编排、RAG 知识库、OCR / 版面 / 试卷、人脸 / 重识别、图像识别与上色、文生图 / 文生视频、用量计价、多协议网关、设置中心。在 spring-support 体系中是**业务能力层 starter**：向下消费 `utils-support-*` 底层库与 `spring-support-account-starter` 的渠道契约，向上被 monitor / system / oauth 等宿主以 jar 依赖引入，也可用 `AiStarterApplication` 独立启动为 AI 中台服务。
+把 AI 能力以 Spring Boot Starter 形式装配进宿主：对话（同步 / SSE 流式）、Agent 编排、RAG 知识库、OCR / 版面 / 试卷、人脸 / 重识别、图像识别与上色、文生图 / 文生视频、用量计价、多协议网关、设置中心。在 spring-support 体系中是**业务能力层 starter**：向下消费 `utils-support-*` 底层库与 `spring-support-account-starter` 的渠道契约，向上由部署宿主依赖。独立启动选择 `spring-support-ai-application-starter`，只读诊断选择 `spring-support-ai-actuator-starter`。
 
 > 边界口径：渠道管理（渠道表、Mapper、CRUD、凭据、管理 API）整体属于 `spring-support-account-starter`。本模块只通过其 Service 契约读取渠道数据做路由与鉴权，不 import 其 Mapper、不实现渠道业务规则；渠道变更经 `ChannelCatalogChangedEvent` 单向通知。
 
@@ -388,19 +388,19 @@ AiChatResult result = chatFacade.callForResult(req);
 | 依赖 / 资源 | 缺失时行为 |
 |---|---|
 | `spring-boot-starter-actuator`（optional） | 不引入则 `ai-*` 端点不装配，对话主链路不受影响 |
-| `spring-api-support-common-system-starter`（optional） | 余额低量告警静默跳过，不影响余额查询主链路 |
+| 站内消息适配器（由 `spring-api-support-common-system-starter` 提供） | 宿主未装配适配器时，余额低量消息告警跳过；不影响余额查询主链路 |
 | MySQL（`sys_ai_*` 表） | **硬前提**：`AiConfiguration` 无条件 Mapper 扫描，缺库启动失败；表由 `db/init/V7.5__init_all_ai.sql` 初始化 |
 | Redis | **可降级**：`CacheResilienceConfiguration` 把缓存读写异常降为 WARN，读回源 DB |
 | ONNX 模型权重（`utils-support-models-onnx-*`） | 刻意不引入，由应用按需声明；缺模型时对应能力报「未配置」 |
 
-> 独立启动：主类 `AiStarterApplication`，固定端口 **8787**；本地自测加 `--spring.profiles.active=local`。`ai-starter.yml` 是示例配置模板，**不能改名成 `application.yml`**（会以类路径首匹配顶掉宿主配置）。构建为内部 starter 时默认跳过 fat-jar repackage，需要可执行包时传 `-Dspring-boot.repackage.skip=false`，产物为 `*-exec.jar`。
+> 独立启动：选择 `spring-support-ai-application-starter`，主类 `com.chua.starter.aiapplication.AiStarterApplication`，默认端口 **8787**；`ai-starter.yml` 随独立宿主提供，**不能改名成 `application.yml`**。核心始终输出库 jar，独立宿主以 `-Dspring-boot.repackage.skip=false` 构建 `*-exec.jar`。诊断扩展保留四组只读端点及原配置开关。
 
 ## 7. 使用场景
 
 适用：
 
 - 业务宿主嵌入 AI 能力：monitor / system / oauth 等以 jar 引入，注入 `AiChatFacadeService` 即得对话 / 流式 / 工具调用。
-- 独立 AI 中台：用 `AiStarterApplication` 跑在 8787，承载会话、设置中心、模型管理、用量看板。
+- 独立 AI 中台：用 `spring-support-ai-application-starter` 跑在 8787，承载会话、设置中心、模型管理、用量看板及只读诊断。
 - 知识库与文档结构化：RAG 建库问答；OCR + 版面 + 试卷识别 / 批改。
 - 多协议模型网关与用量运营：暴露 OpenAI / Claude / Gemini 兼容端点，配合限流、计价、日聚合做成本管控。
 

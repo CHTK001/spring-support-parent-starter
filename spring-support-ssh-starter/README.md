@@ -1,6 +1,6 @@
 # spring-support-ssh-starter
 
-基于 Apache SSHD 的 **SSH 服务端** starter：随 Spring Boot 应用启动一个可登录的 SSH/SFTP 服务端，支持密码/公钥认证、Shell 命令执行、SFTP 文件传输与端口转发。在 spring-support 体系中属于「网络接入类」能力模块：向下封装 Apache SSHD，向宿主应用只暴露 `SshServerService` 这一个业务 Bean（另带一个服务信息登记 Bean），并复用 `spring-support-common-starter` 的日志着色与服务信息登记。默认不启动服务端进程，必须显式设置 `plugin.ssh.server.enabled=true`。
+基于 Apache SSHD 的 **SSH 服务端** starter：随 Spring Boot 应用启动一个可登录的 SSH/SFTP 服务端，支持密码/公钥认证、Shell 命令执行、SFTP 文件传输与端口转发。在 spring-support 体系中属于「网络接入类」能力模块：向下封装 Apache SSHD，向宿主应用只暴露 `SshServerService` 这一个业务 Bean（另带一个服务信息登记 Bean），并复用 `spring-support-logger-starter` 的日志着色与服务信息登记。`SshAutoConfiguration` 的开关为 `plugin.ssh.server.enabled`，缺省满足条件；不需要服务端时应显式关闭。依赖治理不改变原有开关语义。
 
 - 坐标：`com.chua:spring-support-ssh-starter:4.0.0.51`
 - 基线：Spring Boot 4.1.2（父 pom `spring-support-parent-starter` 统一管理），Apache SSHD 2.20.1（父 pom dependencyManagement 钉版），Java 25 编译，`spring-boot-maven-plugin` 已 skip（纯库 jar）
@@ -13,7 +13,7 @@ graph TB
     subgraph SYS["模块在体系中的位置"]
         APP["业务应用<br/>Spring Boot 4.1.2"]
         SSH["spring-support-ssh-starter<br/>本模块：SSH 服务端"]
-        COMMON["spring-support-common-starter<br/>ModuleLog / ServiceInfoContributor"]
+        COMMON["spring-support-logger-starter<br/>ModuleLog / ServiceInfoContributor"]
         SSHD["Apache SSHD 2.20.1<br/>sshd-core / sshd-scp / sshd-sftp"]
         UTILS["utils-support-ssh-starter<br/>SSH 客户端（独立模块，无依赖）"]
         NGROK["spring-support-tunnel-ngrok-starter<br/>可选组合：tcp 隧道暴露 2222"]
@@ -84,7 +84,7 @@ flowchart TD
 | 端口转发 | `SshServerService#startSshServer` | `AcceptAllForwardingFilter`（无条件接受本地/远程转发） |
 | 主机密钥 | `SshServerService#startSshServer` | `SimpleGeneratorHostKeyProvider`（首次启动生成工作目录下 `hostkey.ser`） |
 | 运行状态查询 | `SshServerService#isRunning` / `#getActiveSessionCount` | 注入 Bean 直接调用 |
-| 服务信息登记 | `SshAutoConfiguration#sshServiceInfoContributor` | 实现 common-starter 的 `ServiceInfoContributor`，向 `ServiceInfoRegistry` 注册开关 `ssh` |
+| 服务信息登记 | `SshAutoConfiguration#sshServiceInfoContributor` | 实现 logger-starter 的 `ServiceInfoContributor`，向 `ServiceInfoRegistry` 注册开关 `ssh` |
 
 本模块**没有**对外 REST 端点、没有链式 API、没有自带 SPI 接口；使用方式是「配置 + 注入 `SshServerService` 查询状态」。
 
@@ -93,7 +93,7 @@ flowchart TD
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |:--------|:-----|:---------------------|:---------|:---------|
 | `sshServerService` | `com.chua.starter.ssh.service.SshServerService` | 类路径存在 `org.apache.sshd.server.SshServer`，且 `plugin.ssh.server.enabled` 未配置（`matchIfMissing=true`）或配为 `true`；**显式 `enabled=false` 时条件不匹配，自动配置整体跳过、Bean 不存在** | 可以：`spring.autoconfigure.exclude` 排除本自动配置后自行声明，或声明同类型 `@Primary` Bean（同名覆盖需开 `spring.main.allow-bean-definition-overriding=true`，不推荐） | 构造器注入，调用 `isRunning()` / `getActiveSessionCount()` |
-| `sshServiceInfoContributor` | `com.chua.starter.common.support.serviceinfo.ServiceInfoContributor`（函数式接口） | 同上（同一个自动配置类，同组类级条件） | 同上 | 一般不注入；由 common-starter 的服务信息横幅/端点收集展示 |
+| `sshServiceInfoContributor` | `com.chua.starter.common.support.serviceinfo.ServiceInfoContributor`（函数式接口，定义在 logger-starter） | 同上（同一个自动配置类，同组类级条件） | 同上 | 一般不注入；由 logger-starter 的服务信息横幅/端点收集展示 |
 | `plugin.ssh.server-com.chua.starter.ssh.properties.SshServerProperties` | `com.chua.starter.ssh.properties.SshServerProperties` | `@EnableConfigurationProperties(SshServerProperties.class)` 随自动配置注册 | 可重复注册覆盖（一般无需动） | 注入后读取任意 `plugin.ssh.server.*` 绑定值 |
 
 > 注意：由于 `matchIfMissing = true`，即使什么都没配置，上面两个 Bean 也会存在（显式写 `enabled=false` 则两个 Bean 都不注册）；但 `SshServerService` 构造后不会启动服务端，只打印「[SSH] 服务状态 [关闭]」。`sshServiceInfoContributor` 注册的开关值是硬编码 `true`，判断服务是否真的在跑请以 `SshServerService#isRunning()` 为准。
@@ -266,7 +266,7 @@ Maven 坐标（版本由父 pom `spring-support-parent-starter:4.0.0.51` 管理�
 | `org.apache.sshd:sshd-sftp` | 必需 | SFTP 子系统不可用 |
 | `org.apache.sshd:sshd-scp` | 已引入但未装配 | 无影响：服务端未注册 SCP 命令工厂，`scp-enabled` 不参与装配 |
 | `org.springframework.boot:spring-boot-starter` | 必需 | 自动配置与容器不可用 |
-| `com.chua:spring-support-common-starter` | 必需 | `ModuleLog` 日志着色与 `ServiceInfoContributor` 服务信息登记不可用 |
+| `com.chua:spring-support-logger-starter` | 必需 | `ModuleLog` 日志着色与 `ServiceInfoContributor` 服务信息登记不可用；无需为此引入 common 的 Web/鉴权/OSGi 装配 |
 | `org.springframework.boot:spring-boot-configuration-processor` | `optional` | 仅编译期生成配置元数据（IDE 提示），无运行期作用 |
 
 最小启用示例（`application.yml`，必须显式开启并配置凭据）：
@@ -338,7 +338,7 @@ public class SshStatusDemo {
 
 | 模块 | 方向 | 取舍说明 |
 |:-----|:-----|:---------|
-| `spring-support-common-starter` | 本模块依赖 | 复用 `ModuleLog`、`ServiceInfoContributor`，不重复造日志/横幅 |
+| `spring-support-logger-starter` | 本模块依赖 | 复用 `ModuleLog`、`ServiceInfoContributor`，不重复造日志/横幅 |
 | `utils-support-ssh-starter` | 独立模块，无依赖关系 | SSH **客户端**（连接远程主机、读远程文件）。方向与本模块相反，按需二选一或并用 |
 | `spring-support-filesystem-starter` | 间接使用 utils 层 | 其 SFTP 远程文件预览依赖 `utils-support-ssh-starter`，与本服务端模块无关 |
 | `spring-support-tunnel-ngrok-starter` | 可组合，无依赖 | ngrok `tcp` 模式可把 2222 暴露公网；生产勿裸奔，建议改默认凭据 + 防火墙限流 |
@@ -349,7 +349,7 @@ public class SshStatusDemo {
 
 1. **替换整个 Bean**：通过 `spring.autoconfigure.exclude=com.chua.starter.ssh.configuration.SshAutoConfiguration` 排除自动配置，再自行声明 `SshServerService`（或同类型 `@Primary` Bean），在里面重写 `configureAuthentication` 等逻辑；
 2. **直接使用 Apache SSHD API**：SSHD 本身的扩展点（`PasswordAuthenticator`、`PublickeyAuthenticator`、`SftpSubsystemFactory`、`FileSystemFactory`、`ForwardingFilter`、`ShellFactory`、`CommandFactory` 等）都可以在自行组装 `SshServer` 时使用——本模块不拦截你另起一个 SSHD；
-3. **消费服务信息登记**：本模块向 common-starter 的 `ServiceInfoRegistry` 注册了开关 `ssh`（分组 `SSH`），你的监控/横幅代码可通过 `ServiceInfoContributor` 体系读取展示。
+3. **消费服务信息登记**：本模块向 logger-starter 的 `ServiceInfoRegistry` 注册了开关 `ssh`（分组 `SSH`），你的监控/横幅代码可通过 `ServiceInfoContributor` 体系读取展示；相关 Java 包名保持 `com.chua.starter.common.support.*`。
 
 ## 9. 常见问题
 

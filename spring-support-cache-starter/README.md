@@ -1,10 +1,10 @@
 # spring-support-cache-starter
 
-Caffeine + Redis 多级缓存 Starter，为 spring-support 体系提供统一的缓存底座：注解缓存增强（`key` 与 `keyGenerator` 可同时使用）、租户级缓存键、`MultiLevelCache` 多级读写回填、手动缓存模板 `CacheTemplate` 与编程式 `CacheProvider` 抽象。它是业务 starter 的通用基础设施：`spring-support-redis-starter` 反向依赖本模块，宿主应用引入后通过 `plugin.cache.*` 一键开启多级缓存。
+Caffeine 与多级缓存 Starter，为 spring-support 体系提供统一的缓存底座：注解缓存增强（`key` 与 `keyGenerator` 可同时使用）、租户级缓存键、`MultiLevelCache` 多级读写回填、手动缓存模板 `CacheTemplate` 与编程式 `CacheProvider` 抽象。Redis 层由独立的 `spring-support-redis-starter` 提供，该模块依赖本模块；宿主通过 `plugin.cache.*` 开启并组合已安装的缓存层。
 
 - Maven 坐标：`com.chua:spring-support-cache-starter:4.0.0.51`
 - 配置前缀：`plugin.cache`（配置类 `CacheProperties`）
-- 自动装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`，注册 `CacheConfiguration` 与 `RedisCacheManagerConfiguration`（本模块无 `spring.factories`）
+- 自动装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`，仅注册 `CacheConfiguration`；`RedisCacheManagerConfiguration` 归独立 redis 模块登记
 - 总开关：`plugin.cache.enabled`，默认 `false`
 
 ## 1. 架构图
@@ -13,19 +13,19 @@ Caffeine + Redis 多级缓存 Starter，为 spring-support 体系提供统一的
 flowchart TB
     HOST["业务应用（宿主服务）"]
     subgraph CACHE["spring-support-cache-starter"]
-        CFG["自动装配层：CacheConfiguration / RedisCacheManagerConfiguration"]
+        CFG["自动装配层：CacheConfiguration"]
         CORE["核心服务层：MultiLevelCacheManager（@Primary）/ MultiLevelCache / CacheTemplate"]
         KEYS["键与注解层：TenantedKeyGenerator / CacheCustomAnnotationParser"]
         SPI["编程式抽象层：CacheProvider（Memory/Redis）/ TenantIdProvider / CacheManagerResolver"]
         CFG --> CORE --> SPI
         CFG --> KEYS --> SPI
     end
-    REDISSTARTER["spring-support-redis-starter（反向依赖本模块，提供固定 TTL Redis 管理器）"]
+    REDISSTARTER["spring-support-redis-starter（提供可配置及固定 TTL 的 Redis 管理器）"]
     COMMON["spring-support-common-starter（CacheConstant / ServiceInfoContributor / ObjectMapper）"]
     UTILS["utils-support-spring-starter"]
     SPRINGCACHE["spring-boot-starter-cache（Spring Cache 抽象）"]
     CAFFEINE["caffeine（L1 本地缓存）"]
-    DATAREDIS["spring-boot-starter-data-redis（optional，L2 分布式缓存）"]
+    DATAREDIS["spring-boot-starter-data-redis（redis 模块的实现依赖）"]
 
     HOST -->|"依赖"| CACHE
     REDISSTARTER -->|"依赖"| CACHE
@@ -33,10 +33,10 @@ flowchart TB
     CACHE --> UTILS
     CACHE --> SPRINGCACHE
     CACHE --> CAFFEINE
-    DATAREDIS -.->|"类路径存在且宿主提供连接工厂时被 RedisCacheManagerConfiguration 使用"| CACHE
+    REDISSTARTER --> DATAREDIS
 ```
 
-要点：本模块是**被依赖方**，`spring-support-redis-starter` 的 pom 依赖本模块，且 `CacheConfiguration` 标注 `@AutoConfigureAfter(name = "com.chua.starter.redis.support.CacheConfiguration")`，保证 redis-starter 的 `CacheManager` Bean 先就绪再被 `levels` 按名称引用；Redis 能力**可选**（`spring-boot-starter-data-redis` 为 `optional`），宿主不引入时多级缓存自动退化为纯 Caffeine 单层；宿主实现的 `TenantIdProvider` Bean 会被 `TenantedKeyGenerator` 自动装配。
+要点：本模块是**被依赖方**，不再声明 Redis 实现依赖。需要 Redis 层时安装 `spring-support-redis-starter` 并配置连接；其 `RedisCacheManagerConfiguration` 沿用 `plugin.cache.*`、`redisCacheManager` Bean 名与序列化行为。只安装缓存基础模块时可使用 Caffeine，或组合宿主自定义的缓存管理器。宿主实现的 `TenantIdProvider` Bean 会被 `TenantedKeyGenerator` 自动装配。
 
 ## 2. 核心流程图
 
@@ -65,7 +65,7 @@ flowchart TD
 | 多级缓存管理器 | `MultiLevelCacheManager`（`@Primary`，Bean 名 `multiLevelCacheManager`） | `plugin.cache.enabled=true` |
 | 多级缓存实现 | `MultiLevelCache`（L1 命中直返 / 高层命中回填 / 写删同步全部层级 / 单层异常隔离） | 管理器按缓存名懒创建 |
 | 本地缓存（L1） | `caffeineCacheManager`（`CaffeineCacheManager`） | `enabled=true` + `plugin.cache.caffeine.*` |
-| Redis 缓存（L2） | `redisCacheManager`（`RedisCacheManager`，`immediateWrites(true)` 同步写） | `enabled=true` + 类路径有 `RedisSerializer` + 容器有 `RedisConnectionFactory` |
+| Redis 缓存（独立 redis 模块提供） | `redisCacheManager`（`RedisCacheManager`，`immediateWrites(true)` 同步写） | 安装 `spring-support-redis-starter` + `enabled=true` + 容器有 `RedisConnectionFactory` |
 | 租户缓存键与上下文 SPI | `TenantedKeyGenerator`（Bean 名 `tenantedKeyGenerator`）+ `TenantIdProvider`（`@FunctionalInterface`） | 无条件注册；宿主声明 `TenantIdProvider` Bean 后自动装配，缺省租户 `0` |
 | 注解缓存增强 | `CacheCustomAnnotationParser` + `customCacheOperationSource`（`@Primary`） | 无条件注册；允许 `key` + `keyGenerator` 同用，缺省 `keyGenerator=tenantedKeyGenerator` |
 | 手动缓存模板 | `CacheTemplate`（buildKey/put/get/evict/evictByPattern/clear/clearAll/getStats） | `plugin.cache.enabled=true` |
@@ -79,7 +79,7 @@ flowchart TD
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |---|---|---|---|---|
 | `caffeineCacheManager` | `CacheManager`（`CaffeineCacheManager`） | `@ConditionalOnProperty(plugin.cache.enabled=true)` + `@ConditionalOnClass(Caffeine)` + `@ConditionalOnMissingBean(name)` | 可，同名 Bean 让位 | L1 本地缓存层 |
-| `redisCacheManager` | `CacheManager`（`RedisCacheManager`） | 类级 `@ConditionalOnClass(RedisSerializer)` + `enabled=true`；方法级 `@ConditionalOnBean(RedisConnectionFactory)` + `@ConditionalOnMissingBean(name)` | 可，同名 Bean 让位 | L2 分布式缓存层，`levels` 按名引用 |
+| `redisCacheManager`（独立 redis 模块） | `CacheManager`（`RedisCacheManager`） | 安装 redis 模块；类级 `@ConditionalOnClass(RedisSerializer)` + `enabled=true`；方法级 `@ConditionalOnBean(RedisConnectionFactory)` + `@ConditionalOnMissingBean(name)` | 可，同名 Bean 让位 | L2 分布式缓存层，`levels` 按名引用 |
 | `multiLevelCacheManager` | `MultiLevelCacheManager`（实现 `CacheManager`/`InitializingBean`/`ApplicationContextAware`） | `enabled=true` + `@ConditionalOnMissingBean(name)`；标注 `@Primary` | 可，同名 Bean 让位 | 默认缓存管理器；`@Cacheable` 不指定 `cacheManager` 时使用 |
 | `cacheTemplate` | `CacheTemplate` | `enabled=true` + `@ConditionalOnMissingBean(CacheTemplate.class)` | 可，同类型 Bean 让位 | 手动缓存读写 |
 | `tenantedKeyGenerator` | `TenantedKeyGenerator`（实现 `KeyGenerator`） | 仅 `@ConditionalOnMissingBean(name)`；**不受 `enabled` 控制，始终注册** | 可，同名 Bean 让位 | `@Cacheable(keyGenerator="tenantedKeyGenerator")` 与 `CacheTemplate` 键生成 |
@@ -244,7 +244,7 @@ spring:
   application:
     name: order-service              # 进入缓存键（key.with-application=true 时）
   data:
-    redis:                           # Redis 层需宿主自行引入 spring-boot-starter-data-redis
+    redis:                           # Redis 层需安装 spring-support-redis-starter
       host: your-redis-host          # 占位符，替换为真实地址
       port: 6379
       password: your-password        # 占位符，替换为真实口令（建议走配置中心/密钥管理）
@@ -293,7 +293,7 @@ plugin:
 </dependency>
 ```
 
-依赖说明：`spring-support-common-starter`、`utils-support-spring-starter`、`spring-boot-starter-cache`、`caffeine`、`spring-boot-autoconfigure` 为普通依赖，随本 starter 传递引入；`spring-boot-starter-data-redis` 为 **`optional`**——需要 Redis 层（L2）时由宿主显式引入并配置 `spring.data.redis.*`，否则类路径无 `RedisSerializer`、容器无 `RedisConnectionFactory`，`redisCacheManager` 不创建，多级缓存退化为纯 Caffeine 单层。`lombok` 为 `provided`，仅编译期使用。
+依赖说明：本模块直接依赖 `spring-support-common-starter`，由公共依赖链提供 Spring 缓存 API、Caffeine 与自动配置基础；不声明 Redis 客户端或 optional 实现。需要 Redis 层（L2）时安装独立的 `spring-support-redis-starter` 并配置 `spring.data.redis.*`。`lombok` 为父 POM 提供的编译期依赖。
 
 最小启用（打开开关，并在应用上声明 `@EnableCaching`；本模块的 `CacheProxyCachingConfiguration` 不在自动装配列表，仅作显式 `@Import` 兜底）：
 
@@ -385,7 +385,7 @@ plugin:
 容器里存在多个 `CacheManager` 且无可解析 `@Primary` 时，Spring `CacheAspectSupport` 的兜底探测会失败并导致启动失败。本模块 `multiLevelCacheManager` 已标 `@Primary`；若被同名覆盖或仍有冲突，在 `CachingConfigurer#cacheManager` 中改用 `CacheManagerResolver.resolve(applicationContext)`。
 
 **Q3：`@CacheEvict` 后 Redis 里还有旧值？**
-Spring Data Redis 4.x 默认异步写缓存，失效指令的 Future 从不 join、异常静默丢失。本模块 `redisCacheManager` 已用 `RedisCacheWriter.create(connectionFactory, writer -> writer.immediateWrites(true))` 强制同步写；若宿主同名覆盖了该 Bean，需自行保留同步写语义。
+Redis 层由独立 redis 模块装配，其 `redisCacheManager` 沿用 `RedisCacheWriter.create(connectionFactory, writer -> writer.immediateWrites(true))` 强制同步写；若宿主同名覆盖了该 Bean，需自行保留同步写语义。
 
 **Q4：与 Spring Boot 4.x 的兼容性？**
-本仓库基线 Spring Boot 4.1.2。模块使用 `AutoConfiguration.imports` 机制注册（无 `spring.factories`，Boot 4 已不再读取）；`RedisCacheManagerConfiguration` 为标准 `@AutoConfiguration`。针对 Spring Data Redis 4.x 异步写默认行为，以 `immediateWrites(true)` 规避 `@CacheEvict` 丢指令；L2 值序列化固定 `GenericJackson2JsonRedisSerializer(ObjectMapper)`（复用 common-starter 的 Jackson 配置）。本模块无独立端口、无定时任务、无表迁移，宿主副作用仅限第 4 节列出的 Bean。
+本仓库基线 Spring Boot 4.1.2。本模块使用 `AutoConfiguration.imports` 登记缓存基础配置；`RedisCacheManagerConfiguration` 已迁至 redis 模块及其 imports。Redis 层保留 `immediateWrites(true)` 与 `GenericJackson2JsonRedisSerializer(ObjectMapper)` 配置。本模块无独立端口、无定时任务、无表迁移；第 4 节标注的 Redis Bean 仅在安装独立 redis 模块时提供。

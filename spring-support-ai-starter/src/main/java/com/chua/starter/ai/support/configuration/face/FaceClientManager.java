@@ -8,6 +8,7 @@ import com.chua.deeplearning.support.face.FaceDetector;
 import com.chua.deeplearning.support.face.FacePipeline;
 import com.chua.deeplearning.support.face.FaceQualityAssessor;
 import com.chua.deeplearning.support.feature.FeatureExtractor;
+import com.chua.deeplearning.support.feature.FeatureModelMetadata;
 import com.chua.deeplearning.support.image.ImageClassifier;
 import com.chua.deeplearning.support.image.ImageEnhancer;
 import com.chua.deeplearning.support.liveness.LivenessDetector;
@@ -692,7 +693,7 @@ public class FaceClientManager {
         }
         String algorithm = settingReader.getStr(GROUP, "vector_algorithm");
         VectorCompareAlgorithm compare = resolveAlgorithm(algorithm);
-        int dimension = settingReader.getInt(GROUP, "feature_dimension", DEFAULT_FEATURE_DIMENSION);
+        int dimension = featureDimension();
         Map<String, Object> config = new LinkedHashMap<>(2);
         // jvector **不会自动创建缺失的父目录**：父目录不存在时写入静默失败，
         // 表现为「登记成功但重启即丢」。所以必须先建目录。
@@ -704,6 +705,38 @@ public class FaceClientManager {
         }
         config.put(JVectorVectorStorageProvider.KEY_INDEX_PATH, indexPath.toAbsolutePath().toString());
         return VectorStorageProvider.createDynamic(name, dimension, compare, config);
+    }
+
+    /**
+     * 按特征模型输出契约确定建库维度。未知模型才采用手工配置。
+     *
+     * @return 正整数向量维度
+     */
+    public int featureDimension() {
+        int declared = FeatureModelMetadata.dimensionOf(resolveFaceModel("feature_model"));
+        int dimension = declared > 0 ? declared
+                : settingReader.getInt(GROUP, "feature_dimension", DEFAULT_FEATURE_DIMENSION);
+        if (dimension <= 0) {
+            throw new IllegalArgumentException("人脸特征维度必须为正整数，请检查特征模型与维度配置");
+        }
+        return dimension;
+    }
+
+    /**
+     * 当前账号人脸向量维度解析结果，不加载推理模型、不创建向量库。
+     *
+     * @return 模型声明、手工配置与实际采用的维度
+     */
+    public Map<String, Object> dimensionConfig() {
+        String model = resolveFaceModel("feature_model");
+        int declared = FeatureModelMetadata.dimensionOf(model);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("model", Objects.requireNonNullElse(model, ""));
+        result.put("declaredDimension", declared);
+        result.put("configuredDimension", settingReader.getInt(GROUP, "feature_dimension", DEFAULT_FEATURE_DIMENSION));
+        result.put("effectiveDimension", featureDimension());
+        result.put("source", declared > 0 ? "MODEL" : "CONFIG");
+        return result;
     }
 
     /**

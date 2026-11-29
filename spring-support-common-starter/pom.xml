@@ -80,16 +80,6 @@
             <artifactId>spring-support-osgi-starter</artifactId>
         </dependency>
 
-        <!-- Spring Boot JavaMail - 邮件发送支持（common 的 MailService 编译依赖）。
-             标记 optional：不把 JavaMail 自动配置强加给全部宿主（R5），
-             需要真实发信的宿主自行引入 spring-boot-starter-mail；
-             MailService 本身由 @ConditionalOnBean(JavaMailSender) 门控 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-mail</artifactId>
-            <optional>true</optional>
-        </dependency>
-
         <!-- Spring Boot参数验证 - 提供Bean Validation支持 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -169,12 +159,12 @@
         <artifactId>spring-boot-webmvc</artifactId>
     </dependency>
 
-    <!-- Spring JDBC - 仅编译期供 DataAccessExceptionAdvice（@ConditionalOnClass 隔离）使用；
-         optional 不向消费方传递，无 JDBC 的宿主不再被带入 jdbc 全家桶 -->
+    <!-- Spring DAO 异常契约（provided）：DataAccessExceptionAdvice 只引用 org.springframework.dao.*，
+         该包由 spring-tx 提供；不需要 jdbc starter 全家桶，也不向宿主传递 -->
     <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-starter-jdbc</artifactId>
-        <optional>true</optional>
+        <groupId>org.springframework</groupId>
+        <artifactId>spring-tx</artifactId>
+        <scope>provided</scope>
     </dependency>
 
         <!-- OkHttp 客户端（provided）：部分 HTTP 探测与下载走 okhttp 实现，运行时由宿主提供 -->

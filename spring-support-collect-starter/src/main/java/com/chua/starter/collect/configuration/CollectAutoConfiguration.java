@@ -25,11 +25,8 @@ import org.springframework.context.annotation.FilterType;
  * Mapper 与实体（mapper / entity）、对外接口（controller）、通知（notify）、
  * 任务仓储（store），以及随包携带的建表脚本（{@code db/init/**}）。</p>
  *
- * <p>与同仓库其它 starter 的差异：它们只把自动装配类登记进
- * {@code META-INF/spring/...AutoConfiguration.imports}，Mapper 扫描交给消费方自己写
- * {@code @MapperScan}（例如 job-starter 只暴露 {@link #MAPPER_PACKAGE} 常量）。
- * 采集模块是给其它业务系统整体集成的（后续要承接 eduai 的采集），所以这里把
- * 组件扫描与 Mapper 扫描一并内置，消费方只需：</p>
+ * <p>采集模块供其它业务系统整体集成，组件与 Mapper 扫描均由本模块完成。
+ * 排期兜底单独通过自动配置登记，保证扩展先注册契约，消费方只需：</p>
  *
  * <pre>
  * 1) 依赖本 starter
@@ -53,7 +50,7 @@ import org.springframework.context.annotation.FilterType;
 @ComponentScan(
         basePackages = CollectAutoConfiguration.BASE_PACKAGE,
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE,
-                classes = CollectAutoConfiguration.class))
+                classes = {CollectAutoConfiguration.class, CollectScheduleConfiguration.class}))
 @MapperScan(CollectAutoConfiguration.MAPPER_PACKAGE)
 public class CollectAutoConfiguration {
 

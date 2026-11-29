@@ -32,7 +32,6 @@ flowchart TB
     subgraph UTILS["底层 utils-support-*"]
         UREDIS["utils-support-redis-starter<br/>Redis 工具库（Jedis/Redisson 封装）"]
         UCOMMON["utils-support-common-starter<br/>KvEngine 契约"]
-        USB["utils-support-springboot-starter<br/>策略/容错/锁整合"]
     end
 
     APP --> MOD
@@ -40,12 +39,10 @@ flowchart TB
     MOD --> CACHE
     MOD --> UREDIS
     MOD --> UCOMMON
-    MOD -.->|"provided + optional"| USB
     B --> SERVER[("Redis 服务端（Lettuce + Redisson 单机模式）")]
 ```
 
 - 依赖方向遵守 `spring-support-api-* → spring-support-parent → utils-*`；`KvEngine` 契约来自底层 `utils-support-common-starter`，本模块只提供 Redis 实现。
-- `utils-support-springboot-starter` 是 `provided + optional`（替代已下线的 `spring-support-strategy-starter` / `spring-support-lock-starter`），本模块源码不 import 它，宿主按需显式引入。
 
 ## 2. 核心流程图
 
@@ -90,7 +87,7 @@ sequenceDiagram
 | 指标计数 | `SimpleRedisService` / `SimpleRedisServiceImpl` | 注入后 `increment` / `decrement` / `incrementDay` / `qps` |
 | 时序/搜索（预留） | `TimeSeriesService` / `RedisSearchService` | 空接口占位，当前无方法 |
 | 服务信息登记 | `RedisConfiguration#redisServiceInfoContributor` | 启动信息面板展示 `/redis/**` 端点与 `redis` 标志 |
-| 注解式锁（带入） | lock4j `@Lock4j` | `lock4j-redis-template-spring-boot-starter` 依赖带入，本模块不额外配置 |
+| 注解式锁（不提供） | lock4j `@Lock4j` | 本模块不引入也不注册 lock4j；需要注解式锁时由宿主显式引入 `lock4j-redis-template-spring-boot-starter` |
 
 ## 4. Bean 能力矩阵
 
@@ -264,7 +261,7 @@ public class UserEventListener implements RedisListener {
 simpleRedisService.incrementDay("order:count", req.getUserId());
 ```
 
-可选依赖说明：`spring-boot-starter-data-redis` / `redisson` / `utils-support-redis-starter` / `spring-support-common-starter` / `spring-support-cache-starter` / `lock4j-redis-template-spring-boot-starter` 为必需依赖，随本模块传递；`utils-support-springboot-starter` 为 `provided + optional`，**缺失不影响本模块任何 Bean 的装配**（本模块源码未 import 它），宿主如需注解式策略/容错/锁整合再自行显式引入。
+依赖说明：`spring-boot-starter-data-redis` / `redisson` / `utils-support-redis-starter` / `spring-support-common-starter` / `spring-support-cache-starter` 为必需依赖，随本模块传递；本模块不引入其它锁框架，分布式锁能力由本模块自带的 `LockTemplate`（`RedissonLockTemplate` / `NoopLockTemplate`）提供。
 
 ## 7. 使用场景
 
@@ -286,7 +283,7 @@ simpleRedisService.incrementDay("order:count", req.getUserId());
 | 相邻模块 | 关系与取舍 |
 |---|---|
 | `spring-support-cache-starter` | 本模块只依赖其 `CacheConstant`；它的多级缓存 `@AutoConfigureAfter` 本模块 `CacheConfiguration`。单一 Redis 分档缓存用本模块；要 L1 本地 + L2 远程组合用 cache-starter，两者可共存 |
-| lock4j（`@Lock4j`） | 注解式声明锁；本模块 `LockTemplate` 是编程式封装，互不覆盖，可按场景混用 |
+| lock4j（`@Lock4j`） | 注解式声明锁，本模块不提供；需要时宿主自行引入。本模块 `LockTemplate` 是编程式封装，两者互不覆盖，可按场景混用 |
 | `utils-support-redis-starter` | 底层工具库（客户端封装/SPI 基建）；本模块是 Spring Boot 整合层，业务不要绕过本模块直接拼底层客户端 |
 
 ## 8. 扩展点

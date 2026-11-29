@@ -11,8 +11,6 @@ import com.chua.starter.job.support.dispatch.JobSpec;
 import com.chua.starter.job.support.execute.JobExecutor;
 import com.chua.starter.job.support.handler.JobAnnotationScanner;
 import com.chua.starter.job.support.handler.JobHandlerFactory;
-import com.chua.starter.job.support.log.AsyncLogWriter;
-import com.chua.starter.job.support.log.FileJobLogSink;
 import com.chua.starter.job.support.log.JobLogRepository;
 import com.chua.starter.job.support.log.JobLogSink;
 import com.chua.starter.job.support.log.LocalJobLogBinder;
@@ -32,15 +30,14 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
@@ -70,18 +67,11 @@ import java.util.concurrent.TimeUnit;
  * @author CH
  */
 @Slf4j
-@Configuration
+@AutoConfiguration
 @EnableConfigurationProperties(JobProperties.class)
 @ConditionalOnProperty(prefix = JobProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class JobAutoConfiguration {
-
-    /**
-     * 映射器 接口所在包常量。
-     * <p>业务方主启动类上需添加 {@code @MapperScan(JobAutoConfiguration.MAPPER_PACKAGE)}
-     * 让 MyBatis-Plus 接管本模块的 映射器 接口。</p>
-     */
-    public static final String MAPPER_PACKAGE = "com.chua.starter.job.support.store";
 
     /**
      * 配置属性
@@ -236,43 +226,23 @@ public class JobAutoConfiguration {
     }
 
     /**
-     * 执行日志读取侧默认实现 (不落库时返回空页), MyBatis-Plus 存在时被 MyBatis 版覆盖。
+     * 未安装持久化扩展或自定义查询实现时，日志查询返回空页。
      *
      * @return 空实现的日志仓库
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnMissingClass("com.baomidou.mybatisplus.core.mapper.BaseMapper")
     public JobLogRepository emptyJobLogRepository() {
         return new JobLogRepository() {
         };
     }
 
     /**
-     * MyBatis-Plus 版执行日志读取侧 (依赖 MyBatis-Plus 时启用, 业务侧无需自行声明)。
-     *
-     * @param jobLogMapper 日志映射器
-     * @param jobMapperProvider 任务映射器提供者, 缺失时按台账任务名搜日志会落空
-     * @return MyBatis 版日志仓库
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    @ConditionalOnClass(name = "com.baomidou.mybatisplus.core.mapper.BaseMapper")
-    @org.springframework.context.annotation.Primary
-    public JobLogRepository mybatisJobLogRepository(
-            com.chua.starter.job.support.store.JobLogMapper jobLogMapper,
-            org.springframework.beans.factory.ObjectProvider<com.chua.starter.job.support.store.JobMapper> jobMapperProvider) {
-        return new com.chua.starter.job.support.store.MybatisJobLogRepository(jobLogMapper,
-                jobMapperProvider.getIfAvailable());
-    }
-
-    /**
-     * 任务仓库默认实现 (入内存 兜底), MyBatis-Plus 存在时被 MyBatis 版覆盖。
+     * 未安装持久化扩展或自定义仓库时，提供进程内任务仓库。
      * @return 入内存作业仓库的结果
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnMissingClass("com.baomidou.mybatisplus.core.mapper.BaseMapper")
     public JobRepository inMemoryJobRepository() {
         return new InMemoryJobRepository();
     }
@@ -289,135 +259,23 @@ public class JobAutoConfiguration {
     }
 
     /**
-     * 日志落库默认实现 (stdout 兜底), MyBatis-Plus 存在时被 MyBatis 版覆盖。
+     * 未安装持久化扩展或自定义日志落点时，输出到控制台。
      * @return stdout作业日志sink的结果
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnMissingClass("com.baomidou.mybatisplus.core.mapper.BaseMapper")
     public JobLogSink stdoutJobLogSink() {
         return new StdoutJobLogSink();
     }
 
     /**
-     * MyBatis-Plus 任务仓库 (依赖 MyBatis-Plus 时启用, 覆盖默认 入内存)。
-     *
-     * <p>启用条件: classpath 含 {@code com.baomidou.mybatisplus.core.mapper.BaseMapper};
-     * 业务侧无需自行声明 作业仓库。</p>
-     * @param jobMapper 作业映射器
-     * @return mybatis作业仓库的结果
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    @ConditionalOnClass(name = "com.baomidou.mybatisplus.core.mapper.BaseMapper")
-    @org.springframework.context.annotation.Primary
-    public JobRepository mybatisJobRepository(com.chua.starter.job.support.store.JobMapper jobMapper) {
-        // 留空分组落到本节点的 cluster.group：Leader 只扫同组任务，落 default 会"登记成功但永不派发"
-        return new com.chua.starter.job.support.store.MybatisJobRepository(jobMapper,
-                properties.getCluster().getGroup());
-    }
-
-    /**
-     * MyBatis-Plus 任务日志落库 (覆盖默认 stdout)。
-     * 当 {@code plugin.job.log.enabled=true} 时额外启用文件日志和异步写入。
-     * @param jobLogMapper 作业日志映射器
-     * @param jobMapperProvider 作业映射器提供者, 缺失时日志行不落任务编号
-     * @param jobNodeId 本节点标识, 供「运行客户端」列判定某一轮是否本节点执行
-     * @return mybatis作业日志sink的结果
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    @ConditionalOnClass(name = "com.baomidou.mybatisplus.core.mapper.BaseMapper")
-    @org.springframework.context.annotation.Primary
-    public JobLogSink mybatisJobLogSink(com.chua.starter.job.support.store.JobLogMapper jobLogMapper,
-                                        org.springframework.beans.factory.ObjectProvider<com.chua.starter.job.support.store.JobMapper> jobMapperProvider,
-                                        String jobNodeId) {
-        List<JobLogSink> sinks = new ArrayList<>(2);
-        com.chua.starter.job.support.store.MybatisJobLogSink dbSink =
-                new com.chua.starter.job.support.store.MybatisJobLogSink(jobLogMapper,
-                        jobMapperProvider.getIfAvailable(), properties.getLog().isEnabled(), jobNodeId);
-        sinks.add(dbSink);
-        if (properties.getLog().isEnabled()) {
-            FileJobLogSink fileSink = new FileJobLogSink(properties.getLog().getBasePath());
-            sinks.add(fileSink);
-            log.info("[job] 文件日志已启用 basePath={}", properties.getLog().getBasePath());
-        }
-        if (sinks.size() == 1) {
-            if (properties.getLog().isAsync()) {
-                AsyncLogWriter async = new AsyncLogWriter(sinks, properties.getLog().getQueueSize(), "job-async-log-writer");
-                log.info("[job] 异步日志已启用 queueSize={}", properties.getLog().getQueueSize());
-                return async;
-            }
-            return dbSink;
-        }
-        AsyncLogWriter async = new AsyncLogWriter(sinks, properties.getLog().getQueueSize(), "job-async-log-writer");
-        log.info("[job] 组合日志已启用 (DB+File) async={} queueSize={}",
-                properties.getLog().isAsync(), properties.getLog().getQueueSize());
-        return async;
-    }
-
-    /**
-     * Leader 选举解析器默认实现: 本地 CAS 占位, 适用于单机或无 MyBatis 场景。
+     * 未安装选主实现时，使用进程内 CAS 占位。
      * @return 入内存 Leader 选举解析器的结果
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnMissingClass("com.baomidou.mybatisplus.core.mapper.BaseMapper")
     public com.chua.starter.job.support.cluster.LeaderElectionResolver inMemoryLeaderElectionResolver() {
         return new com.chua.starter.job.support.cluster.InMemoryLeaderElectionResolver();
-    }
-
-    /**
-     * MyBatis-Plus 行锁版 Leader 选举 (依赖 MyBatis-Plus 时覆盖默认)。
-     *
-     * @param clusterMapper 集群选主行锁 Mapper
-     * @return Leader 选举解析器
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    @ConditionalOnClass(name = "com.baomidou.mybatisplus.core.mapper.BaseMapper")
-    @org.springframework.context.annotation.Primary
-    public com.chua.starter.job.support.cluster.LeaderElectionResolver mysqlLeaderElectionResolver(
-            com.chua.starter.job.support.store.ClusterMapper clusterMapper) {
-        String resolverKey = properties.getCluster().getResolver();
-        // mysql 是内置默认实现：直接构造，不走 SPI 也不告警，保证「不配置」时与历史行为逐字一致。
-        // 原因：ServiceProvider 的「带参实例化」是按实参运行时类型匹配构造器的，
-        // 而 ClusterMapper 传进来是 JDK 动态代理（类不是 ClusterMapper 本身）→ 匹配不到
-        // (ClusterMapper) 构造器（对比：SyncClient 那条链传的是 String，能匹配）。
-        // 因此其它实现若需要依赖，请提供无参构造器，或用简单值类型作参数。
-        if (resolverKey != null && !resolverKey.isBlank() && !"mysql".equalsIgnoreCase(resolverKey.trim())) {
-            ServiceProvider<com.chua.starter.job.support.cluster.LeaderElectionResolver> provider =
-                    ServiceProvider.of(com.chua.starter.job.support.cluster.LeaderElectionResolver.class);
-            com.chua.starter.job.support.cluster.LeaderElectionResolver spi = null;
-            // Redis 等"需要依赖"的实现一律走无参构造（SPI 只支持无参 / 具体类参数），
-            // 其依赖由实现自己用 common 层工具获取；此处不做反射、不引入 Redis 类型，
-            // 没有 Redis 依赖的使用方因此不会被牵连。
-            // 诊断探针：先列出该 SPI 点上"已注册的键"，用于区分
-            // 「扩展没注册」与「注册了但实例化失败（异常被 SPI 内部吞掉）」这两种回落原因。
-            log.info("[job] 选主扩展已注册键 = {} (请求 resolver={})",
-                    provider.getExtensions(), resolverKey);
-            try {
-                spi = provider.getNewExtension(resolverKey.trim(), clusterMapper);
-            } catch (RuntimeException ex) {
-                log.debug("[job] 选主扩展带参实例化失败, 试无参 resolver={} cause={}",
-                        resolverKey, ex.getMessage());
-            }
-            if (spi == null) {
-                try {
-                    spi = provider.getExtension(resolverKey.trim());
-                } catch (RuntimeException ex) {
-                    log.debug("[job] 选主扩展无参实例化失败 resolver={} cause={}",
-                            resolverKey, ex.getMessage());
-                }
-            }
-            if (spi != null) {
-                log.info("[job] 选主实现经 SPI 切换 resolver={} impl={}",
-                        resolverKey, spi.getClass().getSimpleName());
-                return spi;
-            }
-            log.warn("[job] 未注册该选主实现, 回落数据库实现 resolver={}", resolverKey);
-        }
-        return new com.chua.starter.job.support.store.MysqlLeaderElectionResolver(clusterMapper);
     }
 
     // ====================================================================

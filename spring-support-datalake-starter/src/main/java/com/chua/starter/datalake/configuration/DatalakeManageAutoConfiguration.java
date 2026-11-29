@@ -2,9 +2,11 @@ package com.chua.starter.datalake.configuration;
 
 import com.chua.datalake.support.pipeline.JdbcPipelineManager;
 import com.chua.datalake.support.server.DatalakeServer;
+import com.chua.datalake.support.server.DatalakeServerBuilder;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
 import com.chua.starter.datalake.controller.DatalakeManageController;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -17,11 +19,13 @@ import javax.sql.DataSource;
 /**
  * 数据中台管理自动装配。
  *
- * <p>两件事：</p>
+ * <p>统一管理数据中台服务端与管理面的装配：</p>
  * <ol>
  *   <li>宿主存在 {@link DataSource} 且未自定义 {@link PipelineManager} 时，
  *       装配 {@link JdbcPipelineManager}（管线配置落库 + 编译缓存），使管线在重启后仍在；</li>
- *   <li>宿主装配了 {@link DatalakeServer}（即 {@code datalake.enabled=true}）时，
+ *   <li>{@code datalake.enabled=true} 时构建并同步启动 {@link DatalakeServer}，
+ *       容器关闭时停止服务端；</li>
+ *   <li>数据中台启用时，
  *       暴露 {@code /v2/datalake/**} 管理端点。</li>
  * </ol>
  *
@@ -30,16 +34,19 @@ import javax.sql.DataSource;
  * 是否已登记」判定，受解析/注册顺序影响，在本运行时（Spring Boot 4，2026-11-23
  * 194 实证）恒不命中——jdbcPipelineManager 正常装配、datalakeServer 也已创建，
  * 控制器却被静默跳过，{@code /v2/datalake/**} 整体 404。属性条件与 bean 注册顺序
- * 无关；且 {@code datalake.enabled=true} 时 DatalakeServer 必然由 api 仓的
- * DatalakeAutoConfiguration 装配（本 starter 硬依赖 datalake 类，缺类时属性条件
- * 也不会通过）。{@code @AutoConfigureAfter} 仍保留，保证解析顺序的确定性。</p>
+ * 无关；服务端与控制器由本配置统一装配，不依赖 API 公共配置模块。
+ * 数据源自动配置先于本配置解析，保证 JDBC 管线管理器能发现宿主的数据源。</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
 @Slf4j
 @AutoConfiguration
-@AutoConfigureAfter(name = "com.chua.starter.service.configuration.DatalakeAutoConfiguration")
+@AutoConfigureAfter(name = {
+        "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+        "org.springframework.boot.jdbc.autoconfigure.JndiDataSourceAutoConfiguration",
+        "org.springframework.boot.jdbc.autoconfigure.XADataSourceAutoConfiguration"
+})
 public class DatalakeManageAutoConfiguration {
 
     /**
@@ -57,8 +64,30 @@ public class DatalakeManageAutoConfiguration {
     }
 
     /**
+     * 构建并同步启动数据中台；未提供管线管理器时沿用构建器的内存实现。
+     *
+     * @param pipelineManagerProvider 宿主自定义或本配置提供的管线管理器
+     * @return 已启动的数据中台服务端
+     */
+    @Bean(destroyMethod = "stop")
+    @ConditionalOnMissingBean(DatalakeServer.class)
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public DatalakeServer datalakeServer(ObjectProvider<PipelineManager> pipelineManagerProvider) {
+        DatalakeServerBuilder builder = DatalakeServerBuilder.builder();
+        PipelineManager pipelineManager = pipelineManagerProvider.getIfAvailable();
+        if (pipelineManager != null) {
+            builder.pipelineManager(pipelineManager);
+            log.info("[datalake-manage] 已注入外部 PipelineManager: {}", pipelineManager.getClass().getSimpleName());
+        }
+        DatalakeServer server = builder.build();
+        server.start();
+        log.info("[datalake-manage] 数据中台已启动（未注入 API 服务端，不开设独立 HTTP 端口）");
+        return server;
+    }
+
+    /**
      * 数据中台管理端点：{@code datalake.enabled=true} 时生效（此时 DatalakeServer
-     * 必已由 DatalakeAutoConfiguration 装配）；未启用时端点整体 404，
+     * 由本配置装配或宿主提供）；未启用时端点整体 404，
      * 前端据此呈现未启用空态。鉴权沿用宿主统一接口鉴权体系，不设免鉴权白名单。
      *
      * @param server 数据湖服务端

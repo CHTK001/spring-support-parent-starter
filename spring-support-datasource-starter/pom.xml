@@ -44,7 +44,7 @@
             
         </dependency>
 
-        <!-- Apache Calcite SQL解析引擎 - 提供SQL解析、验证和优化功能 -->
+        <!-- Calcite SQL/表接口：MultiDataSource 跨库查询与 PartitionRoutingTable 直接使用 -->
         <dependency>
             <groupId>org.apache.calcite</groupId>
             <artifactId>calcite-core</artifactId>
@@ -123,22 +123,6 @@
             <artifactId>c3p0</artifactId>
             
             <scope>provided</scope>
-        </dependency>
-
-        <!-- ========== 分库分表和数据源合并依赖 (optional) ========== -->
-        
-        <!-- ShardingSphere 5.x 分库分表 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-shardingv5-starter</artifactId>
-            <optional>true</optional>
-        </dependency>
-
-        <!-- Calcite数据源合并 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-calcite-starter</artifactId>
-            <optional>true</optional>
         </dependency>
 
         <!-- ========== Actuator 健康检查支持 (optional - 用户按需引入) ========== -->

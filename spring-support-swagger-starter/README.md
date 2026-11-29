@@ -1,6 +1,6 @@
 # spring-support-swagger-starter
 
-基于 **springdoc + Knife4j** 的 OpenAPI 3 接口文档 starter：自动聚合宿主 `@RestController`，生成 `/v3/api-docs` 描述与 Knife4j 交互式文档（`/doc.html`），并提供启动期离线导出与在线导出端点。在 spring-support 体系中属于**可选的 API 文档能力模块**：宿主引入即获得完整文档能力，不引入则对业务零影响；与 `spring-support-swagger2-starter`（Swagger 2.x 注解兼容壳）互为姊妹模块。
+基于 **springdoc + Knife4j** 的 OpenAPI 3 接口文档 starter：自动聚合宿主 `@RestController`，生成 `/v3/api-docs` 描述与 Knife4j 交互式文档（`/doc.html`），并提供启动期离线导出与在线导出端点。在 spring-support 体系中属于**可选的 API 文档能力模块**：宿主引入即获得完整文档能力，不引入则对业务零影响；**Swagger 3.x 与 2.x 两代注解（`io.swagger.v3.oas.annotations.*` / `io.swagger.annotations.*`）都由本模块统一提供**，业务模块只需声明本模块。
 
 - 适配 Spring Boot **4.1.2**（父 POM `spring-boot-starter-parent` 4.1.2）；knife4j `knife4j-openapi3-jakarta-spring-boot-starter` **4.5.0**（本模块 pom），`io.swagger.core.v3:swagger-annotations` **2.2.56**（父 POM 依赖管理）。
 - 文档**默认开启**：`Knife4jConfiguration` 装配条件为 `@ConditionalOnProperty(prefix = "plugin.swagger", name = "enable", havingValue = "true", matchIfMissing = true)`；`Knife4jProperties.enable` 字段默认值虽为 `false`，但未配置时按 `true` 处理，仅显式 `plugin.swagger.enable=false` 才关闭。
@@ -27,7 +27,6 @@ flowchart TB
         ACT["spring-boot-actuator / actuator-autoconfigure<br/>spring-boot-webmvc（Boot 4 拆分模块）"]
         COMMON["spring-support-common-starter（provided）<br/>ServiceInfoContributor / ServiceInfoRegistry"]
         UTILS["utils-support-common-starter<br/>com.chua.common.support.lang.document<br/>OpenApiDocumentProvider SPI（当前仅 OpenApiHtmlProvider）"]
-        SIB["spring-support-swagger2-starter（姊妹，可共存）<br/>仅 Swagger 2.x 注解兼容，无 UI"]
     end
 
     HOST -->|"引入依赖"| MOD
@@ -327,7 +326,6 @@ plugin:
 
 | 模块 | 关系 | 取舍 |
 |:-----|:-----|:-----|
-| `spring-support-swagger2-starter` | 姊妹模块，可共存 | 仅 Swagger 2.x 注解兼容壳（无 UI / 无自动配置）；仍在用 2.x 注解的老项目用它，新项目直接用本模块 3.x 注解体系 |
 | `spring-support-common-starter` | 本模块 `provided`（宿主自带） | 横幅登记走其 `ServiceInfoContributor`；common 的操作日志切面负责识别 Swagger 注解。`Knife4jConfiguration` 在类签名上依赖其 `ServiceInfoContributor` / `ServiceInfoRegistry`，缺失时文档 UI 的装配会失败，但文档渲染本身不依赖其业务能力 |
 | springdoc / knife4j | 底层实现 | 本模块只做装配、桥接、分组、枚举增强与导出；文档协议能力全部来自 knife4j 4.5.0 + springdoc |
 | utils 层 `OpenApiDocumentProvider` SPI | 下沉到最底层 | 渲染实现（HTML 单页）属通用能力，放 `utils-support-common-starter`，本模块只是消费方，避免重复实现 |

@@ -93,8 +93,8 @@ public class ConfigCenterProperties {
     /**
      * 协议类型，对应底层 {@code ConfigCenter} SPI 的注册名。
      * <p>
-     * 当前仓库内置实现：{@code nacos}（随本模块依赖默认引入）、{@code apollo}、{@code zookeeper}、{@code redis}
-     * （后三者需宿主自行引入对应 utils-starter）。未引入实现或名称拼写错误时，
+     * 当前仓库提供 {@code nacos}、{@code apollo}、{@code zookeeper}、{@code redis} 实现，
+     * 均需按需安装对应 utils-starter，本模块不默认携带协议实现。未安装实现或名称拼写错误时，
      * 启动日志提示「暂不支持 {protocol}」，不抛异常，但不会加载任何远程配置。
      * </p>
      * <p>默认值：无（{@code null}）。</p>

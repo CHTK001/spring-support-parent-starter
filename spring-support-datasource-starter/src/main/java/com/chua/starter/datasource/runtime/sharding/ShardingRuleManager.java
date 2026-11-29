@@ -3,12 +3,13 @@ package com.chua.starter.datasource.runtime.sharding;
 
 import com.chua.datasource.support.engine.DataSourceConversion;
 import com.chua.datasource.support.engine.DataSourceEnvironment;
-import com.chua.shardingv5.support.conversion.ShardingV5Conversion;
+import com.chua.datasource.support.engine.ShardingConversionOptions;
 import com.chua.starter.datasource.runtime.model.DsShardingRule;
 import com.chua.starter.datasource.runtime.model.ShardingDbMember;
 import com.chua.starter.datasource.runtime.store.DsRuntimeConfigStore;
 import com.chua.starter.datasource.runtime.support.MemberDataSourcePool;
 import com.chua.starter.datasource.support.DataSourceContextSupport;
+import com.chua.starter.datasource.support.DataSourceConversionSupport;
 import com.chua.starter.datasource.support.DynamicDataSource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -124,14 +125,19 @@ public class ShardingRuleManager {
         }
 
         try {
-            ShardingV5Conversion conversion = new ShardingV5Conversion();
-            conversion.autoDiscover(true);
+            DataSourceConversion conversion = DataSourceConversionSupport.resolve(
+                    applicationContext, "shardingV5Conversion", "SHARDINGV5");
+            List<ShardingConversionOptions.Algorithm> algorithms = new ArrayList<>();
+            List<ShardingConversionOptions.Table> tables = new ArrayList<>();
+            List<ShardingConversionOptions.Database> databases = new ArrayList<>();
             for (DsShardingRule rule : rules) {
-                applyRule(conversion, rule, named.size());
+                applyRule(algorithms, tables, databases, rule, named.size());
             }
 
             DataSourceEnvironment environment = new DataSourceEnvironment();
             environment.setDatabaseType("ShardingSphere");
+            environment.setProperties(Map.of(ShardingConversionOptions.PROPERTY,
+                    new ShardingConversionOptions(true, algorithms, tables, databases)));
             DataSource sharding = conversion.convert(new ArrayList<>(named.values()), environment);
 
             // 旧实例不 close（会连带关闭成员池），仅替换引用交由 GC；成员池由池管理器差量清理
@@ -168,15 +174,18 @@ public class ShardingRuleManager {
     }
 
     /**
-     * 把一条规则翻译为 ShardingV5Conversion 的算法 + 表 + 库配置（参数化分片数/时间范围）。
+     * 把一条规则翻译为转换契约中的算法、表和库配置（参数化分片数/时间范围）。
      *
-     * <p>签名只依赖非 optional 的 {@link DataSourceConversion}；对 ShardingV5Conversion
-     * 的引用全部留在方法体内（new/cast/invoke 均为懒解析）——shardingv5 是 optional
-     * 依赖，jar 缺失时本类必须仍可加载与内省，否则 Spring Bean 内省阶段会抛
-     * NoClassDefFoundError 阻断启动。</p>
+     * @param algorithms 算法配置收集目标
+     * @param tables 分表配置收集目标
+     * @param databases 分库配置收集目标
+     * @param rule 运行期规则
+     * @param dbCount 分库成员数
      */
-    private void applyRule(DataSourceConversion conversion, DsShardingRule rule, int dbCount) {
-        ShardingV5Conversion v5 = (ShardingV5Conversion) conversion;
+    private void applyRule(List<ShardingConversionOptions.Algorithm> algorithms,
+                           List<ShardingConversionOptions.Table> tables,
+                           List<ShardingConversionOptions.Database> databases,
+                           DsShardingRule rule, int dbCount) {
         String table = rule.getLogicTable();
         String column = rule.getShardingColumn();
         boolean interval = DsShardingRule.ALGO_INTERVAL.equalsIgnoreCase(rule.getAlgorithm())
@@ -189,23 +198,25 @@ public class ShardingRuleManager {
             props.put("datetime-lower", rule.getTimeLower() == null ? "2000-01-01" : rule.getTimeLower());
             props.put("datetime-upper", rule.getTimeUpper() == null ? "2099-12-31" : rule.getTimeUpper());
             props.put("datetime-partition-pattern", partitionPattern(rule.getTimeUnit()));
-            v5.algo(algoName, "INTERVAL", props);
-            v5.table(table, column, resolveIntervalShardCount(rule), algoName);
+            algorithms.add(new ShardingConversionOptions.Algorithm(algoName, "INTERVAL", props));
+            tables.add(new ShardingConversionOptions.Table(table, column, resolveIntervalShardCount(rule), algoName));
             log.info("[ds-runtime] 时间分片规则: {} 列={} 粒度={} 范围={}~{}",
                     table, column, rule.getTimeUnit(), rule.getTimeLower(), rule.getTimeUpper());
         } else {
             String algoName = "mod_" + table;
             int shardCount = rule.getShardCount() == null || rule.getShardCount() <= 0 ? 16 : rule.getShardCount();
-            v5.algo(algoName, "MOD", Map.of("sharding-count", String.valueOf(shardCount)));
-            v5.table(table, column, shardCount, algoName);
+            algorithms.add(new ShardingConversionOptions.Algorithm(algoName, "MOD",
+                    Map.of("sharding-count", String.valueOf(shardCount))));
+            tables.add(new ShardingConversionOptions.Table(table, column, shardCount, algoName));
             log.info("[ds-runtime] 取模分片规则: {} 列={} 分片数={}", table, column, shardCount);
         }
 
         // 分库：成员数 >= 2 时按同分片列对库取模
         if (dbCount >= 2) {
             String dbAlgo = "db_mod_" + table;
-            v5.algo(dbAlgo, "MOD", Map.of("sharding-count", String.valueOf(dbCount)));
-            v5.db(table, column, dbCount, dbAlgo);
+            algorithms.add(new ShardingConversionOptions.Algorithm(dbAlgo, "MOD",
+                    Map.of("sharding-count", String.valueOf(dbCount))));
+            databases.add(new ShardingConversionOptions.Database(table, column, dbCount, dbAlgo));
         }
     }
 

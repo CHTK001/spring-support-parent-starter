@@ -294,10 +294,8 @@ public class ChatStreamOrchestrator {
             log.info("[ChatStream] 会话级 MCP 服务器: {}", sessionMcpIds);
         }
 
-        // 会话配置的决策模型：settings.decisionProviderId（前端会话配置保存）。
-        // 在准备阶段从会话行读出随请求下发，门面据此把 DecisionsClient 挂到 Agent 上；
-        // 走会话行而不是逐轮参数，断线恢复（resume）也能拿到同一配置。
-        final String decisionProviderId = readSessionSetting(dialogId, "decisionProviderId");
+        // 决策模型统一从配置中心/用户会话配置读取，聊天输入区不再保存独立选择。
+        final String decisionProviderId = resolveDecisionProviderId(dialogId);
         if (decisionProviderId != null && !decisionProviderId.isBlank()) {
             log.info("[ChatStream] 会话决策模型 providerId={}", decisionProviderId);
         }
@@ -1256,7 +1254,7 @@ public class ChatStreamOrchestrator {
         request.setModel(selectedModel);
         request.setProviderId(selectedProviderId);
         // 与 prepare 同口径：恢复轮也带上会话配置的决策模型，断线/人工确认恢复不丢配置
-        request.setDecisionProviderId(readSessionSetting(dialogId, "decisionProviderId"));
+        request.setDecisionProviderId(resolveDecisionProviderId(dialogId));
         request.setStream(true);
         request.setRoleSettings(roleSettings);
         request.setSessionId(sessionId);
@@ -2408,29 +2406,19 @@ public class ChatStreamOrchestrator {
     }
 
     /**
-     * 读会话 settings JSON 里的单个配置项。
-     *
-     * <p>settings 由前端整体序列化持久化（自由结构），这里按需取键；
-     * 会话不存在、settings 为空或解析失败时返回 null，不影响主流程。</p>
+     * 按会话归属用户读取决策配置，普通执行与恢复执行共用相同的分层口径。
+     * 用户显式留空表示禁用，不再回退到聊天区历史遗留的 settings 字段。
      *
      * @param dialogId 会话标识
-     * @param key      配置键
      * @return 值；缺失时返回 {@code null}
      */
-    private String readSessionSetting(Long dialogId, String key) {
-        try {
-            com.chua.starter.ai.support.entity.SysAiSession row = sysAiSessionMapper.selectById(dialogId);
-            if (row == null || row.getSettings() == null || row.getSettings().isBlank()) {
-                return null;
-            }
-            Map<String, Object> settings = objectMapper.readValue(row.getSettings(),
-                    new TypeReference<Map<String, Object>>() { });
-            Object v = settings.get(key);
-            return v == null ? null : String.valueOf(v);
-        } catch (Exception e) {
-            log.warn("[ChatStream] 读取会话设置失败 dialogId={} key={}: {}", dialogId, key, e.getMessage());
+    private String resolveDecisionProviderId(Long dialogId) {
+        com.chua.starter.ai.support.entity.SysAiSession row = sysAiSessionMapper.selectById(dialogId);
+        if (row == null) {
             return null;
         }
+        String value = settingReader.getStrAs(row.getSysUserId(), "session", "decision_provider_id");
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     /**

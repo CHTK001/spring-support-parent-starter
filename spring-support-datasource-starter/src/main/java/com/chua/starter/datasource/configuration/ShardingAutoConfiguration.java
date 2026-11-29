@@ -1,13 +1,11 @@
 // [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datasource.configuration;
 
-import com.chua.shardingv5.support.conversion.ShardingV5Conversion;
 import com.chua.datasource.support.engine.DataSourceConversion;
+import com.chua.datasource.support.engine.ShardingConversionOptions;
 import com.chua.starter.datasource.properties.ShardingDataSourceProperties;
 import com.chua.starter.datasource.support.DataSourceContextSupport;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -29,8 +27,8 @@ import com.chua.common.support.utils.StringUtils;
  * </p>
  *
  * <p>
- * 用户可自行注册 {@link ShardingV5Conversion} 或
- * {@link DataSourceConversion} 类型的 Bean 来覆盖默认行为。
+ * 用户可注册名为 {@code shardingV5Conversion} 的 {@link DataSourceConversion}
+ * Bean 覆盖默认行为；否则在实际构建数据源时查询当前 SPI 扩展。
  * </p>
  *
  * @since 2026/07/14
@@ -38,22 +36,7 @@ import com.chua.common.support.utils.StringUtils;
  */
 @Slf4j
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnClass(ShardingV5Conversion.class)
 public class ShardingAutoConfiguration {
-
-    /**
-     * 注册 分库分表v5 数据源转换器 Bean
-     * @return 分库分表v5转换的结果
-     */
-    @Bean
-    @ConditionalOnMissingBean(name = "shardingV5Conversion")
-    public DataSourceConversion shardingV5Conversion() {
-        /**
-         * 分库分表v5转换。
-         * @return 分库分表v5转换的结果
-         */
-        return new ShardingV5Conversion();
-    }
 
     /**
      * 注册分库分表数据源注册器。
@@ -72,23 +55,14 @@ public class ShardingAutoConfiguration {
     }
 
     /**
-     * 根据配置构建 分库分表v5转换
-     * @param conversion 转换
+     * 将配置翻译为单次转换的不可变规则，不修改共享 SPI 对象。
      * @param properties 属性
-     * @return configure分库分表的结果
+     * @return 本次转换的分片规则
      */
-    static ShardingV5Conversion configureSharding(DataSourceConversion conversion, ShardingDataSourceProperties properties) {
-        if (!(conversion instanceof ShardingV5Conversion)) {
-            log.warn("[Sharding] 转换器不是 ShardingV5Conversion 类型，使用默认配置");
-            /**
-             * 分库分表v5转换。
-             * @return 分库分表v5转换的结果
-             */
-            return new ShardingV5Conversion();
-        }
-
-        ShardingV5Conversion shardingV5 = (ShardingV5Conversion) conversion;
-        shardingV5.autoDiscover(true);
+    static ShardingConversionOptions configureSharding(ShardingDataSourceProperties properties) {
+        List<ShardingConversionOptions.Algorithm> algorithms = new ArrayList<>();
+        List<ShardingConversionOptions.Table> tables = new ArrayList<>();
+        List<ShardingConversionOptions.Database> databases = new ArrayList<>();
 
         // 配置分表规则
         if (properties.getTables() != null) {
@@ -96,7 +70,6 @@ public class ShardingAutoConfiguration {
                 String logicTable = tableConfig.getLogicTable();
                 String shardingColumn = tableConfig.getShardingColumn();
                 String timeUnit = tableConfig.getTimeUnit();
-                String strategy = tableConfig.getStrategy();
 
                 if (StringUtils.isNotEmpty(timeUnit)) {
  // 时间分片：使用 间隔 算法
@@ -107,15 +80,15 @@ public class ShardingAutoConfiguration {
                     algoProps.put("datetime-upper", "2099-12-31");
                     algoProps.put("datetime-partition-pattern", getTimePartitionPattern(timeUnit));
 
-                    shardingV5.algo(algoName, "INTERVAL", algoProps);
+                    algorithms.add(new ShardingConversionOptions.Algorithm(algoName, "INTERVAL", algoProps));
                     // 时间分片使用 12 个分片（覆盖一年）
-                    shardingV5.table(logicTable, shardingColumn, 12, algoName);
+                    tables.add(new ShardingConversionOptions.Table(logicTable, shardingColumn, 12, algoName));
                     log.info("[Sharding] 配置时间分片表: {} (列: {}, 单位: {})", logicTable, shardingColumn, timeUnit);
                 } else {
                     // 普通分片：使用 MOD 算法
                     String algoName = "mod_" + logicTable;
-                    shardingV5.algo(algoName, "MOD");
-                    shardingV5.table(logicTable, shardingColumn, 16, algoName);
+                    algorithms.add(new ShardingConversionOptions.Algorithm(algoName, "MOD", Map.of()));
+                    tables.add(new ShardingConversionOptions.Table(logicTable, shardingColumn, 16, algoName));
                     log.info("[Sharding] 配置普通分片表: {} (列: {})", logicTable, shardingColumn);
                 }
             }
@@ -126,18 +99,18 @@ public class ShardingAutoConfiguration {
         boolean dbShardingEnabled = properties.getDatabases() != null && properties.getDatabases().size() > 1;
         if (dbShardingEnabled) {
             String algoName = "db_mod";
-            shardingV5.algo(algoName, "MOD");
+            algorithms.add(new ShardingConversionOptions.Algorithm(algoName, "MOD", Map.of()));
             if (properties.getTables() != null) {
                 for (ShardingDataSourceProperties.ShardingTableConfig tableConfig : properties.getTables()) {
                     // 分库使用与分表相同的分片列，按库数 MOD 路由
-                    shardingV5.db(tableConfig.getLogicTable(), tableConfig.getShardingColumn(),
-                            properties.getDatabases().size(), algoName);
+                    databases.add(new ShardingConversionOptions.Database(tableConfig.getLogicTable(),
+                            tableConfig.getShardingColumn(), properties.getDatabases().size(), algoName));
                 }
             }
             log.info("[Sharding] 配置分库: {} 个数据库", properties.getDatabases().size());
         }
 
-        return shardingV5;
+        return new ShardingConversionOptions(true, algorithms, tables, databases);
     }
 
     /**

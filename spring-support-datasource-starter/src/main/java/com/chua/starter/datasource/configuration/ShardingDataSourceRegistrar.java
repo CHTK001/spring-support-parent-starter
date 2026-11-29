@@ -2,9 +2,10 @@ package com.chua.starter.datasource.configuration;
 
 import com.chua.datasource.support.engine.DataSourceConversion;
 import com.chua.datasource.support.engine.DataSourceEnvironment;
-import com.chua.shardingv5.support.conversion.ShardingV5Conversion;
+import com.chua.datasource.support.engine.ShardingConversionOptions;
 import com.chua.starter.datasource.properties.ShardingDataSourceProperties;
 import com.chua.starter.datasource.support.DataSourceContextSupport;
+import com.chua.starter.datasource.support.DataSourceConversionSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
@@ -18,6 +19,7 @@ import org.springframework.core.env.Environment;
 import javax.sql.DataSource;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import com.chua.common.support.utils.CollectionUtils;
 
 /**
@@ -176,10 +178,11 @@ public class ShardingDataSourceRegistrar implements BeanFactoryPostProcessor {
         }
         try {
             DataSourceConversion conversion = resolveConversion(beanFactory);
-            ShardingV5Conversion configured = ShardingAutoConfiguration.configureSharding(conversion, properties);
             DataSourceEnvironment environment = new DataSourceEnvironment();
             environment.setDatabaseType("ShardingSphere");
-            DataSource shardingDataSource = configured.convert(dataSources, environment);
+            environment.setProperties(Map.of(ShardingConversionOptions.PROPERTY,
+                    ShardingAutoConfiguration.configureSharding(properties)));
+            DataSource shardingDataSource = conversion.convert(dataSources, environment);
             log.info("[Sharding] [{}] 分片数据源创建成功，已配置 {} 个数据源", beanName, dataSources.size());
             return shardingDataSource;
         } catch (Exception e) {
@@ -190,17 +193,12 @@ public class ShardingDataSourceRegistrar implements BeanFactoryPostProcessor {
 
     /**
      * 解析分库分表转换器：优先取容器中的 {@code shardingV5Conversion} Bean，
-     * 失败时兜底新建默认转换器。
+     * 未配置 Bean 时查询当前 SPI 注册视图，缺实现则报告可读错误。
      *
      * @param beanFactory Bean 工厂
      * @return 分库分表转换器
      */
     private DataSourceConversion resolveConversion(ConfigurableListableBeanFactory beanFactory) {
-        try {
-            return beanFactory.getBean("shardingV5Conversion", DataSourceConversion.class);
-        } catch (Exception e) {
-            log.warn("[Sharding] 获取 shardingV5Conversion Bean 失败，使用默认转换器: {}", e.getMessage());
-            return new ShardingV5Conversion();
-        }
+        return DataSourceConversionSupport.resolve(beanFactory, "shardingV5Conversion", "SHARDINGV5");
     }
 }

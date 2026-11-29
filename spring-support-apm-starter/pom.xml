@@ -55,6 +55,11 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- 上游 Hotsport / SkyWalking 的 JSON 报文与字符串解析 -->
+        <dependency>
+            <groupId>cn.hutool</groupId>
+            <artifactId>hutool-all</artifactId>
+        </dependency>
         <!-- 配置元数据处理器：仅构建期使用 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

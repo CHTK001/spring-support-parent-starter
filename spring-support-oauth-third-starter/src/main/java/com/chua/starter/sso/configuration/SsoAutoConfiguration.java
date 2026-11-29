@@ -1,6 +1,7 @@
 package com.chua.starter.sso.configuration;
 
 import com.chua.starter.sso.properties.SsoProperties;
+import com.chua.starter.sso.properties.WechatMiniProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -26,7 +27,7 @@ import org.springframework.context.annotation.Configuration;
  * @since 1.0.0
  */
 @MapperScan(basePackages = "com.chua.starter.sso.mapper")
-@EnableConfigurationProperties({SsoProperties.class})
+@EnableConfigurationProperties({SsoProperties.class, WechatMiniProperties.class})
 public class SsoAutoConfiguration {
 
     /**

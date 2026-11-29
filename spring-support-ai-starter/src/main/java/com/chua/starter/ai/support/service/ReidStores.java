@@ -4,6 +4,7 @@ import com.chua.common.support.vector.Vector;
 import com.chua.common.support.vector.VectorCompareAlgorithm;
 import com.chua.common.support.vector.VectorStorage;
 import com.chua.common.support.vector.VectorStorageProvider;
+import com.chua.deeplearning.support.feature.FeatureModelMetadata;
 import com.chua.starter.ai.support.configuration.client.GlobalSettingReader;
 import com.chua.starter.ai.support.util.AiUserContext;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -639,16 +640,7 @@ public class ReidStores {
         }
         VectorCompareAlgorithm algorithm = resolveAlgorithm(
                 settingReader.getStr(GROUP, "vector_algorithm"));
-        int dimension;
-        if (face) {
-            dimension = settingReader.getInt(GROUP, "feature_dimension", DEFAULT_DIMENSION);
-        } else {
-            dimension = settingReader.getInt(GROUP, "reid_feature_dimension", 0);
-            if (dimension <= 0) {
-                // 留空 = 与 ReID 特征共用人脸特征维度（两套特征走同一维度的常见情形）
-                dimension = settingReader.getInt(GROUP, "feature_dimension", DEFAULT_DIMENSION);
-            }
-        }
+        int dimension = featureDimension(face);
         Map<String, Object> config = new LinkedHashMap<>(2);
         // jvector **不会自动创建缺失的父目录**：父目录不存在时写入静默失败，
         // 表现为「入库成功但重启即丢」。所以必须先建目录。
@@ -665,6 +657,51 @@ public class ReidStores {
             log.warn("[Reid] 构建向量库失败: name={} -> {}", name, ex.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 解析本套索引的模型，ReID 留空时复用人脸模型。
+     *
+     * @param face 是否为人脸特征索引
+     * @return 模型标识，未配置时为空
+     */
+    private String featureModel(boolean face) {
+        String model = face ? null : settingReader.getStr(GROUP, "reid_feature_model");
+        return model == null || model.isBlank()
+                ? settingReader.getStr(GROUP, "feature_model") : model;
+    }
+
+    /**
+     * 已知模型采用模型声明维度，未知模型才采用对应的手工维度。
+     *
+     * @param face 是否为人脸特征索引
+     * @return 有效维度
+     */
+    private int featureDimension(boolean face) {
+        int declared = FeatureModelMetadata.dimensionOf(featureModel(face));
+        if (declared > 0) {
+            return declared;
+        }
+        int dimension = face ? 0 : settingReader.getInt(GROUP, "reid_feature_dimension", 0);
+        if (dimension <= 0) {
+            dimension = settingReader.getInt(GROUP, "feature_dimension", DEFAULT_DIMENSION);
+        }
+        if (dimension <= 0) {
+            throw new IllegalStateException("特征维度必须大于零，请检查模型与维度配置");
+        }
+        return dimension;
+    }
+
+    /**
+     * 索引构建配置签名；在当前请求账号内读取，避免事件线程串用触发者配置。
+     *
+     * @param face 是否为人脸特征索引
+     * @return 配置签名
+     */
+    private String storageConfiguration(boolean face) {
+        return String.valueOf(featureModel(face)) + '\u0000' + featureDimension(face)
+                + '\u0000' + settingReader.getStr(GROUP, "vector_storage")
+                + '\u0000' + settingReader.getStr(GROUP, "vector_algorithm");
     }
 
     /**
@@ -742,6 +779,15 @@ public class ReidStores {
          */
         private volatile VectorStorage storage;
 
+        /** 当前索引对应的配置签名。 */
+        private String configuration;
+
+        /** 当前快照对应的运行期模型标识。 */
+        private String model;
+
+        /** 快照是否已经从磁盘读取，热更新不能覆盖尚未落盘的向量。 */
+        private boolean snapshotLoaded;
+
         /**
          * 构造一套账号+分组的向量库。
          *
@@ -767,7 +813,10 @@ public class ReidStores {
          *
          * @return 向量存储，未构建完成时可能为 {@code null}
          */
-        VectorStorage storage() {
+        synchronized VectorStorage storage() {
+            if (storage == null || !storageConfiguration(face).equals(configuration)) {
+                reload();
+            }
             return storage;
         }
 
@@ -784,16 +833,32 @@ public class ReidStores {
             } catch (Exception ex) {
                 log.warn("[Reid] 账号 '{}' 目录创建失败: {} -> {}", account, dir, ex.getMessage());
             }
-            loadSnapshot();
+            String nextConfiguration = storageConfiguration(face);
+            String nextModel = featureModel(face);
+            if (!snapshotLoaded) {
+                loadSnapshot();
+                snapshotLoaded = true;
+            }
+            int dimension = featureDimension(face);
+            for (float[] feature : snapshot.values()) {
+                if (feature.length != dimension) {
+                    throw new IllegalStateException(typeName() + "历史向量维度为 " + feature.length
+                            + "，当前模型需要 " + dimension + "；请切回原模型或重新提取特征，原始快照已保留");
+                }
+            }
+            if (!snapshot.isEmpty() && configuration != null && !java.util.Objects.equals(model, nextModel)) {
+                throw new IllegalStateException(typeName() + "模型已变化；请切回原模型或重新提取特征，原始快照已保留");
+            }
+            close();
             storage = buildStorage(dir.resolve(indexName), face);
             if (storage == null) {
-                log.warn("[Reid] 账号 '{}' {}向量库构建失败，检索不可用", account, typeName());
-                return;
+                throw new IllegalStateException(typeName() + "向量库构建失败，请检查向量存储配置");
             }
             try {
                 storage.clear();
             } catch (Exception ex) {
-                log.debug("[Reid] 清空向量索引失败（继续按快照灌入）: {}", ex.getMessage());
+                close();
+                throw new IllegalStateException(typeName() + "索引重建失败，原始快照已保留", ex);
             }
             int restored = 0;
             for (Map.Entry<String, float[]> e : snapshot.entrySet()) {
@@ -810,6 +875,12 @@ public class ReidStores {
             }
             log.info("[Reid] 账号 '{}' {}向量库就绪: {}/{} 条（{}）",
                     account, typeName(), restored, snapshot.size(), dir.resolve(snapshotName));
+            if (restored != snapshot.size()) {
+                close();
+                throw new IllegalStateException(typeName() + "历史向量恢复不完整，原始快照已保留");
+            }
+            configuration = nextConfiguration;
+            model = nextModel;
         }
 
         /**
@@ -905,8 +976,7 @@ public class ReidStores {
                     snapshot.put(id, feature);
                 }
             } catch (Exception ex) {
-                log.warn("[Reid] 账号 '{}' {}快照读取失败（按空库继续）: {} -> {}",
-                        account, typeName(), file, ex.getMessage());
+                throw new IllegalStateException(typeName() + "快照读取失败，原文件已保留: " + file, ex);
             }
         }
 

@@ -33,10 +33,11 @@
         </dependency>
 
         <!-- OpenAPI 注解（@Tag/@Operation，本模块自带登录/用户控制器）：
-             存量按宿主口径 compile，整改为 provided 须先给 payment 等消费方补显式声明 -->
+             库模块用 provided，knife4j 运行时由部署壳（oauth / monitor / system）声明 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
         </dependency>
 
         <!-- 三方 OAuth 协议实现：GitHub / Gitee / 微信 / 支付宝等授权码换取用户信息 -->

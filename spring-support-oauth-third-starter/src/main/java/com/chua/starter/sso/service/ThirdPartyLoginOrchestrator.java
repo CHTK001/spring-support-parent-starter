@@ -28,6 +28,8 @@ import com.chua.starter.sso.pojo.UserInfoVO;
 import com.chua.starter.sso.properties.SsoProperties;
 import com.chua.starter.sso.support.ThirdPartyCallbackSupport;
 import com.chua.starter.sso.support.ThirdPartyPendingBindStore;
+import com.chua.starter.sso.support.SsoTicketStore;
+import me.zhyd.oauth.model.AuthUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -96,6 +98,19 @@ public class ThirdPartyLoginOrchestrator {
      * 认证属性
      */
     private final AuthClientProperties authProperties;
+    private final SsoTicketStore tickets;
+    private final ThirdPartyPendingBindStore pendingBinds;
+    private final ThirdPartyBindingService bindings;
+
+    /** 回调仅返回随机凭证，加密登录结果保留在共享存储。 */
+    public String issueRedirectParam(LoginResult result) {
+        return ThirdPartyCallbackSupport.encryptRedirectParam(result, ssoProperties, tickets);
+    }
+
+    /** 仅接收回调已验证的第三方身份。 */
+    public String createPendingBind(String type, String loginType, AuthUser user) {
+        return pendingBinds.create(type, loginType, user);
+    }
 
     /**
      * thirdlogin编码
@@ -243,16 +258,15 @@ public class ThirdPartyLoginOrchestrator {
     }
 
     /**
-     * 三方登录换票：用回调带回的 redirectParam（AES 密文 + 一次性 nonce）换取 LoginResult
+     * 三方登录换票：用回调带回的随机 redirectParam 换取 LoginResult
      *
-     * <p>密钥仅存在服务端，前端无法解密，只能原样回传兑换；nonce 在兑换时先置失效
-     * 再解密（fail-closed），同一凭证不可重复使用、伪造密文无法通过 nonce 校验。</p>
+     * <p>结果只保存在服务端，兑换先 CAS 核销再解密，同一凭证不可重复使用。</p>
      */
     public ReturnResult<LoginResult> thirdLoginExchange(String redirectParam) {
         if (StringUtils.isBlank(redirectParam)) {
             return ReturnResult.error("登录凭证不能为空");
         }
-        LoginResult loginResult = ThirdPartyCallbackSupport.redeemRedirectParam(redirectParam, ssoProperties);
+        LoginResult loginResult = ThirdPartyCallbackSupport.redeemRedirectParam(redirectParam, ssoProperties, tickets);
         if (null == loginResult || loginResult.getSecondFactor() == null && StringUtils.isBlank(loginResult.getAccessToken())) {
             log.warn("三方登录换票失败: 凭证缺失、已使用或已过期");
             return ReturnResult.error("登录凭证已失效，请重新发起第三方登录");
@@ -264,7 +278,7 @@ public class ThirdPartyLoginOrchestrator {
      * 查询三方待绑定身份（不核销凭证，绑定完成时才一次性消费）
      */
     public ReturnResult<ThirdBindPendingVO> thirdBindPending(String bindToken) {
-        ThirdPartyPendingBindStore.PendingBind pending = ThirdPartyPendingBindStore.peek(bindToken);
+        ThirdPartyPendingBindStore.PendingBind pending = pendingBinds.peek(bindToken);
         if (null == pending) {
             return ReturnResult.error("绑定凭证已失效，请重新发起第三方登录");
         }
@@ -281,67 +295,19 @@ public class ThirdPartyLoginOrchestrator {
     public ReturnResult<LoginResult> thirdBindComplete(ThirdBindCompleteRequest bindRequest,
                                                        HttpServletRequest request, HttpServletResponse response) {
         // 凭证一次性核销：缺失/已用/过期均失败
-        ThirdPartyPendingBindStore.PendingBind pending = ThirdPartyPendingBindStore.consume(bindRequest.bindToken());
+        ThirdPartyPendingBindStore.PendingBind pending = pendingBinds.consume(bindRequest.bindToken());
         if (null == pending) {
             log.warn("三方绑定完成失败: 绑定凭证缺失、已使用或已过期");
             return ReturnResult.error("绑定凭证已失效，请重新发起第三方登录");
         }
-        // 本地账号校验（与密码登录同口径：账号状态检查 + 口令校验统一由宿主桥实现）
-        SysUser user = bridge.findByUsername(bindRequest.username());
-        if (null == user) {
-            return ReturnResult.error("账号或密码错误");
+        SysUser user;
+        try {
+            // 独立事务代理返回时绑定已提交，之后才允许签发令牌与 Cookie。
+            user = bindings.complete(pending, bindRequest.username(), bindRequest.password());
+        } catch (IllegalArgumentException e) {
+            return ReturnResult.error(e.getMessage());
         }
-        if (!bridge.verifyPassword(user, bindRequest.password())) {
-            return ReturnResult.error("账号或密码错误");
-        }
-        if ("phone".equals(pending.extLoginType())) {
-            if (!bridge.bindVerifiedPhone(user, pending.uid())) {
-                return ReturnResult.error("手机号已被使用或当前账号已绑定其他手机号");
-            }
-            return issueThirdBindToken(user, pending, request, response);
-        }
-        // 防重：三方身份已被绑定（绑到当前用户则直接视为登录成功；绑到他人则拒绝）
-        SysUserThirdParty existed = sysUserThirdPartyMapper.selectOne(
-                Wrappers.<SysUserThirdParty>lambdaQuery()
-                        .eq(SysUserThirdParty::getSysUserThirdPartyUid, pending.uid())
-                        .eq(SysUserThirdParty::getSysUserThirdPartyType, pending.bindType()));
-        if (null != existed) {
-            if (ObjectUtils.nullSafeEquals(existed.getSysUserId(), user.getSysUserId())) {
-                return issueThirdBindToken(user, pending, request, response);
-            }
-            return ReturnResult.error("该第三方账号已绑定其他用户");
-        }
-        // 防重：当前用户同平台已有绑定（对齐 binder 口径：同用户同平台不可重复）
-        long count = sysUserThirdPartyMapper.selectCount(
-                Wrappers.<SysUserThirdParty>lambdaQuery()
-                        .eq(SysUserThirdParty::getSysUserId, user.getSysUserId())
-                        .eq(SysUserThirdParty::getSysUserThirdPartyType, pending.bindType()));
-        if (count > 0) {
-            return ReturnResult.error("当前账号已绑定该平台，请直接使用第三方登录");
-        }
-        // 落绑定关系（type 按各平台存量口径：gitee/wechat 小写，其余大写枚举名）+ 头像/邮箱空位回填
-        SysUserThirdParty thirdParty = new SysUserThirdParty();
-        thirdParty.setSysUserId(user.getSysUserId());
-        thirdParty.setSysUserThirdPartyType(pending.bindType());
-        thirdParty.setSysUserThirdPartyName(StringUtils.defaultString(
-                StringUtils.isNotBlank(pending.username()) ? pending.username() : pending.nickname(),
-                pending.bindType()));
-        thirdParty.setSysUserThirdPartyUid(pending.uid());
-        thirdParty.setSysUserThirdPartyValue(pending.email());
-        sysUserThirdPartyMapper.insert(thirdParty);
-        boolean updateUserInfo = false;
-        if (StringUtils.isEmpty(user.getSysUserAvatar()) && StringUtils.isNotEmpty(pending.avatar())) {
-            user.setSysUserAvatar(pending.avatar());
-            updateUserInfo = true;
-        }
-        if (StringUtils.isEmpty(user.getSysUserEmail()) && StringUtils.isNotEmpty(pending.email())) {
-            user.setSysUserEmail(pending.email());
-            updateUserInfo = true;
-        }
-        if (updateUserInfo) {
-            bridge.updateUser(user);
-        }
-        log.info("三方账号绑定完成: platform={}, uid={}, userId={}", pending.extLoginType(), pending.uid(), user.getSysUserId());
+        log.info("三方账号绑定完成: platform={}, userId={}", pending.extLoginType(), user.getSysUserId());
         return issueThirdBindToken(user, pending, request, response);
     }
 

@@ -47,8 +47,16 @@ public class MiniAppIdentityService {
         if (identities.size() > 1) {
             throw new IllegalStateException("微信身份关联异常，请联系管理员");
         }
-        SysUser user = bridge.resolveVerifiedPhone(phone, request);
         SysUserThirdParty identity = identities.isEmpty() ? null : identities.getFirst();
+        // 已绑定身份可以独立登录；未绑定身份必须提供微信服务端验证的手机号。
+        if (phone == null || phone.isBlank()) {
+            SysUser bound = identity == null ? null : bridge.getById(identity.getSysUserId());
+            if (bound == null) {
+                throw new IllegalArgumentException("请授权手机号后重试");
+            }
+            return bound;
+        }
+        SysUser user = bridge.resolveVerifiedPhone(phone, request);
         if (identity != null && !Objects.equals(identity.getSysUserId(), user.getSysUserId())) {
             throw new IllegalStateException("微信身份与手机号所属账号不一致，请先处理绑定");
         }

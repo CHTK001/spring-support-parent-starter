@@ -19,6 +19,7 @@ import org.apache.lucene.document.StringField;
 import org.apache.lucene.document.TextField;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.queryparser.classic.QueryParser;
 import org.apache.lucene.search.BooleanClause;
@@ -35,13 +36,18 @@ import org.apache.lucene.store.FSDirectory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 采集结果记录内嵌全文索引（Lucene）。
@@ -104,6 +110,21 @@ public class CollectRecordSearchIndex {
     private static final int COMMIT_EVERY = 500;
 
     /**
+     * 与索引同目录的未提交标记；必须先强制落盘，再修改 Lucene。
+     */
+    private static final String DIRTY_MARKER = "collect-record-index.dirty";
+
+    /**
+     * 完整重建成功后建立的版本检查点，旧版本索引首次升级必须先重建。
+     */
+    private static final String CHECKPOINT_FILE = "collect-record-index.checkpoint";
+
+    /**
+     * 当前检查点格式；不认识或不完整的格式不能信任。
+     */
+    private static final String CHECKPOINT_VERSION = "collect-record-index-clean-v1\n";
+
+    /**
      * 平台配置（读索引目录）。
      */
     private final CollectProperties properties;
@@ -129,9 +150,49 @@ public class CollectRecordSearchIndex {
     private SearcherManager searcherManager;
 
     /**
-     * 索引是否可用；初始化失败（目录锁、磁盘错误等）后置 false 并降级。
+     * 写入基础设施是否就绪；与检索完整性分开，过期索引仍可接收维护及重建。
      */
     private volatile boolean usable;
+
+    /**
+     * 索引是否完整可信；未清洁关闭、首次创建或维护失败时降级为数据库检索。
+     */
+    private volatile boolean trusted;
+
+    /**
+     * 写入、删除、关闭及整段重建共用的生命周期锁。
+     */
+    private final ReentrantLock lifecycleLock = new ReentrantLock();
+
+    /**
+     * 重建代数，用于发现查询与整段重建交错，避免返回半份重建结果。
+     */
+    private final AtomicLong rebuildGeneration = new AtomicLong();
+
+    /**
+     * 当前是否在重建；prepare 到 finish/abort 由同一线程持锁。
+     */
+    private volatile boolean rebuilding;
+
+    /**
+     * 本轮重建曾发生静默写入失败时，禁止 finish 宣告完整。
+     */
+    private boolean rebuildWriteFailed;
+
+    /**
+     * 未提交标记路径。
+     */
+    private Path dirtyMarker;
+
+    /**
+     * 成功建立完整索引后的持久检查点路径。
+     */
+    private Path checkpoint;
+
+    /**
+     * 本进程是否已确认标记存在；所有访问均在生命周期锁内。
+     */
+    private boolean markerPresent;
 
     /**
      * 未 commit 的写操作计数。
@@ -157,6 +218,7 @@ public class CollectRecordSearchIndex {
         if (!properties.getPersistence().isSearchEnabled()) {
             return;
         }
+        lifecycleLock.lock();
         try {
             String configured = properties.getPersistence().getSearchIndexPath();
             Path root = (configured == null || configured.isBlank())
@@ -165,15 +227,32 @@ public class CollectRecordSearchIndex {
             Files.createDirectories(root);
             analyzer = new StandardAnalyzer();
             directory = FSDirectory.open(root);
+            dirtyMarker = root.resolve(DIRTY_MARKER);
+            checkpoint = root.resolve(CHECKPOINT_FILE);
+            markerPresent = Files.exists(dirtyMarker);
+            trusted = DirectoryReader.indexExists(directory) && !markerPresent
+                    && Files.isRegularFile(checkpoint)
+                    && Files.size(checkpoint) == CHECKPOINT_VERSION.length()
+                    && CHECKPOINT_VERSION.equals(Files.readString(checkpoint, StandardCharsets.UTF_8));
+            if (!trusted) {
+                // 首次空索引也必须保持 stale，不能在关闭写出空 commit 后误认为完整。
+                markDirty();
+            }
             IndexWriterConfig config = new IndexWriterConfig(analyzer);
             config.setOpenMode(IndexWriterConfig.OpenMode.CREATE_OR_APPEND);
             writer = new IndexWriter(directory, config);
             searcherManager = new SearcherManager(writer, true, false, null);
             usable = true;
-            log.info("[collect] 全文索引已就绪 path={}", root.toAbsolutePath());
+            log.info("[collect] 全文索引基础设施已就绪 path={} trusted={}", root.toAbsolutePath(), trusted);
+            if (!trusted) {
+                log.warn("[collect] 全文索引需要重建，检索暂降级为数据库模糊查询 path={}", root.toAbsolutePath());
+            }
         } catch (Exception ex) {
             usable = false;
+            trusted = false;
             log.warn("[collect] 全文索引初始化失败，检索将降级为数据库模糊查询: {}", ex.getMessage());
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 
@@ -183,6 +262,15 @@ public class CollectRecordSearchIndex {
      * @return 可用返回 true
      */
     public boolean available() {
+        return maintenanceAvailable() && trusted && !rebuilding;
+    }
+
+    /**
+     * 写入基础设施是否可维护；stale 时仍允许重建修复。
+     *
+     * @return 写入器就绪返回 true
+     */
+    public boolean maintenanceAvailable() {
         return usable && writer != null;
     }
 
@@ -192,17 +280,23 @@ public class CollectRecordSearchIndex {
      * @param record 已落库的结果记录
      */
     public void index(CollectRecord record) {
-        if (!available() || record == null || record.getCollectRecordId() == null) {
+        if (!maintenanceAvailable() || record == null || record.getCollectRecordId() == null) {
             return;
         }
+        lifecycleLock.lock();
         try {
+            assertMaintenanceAvailable();
+            markDirty();
             Document doc = toDocument(record);
             String id = String.valueOf(record.getCollectRecordId());
             writer.updateDocument(new Term(FIELD_ID, id), doc);
             commitIfNoisy();
         } catch (Exception ex) {
+            invalidate();
             log.warn("[collect] 结果索引写入失败 id={} err={}",
                     record.getCollectRecordId(), ex.getMessage());
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 
@@ -212,14 +306,20 @@ public class CollectRecordSearchIndex {
      * @param recordId 记录ID
      */
     public void delete(Long recordId) {
-        if (!available() || recordId == null) {
+        if (!maintenanceAvailable() || recordId == null) {
             return;
         }
+        lifecycleLock.lock();
         try {
+            assertMaintenanceAvailable();
+            markDirty();
             writer.deleteDocuments(new Term(FIELD_ID, String.valueOf(recordId)));
             commitIfNoisy();
         } catch (Exception ex) {
+            invalidate();
             log.warn("[collect] 结果索引删除失败 id={} err={}", recordId, ex.getMessage());
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 
@@ -230,27 +330,57 @@ public class CollectRecordSearchIndex {
      * @param taskId 任务ID，可空
      */
     public void deleteByFlowTask(Integer flowId, Long taskId) {
-        if (!available() || (flowId == null && taskId == null)) {
+        if (!maintenanceAvailable() || (flowId == null && taskId == null)) {
             return;
         }
+        lifecycleLock.lock();
         try {
+            assertMaintenanceAvailable();
+            markDirty();
             writer.deleteDocuments(flowTaskQuery(flowId, taskId));
             commitIfNoisy();
         } catch (Exception ex) {
+            invalidate();
             log.warn("[collect] 结果索引批量删除失败 flow={} task={} err={}", flowId, taskId, ex.getMessage());
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 
     /**
      * 全量重建开始：清空现有索引。
      *
-     * <p>重建期间新落库记录仍会正常写入，收尾 commit 后一并可见。</p>
+     * <p>同一线程必须在 finally 调用 {@link #abortRebuild()}；重建期间其它索引增删等待，
+     * 检索立即降级数据库，不展示半份索引。这里只协调本模块索引，不替代数据库事务事件。</p>
      *
      * @throws Exception 索引不可用或写失败时抛出，由调用方决定是否中止
      */
     public void prepareRebuild() throws Exception {
-        assertUsable();
-        writer.deleteAll();
+        lifecycleLock.lockInterruptibly();
+        boolean retained = false;
+        boolean started = false;
+        try {
+            assertMaintenanceAvailable();
+            if (rebuilding) {
+                throw new IllegalStateException("当前线程已经在重建全文索引");
+            }
+            trusted = false;
+            markDirty();
+            rebuildGeneration.incrementAndGet();
+            rebuilding = true;
+            started = true;
+            rebuildWriteFailed = false;
+            writer.deleteAll();
+            retained = true;
+        } finally {
+            if (!retained) {
+                if (started) {
+                    rebuilding = false;
+                    rebuildGeneration.incrementAndGet();
+                }
+                lifecycleLock.unlock();
+            }
+        }
     }
 
     /**
@@ -259,10 +389,40 @@ public class CollectRecordSearchIndex {
      * @throws Exception 写失败时抛出
      */
     public void finishRebuild() throws Exception {
-        assertUsable();
-        writer.commit();
-        dirty.set(0);
-        searcherManager.maybeRefreshBlocking();
+        assertRebuildOwner();
+        try {
+            assertMaintenanceAvailable();
+            if (rebuildWriteFailed) {
+                throw new IllegalStateException("重建存在索引写入失败，检索继续降级，请重试重建");
+            }
+            writer.commit();
+            searcherManager.maybeRefreshBlocking();
+            clearDirtyMarker();
+            dirty.set(0);
+            trusted = true;
+        } finally {
+            rebuilding = false;
+            rebuildGeneration.incrementAndGet();
+            lifecycleLock.unlock();
+        }
+    }
+
+    /**
+     * 中止当前线程的重建并释放整段锁；保留 stale 标记，允许下一次重建重试。
+     *
+     * <p>finish 成功或失败已释放时可重复调用，便于服务层统一放在 finally。</p>
+     */
+    public void abortRebuild() {
+        if (!lifecycleLock.isHeldByCurrentThread() || !rebuilding) {
+            return;
+        }
+        try {
+            trusted = false;
+        } finally {
+            rebuilding = false;
+            rebuildGeneration.incrementAndGet();
+            lifecycleLock.unlock();
+        }
     }
 
     /**
@@ -277,6 +437,7 @@ public class CollectRecordSearchIndex {
      * @throws Exception 检索语法非法或索引读取失败
      */
     public SearchResult search(String keyword, Integer flowId, Long taskId, int page, int size) throws Exception {
+        long generation = rebuildGeneration.get();
         assertUsable();
         QueryParser parser = new QueryParser(FIELD_TEXT, analyzer);
         Query text;
@@ -313,6 +474,9 @@ public class CollectRecordSearchIndex {
                 ScoreDoc hit = docs.scoreDocs[i];
                 ids.add(Long.parseLong(searcher.storedFields().document(hit.doc).get(FIELD_ID)));
             }
+            if (generation != rebuildGeneration.get() || !available()) {
+                throw new IllegalStateException("全文索引重建状态已变化，检索降级为数据库模糊查询");
+            }
             return new SearchResult(docs.totalHits.value, ids);
         } finally {
             searcherManager.release(searcher);
@@ -324,29 +488,42 @@ public class CollectRecordSearchIndex {
      */
     @PreDestroy
     public void close() {
-        if (!usable) {
-            return;
-        }
-        usable = false;
+        lifecycleLock.lock();
         try {
-            writer.commit();
-        } catch (Exception ex) {
-            log.warn("[collect] 全文索引关闭前 commit 失败: {}", ex.getMessage());
-        }
-        try {
-            searcherManager.close();
-        } catch (Exception ignore) {
-            // 关闭阶段忽略读取器释放异常
-        }
-        try {
-            writer.close();
-        } catch (Exception ex) {
-            log.warn("[collect] 全文索引写入器关闭失败: {}", ex.getMessage());
-        }
-        try {
-            directory.close();
-        } catch (Exception ignore) {
-            // 关闭阶段忽略目录释放异常
+            if (!usable) {
+                return;
+            }
+            usable = false;
+            rebuildGeneration.incrementAndGet();
+            try {
+                writer.commit();
+                // stale 索引即使成功提交，也不能清掉需要重建的持久标记。
+                if (trusted && !rebuilding) {
+                    clearDirtyMarker();
+                    dirty.set(0);
+                }
+            } catch (Exception ex) {
+                trusted = false;
+                log.warn("[collect] 全文索引关闭前 commit 失败: {}", ex.getMessage());
+            }
+            trusted = false;
+            try {
+                searcherManager.close();
+            } catch (Exception ignore) {
+                // 关闭阶段忽略读取器释放异常
+            }
+            try {
+                writer.close();
+            } catch (Exception ex) {
+                log.warn("[collect] 全文索引写入器关闭失败: {}", ex.getMessage());
+            }
+            try {
+                directory.close();
+            } catch (Exception ignore) {
+                // 关闭阶段忽略目录释放异常
+            }
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 
@@ -451,9 +628,79 @@ public class CollectRecordSearchIndex {
      * @throws Exception commit 失败
      */
     private void commitIfNoisy() throws Exception {
-        if (dirty.incrementAndGet() >= COMMIT_EVERY) {
-            dirty.set(0);
+        if (dirty.incrementAndGet() >= COMMIT_EVERY && !rebuilding) {
             writer.commit();
+            if (trusted) {
+                clearDirtyMarker();
+            }
+            dirty.set(0);
+        }
+    }
+
+    /**
+     * 第一次未提交修改前写入并强制落盘标记；后续批内写入复用同一标记。
+     *
+     * @throws Exception 标记无法落盘时拒绝修改索引，并由调用方降级检索
+     */
+    private void markDirty() throws Exception {
+        if (markerPresent) {
+            return;
+        }
+        try (FileChannel channel = FileChannel.open(dirtyMarker, StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            ByteBuffer content = StandardCharsets.UTF_8.encode("collect-record-index-dirty-v1\n");
+            while (content.hasRemaining()) {
+                channel.write(content);
+            }
+            channel.force(true);
+        }
+        markerPresent = true;
+    }
+
+    /**
+     * 仅在提交成功且完整性已确认后清除持久标记。
+     *
+     * @throws Exception 删除失败时保留 stale 状态
+     */
+    private void clearDirtyMarker() throws Exception {
+        // 检查点强制落盘后再删除 dirty；中间硬退出会保守降级，不会伪装完整。
+        try (FileChannel channel = FileChannel.open(checkpoint, StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            ByteBuffer content = StandardCharsets.UTF_8.encode(CHECKPOINT_VERSION);
+            while (content.hasRemaining()) {
+                channel.write(content);
+            }
+            channel.force(true);
+        }
+        Files.deleteIfExists(dirtyMarker);
+        markerPresent = false;
+    }
+
+    /**
+     * 索引维护失败后停止信任查询；重建中的静默失败交由 finish 拒绝发布。
+     */
+    private void invalidate() {
+        trusted = false;
+        if (rebuilding) {
+            rebuildWriteFailed = true;
+        }
+    }
+
+    /**
+     * 断言写入基础设施就绪，不以 stale 状态阻止恢复。
+     */
+    private void assertMaintenanceAvailable() {
+        if (!maintenanceAvailable()) {
+            throw new IllegalStateException("采集结果全文索引基础设施不可用");
+        }
+    }
+
+    /**
+     * 断言整段重建由当前线程持有，防止错误线程释放或提交。
+     */
+    private void assertRebuildOwner() {
+        if (!lifecycleLock.isHeldByCurrentThread() || !rebuilding) {
+            throw new IllegalStateException("当前线程没有已开始的全文索引重建");
         }
     }
 

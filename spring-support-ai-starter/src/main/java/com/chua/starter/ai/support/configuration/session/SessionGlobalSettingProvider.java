@@ -151,7 +151,9 @@ public class SessionGlobalSettingProvider implements GlobalSettingProvider {
                  */
                 new SettingItem("auto_continue_on_open", "true", "BOOLEAN",
                         "打开时自动继续（默认开启）：打开曾被打断的会话时自动续跑未完成的回合，"
-                                + "工作区终端打开时也自动输入一次「继续」；关闭时打开场景保持原样，由用户手动继续", 14)
+                                + "工作区终端打开时也自动输入一次「继续」；关闭时打开场景保持原样，由用户手动继续", 14),
+                new SettingItem("decision_provider_id", "", "STRING",
+                        "会话决策模型：从已启用的决策供应商选择，用户配置优先于全局默认；留空表示不使用决策模型，下一轮及恢复执行时生效", 15)
         );
     }
 }

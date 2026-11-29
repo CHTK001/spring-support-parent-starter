@@ -771,7 +771,17 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
 
     @Override
     public List<String> models(Integer groupId) {
-        List<String> all = new ArrayList<>(chatClientRegistry.getModels());
+        Set<String> available = new LinkedHashSet<>(chatClientRegistry.getModels());
+        for (SysAccountChannel channel : channelService.listEnabled()) {
+            for (SysAccountChannelModel model : channelModelService.listEnabled(channel.getProviderId())) {
+                if (model.getModel() != null && !model.getModel().isBlank()
+                        && model.getCapabilities() != null && model.getCapabilities().stream()
+                        .anyMatch(capability -> "chat".equalsIgnoreCase(String.valueOf(capability.get("task"))))) {
+                    available.add(channel.getProviderId() + ":" + model.getModel());
+                }
+            }
+        }
+        List<String> all = new ArrayList<>(available);
         if (groupId == null) {
             return all;
         }
@@ -879,19 +889,19 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
 
     @Override
     public List<ModelDefinition> modelDefinitions(Integer groupId) {
-        List<ModelDefinition> allDefs = chatClientRegistry.getModelDefinitions();
-        if (groupId == null) {
-            return allDefs;
+        Map<String, ModelDefinition> definitions = new LinkedHashMap<>();
+        for (ModelDefinition definition : chatClientRegistry.getModelDefinitions()) {
+            if (definition.getId() != null) {
+                definitions.put(definition.getId().toLowerCase(Locale.ROOT), definition);
+            }
         }
-
-        Set<String> scope = groupModelScope(groupId);
-        if (scope == null) {
-            return allDefs;
+        List<ModelDefinition> available = new ArrayList<>();
+        for (String id : models(groupId)) {
+            ModelDefinition definition = definitions.get(id.toLowerCase(Locale.ROOT));
+            available.add(definition != null ? definition : ModelDefinition.builder()
+                    .id(id).name(id).capabilities(List.of("chat")).build());
         }
-
-        return allDefs.stream()
-                .filter(d -> d.getId() != null && scope.contains(d.getId().trim().toLowerCase(Locale.ROOT)))
-                .collect(Collectors.toList());
+        return available;
     }
 
     // ==================== 内部方法 ====================
@@ -1399,7 +1409,7 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
         // 这类请求若走 Agent 运行时，会为每一次 API 调用拉起 opencode 子进程
         // （首启慢到调用方超时；实测 OpenAI/Claude 端口 15s 无任何出字），
         // 而协议网关要的只是上游模型的直答。usageSource=service 由
-        // ServiceInstanceManager.buildRequest 独占写入，是端口侧唯一来源标记，
+        // ServiceInstanceManager 和主协议控制器在适配层写入这一来源标记，
         // 见到它就直连上游，AI 控制台的会话/工具行为不受影响。
         if ("service".equals(request.getUsageSource())) {
             return configured;
@@ -1549,6 +1559,8 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
             DecisionsClient decisionsClient = decisionClientRegistry.client(request.getDecisionProviderId());
             if (decisionsClient != null) {
                 agent.decisionsClient(decisionsClient);
+                agent.riskAdjudicator(new com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator(
+                        decisionsClient).after(agentApprovalGate));
                 log.info("[AiChat] 会话决策模型已挂载 providerId={}", request.getDecisionProviderId());
             } else {
                 log.warn("[AiChat] 决策供应商不可用，忽略会话决策配置 providerId={}", request.getDecisionProviderId());

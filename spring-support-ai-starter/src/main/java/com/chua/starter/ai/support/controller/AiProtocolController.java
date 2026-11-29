@@ -22,8 +22,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.web.util.UriUtils;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -161,6 +163,16 @@ public class AiProtocolController extends BaseAiController {
         Object failure(String model, String errorMessage);
 
         /**
+         * 模型越权时的协议错误体；默认沿用该协议的错误格式。
+         * @param model 请求模型
+         * @param message 越权说明
+         * @return 协议错误体
+         */
+        default Object modelNotAllowed(String model, String message) {
+            return failure(model, message);
+        }
+
+        /**
          * REST 协议未启用时的协议化响应。
          *
          * @return 协议化响应体
@@ -237,7 +249,7 @@ public class AiProtocolController extends BaseAiController {
             if (stream) {
                 return modelNotAllowedEmitter(violation);
             }
-            return ResponseEntity.status(403).body(adapter.failure(model, violation));
+            return ResponseEntity.status(403).body(adapter.modelNotAllowed(model, violation));
         }
         // 流式模式
         if (stream) {
@@ -253,13 +265,13 @@ public class AiProtocolController extends BaseAiController {
                 // 门面对「无可用客户端 / 上游失败」返回 {error:{message:...}} 结构而不抛异常，
                 // 这里转交协议适配器输出错误信封，避免把失败包装成 200 成功响应
                 log.warn("[ai] {} 协议对话失败: {}", adapter.family(), facadeError);
-                return ResponseEntity.ok(adapter.failure(model, facadeError));
+                return ResponseEntity.status(502).body(adapter.failure(model, facadeError));
             }
             return ResponseEntity.ok(adapter.success(result, model));
         } catch (IllegalStateException ex) {
             // 解析失败时透传错误信息（模型配置缺失/冲突由门面的 IllegalStateException 表达）
             log.warn("[ai] {} 协议对话请求失败: {}", adapter.family(), ex.getMessage());
-            return ResponseEntity.ok(adapter.failure(model, ex.getMessage()));
+            return ResponseEntity.status(502).body(adapter.failure(model, ex.getMessage()));
         }
     }
 
@@ -311,19 +323,20 @@ public class AiProtocolController extends BaseAiController {
         }
         String tail = uri.substring(idx + marker.length());
         int cut = tail.length();
-        int colon = tail.indexOf(':');
-        if (colon >= 0 && colon < cut) {
-            cut = colon;
-        }
-        int slash = tail.indexOf('/');
-        if (slash >= 0 && slash < cut) {
-            cut = slash;
-        }
         int query = tail.indexOf('?');
         if (query >= 0 && query < cut) {
             cut = query;
         }
-        String model = tail.substring(0, cut).trim();
+        // 渠道限定模型本身包含冒号；只移除末尾协议动作，保留完整模型标识。
+        // 路径解码不能把模型名称里的字面加号当成表单空格。
+        String model = UriUtils.decode(tail.substring(0, cut), StandardCharsets.UTF_8).trim();
+        int action = model.lastIndexOf(':');
+        if (action >= 0) {
+            String suffix = model.substring(action + 1);
+            if ("generateContent".equals(suffix) || "streamGenerateContent".equals(suffix)) {
+                model = model.substring(0, action).trim();
+            }
+        }
         return model.isEmpty() ? null : model;
     }
 
@@ -444,6 +457,13 @@ public class AiProtocolController extends BaseAiController {
                 // 执行对话
                 AiChatRequest chatRequest = buildChatRequest(body, servletRequest);
                 Map<String, Object> result = aiChatFacadeService.call(chatRequest);
+                String error = facadeErrorMessage(result);
+                if (error != null) {
+                    emitter.send(SseEmitter.event().name("error").data(
+                            buildClaudeError(model, error), MediaType.APPLICATION_JSON));
+                    emitter.complete();
+                    return;
+                }
                 String text = resolveResultText(result);
                 // 发送内容增量事件
                 if (StringUtils.isNotEmpty(text)) {
@@ -589,6 +609,14 @@ public class AiProtocolController extends BaseAiController {
                 // 执行对话
                 AiChatRequest chatRequest = buildResponsesChatRequest(body, servletRequest);
                 Map<String, Object> result = aiChatFacadeService.call(chatRequest);
+                String error = facadeErrorMessage(result);
+                if (error != null) {
+                    emitter.send(SseEmitter.event().name("response.failed").data(Map.of(
+                            "type", "response.failed", "response", buildResponsesError(model, error)),
+                            MediaType.APPLICATION_JSON));
+                    emitter.complete();
+                    return;
+                }
                 String text = resolveResultText(result);
 
                 Map<String, Object> started = buildCcsResponse(responseId, messageId, model, "", "in_progress");
@@ -714,6 +742,11 @@ public class AiProtocolController extends BaseAiController {
     private class GeminiAdapter implements ProtocolAdapter {
 
         @Override
+        public Object modelNotAllowed(String model, String message) {
+            return Map.of("error", Map.of("code", 403, "message", message, "status", "PERMISSION_DENIED"));
+        }
+
+        @Override
         public String family() {
             return "gemini";
         }
@@ -753,12 +786,18 @@ public class AiProtocolController extends BaseAiController {
                     try {
                         AiChatRequest chatRequest = buildGeminiChatRequest((Map<String, Object>) body, servletRequest);
                         Map<String, Object> result = aiChatFacadeService.call(chatRequest);
+                        String error = facadeErrorMessage(result);
+                        if (error != null) {
+                            emitter.send(SseEmitter.event().data(failure(model, error), MediaType.APPLICATION_JSON));
+                            emitter.complete();
+                            return;
+                        }
                         String text = resolveResultText(result);
                         Map<String, Object> candidate = buildGeminiCandidate(model, text);
                         emitter.send(SseEmitter.event().data(toJson(candidate), MediaType.APPLICATION_JSON));
                         emitter.send(SseEmitter.event().data("[DONE]", MediaType.APPLICATION_JSON));
                         emitter.complete();
-                    } catch (IOException ex) {
+                    } catch (Exception ex) {
                         emitter.completeWithError(ex);
                     }
                 }));
@@ -863,6 +902,8 @@ public class AiProtocolController extends BaseAiController {
      * @param servletRequest  HTTP 请求
      */
     private void applyGroup(AiChatRequest request, HttpServletRequest servletRequest) {
+        // 协议网关与独立服务实例采用同一来源标记，直接转发模型，不创建会话 Agent。
+        request.setUsageSource("service");
         Integer groupId = resolveGroupId(servletRequest);
         String appKey = resolveAppKey(servletRequest);
         if (groupId != null || StringUtils.isNotBlank(appKey)) {
@@ -925,7 +966,11 @@ public class AiProtocolController extends BaseAiController {
             sb.append(instructions).append("\n");
         }
         Object input = body.get("input");
-        if (input instanceof List<?> list) {
+        if (input instanceof String text) {
+            if (!text.isBlank()) {
+                sb.append(text.trim()).append("\n");
+            }
+        } else if (input instanceof List<?> list) {
             for (Object item : list) {
                 if (item instanceof Map<?, ?> m) {
                     if ("message".equals(toString(m.get("type"))) || m.containsKey("role")) {

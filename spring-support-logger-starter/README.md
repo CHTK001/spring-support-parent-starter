@@ -28,10 +28,12 @@
   - `GET /traces`：按 traceId 聚合的链路摘要（条数 / 错误数 / 起止 / 涉及应用，`limit` 1~200，默认 50）。
   - `GET /stats`：统计信息（total / levels / eps / topLoggers / apps / instances）。
   - `DELETE /events`：按条件删除（应用 / 实例 / 级别 / `before` 时间戳）。
-  - `POST /ingest`：浏览器 / JS 批量推送入口（单批上限 1000 条；可选 `x-logger-token` 共享密钥校验）。
+  - `POST /ingest`：浏览器 / JS 批量推送入口（单批上限 1000 条；必须通过宿主认证并带 `x-logger-app`；可选 `x-logger-token` 仅作额外校验）。
+   - `POST /trace/register`、`POST /trace/report`：认证用户为每个业务请求登记 trace，并分别上报请求与响应阶段；认证用户须获该应用的 `logger:app:<应用名>:write` 权限，或显式获授 `logger:app:*:write`，管理员可写任意应用。
+  - `GET /trace/blocked`、`POST /trace/unblock`：管理员查询封锁记录，并按应用或用户解除封锁。
   - `GET /sdk.js`：零依赖浏览器 SDK（UMD）。
   - `GET /stream`：SSE 实时日志流（事件名 `log` / `heartbeat` / `open`，订阅过滤条件与 `/events` 同口径）。
-- **浏览器 SDK**（`/v2/logger/sdk.js`）：采集 console、window 异常、网络失败（HTTP ≥ 400 或连接失败）、资源加载错误；跟随 `x-trace-id`；支持采样率、忽略规则与 `beforeSend` 钩子；自动附带 `mdc.page` 与 `mdc.sessionId`。
+- **浏览器 SDK**（`/v2/logger/sdk.js`）：采集 console、window 异常、网络失败（HTTP ≥ 400 或连接失败）、资源加载错误；仅对同源业务请求按 `register → request report → business request → response report` 独立建立 trace 并通过 `x-trace-id` 关联，避免跨源自定义头触发 CORS 预检；跨源请求仍可采集普通网络日志。支持采样率、忽略规则与 `beforeSend` 钩子；自动附带 `mdc.page` 与 `mdc.sessionId`。SDK 生命周期与普通日志上报均须认证身份具备对应应用的 `logger:app:<应用名>:write` 权限（管理员可跨应用）。
 - **MDC 链路追踪**（随包能力）：`MdcHandlerFilter` 注册于过滤链最前（Header `x-trace-id`），`MdcTaskDecorator` / `MdcWrap` 覆盖异步线程池与 WebSocket，Reactor 场景经 `Hooks.enableAutomaticContextPropagation()` 自动传播；另提供 RestTemplate / HttpClient traceId 拦截器。
 - **服务信息**（随包能力，`plugin.service-info`）：`GET /service-info` 端点 + 启动横幅，可选基础认证（用户名 / 密码 / IP 白名单）。
 - **SPI 扩展**：`META-INF/extensions` 注册 `DefaultConsole`（watchlog 控制台）。
@@ -49,7 +51,7 @@
 引入即生效（无需额外开关）：
 
 - 默认角色 `client`：仅注入 Appender 采集并推送，不启动接收端。
-- Logback / Log4j2 依赖为 `optional`：模块按宿主既有绑定自动探测，不强制翻转。
+- Logback / Log4j2 依赖为 `provided`：模块按宿主既有绑定自动探测，不把日志实现传递给消费方。
 - `/v2/logger` 检索 API 仅在 Servlet Web 环境注册；纯非 Web 应用只提供 TCP 接收与存储能力。
 
 ## 配置说明
@@ -74,12 +76,14 @@
 | `plugin.logger.server.port` | int | `19391` | TCP 监听端口 |
 | `plugin.logger.server.service-name` | String | `logger-server` | 注册到发现中心的服务名（与客户端对齐） |
 | `plugin.logger.server.scatter-id` | String | `""` | 注册分组；为空回落 `server.service-name` |
-| `plugin.logger.server.ingest-token` | String | `""` | `POST /v2/logger/ingest` 共享密钥；为空不校验，非空时要求请求头 `x-logger-token` 相等 |
+| `plugin.logger.server.ingest-token` | String | `""` | `POST /v2/logger/ingest` 的额外共享密钥；为空不校验，非空时还要求请求头 `x-logger-token` 相等；不能代替用户认证 |
 | `plugin.logger.storage.engine` | String | `datasource-bean` | 存储引擎：`datasource-bean` / `memory` / `redis-bean`；无 DataSource 或 SPI 缺失时回落 `memory` |
 | `plugin.logger.storage.retention-hours` | long | `72` | 原始日志保留时长（小时） |
 | `plugin.logger.storage.memory-capacity` | int | `100000` | `memory` 引擎最大保留条数；配置 &lt; 1000 时按 `1000` 生效；超出丢最旧事件 |
-| `plugin.logger.storage.trace-state-path` | String | `./data/logger/trace-state` | 无 JDBC/Redis 时，SDK trace 登记与频控状态的本地磁盘目录；有 JDBC/Redis 时优先复用持久化 KV |
-| `plugin.logger.server.trace-requests-per-minute` | int | `60` | 单个用户+应用每分钟允许登记的请求生命周期数；超限封锁 30 分钟 |
+| `plugin.logger.server.trace-requests-per-minute` | int | `60` | 每个认证用户+应用每分钟允许登记的 trace 数；超限后持久封锁 30 分钟 |
+| `plugin.logger.server.ingest-requests-per-minute` | int | `300` | 每个认证用户+应用每分钟允许的 ingest 请求数；与 trace 独立计数，超限后持久封锁 30 分钟 |
+
+请求生命周期状态、两类频控计数与日志事件共用 JDBC 事务写入。启用 SDK trace/HTTP ingest 的服务端必须使用可用的 `datasource-bean` JDBC 存储；非 JDBC 引擎或数据库不可用时，这些接口失败关闭并返回服务不可用，不会退化为堆内存或本地文件状态。历史频控记录会保留封锁期限；历史表迁移若遇到身份重复则拒绝启动该能力，不丢弃旧记录。
 
 #### `plugin.log.*`（参数日志 / 慢请求）
 
@@ -144,12 +148,13 @@ plugin:
       port: 19391
       service-name: logger-server
       scatter-id: prod-cluster
-      ingest-token: change-me   # 浏览器 /v2/logger/ingest 推送密钥；留空不校验
+      ingest-token: change-me   # 额外共享密钥；请求仍必须通过宿主认证
+      trace-requests-per-minute: 60
+      ingest-requests-per-minute: 300
     storage:
       engine: datasource-bean   # datasource-bean | memory | redis-bean
       retention-hours: 168      # 保留 7 天
       memory-capacity: 200000   # memory 引擎上限
-      trace-state-path: ./data/logger/trace-state # 无共享 KV 时的磁盘状态目录
 ```
 
 **链路日志汇聚（默认关闭，按需开启）：**
@@ -232,10 +237,55 @@ plugin:
 
 ## 使用示例
 
-**1. 浏览器页面接入（零依赖 SDK）：**
+**1. 宿主认证 / codec 传输桥：**
+
+在宿主 `createContextApp({ extend })` 中先安装传输桥，再初始化 SDK。此实现复用宿主令牌、codec、取消信号，并保留原始 HTTP 状态，使服务端 `429` 能触发 SDK 本地暂停：
+
+```ts
+import { setLoggerTokenProvider, setLoggerTransportAdapter } from "@pages/logger/src/api/http";
+import type { LoggerTransportRequest } from "@pages/logger/src/api/http";
+import { getAccessToken } from "@repo/utils";
+
+createContextApp({
+  // 其它应用配置略
+  extend: (_vueApp, context) => {
+    const http = context.http.getInstance();
+    setLoggerTokenProvider(() => getAccessToken() || undefined);
+    setLoggerTransportAdapter((request: LoggerTransportRequest) =>
+      http.request({
+        url: request.url,
+        method: request.method,
+        headers: request.headers,
+        data: request.body,
+        signal: request.signal,
+        validateStatus: () => true,
+        hc: request.hc,
+      }).then((response) => ({ status: response.status, data: response.data }))
+        .catch((error: unknown) => {
+          // 统一响应拦截器可能把 HTTP 错误包装成 Error；恢复状态供 SDK 识别 429。
+          const source = error as {
+            response?: { status?: number; data?: unknown };
+            status?: number;
+            data?: unknown;
+          };
+          if (source.response) {
+            source.status = source.response.status;
+            source.data = source.response.data;
+          }
+          throw error;
+        })
+    );
+  },
+});
+```
+
+`extend` 必须在 SDK 初始化前执行。桥接缺失时，页面 API 会退回同源 `fetch`；该回退仅适合
+独立调试，生产嵌入必须使用宿主桥，不能用裸 `fetch` 绕过认证或 codec。
+
+**2. 浏览器页面接入零依赖 SDK：**
 
 ```html
-<script src="http://your-logger-server:8080/v2/logger/sdk.js"></script>
+<script src="/v2/logger/sdk.js"></script>
 <script>
   LoggerJS.init({
     app: 'my-web-app',        // 应用名，缺省取 location.hostname
@@ -244,7 +294,7 @@ plugin:
     errors: true,             // 捕获 window.onerror / unhandledrejection
     network: true,            // 采集 fetch / XHR 网络失败
     resources: true,          // 采集资源加载错误
-    trace: true,              // 跟随 x-trace-id
+    trace: true,              // 每个请求独立登记并上报请求/响应阶段
     sampleRate: 1,            // 采样率 0~1
     beforeSend: null          // (event) => event | false，返回 false 丢弃
   });
@@ -253,17 +303,42 @@ plugin:
 </script>
 ```
 
-**2. 后端推送（与 TCP 通道同构）：**
+**3. 浏览器业务代码手动上报：**
+
+在已安装宿主桥的模块中调用包内 API；认证令牌由桥接注入，应用名需显式提供：
+
+```ts
+import { ingestLoggerEvents } from "@pages/logger/src/api/logger";
+
+await ingestLoggerEvents("my-web-app", [{
+  level: "ERROR",
+  logger: "com.demo.OrderService",
+  message: "order create failed",
+  ts: Date.now(),
+}]);
+```
+
+**4. HTTP 日志推送（需要真实登录身份）：**
 
 ```bash
 curl -X POST "http://your-logger-server:8080/v2/logger/ingest" \
   -H "Content-Type: application/json" \
-  -H "x-logger-token: change-me" \
+  -H "Authorization: Bearer <登录 access token>" \
   -H "x-logger-app: my-web-app" \
-  -d '{"events":[{"level":"ERROR","logger":"pay","message":"refund failed","traceId":"abc123"}]}'
+  -H "x-logger-token: change-me" \
+  -d '{"events":[{"level":"ERROR","logger":"pay","message":"refund failed"}]}'
 ```
 
-**3. 检索与实时流：**
+`x-logger-token` 仅在配置 `plugin.logger.server.ingest-token` 时作为第二道校验；它不能替代 `Authorization` / 宿主认证。事件体中的 `traceId` 不会建立或授权请求生命周期，普通日志的 trace 关联由 SDK 独立协议完成。
+
+**5. 请求级 trace 与管理员解封：**
+
+- SDK 对每个同源业务请求分别调用 `/trace/register`，上报 `phase=request` 后才发业务请求，再上报 `phase=response`；跨源请求不登记 trace、不添加 `X-Trace-Id`，以免引入 CORS 预检；`X-Trace-Id` 仅用于关联日志，不作为身份凭据。
+- `POST /ingest`、`POST /trace/register`、`POST /trace/report` 均要求宿主认证身份具有 `logger:app:<应用名>:write` 权限，或显式获授 `logger:app:*:write`；管理员可跨应用写入。应用名由请求指定，但必须同时匹配宿主权限快照，不能仅凭有效登录身份更换应用。
+- `trace-requests-per-minute` 与 `ingest-requests-per-minute` 分别按认证用户+应用计数，默认每分钟 60 / 300 次。超限会持久封锁 30 分钟；SDK 收到封锁响应后停止继续发送日志，管理员解封后已暂停的页面 SDK 仍需等待本地暂停期结束或刷新页面。
+- 管理端点均要求管理员身份：`GET /v2/logger/trace/blocked` 查看当前封锁；`POST /v2/logger/trace/unblock` 请求体为 `{"scope":"app","value":"my-web-app"}` 或 `{"scope":"user","value":"<用户 ID>"}`。解封只重置仍处于有效封锁期的匹配记录。
+
+**6. 检索与实时流：**
 
 ```bash
 # 分页查询（limit 1~500）
@@ -279,7 +354,7 @@ curl "http://your-logger-server:8080/v2/logger/stats"
 curl -N "http://your-logger-server:8080/v2/logger/stream?level=ERROR"
 ```
 
-**4. 后端业务代码**：无需改造——slf4j Appender 已挂到日志绑定上，`log.info(...)` / `log.error(...)` 自动进采集队列；MDC 中的 `traceId` 随事件一同上报。
+**7. 后端业务代码**：无需改造——slf4j Appender 已挂到日志绑定上，`log.info(...)` / `log.error(...)` 自动进采集队列；MDC 中的 `traceId` 随事件一同上报。
 
 ## 注意事项
 
@@ -288,7 +363,8 @@ curl -N "http://your-logger-server:8080/v2/logger/stream?level=ERROR"
 - **过载策略**：采集队列为有界队列，满时丢弃新事件并计数，不阻塞业务线程；`batch-size` / `flush-interval-ms` / `queue-capacity` 配置过小会被抬到下限（1 / 50ms / 256）。
 - **存储回落**：`datasource-bean` 需容器存在 `DataSource`；`redis-bean` 需 SPI 探测到 Redis 版 KvEngine；二者不可用时均回落 `memory` 并输出 WARN。`memory` 引擎仅保留 `memory-capacity` 条，适合开发联调。
 - **建表**：持久化存储会在启动时经 `db/init/V1.0__init_all_logger.sql` 幂等创建 `logger_eps`（日志事件速率时序表，`CREATE TABLE IF NOT EXISTS`），无需手工执行。
-- **HTTP 推送鉴权**：生产环境建议设置 `server.ingest-token`，浏览器 SDK 与 `POST /v2/logger/ingest` 调用方需携带请求头 `x-logger-token`。
+- **HTTP 推送鉴权**：`/ingest` 与请求级 trace API 必须由宿主认证系统提供当前用户身份；`server.ingest-token` 只提供可选的额外共享密钥校验。浏览器嵌入场景应复用宿主的认证与 codec 传输桥，不能把共享密钥当作用户身份。
+- **SDK trace 存储**：trace 生命周期与封锁状态必须使用 JDBC 持久化，JDBC 不可用时端点返回 503；`memory` / `redis-bean` 日志存储配置不提供该状态的回退实现。
 - **Web 依赖**：`/v2/logger` 检索 API 与 `/service-info` 端点仅在 Servlet Web 环境装配；非 Web 宿主只有采集 / 接收 / 存储能力。
 - **随包迁移能力**：`LogConfiguration`（参数日志过滤器）与 `ServiceInfoAutoConfiguration`（服务信息端点 / 横幅）不在本模块 `AutoConfiguration.imports` 清单中，属随包迁移的历史能力，需宿主通过组件扫描或显式 `@Import` 装配后，对应配置项才会真正生效。
 - **链路汇聚默认关闭**：`plugin.log.portal.enabled` 默认 `false`，关闭时不分配缓冲、不起线程、不改动任何现有 appender；开启后输出到 `plugin.log.portal.file`。

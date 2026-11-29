@@ -21,20 +21,31 @@ import com.chua.starter.common.support.message.StationMessageSender;
 import com.chua.starter.common.support.service.MailService;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import java.util.UUID;
-import com.chua.starter.ai.support.entity.SysAiGlobalSetting;
 import com.chua.starter.ai.support.entity.SysAiUsageDaily;
 import com.chua.starter.ai.support.manage.common.ApiErrorCode;
 import com.chua.starter.ai.support.manage.common.ApiException;
 import com.chua.starter.ai.support.manage.common.ApiResult;
-import com.chua.starter.ai.support.manage.service.ModelMetricsSnapshotService;
 import com.chua.starter.ai.support.manage.service.OnnxModelTaxonomy;
 import com.chua.starter.ai.support.manage.service.PlatformAccessKeyService;
 import com.chua.starter.ai.support.manage.service.SysAiModelMetricsService;
-import com.chua.starter.ai.support.manage.store.SysAiModelMetrics;
 import com.chua.starter.ai.support.manage.service.ProviderCreditAlertLogService;
-import com.chua.starter.ai.support.manage.service.ProviderCreditLoginService;
+import com.chua.starter.account.channel.service.ProviderCreditLoginService;
+import com.chua.starter.account.channel.service.AccountChannelCreditCredentialService;
+import com.chua.starter.account.channel.service.AccountChannelCreditProviderService;
+import com.chua.starter.account.channel.service.AccountChannelCreditRenewalService;
+import com.chua.starter.account.channel.service.AccountChannelCreditQueryService;
+import com.chua.starter.account.channel.service.AccountChannelCreditQueryService.CreditReading;
+import com.chua.starter.ai.support.manage.service.ProviderCreditReadService;
+import com.chua.starter.ai.support.manage.service.ProviderCreditReadService.CreditPanelPayload;
+import com.chua.starter.ai.support.manage.service.ProviderCreditReadService.CreditSyncReport;
+import com.chua.starter.ai.support.manage.service.ProviderCreditReadService.CreditTotal;
+import com.chua.starter.ai.support.manage.service.ProviderCreditReadService.CreditWarn;
+
+import static com.chua.starter.ai.support.manage.service.ProviderCreditReadService.creditTotal;
+import static com.chua.starter.ai.support.manage.service.ProviderCreditReadService.withMask;
+import com.chua.starter.account.channel.service.AccountChannelCreditRenewalService.CreditRenewReport;
+import com.chua.starter.account.channel.event.ChannelCreditTokenRejectedEvent;
 import com.chua.starter.ai.support.manage.store.SysAiProviderCredit;
 import com.chua.starter.ai.support.manage.store.SysAiProviderCreditAlertLog;
 import com.chua.starter.ai.support.manage.store.SysAiProviderCreditHistory;
@@ -44,21 +55,12 @@ import com.chua.starter.account.channel.store.SysAccountChannelModel;
 import com.chua.starter.ai.support.chat.MagpieRouteSource;
 import com.chua.starter.ai.support.schedule.CreditRefreshScheduler;
 import com.chua.starter.ai.support.schedule.CreditTokenRenewScheduler;
-import com.chua.starter.ai.support.util.AiModelMetricKeys;
 import com.chua.starter.ai.support.util.ProviderRouteTargets;
-import com.chua.starter.datasearch.provider.limit.ProviderLimitCollector;
-import com.chua.starter.datasearch.provider.limit.ProviderLimitContext;
-import com.chua.starter.datasearch.provider.support.ProviderModelMetrics;
 import com.chua.starter.datasearch.provider.support.ProviderRegistries;
 import com.chua.starter.common.support.annotations.Permission;
-import com.chua.starter.datasearch.credit.model.BalancePart;
-import com.chua.starter.datasearch.credit.model.CreditMapping;
-import com.chua.starter.datasearch.credit.model.CreditQuery;
-import com.chua.starter.datasearch.credit.model.CreditResult;
 import com.chua.starter.datasearch.credit.spi.CreditQueryProvider;
 import com.chua.starter.datasearch.credit.spi.impl.HostCreditQueryProvider;
 import com.chua.starter.datasearch.credit.support.CreditQueries;
-import com.chua.starter.datasearch.credit.support.CreditTokens;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -67,9 +69,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
+import org.springframework.context.event.EventListener;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -143,6 +144,18 @@ public class ApiProviderController {
      */
     private final com.chua.starter.account.channel.service.AccountChannelModelService accountChannelModelService;
 
+    /** Shared account model projection. */
+    private final com.chua.starter.account.channel.view.AccountChannelModelView accountChannelModelView;
+
+    /** 渠道基础投影与宿主运行时展示扩展。 */
+    private final com.chua.starter.account.channel.view.AccountChannelView accountChannelView;
+
+    /** AI-owned metadata enrichment. */
+    private final com.chua.starter.ai.support.manage.service.AiChannelModelMetadataService modelMetadataService;
+
+    /** Route cache invalidation after a successful transaction. */
+    private final com.chua.starter.ai.support.manage.service.AiChannelRouteCacheInvalidator modelRouteCacheInvalidator;
+
     /**
      * 渠道连接业务（账号模块）：归属隔离的连接查询
      */
@@ -157,21 +170,6 @@ public class ApiProviderController {
      * Magpie 网关路由源：免费渠道的模型清单要并入网关当前动态模型
      */
     private final MagpieRouteSource magpieRouteSource;
-
-    /**
-     * 模型价格/指标快照服务（读取 Redis 缓存，含价格/延迟/速度/智能等指标）
-     */
-    private final ModelMetricsSnapshotService metricsSnapshotService;
-
-    /**
-     * Agent 模型注册中心（动态注入 Agent 虚拟 提供者）
-     */
-    private final com.chua.starter.ai.support.registry.ChatClientRegistry chatClientRegistry;
-
-    /**
-     * 全局设置映射器（持久化 ONNX 外部服务器目录，重启后恢复）
-     */
-    private final com.chua.starter.ai.support.mapper.SysAiGlobalSettingMapper globalSettingMapper;
 
     /**
      * JSON 序列化（读写 ONNX 外部目录清单）
@@ -205,6 +203,21 @@ public class ApiProviderController {
      */
     private final ProviderCreditLoginService providerCreditLoginService;
 
+    /** 余额凭据候选与存量回填由账号模块统一编排。 */
+    private final AccountChannelCreditCredentialService creditCredentialService;
+
+    /** 余额候选、登录入口及网关指纹由账号模块维护。 */
+    private final AccountChannelCreditProviderService creditProviderService;
+
+    /** 渠道余额令牌续期与状态回写。 */
+    private final AccountChannelCreditRenewalService creditRenewalService;
+
+    /** 渠道逐密钥查询。 */
+    private final AccountChannelCreditQueryService creditQueryService;
+
+    /** AI 余额面板、快照与进程内缓存。 */
+    private final ProviderCreditReadService creditReadService;
+
     /**
      * 用量日汇总 Mapper：余额消耗归因「按模型」维度的取数口（ai 自有表 sys_ai_usage_daily，
      * 定时任务已按天聚合好，直接查汇总行，不扫明细大表）。
@@ -212,31 +225,10 @@ public class ApiProviderController {
     private final com.chua.starter.ai.support.mapper.SysAiUsageDailyMapper usageDailyMapper;
 
     /**
-     * 模型目录同步（models.dev 说明 / 能力位 / 计费）
-     */
-    private final com.chua.starter.ai.support.manage.service.ProviderCatalogSyncService providerCatalogSyncService;
-
-    /**
-     * 渠道同步异步任务注册表：/sync 提交即返 task_id，状态经任务端点轮询
-     */
-    private final com.chua.starter.ai.support.manage.service.ProviderSyncTaskService providerSyncTaskService;
-
-    /**
-     * 模型价格服务（价格拆分后，模型卡片价格优先取 {@code sys_ai_model_price}）
-     */
-    private final com.chua.starter.ai.support.manage.service.SysAiModelPriceService modelPriceService;
-
-    /**
-     * 自代理：异步线程里经代理调 {@code runProviderSync}，保住 {@code @Transactional} 语义
-     * （自调用会绕过事务切面，必须经容器代理进入）。
-     */
-    private final ObjectProvider<ApiProviderController> selfProvider;
-
-    /**
      * 站内消息服务：余额低量告警的投递出口。
      *
-     * <p>依赖在 pom 里声明为 optional，宿主没接 common-system-starter 时容器里
-     * 没有该 Bean，直接注入会启动失败，所以用 ObjectProvider 承接——
+     * <p>消息发送能力由 common-starter 提供契约，system 侧适配器提供实现。
+     * 宿主未装配适配器时容器里没有该 Bean，因此用 ObjectProvider 承接；
      * 拿不到就跳过告警，不影响余额查询主链路。</p>
      */
     private final ObjectProvider<StationMessageSender> stationMessageSenderProvider;
@@ -244,8 +236,8 @@ public class ApiProviderController {
     /**
      * 邮件服务：余额告警的邮件渠道出口。
      *
-     * <p>{@code MailService} 在 common-starter 里以 {@code @ConditionalOnBean(JavaMailSender.class)}
-     * 注册——宿主没接邮件能力时容器里没有该 Bean，直接注入会启动失败，
+     * <p>{@code MailService} 契约由 common-starter 提供，真实实现由独立邮件模块装配。
+     * 宿主没接邮件能力时容器里没有该 Bean，直接注入会启动失败，
      * 所以与消息中心一样用 ObjectProvider 承接，拿不到就跳过邮件渠道。</p>
      */
     private final ObjectProvider<MailService> mailServiceProvider;
@@ -253,16 +245,14 @@ public class ApiProviderController {
     /**
      * Spring 环境配置：发信前判定宿主是否真的配置了 spring.mail.host。
      *
-     * <p>本地 Mock 的 JavaMailSender（{@code LocalMailMockConfig}）会让 MailService
-     * Bean 存在但发不出真实邮件；用它拦掉这种「假成功」，避免污染告警留痕。</p>
+     * <p>SMTP 尚未配置时跳过邮件告警，避免把能力缺失记成发送成功。</p>
      */
     private final Environment environment;
 
     /**
      * 余额定时刷新任务（可观测状态出口）。
      *
-     * <p>该任务构造器依赖本控制器，直接互注会成 Bean 创建环；
-     * 用 ObjectProvider 懒解析打破循环。</p>
+     * <p>按需读取任务状态；宿主未装配任务时保留空态降级。</p>
      */
     private final ObjectProvider<CreditRefreshScheduler> creditRefreshScheduler;
 
@@ -276,7 +266,7 @@ public class ApiProviderController {
      * 但配齐了 extra.credit_access_key / credit_secret_key 时，用这个占位串走
      * AK/SK 签名链路（火山 Billing / 百度财务 / 七牛 / 阿里云 BSS 等）。
      */
-    private static final String CREDIT_AKSK_KEY = "__aksk__";
+    private static final String CREDIT_AKSK_KEY = AccountChannelCreditCredentialService.CREDIT_AKSK_KEY;
 
     /**
      * AK/SK 占位 Key 在页面与快照里的展示掩码（不脱敏成 ****，让用户知道走的是签名链路）。
@@ -383,43 +373,13 @@ public class ApiProviderController {
     private static final String CHAT_CHANNEL_PREFIX = "chat-";
 
     /**
-     * 渠道管理为各类「免登录内置渠道」物化的 provider 行的平台前缀。
-     *
-     * <p>渠道 SPI 按能力分四类，渠道标识统一为 {@code <种类>-<名称>}：
-     * 对话 {@code chat-}、文生图 {@code image-}、文生视频 {@code video-}、图生 3D {@code model3d-}。
-     * 它们经「渠道标识大写」惰性物化出的 provider 行（如 {@code CHAT-DUCKDUCKGO} /
-     * {@code IMAGE-POLLINATIONS}）都承载模型行，模型管理列表必须同样保留。</p>
-     */
-    private static final List<String> KEYLESS_CHANNEL_PREFIXES =
-            List.of("chat-", "image-", "video-", "model3d-");
-
-    /**
-     * 判断平台标识是否为渠道管理物化的「免登录内置渠道」行。
-     *
-     * @param platform 平台标识
-     * @return true=免登录内置渠道行
-     */
-    private static boolean isKeylessChannelPlatform(String platform) {
-        if (platform == null) {
-            return false;
-        }
-        String value = platform.trim().toLowerCase(Locale.ROOT);
-        for (String prefix : KEYLESS_CHANNEL_PREFIXES) {
-            if (value.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * 判断供应商标识是否为 ONNX 本地推理供应商。
      *
      * @param providerId 供应商标识
      * @return true=ONNX 供应商
      */
     private static boolean isOnnxProvider(String providerId) {
-        return providerId != null && ONNX_PROVIDER_ID.equalsIgnoreCase(providerId.trim());
+        return com.chua.starter.ai.support.manage.service.AiChannelModelViewContributor.isOnnxProvider(providerId);
     }
 
     /**
@@ -442,7 +402,7 @@ public class ApiProviderController {
      * @return true=ONNX 平台
      */
     private static boolean isOnnxPlatform(String platform) {
-        return platform != null && platform.toLowerCase(Locale.ROOT).contains("onnx");
+        return com.chua.starter.ai.support.manage.service.AiChannelModelViewContributor.isOnnxPlatform(platform);
     }
 
     /**
@@ -452,10 +412,7 @@ public class ApiProviderController {
      * @return true=ONNX 供应商
      */
     private static boolean isOnnxRow(SysAccountChannel provider) {
-        if (provider == null) {
-            return false;
-        }
-        return isOnnxProvider(provider.getProviderId()) || isOnnxPlatform(provider.getPlatform());
+        return com.chua.starter.ai.support.manage.service.AiChannelModelViewContributor.isOnnxRow(provider);
     }
 
     /**
@@ -465,7 +422,7 @@ public class ApiProviderController {
      * @return true=Web 供应商
      */
     private static boolean isWebProvider(String providerId) {
-        return providerId != null && WEB_PROVIDER_ID.equalsIgnoreCase(providerId.trim());
+        return com.chua.starter.account.channel.support.AccountChannelPlatforms.isWebProvider(providerId);
     }
 
     /**
@@ -478,7 +435,7 @@ public class ApiProviderController {
      * @return true=Web 平台
      */
     private static boolean isWebPlatform(String platform) {
-        return platform != null && WEB_PROVIDER_ID.equalsIgnoreCase(platform.trim());
+        return com.chua.starter.account.channel.support.AccountChannelPlatforms.isWebPlatform(platform);
     }
 
     /**
@@ -488,127 +445,16 @@ public class ApiProviderController {
      * @return true=Web 供应商
      */
     private static boolean isWebRow(SysAccountChannel provider) {
-        if (provider == null) {
-            return false;
-        }
-        return isWebProvider(provider.getProviderId()) || isWebPlatform(provider.getPlatform());
+        return com.chua.starter.account.channel.support.AccountChannelPlatforms.isWebRow(provider);
     }
-
-    /**
-     * 渠道管理页 OAuth 行（auth_scheme='oauth'）：由渠道管理为每个已注册渠道镀铬创建，
-     * 没有模型 / 凭证，模型管理的供应商列表不暴露这些行。
-     *
-     * @param provider 供应商
-     * @return true=渠道 OAuth provider
-     */
-    private static boolean isOAuthChannelRow(SysAccountChannel provider) {
-        if (provider == null) {
-            return false;
-        }
-        return "oauth".equalsIgnoreCase(provider.getAuthScheme());
-    }
-
-    /**
-     * 模型管理列表可见的「免登录渠道行」：免费渠道（platform='free-channel'/'free'），
-     * 以及渠道管理为免登录内置渠道物化的 {@code chat-<渠道>} / {@code image-<渠道>} 等
-     * 内置渠道行（如 {@code CHAT-DUCKDUCKGO} / {@code IMAGE-POLLINATIONS}）。
-     *
-     * <p>{@code chat-*} / {@code image-*} 等内置渠道行由账号模块惰性物化，
-     * {@code auth_scheme=oauth}，会被 {@link #isOAuthChannelRow(SysAccountChannel)} 命中；
-     * 但它们是承载模型行的行，会话 / 生成经免登录客户端直连上游，必须与免费渠道同样
-     * 保留在模型管理列表，否则整行（含其模型）被镀铬过滤剔除，表现为非网关渠道
-     * （如 duckduckgo / pollinations）在模型页选不到。</p>
-     *
-     * @param provider 供应商
-     * @return true=免登录渠道 provider
-     */
-    private static boolean isFreeChannelRow(SysAccountChannel provider) {
-        if (provider == null) {
-            return false;
-        }
-        if (ProviderRouteTargets.isFreeChannel(provider.getPlatform())) {
-            return true;
-        }
-        return isKeylessChannelPlatform(provider.getPlatform());
-    }
-
-    /**
-     * 新增 / 克隆供应商前的唯一性校验。
-     *
-     * <p>两条口径：</p>
-     * <ul>
-     *   <li>ONNX <strong>和其它供应商一样由用户自己添加</strong>（2026-11-14 用户口径：
-     *       自动出现一行是错的），但仍只保留一行 —— 本地推理同一时刻只对应一套模型
-     *       目录与推理设备，两行会互相覆盖。已有 ONNX 行时不允许再新增或克隆；</li>
-     *   <li>其余供应商按「同平台 + 同名称（去空格、忽略大小写）」判重，
-     *       避免列表里出现两个都叫 DeepSeek 的条目导致默认模型选择歧义。</li>
-     * </ul>
-     *
-     * @param platform         平台标识
-     * @param name             供应商名称
-     * @param excludeProviderId 需要跳过的供应商标识（编辑 / 克隆时为源供应商，可为 null）
-     */
-    private void requireNotDuplicateProvider(String platform, String name, String excludeProviderId) {
-        String platformKey = platform == null ? "" : platform.trim().toLowerCase(Locale.ROOT);
-        boolean wantsOnnx = platformKey.contains("onnx");
-        // 只有本地推理供应商能叫 onnx：云 API 行取这个名字只会让页面显示成「本地」。
-        if (!wantsOnnx && isOnnxProvider(name)) {
-            throw new ApiException(ApiErrorCode.CONFLICT,
-                    "「onnx」是本地推理供应商专用名称，云 API 供应商请改用其它名称");
-        }
-        if (wantsOnnx) {
-            // 排除自身：编辑已有 ONNX 行（改名称、改凭证）是合法操作，
-            // 只有「库里已有一行 ONNX 时再落一行」才需要拦。ONNX 是 AI 侧的本地推理概念，
-            // 因此这条单行规则留在 AI；渠道重名规则由账号模块统一维护。
-            for (SysAccountChannel candidate : accountChannelService.listAll()) {
-                boolean onnxRow = ONNX_PROVIDER_ID.equals(candidate.getProviderId())
-                        || (candidate.getPlatform() != null
-                        && candidate.getPlatform().contains(ONNX_PROVIDER_ID));
-                if (!onnxRow) {
-                    continue;
-                }
-                if (ObjectUtils.nullSafeEquals(excludeProviderId, candidate.getProviderId())) {
-                    continue;
-                }
-                throw new ApiException(ApiErrorCode.CONFLICT,
-                        "已有 ONNX 供应商，只允许一行；如需调整请直接编辑该供应商");
-            }
-        }
-        // Web 浏览器推理与 ONNX 同口径：只保留一行，重复添加请直接编辑该供应商
-        if (platformKey.equals(WEB_PROVIDER_ID)) {
-            for (SysAccountChannel candidate : accountChannelService.listAll()) {
-                if (!isWebRow(candidate)) {
-                    continue;
-                }
-                if (ObjectUtils.nullSafeEquals(excludeProviderId, candidate.getProviderId())) {
-                    continue;
-                }
-                throw new ApiException(ApiErrorCode.CONFLICT,
-                        "已有浏览器推理供应商，只允许一行；如需调整请直接编辑该供应商");
-            }
-        }
-        accountChannelService.requireNotDuplicate(platform, name, excludeProviderId);
-    }
-
-    /**
-     * 拉取模型列表使用的 HTTP 客户端（连接池复用）
-     */
-    private final HttpClient upstreamHttpClient = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
 
     /**
      * 上游模型列表接口超时时间（秒）
      */
     private static final Duration UPSTREAM_TIMEOUT = Duration.ofSeconds(15);
 
-    /**
-     * 最近一次上游 {@code /models} 响应头（供「同步」里的限制探测复用同一请求）。
-     *
-     * <p>请求线程内使用，取走后立即移除，避免线程池复用导致串数据。</p>
-     */
-    private final ThreadLocal<Map<String, List<String>>> lastUpstreamHeaders = new ThreadLocal<>();
+    /** 渠道目录由账号模块统一读取，AI 仅消费探测结果。 */
+    private final com.chua.starter.account.channel.service.AccountChannelModelDirectoryService channelModelDirectory;
 
     /**
      * uuidv7 格式正则：xxxxxxxx-xxxx-7xxx-xxxx-xxxxxxxxxxxx
@@ -616,135 +462,6 @@ public class ApiProviderController {
     private static final java.util.regex.Pattern UUID_V7_PATTERN = 
         java.util.regex.Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$");
 
-    /**
-     * 指标索引构建时间戳（毫秒）
-     */
-    private volatile long metricsIndexLoadedAt = 0;
-
-    /**
-     * 指标索引（提供者标识::模型 → 快照行），供查询接口从 Redis 缓存组装指标
-     */
-    private volatile Map<String, Map<String, Object>> metricsIndex = Map.of();
-
-    /**
-     * 指标索引重建标记（单飞）：冷启动并发请求只放一个线程去建，其余直接用旧值返回。
-     */
-    private final java.util.concurrent.atomic.AtomicBoolean metricsIndexRefreshing =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
-
-    /**
-     * 指标索引构建失败后的退避截止时间（毫秒）。
-     *
-     * <p>失败时既不能把可用索引覆盖成空表，也不能让后续每个请求都重查一次快照
-     * （Redis 不可用时每次构建都要打两条全表 SQL，跨网络就是秒级）。</p>
-     */
-    private volatile long metricsIndexRetryAt = 0;
-
-    /**
-     * 指标索引 TTL（毫秒）：30 秒
-     */
-    private static final long METRICS_INDEX_TTL_MILLIS = 30_000;
-
-    /**
-     * 指标索引构建失败后的退避时长（毫秒）：3 秒
-     */
-    private static final long METRICS_INDEX_RETRY_BACKOFF_MILLIS = 3_000;
-
-    /**
-     * 本地指标库索引构建时间戳（毫秒）
-     */
-    private volatile long metricsLibraryLoadedAt = 0;
-
-    /**
-     * 本地指标库索引（归一化模型键 → 指标行）。
-     *
-     * <p>一次全量查询替代「每个模型查一次」：跨网络/慢库环境下逐模型查询会把
-     * 一次列表请求放大成 N 次往返（实测远端 185 个模型耗时数分钟）。</p>
-     */
-    private volatile Map<String, SysAiModelMetrics> metricsLibraryIndex = Map.of();
-
-    /**
-     * 本地指标库索引重建标记（单飞）
-     */
-    private final java.util.concurrent.atomic.AtomicBoolean metricsLibraryRefreshing =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
-
-    /**
-     * 本地指标库索引构建失败后的退避截止时间（毫秒）
-     */
-    private volatile long metricsLibraryRetryAt = 0;
-
-    /**
-     * 本地指标库索引 TTL（毫秒）：60 秒
-     */
-    private static final long METRICS_LIBRARY_TTL_MILLIS = 60_000;
-
-    /**
-     * 本地指标库索引构建失败后的退避时长（毫秒）：5 秒
-     */
-    private static final long METRICS_LIBRARY_RETRY_BACKOFF_MILLIS = 5_000;
-
-    /**
-     * 价格指标键（每百万 token 美元 + 单任务成本）。
-     *
-     * <p>上游 {@code /models} 的 pricing 由
-     * {@code HttpChatClientIndicator#parseModelMetrics} 归一成这些键；
-     * 采集时同时写指标库与模型行 metrics，模型卡片才会显示价格与「免费」。</p>
-     */
-    private static final String[] PRICE_METRIC_KEYS = {
-            "price_input_per_musd", "price_output_per_musd",
-            "price_cache_hit_per_musd", "price_cache_write_per_musd",
-            "cost_per_task",
-    };
-
-    /**
-     * 需要合并进模型行 指标 的快照指标键。
-     */
-    private static final String[] METRIC_KEYS = {
-            "price_input_per_musd", "price_output_per_musd",
-            "price_cache_hit_per_musd", "price_cache_write_per_musd",
-            "intelligence_index", "output_speed_tps", "latency_first_token_seconds",
-            "probe_latency_ms", "icon_url", "reasoning_model", "web_search",
-            "image_input", "function_calling", "streaming", "async", "context_window_tokens",
-            "hle_score", "omniscience_index",
-            "gpqa_score",
-            "aime25_score",
-            "livecodebench_score",
-            "scicode_score",
-            "ifbench_score",
-            "critpt_score",
-            "mmmu_pro_score",
-            "tau2_score",
-            "tau_banking_score",
-            "lcr_score",
-            "terminalbench_hard_score",
-            "terminal_bench21_score",
-            "terminal_bench40_score",
-            "automation_bench_score",
-            "gdpval_normalized_score",
-            "briefcase_score",
-            "harvey_lab_score",
-            "apex_agents_score",
-            "itbench_sre_score",
-            "omniscience_accuracy",
-            "omniscience_non_hallucination",
-            "elo",
-            "cost_per_task",
-            "json_mode",
-            "openai_compatible",
-            "intelligence_index_estimated"
-    };
-
-    /**
-     * 免费通道模型名后缀（如 deepseek-v4.1-flash-free）：指标库里存的是去掉后缀的
-     * 上游模型名，精确键取不到时按此后缀回退一次。
-     */
-    private static final String FREE_MODEL_SUFFIX = "-free";
-
-    /**
-     * 首字延迟按秒采信的上限：指标库该列混有历史毫秒数据，超过该值一律丢弃。
-     */
-    private static final long TRUSTED_FIRST_TOKEN_MAX_SECONDS = 30L;
 
     /**
      * 余额自动回落时依次尝试的通用中转站实现（厂商官方与 OpenAI 官方由品牌/地址单独前置）。
@@ -759,791 +476,8 @@ public class ApiProviderController {
      */
     private static final List<String> AUTO_CREDIT_KINDS = List.of("billing");
 
-    /**
-     * 有官方余额口径的厂商（Bearer 类），由 {@code HostCreditQueryProvider} 自述，
-     * 避免两处清单各改各的。
-     */
-    private static final Set<String> CREDIT_HOST_BRANDS = HostCreditQueryProvider.bearerBrands();
-
-    /**
-     * 余额查询失败原因的回传长度上限（字符），避免多家错误拼成一大段。
-     */
-    private static final int CREDIT_ERROR_LIMIT = 400;
-
-    /**
-     * 自定义供应商的网关指纹缓存：站点根地址 → 认出的中转网关（空列表 = 未认出）。
-     *
-     * <p>指纹探测要发真实请求，结论按站点缓存一段时间，避免每次查余额都白探一轮；
-     * 站点换软件（罕见）最迟一个有效期后自动纠正。</p>
-     */
-    private final ConcurrentHashMap<String, RelayFingerprint> relayFingerprints = new ConcurrentHashMap<>();
-
-    /**
-     * 网关指纹缓存有效期（毫秒）：认出与未认出都缓存，到期重探
-     */
-    private static final long RELAY_FINGERPRINT_TTL_MILLIS = 10L * 60 * 1000;
-
-    /**
-     * 网关指纹探测超时：比余额查询短，站点无响应时尽快放弃、回落通用探测
-     */
-    private static final Duration RELAY_PROBE_TIMEOUT = Duration.ofSeconds(6);
-
-    /**
-     * 站点根地址可能带的接口前缀（长前缀优先）
-     */
-    private static final String[] RELAY_API_PREFIXES = {"/api/usage", "/api/v1", "/v1", "/api"};
-
     // ==================== 提供者 ====================
 
-    /**
-     * 获取 提供者 凭证明文（仅限本地可信客户端调用）。
-     *
-     * @param providerId 提供者 标识
-     * @return 凭证映射，包含密钥明文
-     */
-    @Permission("admin")
-    @GetMapping("/providers/{provider_id}/credentials")
-    public ApiResult<Map<String, Object>> getProviderCredentials(@PathVariable("provider_id") String providerId) {
-        SysAccountChannel entity = requireProvider(providerId);
-        Map<String, Object> credentials = entity.getCredentials();
-        if (credentials == null) {
-            credentials = new java.util.LinkedHashMap<>();
-        }
-        return ApiResult.ok(credentials);
-    }
-
-    /**
-     * 列举全部 提供者（按 排序_订单 升序）。
-     *
-     * <p>ONNX 供应商与其余供应商同构（同样是 {@code sys_account_channel} 表里的一行），
-     * 差别只有一条：仅管理员可见，非管理员的返回列表里不出现该条目。</p>
-     *
-     * <p>模型清单的口径由账号模块决定：缺省只带已开启的模型行 —— 会话选择、路由解析
-     * 等消费方不用带参数，拿到的就是「对外供给的模型」；模型管理页要看到停用行才能
-     * 重新开启，须显式传 {@code enabled_only=0} 取全量。
-     * 本接口不做 enabled 判定，避免同一条规则在两处实现。</p>
-     *
-     * @param enabledOnly 是否只返回已开启的模型行（缺省 true）
-     * @return 提供者响应列表
-     */
-    @GetMapping("/providers")
-    public ApiResult<List<Map<String, Object>>> listProviders(
-            @RequestParam(value = "enabled_only", required = false, defaultValue = "true") boolean enabledOnly,
-            @RequestHeader(value = PlatformAccessKeyService.HEADER_ONNX_APP_KEY, required = false) String onnxKey,
-            @RequestHeader(value = PlatformAccessKeyService.HEADER_WEB_APP_KEY, required = false) String webKey) {
-        boolean admin = com.chua.starter.ai.support.util.AiUserContext.isAdmin();
-        boolean onnxVisible = admin;
-        // Web 平台密钥门禁：配置了 web_app_key 后，非管理员必须携带匹配密钥才能拿到 Web 模型目录
-        boolean webVisible = admin || platformAccessKeyService.verify(PlatformAccessKeyService.PLATFORM_WEB, webKey);
-        if (!webVisible) {
-            log.info("[Providers] 非管理员未携带有效 Web 平台密钥，隐藏 Web 模型目录");
-        }
-        List<SysAccountChannel> providers = enabledOnly
-                ? accountChannelService.listEnabled() : accountChannelService.listAll();
-
-        List<Map<String, Object>> items = new ArrayList<>(8); // 提供者数量不可预估
-        for (SysAccountChannel p : providers) {
-            if (isOnnxRow(p) && !onnxVisible) {
-                continue;
-            }
-            if (isWebRow(p) && !webVisible) {
-                continue;
-            }
-            // 渠道管理页为每个已注册渠道镀铬的 OAuth provider 行（auth_scheme='oauth'，无模型 / 无凭证），
-            // 模型管理（供应商列表 / 模型面板）与渠道解耦，不暴露这些行。
-            // 免登录渠道行（platform='free-channel'/'free'，或渠道管理物化的 chat-<渠道> 行）
-            // 承载模型、由 FreeChatClient 免登录直连，保留在列表。
-            if (isOAuthChannelRow(p) && !isFreeChannelRow(p)) {
-                continue;
-            }
-            // 模型清单口径由账号模块决定：消费方（会话选择 / 路由）只要已开启的行，
-            // 管理页保留全量，否则停用的模型在界面上消失后就再也打不开了。
-            List<SysAccountChannelModel> models = enabledOnly
-                    ? accountChannelModelService.listEnabled(p.getProviderId())
-                    : accountChannelModelService.listAll(p.getProviderId());
-            // 连接按账号隔离：provider 行是全局的，挂在下面的账号凭证不是。
-            // 注：toProviderResponse 目前并未把 connections 回显到响应里（页面上的
-            // 账号列表走 /api/channels），这里的过滤是防御性的 —— 一旦有人把连接
-            // 加进响应，隔离条件已经在这里，不会裸奔。
-            List<SysAccountChannelConnection> connections =
-                    accountChannelConnectionService.list(p.getProviderId());
-            Map<String, Object> item = toProviderResponse(p, models, connections);
-            if (routerGroupService.isRouterGroup(p)) {
-                // 路由组没有自己的模型行：成员全在模型库里。但会话的模型面板读的就是
-                // /api/providers 里每行的 models，这里补一条虚拟模型，让「选中这个组」
-                // 在会话里可选；它解析到的客户端是 RouterGroupChatClient（按组内策略选成员）。
-                item.put("models", List.of(routerGroupVirtualModel(p)));
-            }
-            items.add(item);
-        }
-
-        // 注入已注册的智能体模型作为虚拟提供者
-        List<String> registeredAgentModels = new ArrayList<>(chatClientRegistry.getRegisteredAgentModels());
-        if (!registeredAgentModels.isEmpty()) {
-            Map<String, Object> agentProvider = buildAgentProvider(registeredAgentModels);
-            items.add(0, agentProvider);
-        }
-
-        return ApiResult.ok(items);
-    }
-
-    /**
-     * 获取单个 提供者 详情。
-     *
-     * <p>ONNX 供应商仅管理员可见：非管理员按「不存在」处理，避免通过详情接口探到本地推理配置。</p>
-     *
-     * @param providerId 提供者 标识
-     * @return 提供者详情
-     */
-    @GetMapping("/providers/{provider_id}")
-    public ApiResult<Map<String, Object>> getProvider(@PathVariable("provider_id") String providerId) {
-        SysAccountChannel entity = requireVisibleProvider(providerId);
-        List<SysAccountChannelModel> models = accountChannelModelService.listAll(providerId);
-        // 连接按账号隔离：详情页同样只能看到自己的账号（管理员另见 NULL 系统池）
-        List<SysAccountChannelConnection> connections = accountChannelConnectionService.list(providerId);
-        return ApiResult.ok(toProviderResponse(entity, models, connections));
-    }
-
-    /**
-     * 创建 提供者（原子包含 initial_模型 与可选 connections）。
-     *
-     * @param body 创建请求
-     * @return 创建后的 提供者响应
-     */
-    @Permission("admin")
-    @PostMapping("/providers")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> createProvider(@RequestBody Map<String, Object> body) {
-        String platform = requireStr(body, "platform");
-        String name = requireStr(body, "name");
-        String providerId = str(body, "provider_id");
-        // ONNX 行统一落成固定标识 'onnx'：本地模型目录回显、模型镜像同步、本地模型拉取
-        // 兜底等多处都按该标识定位，生成时间戳 id 会让这些能力全部失配。
-        if (isOnnxPlatform(platform)) {
-            providerId = ONNX_PROVIDER_ID;
-        }
-        // Web 浏览器推理行统一落成固定标识 'web'：单行语义与本地推理一致，
-        // 模型目录（含每个模型的 JS 路径）都挂在这一行下面。
-        if (isWebPlatform(platform)) {
-            providerId = WEB_PROVIDER_ID;
-        }
-        if (providerId == null || providerId.isBlank()) {
-            providerId = String.valueOf(System.currentTimeMillis() + (int)(Math.random() * 1000));
-        }
-        if (accountChannelService.exists(providerId)) {
-            throw new ApiException(ApiErrorCode.CONFLICT, "provider_id 已存在: " + providerId);
-        }
-        // 路由组供应商：模型来自「已添加的模型库」，没有上游地址可填，
-        // 因此不校验同平台重名（同一平台可以建多个不同策略的路由组）。
-        boolean allowDuplicateName = ProviderRouteTargets.isRouterGroup(platform);
-        if (!allowDuplicateName) {
-            // ONNX 只允许一行本地推理；其余供应商按「平台+名称」判重
-            requireNotDuplicateProvider(platform, name, null);
-        }
-        long now = System.currentTimeMillis();
-
-        // 创建提供者实体
-        SysAccountChannel entity = new SysAccountChannel();
-        entity.setProviderId(providerId);
-        entity.setPlatform(platform);
-        entity.setName(name);
-        // 路由组没有真实上游：地址与鉴权方式留空占位，不做必填校验
-        // （成员各自带着自己的地址与凭证，由 ModelClientResolver 按成员构造）。
-        if (ProviderRouteTargets.isRouterGroup(platform)) {
-            // 库列 NOT NULL：空串占位（不做「必填」校验，也不校验地址格式）
-            String routerBaseUrl = str(body, "base_url");
-            entity.setBaseUrl(routerBaseUrl == null ? "" : routerBaseUrl);
-            entity.setAuthScheme(str(body, "auth_scheme") != null && !str(body, "auth_scheme").isBlank()
-                ? str(body, "auth_scheme") : "none");
-        } else if (isOnnxPlatform(platform)) {
-            // ONNX 是本地推理：前端不采集地址，base_url 留空占位，由同步服务按
-            // ai.onnx.base-url 回填；认证方式与其它提供商统一为 api_key。
-            String onnxBaseUrl = str(body, "base_url");
-            entity.setBaseUrl(onnxBaseUrl == null ? "" : onnxBaseUrl);
-            String onnxAuth = str(body, "auth_scheme");
-            entity.setAuthScheme(onnxAuth == null || onnxAuth.isBlank() ? "api_key" : onnxAuth);
-        } else if (isWebPlatform(platform)) {
-            // Web 浏览器推理：没有上游地址也没有 Key，base_url 留空、免鉴权；
-            // 真正的推理配置（JS 路径）在每个模型行的 capabilities[0].js_path 里。
-            entity.setBaseUrl("");
-            entity.setAuthScheme("none");
-        } else {
-            String authScheme = str(body, "auth_scheme");
-            // 免费渠道是渠道管理的统一入口：模型与上游地址/凭据都由渠道管理维护，
-            // 本行只做路由聚合，地址允许留空（不再填 free.nomifun.com 之类的占位地址）。
-            if (ProviderRouteTargets.isFreeChannel(platform)) {
-                String freeBaseUrl = ProviderRegistries.resolveBaseUrl(str(body, "base_url"));
-                entity.setBaseUrl(freeBaseUrl);
-                entity.setAuthScheme(authScheme == null || authScheme.isBlank() ? "none" : authScheme);
-            } else if (authScheme != null && "none".equalsIgnoreCase(authScheme.trim())) {
-                String keylessBaseUrl = ProviderRegistries.resolveBaseUrl(str(body, "base_url"));
-                entity.setBaseUrl(keylessBaseUrl);
-                entity.setAuthScheme("none");
-            } else {
-                entity.setBaseUrl(ProviderRegistries.resolveBaseUrl(requireStr(body, "base_url")));
-                entity.setAuthScheme(requireStr(body, "auth_scheme"));
-            }
-        }
-        entity.setCredentials(uncheckedCast(body.get("credentials")));
-        entity.setEnabled(bool(body, "enabled", true));
-        entity.setBedrockConfig(uncheckedCast(body.get("bedrock_config")));
-        entity.setProxy(str(body, "proxy"));
-        entity.setExtra(uncheckedCast(body.get("extra")));
-        // AK/SK 签名族余额口径唯一为厂商官方：落库前剥掉 extra.credit_kind，
-        // 保留运行时候选链（如火山 volc-plan 失败回落 host）。
-        stripLockedCreditKind(entity);
-        entity.setSortOrder(intv(body, "sort_order", accountChannelService.nextSortOrder()));
-
-        // 初始模型（可选，用户可以后续手动添加）
-        Map<String, Object> initialModel = uncheckedCast(body.get("initial_model"));
-        SysAccountChannelModel initialModelEntity = initialModel == null
-                ? null : toModelEntity(providerId, initialModel, now);
-
-        // 初始连接按连接角色保存
-        List<SysAccountChannelConnection> connEntities = new ArrayList<>(4);
-        for (Map<String, Object> conn : listOfMap(body, "connections")) {
-            connEntities.add(toConnectionEntity(providerId, conn, now));
-        }
-        // 渠道、初始模型、初始连接的落库与判重统一由账号模块的渠道业务负责
-        accountChannelService.create(entity, initialModelEntity, connEntities, allowDuplicateName);
-
-        // ONNX 刚由用户添加：立刻把本地模型镜像与推理设备同步过来，
-        // 否则页面上要等到下次启动才看得到模型（用户加完却是空列表）。
-        if (isOnnxRow(entity)) {
-            try {
-                onnxProviderMaterializer.syncModels(providerId);
-                onnxProviderMaterializer.syncProviderDevice(providerId);
-            } catch (Exception e) {
-                log.warn("[OnnxProvider] 新增后同步模型失败（不影响供应商行）: {}", e.getMessage());
-            }
-        }
-
-        // 查询完整数据返回
-        List<SysAccountChannelModel> models = accountChannelService.modelsOf(providerId);
-        List<SysAccountChannelConnection> conns = accountChannelService.connectionsOf(providerId);
-        return ApiResult.ok(toProviderResponse(entity, models, conns));
-    }
-
-    /**
-     * 更新 提供者（凭证缺省时保留既有凭证）。
-     *
-     * @param providerId 提供者 标识
-     * @param body       更新请求
-     * @return 更新后的 提供者响应
-     */
-    @Permission("admin")
-    @PutMapping("/providers/{provider_id}")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> updateProvider(@PathVariable("provider_id") String providerId,
-                                                         @RequestBody Map<String, Object> body) {
-        SysAccountChannel entity = requireProvider(providerId);
-        if (body.containsKey("name")) {
-            entity.setName(str(body, "name"));
-        }
-        if (body.containsKey("base_url")) {
-            entity.setBaseUrl(ProviderRegistries.resolveBaseUrl(str(body, "base_url")));
-        }
-        if (body.containsKey("auth_scheme")) {
-            entity.setAuthScheme(str(body, "auth_scheme"));
-        }
-        if (body.containsKey("credentials")) {
-            Map<String, Object> credentials = uncheckedCast(body.get("credentials"));
-            // 「删光 Key」时前端会显式提交 {api_key: ""}：把空白 api_key 摘掉再落库，
-            // has_credentials / api_key_count 才不会误报「已配置」。注意不能把 credentials
-            // 置 null —— updateById 默认跳过 null 字段，置 null 等于旧 Key 清不掉。
-            if (credentials != null) {
-                Object apiKey = credentials.get("api_key");
-                if (apiKey != null && apiKey.toString().trim().isEmpty()) {
-                    credentials.remove("api_key");
-                }
-            }
-            entity.setCredentials(credentials == null ? new LinkedHashMap<>() : credentials);
-        }
-        if (body.containsKey("enabled")) {
-            entity.setEnabled(bool(body, "enabled", true));
-        }
-        if (body.containsKey("bedrock_config")) {
-            entity.setBedrockConfig(uncheckedCast(body.get("bedrock_config")));
-        }
-        if (body.containsKey("proxy")) {
-            // 表单把代理做成「直连 / 自定义」两态：选直连时前端会显式提交空串。
-            // str() 把空串归成 null，而 updateById 默认跳过 null 字段 —— 于是
-            // 「改回直连」永远清不掉旧代理。这里把空串落成 '' 才能真的写入。
-            String proxy = str(body, "proxy");
-            entity.setProxy(proxy == null ? "" : proxy);
-        }
-        if (body.containsKey("extra")) {
-            entity.setExtra(uncheckedCast(body.get("extra")));
-        }
-        if (body.containsKey("platform")) {
-            entity.setPlatform(str(body, "platform"));
-        }
-        // 管理员可改接入协议：协议落在每个模型 capability 上，需同步到该供应商全部模型
-        String protocol = body.containsKey("protocol") ? str(body, "protocol") : null;
-        if (body.containsKey("sort_order")) {
-            entity.setSortOrder(intv(body, "sort_order", entity.getSortOrder()));
-        }
-        // AK/SK 签名族余额口径唯一为厂商官方：保存前剥掉 extra.credit_kind（含历史残留），
-        // 保留运行时候选链。
-        stripLockedCreditKind(entity);
-        // 编辑同样要守唯一性：否则可以把 A 改名为 B 的名字，绕过新增/克隆的判重造出重复项。
-        // 排除自身（excludeProviderId = 当前被编辑的供应商），只拦与「别人」撞名的情况。
-        boolean checkDuplicate = body.containsKey("name") || body.containsKey("platform");
-        // 判重、协议整渠道同步、落库与事件广播统一由账号模块的渠道业务负责
-        accountChannelService.save(entity, checkDuplicate, protocol);
-
-        // ONNX 供应商的推理设备取自 provider.extra.device，更新后立即桥接到运行时，
-        // 覆盖原模型参数接口的 device 读取，避免需重启才生效。
-        refreshOnnxDevice(entity);
-
-        List<SysAccountChannelModel> models = accountChannelService.modelsOf(providerId);
-        List<SysAccountChannelConnection> conns = accountChannelService.connectionsOf(providerId);
-        return ApiResult.ok(toProviderResponse(entity, models, conns));
-    }
-
-    /**
-     * 删除 提供者（级联删除模型和连接）。
-     *
-     * <p>单条入口，复用 {@link #doBatchDeleteProviders(List)} 的整批拦截与清理逻辑。</p>
-     *
-     * @param providerId 提供者 标识
-     * @return 成功
-     */
-    @Permission("admin")
-    @DeleteMapping("/providers/{provider_id}")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Void> deleteProvider(@PathVariable("provider_id") String providerId) {
-        deleteProviderRows(providerId);
-        return ApiResult.ok();
-    }
-
-    /**
-     * 解析批量删除的供应商 id 列表，并在删除前拦截非法请求。
-     *
-     * <p>整批定位先于任何写操作：空 id、不存在的 id 都会直接拦截整批，
-     * 不允许部分删除。ONNX 供应商由用户自己添加，因此和普通供应商一样可删
-     * （删除后模型镜像与运行时设备覆盖一并清理）。</p>
-     *
-     * @param body 请求体，须含 {@code ids} 数组（provider_id 字符串）
-     * @return 待删除的供应商 id 列表
-     */
-    private List<String> parseBatchProviderIds(Map<String, ?> body) {
-        @SuppressWarnings("unchecked")
-        List<String> ids = body == null ? null : (List<String>) body.get("ids");
-        if (CollectionUtils.isEmpty(ids)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "ids 不能为空");
-        }
-        // 空 id 在进入渠道业务前就拦掉；「是否存在」由账号模块的整批定位负责，
-        // 任何一条不存在都会拦截整批，不出现部分删除。
-        for (String id : ids) {
-            if (id == null || id.isBlank()) {
-                throw new ApiException(ApiErrorCode.INVALID_PARAM, "id 不能为空");
-            }
-        }
-        return ids;
-    }
-
-    /**
-     * 批量删除 提供者 行（级联删除其模型与连接）。
-     *
-     * <p>供应商行与模型行不同，id 就是 {@code provider_id}（不带 {@code :} 模型名的复合标识）。
-     * 整批鉴权与清理逻辑与 {@link #deleteProvider} 公用。</p>
-     *
-     * @param body 请求体，须含 {@code ids} 数组（provider_id 字符串）
-     * @return 包含 success 与 deletedCount 的结果
-     */
-    @Permission("admin")
-    @DeleteMapping("/providers/batch")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> batchDeleteProviders(@RequestBody Map<String, ?> body) {
-        List<String> ids = parseBatchProviderIds(body);
-        int deleted = doBatchDeleteProviders(ids);
-        Map<String, Object> result = new HashMap<>(2);
-        result.put("success", true);
-        result.put("deletedCount", deleted);
-        return ApiResult.ok(result);
-    }
-
-    /**
-     * 删除渠道及其 AI 侧连带数据。
-     *
-     * <p>渠道行、模型行、连接行由账号模块的渠道业务删除；本方法只处理 AI 自己的账：
-     * 全局默认模型里指向已删渠道/模型的悬空取值、ONNX 推理设备覆盖。</p>
-     *
-     * @param providerId 渠道标识
-     */
-    private void deleteProviderRows(String providerId) {
-        // 全局设置里的「默认模型」按 "providerId:model" 存值，
-        // 必须在删模型行之前收集，否则无法判断哪些配置项指向了本渠道
-        List<String> ownedModels = accountChannelService.modelsOf(providerId).stream()
-                .map(SysAccountChannelModel::getModel)
-                .filter(s -> s != null && !s.trim().isEmpty())
-                .map(String::trim)
-                .toList();
-        SysAccountChannel target = requireProvider(providerId);
-        accountChannelService.delete(List.of(providerId));
-        clearGlobalSettingsReferencing(providerId, ownedModels);
-        if (isOnnxRow(target)) {
-            onnxProviderMaterializer.syncProviderDevice(providerId);
-        }
-    }
-
-    /**
-     * 整批删除渠道。
-     *
-     * @param ids 已定位的渠道标识列表
-     * @return 删除的渠道数
-     */
-    private int doBatchDeleteProviders(List<String> ids) {
-        if (CollectionUtils.isEmpty(ids)) {
-            return 0;
-        }
-        int deleted = 0;
-        for (String providerId : ids) {
-            if (!accountChannelService.exists(providerId)) {
-                continue;
-            }
-            deleteProviderRows(providerId);
-            deleted++;
-        }
-        return deleted;
-    }
-
-    /**
-     * 清理全局设置中指向指定渠道的模型取值（{@code sys_ai_global_setting} 属于 AI 侧）。
-     *
-     * <p>「默认模型」类字段的取值形如 {@code providerId:model}。渠道被删除后若不同步清理，
-     * 配置项会残留悬空引用：界面仍显示已不存在的模型，运行期解析失败且无提示。</p>
-     *
-     * @param providerId  被删除的渠道标识
-     * @param ownedModels 该渠道下的模型标识
-     * @return 清理条数
-     */
-    private int clearGlobalSettingsReferencing(String providerId, List<String> ownedModels) {
-        if (providerId == null || providerId.trim().isEmpty()) {
-            return 0;
-        }
-        int cleared = 0;
-        String prefix = providerId + ":";
-        for (SysAiGlobalSetting setting : globalSettingMapper.selectList(
-                new LambdaQueryWrapper<SysAiGlobalSetting>()
-                        .likeRight(SysAiGlobalSetting::getValue, prefix))) {
-            if (setting.getValue() != null && setting.getValue().startsWith(prefix)) {
-                cleared += globalSettingMapper.update(null, new LambdaUpdateWrapper<SysAiGlobalSetting>()
-                        .eq(SysAiGlobalSetting::getId, setting.getId())
-                        .set(SysAiGlobalSetting::getValue, ""));
-            }
-        }
-        // 裸模型名：仅当该模型名未被其它渠道占用时才可安全清空，避免误伤同名模型
-        for (String model : ownedModels) {
-            if (model == null || model.trim().isEmpty() || model.contains(":")) {
-                continue;
-            }
-            if (accountChannelModelService.countByModel(model) > 0) {
-                continue;
-            }
-            cleared += globalSettingMapper.update(null, new LambdaUpdateWrapper<SysAiGlobalSetting>()
-                    .eq(SysAiGlobalSetting::getValue, model)
-                    .set(SysAiGlobalSetting::getValue, ""));
-        }
-        return cleared;
-    }
-
-    /**
-     * 模型行删除后，把它从所有路由组成员表里摘掉。
-     *
-     * <p>路由组的成员就是模型库里的行；成员行被删后如果仍留在组里，那个成员会在
-     * 每次路由时尝试构造客户端并失败。这里在同一个事务里一并清理，让「删模型」与
-     * 「清成员」同进同退。</p>
-     *
-     * @param providerId 被删模型所属渠道
-     * @param model      被删模型
-     */
-    private void pruneRouterGroupMembers(String providerId, String model) {
-        try {
-            List<SysAccountChannel> all = accountChannelService.listAll().stream()
-                    .filter(routerGroupService::isRouterGroup)
-                    .toList();
-            for (com.chua.starter.ai.support.chat.RouterGroupService.PrunedGroup pruned
-                    : routerGroupService.pruneMemberDeletions(all, providerId, model)) {
-                // 渠道行的写入仍走账号模块业务，AI 只提供「新的路由组配置」这份内容
-                SysAccountChannel update = accountChannelService.require(pruned.providerId());
-                update.setExtra(pruned.extra());
-                accountChannelService.save(update, false, null);
-                modelClientResolver.invalidateRouterGroup(pruned.providerId());
-            }
-        } catch (Exception e) {
-            log.warn("清理路由组成员失败 {}:{}: {}", providerId, model, e.getMessage());
-        }
-    }
-
-    /**
-     * 克隆 提供者（连同其模型能力与连接一并复制）。
-     *
-     * @param providerId 提供者 标识
-     * @param body       可选 { 名称 }
-     * @return 克隆后的 提供者响应
-     */
-    @Permission("admin")
-    @PostMapping("/providers/{provider_id}/clone")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> cloneProvider(@PathVariable("provider_id") String providerId,
-                                                        @RequestBody(required = false) Map<String, Object> body) {
-        SysAccountChannel source = requireProvider(providerId);
-        String cloneName = body != null && body.get("name") != null
-                ? str(body, "name") : source.getName() + " 副本";
-        // 克隆同样受唯一性约束：ONNX 不可克隆出第二份，其余供应商不能与既有条目重名
-        requireNotDuplicateProvider(source.getPlatform(), cloneName, source.getProviderId());
-        // 深拷贝渠道行、模型清单与当前账号可见的连接，统一由账号模块的渠道业务完成
-        SysAccountChannel clone = accountChannelService.clone(providerId, cloneName);
-        List<SysAccountChannelModel> models = accountChannelService.modelsOf(clone.getProviderId());
-        List<SysAccountChannelConnection> conns = accountChannelService.connectionsOf(clone.getProviderId());
-        return ApiResult.ok(toProviderResponse(clone, models, conns));
-    }
-
-    /**
-     * 拉取 提供者 远端模型清单（需 提供者 已存在）。
-     *
-     * <p>使用 Provider 持久化的 base_url 与凭证真实调用上游 {@code GET {base_url}/models}
-     * 接口，返回实时模型目录；不使用任何写死的兜底数据。</p>
-     *
-     * @param providerId 提供者 标识
-     * @param body       可选 { 尝试_fix }
-     * @return 上游模型列表响应
-     */
-    @Permission("admin")
-    @PostMapping("/providers/{provider_id}/models")
-    public ApiResult<Map<String, Object>> fetchProviderModels(@PathVariable("provider_id") String providerId,
-                                                              @RequestBody(required = false) Map<String, Object> body) {
-        SysAccountChannel entity = requireProvider(providerId);
-        boolean tryFix = body != null && Boolean.TRUE.equals(body.get("try_fix"));
-        return ApiResult.ok(fetchModelsFromUpstream(entity.getPlatform(), entity.getBaseUrl(),
-                entity.getCredentials(), UpstreamAuth.of(entity.getAuthScheme(), entity.getExtra()),
-                entity.getProxy(), tryFix, entity.getExtra(), entity.getProviderId()));
-    }
-
-    /**
-     * 一键拉取并**批量录入** 提供者 的全部远端模型。
-     *
-     * <p>「添加模型」要的是一次到位：用 提供者 已保存的地址与凭证真实调用上游
-     * {@code GET {base_url}/models}，把返回的模型目录整批写进
-     * {@code sys_account_channel_model}，用户不必再在弹窗里逐条点「选择」。</p>
-     *
-     * <p><b>幂等</b>：模型名已存在的直接跳过，**不覆盖**用户改过的别名/参数，
-     * 所以重复点击只会补录新出现的模型。缺模型名的上游条目计入 skipped 而非报错
-     * ——一个坏条目不能让整批失败。</p>
-     *
-     * <p><b>元数据同步</b>：上游 {@code /models} 真实声明的上下文窗口、输出上限、
-     * family、能力开关、模态会随录入一起落库；已存在的模型行也会补空列（不改别名、
-     * 启用状态与排序），因此重复点击同时起到「刷新元数据」的作用，
-     * 计数见响应里的 {@code enriched}。</p>
-     *
-     * @param providerId 提供者 标识
-     * @param body       可选 { try_fix, models }（try_fix: 404 时补全 /v1 重试；models: 只录入勾选的模型名，空 = 全部）
-     * @return { total, imported, skipped, enriched, models }
-     */
-    @SuppressWarnings("unchecked")
-    @Permission("admin")
-    @PostMapping("/providers/{provider_id}/models/import-all")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> importAllProviderModels(@PathVariable("provider_id") String providerId,
-                                                                  @RequestBody(required = false) Map<String, Object> body) {
-        SysAccountChannel entity = requireProvider(providerId);
-        // Web 浏览器推理目录行以真实模型 id 落库（见 modelKeyOf / batchModelInput）：
-        // 勾选过滤、幂等判重、落库必须用同一套键，避免半途换键产生重复行
-        boolean webCatalog = isWebPlatform(entity.getPlatform());
-        boolean tryFix = body != null && Boolean.TRUE.equals(body.get("try_fix"));
-        Map<String, Object> upstream = fetchModelsFromUpstream(entity.getPlatform(), entity.getBaseUrl(),
-                entity.getCredentials(), UpstreamAuth.of(entity.getAuthScheme(), entity.getExtra()),
-                entity.getProxy(), tryFix, entity.getExtra(), entity.getProviderId());
-        Object rawModels = upstream.get("models");
-        List<Map<String, Object>> upstreamModels = rawModels instanceof List<?> list ? (List<Map<String, Object>>) list
-                : new ArrayList<>(0);
-        // 只录入用户勾选的模型：body.models 为空表示「全部录入」（保持原语义）。
-        // 放在落库前过滤，仍复用同一套元数据回填 / 去重逻辑。
-        if (body != null && body.get("models") instanceof List<?> only) {
-            Set<String> wanted = new HashSet<>(16);
-            for (Object item : only) {
-                if (item != null) {
-                    wanted.add(String.valueOf(item));
-                }
-            }
-            if (!wanted.isEmpty()) {
-                List<Map<String, Object>> filtered = new ArrayList<>(wanted.size());
-                for (Map<String, Object> m : upstreamModels) {
-                    // 前端勾选键来自 remote_models 的 modelName（web 行=id），与落库键同源
-                    if (wanted.contains(modelKeyOf(m, webCatalog))) {
-                        filtered.add(m);
-                    }
-                }
-                upstreamModels = filtered;
-            }
-        }
-
-        // 已存在的模型名一次取齐：既是幂等判据，也省掉每条一次 select；
-        // 顺带算出最大排序号，新模型排在既有行之后
-        Set<String> seen = new HashSet<>(16);
-        Map<String, SysAccountChannelModel> existing = new HashMap<>(16);
-        // 别名索引：web 目录行改口径（id 落 model、展示名退别名）后，
-        // 旧版按展示名落库的存量行靠它保持幂等，不因重复导入多出一行同义模型
-        Map<String, SysAccountChannelModel> existingByAlias = new HashMap<>(8);
-        int maxSort = -1;
-        for (SysAccountChannelModel row : accountChannelModelService.listAll(providerId)) {
-            if (row.getModel() != null) {
-                existing.put(row.getModel(), row);
-            }
-            if (row.getAlias() != null && !row.getAlias().isBlank()) {
-                existingByAlias.putIfAbsent(row.getAlias(), row);
-            }
-            if (row.getSortOrder() != null && row.getSortOrder() > maxSort) {
-                maxSort = row.getSortOrder();
-            }
-        }
-        // 按上游下标直接落库会和既有行撞出并列序号（并列时显示顺序不稳定），
-        // 统一平移到既有行之后
-        int sortBase = maxSort + 1;
-
-        long now = System.currentTimeMillis();
-        int imported;
-        int skipped = 0;
-        int enriched = 0;
-        List<Map<String, Object>> importedRows = new ArrayList<>(8);
-        List<SysAccountChannelModel> candidates = new ArrayList<>(8);
-        for (int i = 0; i < upstreamModels.size(); i++) {
-            Map<String, Object> m = upstreamModels.get(i);
-            String name = modelKeyOf(m, webCatalog);
-            // 上游缺模型名的坏条目计入 skipped
-            if (name == null) {
-                skipped++;
-                continue;
-            }
-            SysAccountChannelModel exist = existing.get(name);
-            if (exist == null && webCatalog) {
-                // 旧口径存量行的幂等命中：旧版导入把目录展示名落在 model 列（alias 不写），
-                // 先按 model=展示名 命中，再退 alias=展示名（用户手填过别名的行）。
-                // 命中后不迁移 model 列、不多建行，避免同一脚本出现两行同义模型。
-                String displayName = str(m, "name");
-                if (displayName != null && !displayName.isBlank()) {
-                    exist = existing.get(displayName);
-                    if (exist == null) {
-                        exist = existingByAlias.get(displayName);
-                    }
-                }
-            }
-            if (exist != null) {
-                // 已存在：不覆盖用户配置，只补上游真实元数据（仅空列 + metrics 合并）
-                if (mergeUpstreamMetadata(entity, exist, m, now)) {
-                    enriched++;
-                }
-                skipped++;
-                continue;
-            }
-            // Set#add：上游内部重名也跳过，避免同批插入两条
-            if (!seen.add(name)) {
-                skipped++;
-                continue;
-            }
-            SysAccountChannelModel row = toModelEntity(providerId, batchModelInput(m, name, sortBase + i, webCatalog), now);
-            enrichFromMetrics(entity, row);
-            // 落库交给账号模块的模型业务：幂等补录 + 统一追排序号
-            candidates.add(row);
-        }
-        imported = accountChannelModelService.createMissing(providerId, candidates);
-        for (SysAccountChannelModel row : candidates) {
-            importedRows.add(toProviderModelResponse(entity, row));
-        }
-
-        Map<String, Object> out = new LinkedHashMap<>(8);
-        out.put("total", upstreamModels.size());
-        out.put("imported", imported);
-        out.put("skipped", skipped);
-        out.put("enriched", enriched);
-        out.put("models", importedRows);
-        // 批量录入改变的是「可路由模型集合」：索引里 5 分钟路由缓存必须立刻失效，
-        // 否则刚拉进来的模型在免费渠道里要等一个 TTL 才出现。
-        invalidateRouteCache("provider-models-imported");
-        return ApiResult.ok(out);
-    }
-
-    /**
-     * 用上游 {@code /models} 条目回填已存在模型行的元数据。
-     *
-     * <p>只走「空列回填」语义（{@link SysAiModelMetricsService#enrichRowFromMetrics}）：
-     * 别名、启用状态、排序、手填的上下文窗口 / 输出上限与能力开关一律保留；
-     * 上游未声明的键也不会写成空。无实际变化时不产生一次「全表写」。</p>
-     *
-     * @param provider 服务商行（用于记录来源地址）
-     * @param row      已存在的模型行（就地修改并在有变化时落库）
-     * @param upstream 上游目录条目
-     * @param now      本次采集时间
-     * @return 是否写入了新元数据
-     */
-    @SuppressWarnings("unchecked")
-    private boolean mergeUpstreamMetadata(SysAccountChannel provider, SysAccountChannelModel row,
-                                          Map<String, Object> upstream, long now) {
-        Object rawMetrics = upstream.get("metrics");
-        if (!(rawMetrics instanceof Map<?, ?>)) {
-            return false;
-        }
-        Map<String, Object> metrics = (Map<String, Object>) rawMetrics;
-        if (metrics.isEmpty()) {
-            return false;
-        }
-        Map<String, Object> beforeMetrics = row.getMetrics() == null
-                ? new LinkedHashMap<>(8)
-                : new LinkedHashMap<>(row.getMetrics());
-        beforeMetrics.remove("metrics_captured_at");
-        Map<String, Object> beforeColumns = entityColumns(row);
-        Map<String, Object> current = row.getMetrics() == null
-                ? new LinkedHashMap<>(24)
-                : new LinkedHashMap<>(row.getMetrics());
-        sysAiModelMetricsService.enrichRowFromMetrics(row, current, metrics,
-                "upstream:/models", provider.getBaseUrl(), now);
-        // 上游 /models 自带 pricing 时也要落到行 metrics：模型卡片的「价格 / 免费」
-        // 读的是行 metrics，只写指标库的话卡片上仍然看不到价格。
-        // 只补行里还没有的价，已有价格（官方指标同步写入的）优先。
-        for (String priceKey : PRICE_METRIC_KEYS) {
-            Object price = metrics.get(priceKey);
-            if (price != null && current.get(priceKey) == null) {
-                current.put(priceKey, price);
-            }
-        }
-        Map<String, Object> afterMetrics = new LinkedHashMap<>(current);
-        afterMetrics.remove("metrics_captured_at");
-        // 采集时间每次都会变，不参与「是否有变化」判断，否则每次点击都全表写
-        if (afterMetrics.equals(beforeMetrics) && entityColumns(row).equals(beforeColumns)) {
-            return false;
-        }
-        row.setUpdatedAt(now);
-        // 模型行的写入统一走账号模块的模型业务（复合主键局部更新）
-        accountChannelModelService.updateByKey(row);
-        return true;
-    }
-
-    /**
-     * 快照 {@link SysAiModelMetricsService#enrichRowFromMetrics} 会回填的实体列。
-     *
-     * <p>用于判断一次合并是否真的带来新值，避免「元数据没变也写库」。</p>
-     *
-     * @param row 模型行
-     * @return 列名 → 值
-     */
-    private static Map<String, Object> entityColumns(SysAccountChannelModel row) {
-        Map<String, Object> columns = new LinkedHashMap<>(16);
-        columns.put("context_window", row.getContextWindow());
-        columns.put("max_tokens", row.getMaxTokens());
-        columns.put("family", row.getFamily());
-        columns.put("knowledge", row.getKnowledge());
-        columns.put("release_date", row.getReleaseDate());
-        columns.put("last_updated", row.getLastUpdated());
-        columns.put("open_weights", row.getOpenWeights());
-        columns.put("attachment", row.getAttachment());
-        columns.put("reasoning", row.getReasoning());
-        columns.put("tool_call", row.getToolCall());
-        columns.put("temperature_supported", row.getTemperatureSupported());
-        columns.put("modalities", row.getModalities());
-        return columns;
-    }
 
     /**
      * 按模型名从服务商指标端点拉取指标快照，供模型新增/编辑页「自动获取」按钮回填表单。
@@ -1669,50 +603,9 @@ public class ApiProviderController {
      * @return indicator 实现或 空
      */
     private ChatClientIndicator resolveIndicator(SysAccountChannel entity) {
-        ChatClientSetting setting = buildSettingForIndicator(entity);
-        ChatClientIndicator indicator = ChatClientIndicators.of(setting);
-        if (indicator != null) {
-            return indicator;
-        }
-        String metricsUrl = extraString(entity.getExtra(), "metrics_url");
-        if (com.chua.common.support.utils.StringUtils.isNotBlank(metricsUrl)) {
-            return new HttpChatClientIndicator(setting);
-        }
-        return null;
+        return modelMetadataService.resolveIndicator(entity);
     }
 
-    /**
-     * 组装供 indicator 使用的最小 {@link ChatClientSetting}。
-     * @param entity 参数
-     * @return 返回值
-    */
-    private ChatClientSetting buildSettingForIndicator(SysAccountChannel entity) {
-        Map<String, String> extraHeaders = extractExtraHeaders(entity.getExtra());
-        String platform = entity.getPlatform();
-        if (platform == null || platform.isBlank()) {
-            platform = entity.getProviderId();
-        }
-        return ChatClientSetting.builder()
-                .provider(platform)
-                .appKey(firstApiKey(entity))
-                .baseUrl(entity.getBaseUrl())
-                .extraHeaders(extraHeaders)
-                .authScheme(entity.getAuthScheme())
-                .authHeader(extraString(entity.getExtra(), "auth_header"))
-                .authPrefix(extraString(entity.getExtra(), "auth_prefix"))
-                .metricsUrl(extraString(entity.getExtra(), "metrics_url"))
-                .proxy(entity.getProxy())
-                .build();
-    }
-
-    /**
-     * 取服务商自身凭证中的第一个 API Key（无则返回 {@code null}）。 <p>复用 {@link #extractApiKey(Map)} 的既有逻辑。</p>
-     * @param entity 参数
-     * @return 返回值
-    */
-    private String firstApiKey(SysAccountChannel entity) {
-        return extractApiKey(entity.getCredentials());
-    }
 
     /**
      * 从 extra 中读取字符串值（extra 为 {@code null} 或键不存在时返回 {@code null}）。
@@ -1722,11 +615,7 @@ public class ApiProviderController {
      * @return 返回值
     */
     private static String extraString(Map<String, Object> extra, String key) {
-        if (extra == null) {
-            return null;
-        }
-        Object value = extra.get(key);
-        return value == null ? null : value.toString();
+        return com.chua.starter.ai.support.manage.service.AiChannelModelMetadataService.extraString(extra, key);
     }
 
     /**
@@ -1737,261 +626,9 @@ public class ApiProviderController {
      * @return 返回值
     */
     private static Map<String, String> extractExtraHeaders(Map<String, Object> extra) {
-        if (extra == null) {
-            return null;
-        }
-        Object raw = extra.get("custom_headers");
-        if (raw instanceof Map<?, ?> m) {
-            Map<String, String> result = new LinkedHashMap<>((Map<String, String>) m);
-            return result.isEmpty() ? null : result;
-        }
-        return null;
+        return com.chua.starter.ai.support.manage.service.AiChannelModelMetadataService.extractExtraHeaders(extra);
     }
 
-    /**
-     * 取上游模型条目的模型名（{@code name} 优先，缺 name 回退 {@code id}）。
-     *
-     * @param m 上游条目
-     * @return 模型名；条目缺失或两个字段都为空返回 null
-     */
-    private String batchModelName(Map<String, Object> m) {
-        if (m == null) {
-            return null;
-        }
-        if (m.get("name") instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        if (m.get("id") instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        return null;
-    }
-
-    /**
-     * 上游条目 → 落库模型键。普通供应商用展示名优先（{@link #batchModelName}）；
-     * Web 浏览器推理目录行改用真实模型 id 优先 —— 会话复合 id（web:&lt;model&gt;）
-     * 与前端脚本反查都以 model 列为准，目录展示名退为别名后不能再当主键。
-     *
-     * @param m          上游条目
-     * @param webCatalog 是否为 Web 浏览器推理目录行
-     * @return 模型键；条目缺失或字段都为空返回 null
-     */
-    private String modelKeyOf(Map<String, Object> m, boolean webCatalog) {
-        if (!webCatalog) {
-            return batchModelName(m);
-        }
-        if (m == null) {
-            return null;
-        }
-        if (m.get("id") instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        return batchModelName(m);
-    }
-
-    /**
-     * 上游条目 → 「保存提供者模型」输入（{@link #toModelEntity} 认识的形态）。
-     *
-     * <p>上游 OpenAI 兼容接口只给 {@code {id,name,tasks,traits}}。这里把它映射成
-     * {@code capabilities[].task / traits} 结构，前端的模型类型标签与能力图标才能与
-     * 单条保存路径一致 —— 不落 capabilities 的话批量录入出来的卡片会全退化成
-     * 「文本」类型，图像/视频模型在模型选择器里也会被分错组。</p>
-     *
-     * <p>上游目录携带的元数据（上下文窗口、输出上限、family、能力开关、模态）也原样
-     * 带过去，{@link #toModelEntity} 直接落实体列；<b>上游没给的键不写入</b>，
-     * 保持「未指定」，由指标库快照或用户手填补上。</p>
-     *
-     * @param m     上游条目
-     * @param name  模型名（已判空；web 目录行=真实模型 id）
-     * @param sortOrder 排序号（既有行之后的序号，保证不与已有行并列）
-     * @param webCatalog 是否为 Web 浏览器推理目录行
-     * @return 模型输入
-     */
-    private Map<String, Object> batchModelInput(Map<String, Object> m, String name, int sortOrder, boolean webCatalog) {
-        Map<String, Object> input = new LinkedHashMap<>(24);
-        input.put("model", name);
-        if (webCatalog) {
-            // Web 目录行：真实模型 id 落 model 列，目录展示名退为别名 ——
-            // 「浏览器本地对话」这类笼统名只做展示，不再顶掉 web-chat-local 等真实 id
-            String displayName = str(m, "name");
-            if (displayName != null && !displayName.isBlank() && !displayName.equals(name)) {
-                input.put("alias", displayName);
-            }
-        }
-        // 开关取自上游行，不预设常量：上游没声明就按「关闭」入库，由管理员在模型管理里开启。
-        // 之前写死 true 会把「导入」变成「整批启用」，模型数直接虚高。
-        input.put("enabled", bool(m, "enabled", false));
-        input.put("sort_order", sortOrder);
-        if (m.get("description") instanceof String s && !s.isBlank()) {
-            input.put("description", s);
-        }
-        if (m.get("metrics") instanceof Map<?, ?>) {
-            input.put("metrics", m.get("metrics"));
-        }
-        // 上游目录直接给出的实体列元数据：与前端「保存模型」同一套字段名
-        for (String key : new String[]{"context_window", "max_tokens", "family", "knowledge",
-                "release_date", "last_updated", "modalities", "open_weights", "attachment",
-                "reasoning", "tool_call", "temperature_supported"}) {
-            Object value = m.get(key);
-            if (value != null) {
-                input.put(key, value);
-            }
-        }
-
-        List<String> traits = new ArrayList<>(4);
-        if (m.get("traits") instanceof List<?> list) {
-            for (Object t : list) {
-                if (t instanceof String s && !s.isBlank()) {
-                    traits.add(s);
-                }
-            }
-        }
-        List<Map<String, Object>> caps = new ArrayList<>(2);
-        if (m.get("tasks") instanceof List<?> tasks) {
-            for (Object t : tasks) {
-                if (t instanceof String s && !s.isBlank()) {
-                    Map<String, Object> cap = new LinkedHashMap<>(4);
-                    cap.put("task", s);
-                    cap.put("traits", traits);
-                    // 上游条目如果有细分类型（capabilities[].subtype），批量录入时原样保留
-                    String subType = str(m, "subtype");
-                    if (subType == null && m.get("capabilities") instanceof List<?> rawCaps) {
-                        for (Object rc : rawCaps) {
-                            if (rc instanceof Map<?, ?> rm && rm.get("subtype") instanceof String sub && !sub.isBlank()) {
-                                subType = sub;
-                                break;
-                            }
-                        }
-                    }
-                    if (subType != null) {
-                        cap.put("subtype", subType);
-                    }
-                    caps.add(cap);
-                }
-            }
-        }
-        if (!caps.isEmpty()) {
-            // Web 浏览器推理：目录行顶层的 js_path 随首个能力节点落库（capabilities[0].js_path），
-            // 与模型表单手填路径同一存储位 —— 前端聊天分流按该字段动态 import 推理脚本。
-            if (m.get("js_path") instanceof String jsPath && !jsPath.isBlank()) {
-                caps.get(0).put("js_path", jsPath.trim());
-            }
-            input.put("capabilities", caps);
-        }
-        return input;
-    }
-
-    /**
-     * 从提供商远程获取模型列表（GET接口，兼容前端调用）。
-     *
-     * <p>前端guada版本调用的是 GET /providers/{id}/remote_models，
-     * 这里提供兼容的GET接口，内部调用同样的逻辑，
-     * 并将返回格式转换成前端期望的 items[].modelName 格式。</p>
-     *
-     * @param providerId 提供者 标识
-     * @return 上游模型列表响应
-     */
-    @Permission("admin")
-    @GetMapping("/providers/{provider_id}/remote_models")
-    public ApiResult<?> fetchRemoteModels(@PathVariable("provider_id") String providerId) {
-        try {
-            // ONNX 行由用户自己添加；万一库中没有该行（已删除 / 标识未落成 onnx），
-            // 本地模型仍可直接从模型门面取，避免 requireProvider() 报「provider 不存在」
-            if (isVirtualLocalProvider(providerId)) {
-                // GGUF 与 ONNX 同为「无远端目录」的本地供应商，但目录来源不同：
-                // GGUF 直接来自模型注册表（并按本机硬件过滤），ONNX 走本地模型门面
-                Map<String, Object> local = isGgufProvider(providerId)
-                        ? fetchGgufModelsFromFacade()
-                        : fetchLocalModelsFromFacade();
-                @SuppressWarnings("unchecked")
-                List<Map<String, Object>> models = (List<Map<String, Object>>) local.get("models");
-                List<Map<String, Object>> items = new ArrayList<>();
-                if (models != null) {
-                    for (Map<String, Object> model : models) {
-                        Map<String, Object> item = new LinkedHashMap<>(model);
-                        item.put("modelName", model.get("name") != null ? model.get("name") : model.get("id"));
-                        items.add(item);
-                    }
-                }
-                // 与云端分支保持一致：同时给出 models 与 items[].modelName
-                local.put("items", items);
-                return ApiResult.ok(local);
-            }
-            SysAccountChannel entity = requireProvider(providerId);
-            Map<String, Object> upstreamResult = fetchModelsFromUpstream(entity.getPlatform(), entity.getBaseUrl(),
-                    entity.getCredentials(), UpstreamAuth.of(entity.getAuthScheme(), entity.getExtra()),
-                    entity.getProxy(), false, entity.getExtra(), entity.getProviderId());
-
-            // 转换格式：data.models[].name → data.items[].modelName
-            // Web 目录行翻转优先级：modelName=真实模型 id（与落库 model 列同源），
-            // 前端「从提供商获取」的勾选键/预填名因此直接拿到 id，展示名走 name/alias 字段
-            boolean webCatalog = isWebPlatform(entity.getPlatform());
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> models = (List<Map<String, Object>>) upstreamResult.get("models");
-            List<Map<String, Object>> items = new ArrayList<>();
-            if (models != null) {
-                for (Map<String, Object> m : models) {
-                    Map<String, Object> item = new LinkedHashMap<>(m);
-                    Object mid = m.get("id");
-                    Object mname = m.get("name");
-                    item.put("modelName", webCatalog
-                            ? (mid != null && !String.valueOf(mid).isBlank() ? mid : mname)
-                            : (mname != null ? mname : mid));
-                    // 价格 / 能力已随 metrics 解析出来：这里补挂到行顶层，
-                    // 让「从提供商获取」列表能直接标注价格与「免费」，不必再钻 metrics
-                    applyUpstreamMetrics(item, uncheckedCast(m.get("metrics")));
-                    items.add(item);
-                }
-            }
-            upstreamResult.put("items", items);
-            return ApiResult.ok(upstreamResult);
-        } catch (ApiException e) {
-            // 上游供应商的 Key/网络错误属于业务错误：以 200 + 错误信封返回，
-            // 避免被前端误判为「本应用会话过期」而强制登出。
-            ApiErrorCode code = e.getErrorCode();
-            // 认证/限流是用户可操作、需要明确告知的业务状态，保留错误信封；
-            // 「连不上 / 地址没配 / 超时」这类拿不到目录的情况按用户要求直接回空列表，
-            // 不再把 null 或网络异常堆到界面上。
-            if (code == ApiErrorCode.UNAUTHORIZED || code == ApiErrorCode.FORBIDDEN
-                    || code == ApiErrorCode.RATE_LIMITED) {
-                return ApiResult.error(code.getCode(), e.getMessage());
-            }
-            Map<String, Object> empty = new LinkedHashMap<>(4);
-            empty.put("models", new ArrayList<>());
-            empty.put("items", new ArrayList<>());
-            empty.put("hint", "未能从供应商获取模型列表，请检查 API 地址与网络连接");
-            return ApiResult.ok(empty);
-        }
-    }
-
-    /**
-     * 匿名预拉取模型清单（创建前预览，不需要 提供者 行）。
-     *
-     * <p>直接使用请求体中的 base_url 与凭证真实调用上游 {@code GET {base_url}/models}
-     * 接口，用于「添加模型」弹窗在下拉框中实时预览供应商可用模型。</p>
-     *
-     * @param body 获取模型anonymous请求
-     * @return 上游模型列表响应
-     */
-    @Permission("admin")
-    @PostMapping("/providers/fetch-models")
-    public ApiResult<Map<String, Object>> fetchModelsAnonymous(@RequestBody Map<String, Object> body) {
-        String platform = requireStr(body, "platform");
-        // 在线神经网络推理模型的基础地址保存模型文件路径，创建前预览阶段允许为空
-        String baseUrl = str(body, "base_url");
-        if ((baseUrl == null || baseUrl.isBlank()) && !(platform != null && platform.toLowerCase().contains("onnx"))) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "base_url 不能为空");
-        }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> credentials = body.get("credentials") instanceof Map
-                ? (Map<String, Object>) body.get("credentials") : null;
-        String proxy = str(body, "proxy");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> bodyExtra = body.get("extra") instanceof Map
-                ? (Map<String, Object>) body.get("extra") : null;
-        return ApiResult.ok(fetchModelsFromUpstream(platform, baseUrl, credentials,
-                UpstreamAuth.ofBody(body), proxy, false, bodyExtra, null));
-    }
 
     /**
      * 逐个测试 提供者 凭证中的每个 API Key（多 Key 有效标记）。
@@ -2029,70 +666,6 @@ public class ApiProviderController {
     }
 
     /**
-     * 余额读数缓存时长：面板每次打开都会拉一次，逐 Key 出网不便宜，5 分钟内的重复打开直接回缓存
-     */
-    private static final long CREDIT_CACHE_TTL_MS = 5L * 60L * 1000L;
-
-    /**
-     * 缓存条数上限：超过先清过期，仍超就整体清空（供应商数量有限，正常到不了）
-     */
-    private static final int CREDIT_CACHE_LIMIT = 256;
-
-    /**
-     * 余额读数缓存：指纹 → 快照
-     */
-    private static final Map<String, CreditSnapshot> CREDIT_CACHE = new ConcurrentHashMap<>();
-
-    /**
-     * 余额读数的一段明细：多账户 / 多币种子项（label + 金额 + 币种）。
-     *
-     * @param label    明细名（如「赠送余额」「充值余额」）
-     * @param amount   金额
-     * @param currency 币种
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    record CreditPart(String label, BigDecimal amount, String currency) {
-    }
-
-    /**
-     * 单个 Key 的余额读数（{@code /credit} 的 {@code keys} 行）。
-     *
-     * <p>失败的行只有 index / mask / ok / error，其余字段为 null 且不输出
-     * （{@code NON_NULL} 复刻旧 Map 版「失败行不含 null 键」的 JSON 形态）。</p>
-     *
-     * @param index    Key 序号
-     * @param mask     脱敏 Key
-     * @param ok       是否查到读数
-     * @param source   命中的实现标识（如 host / openai / moss / sensenova）
-     * @param remain   剩余
-     * @param used     已用
-     * @param total    总量（remain + used）
-     * @param currency 币种
-     * @param parts    多段明细
-     * @param error    失败原因（成功行为 null）
-     * @param extra    供应商专属结构化数据（按 source 区分形态，如 sensenova 的
-     *                 plan / pools 令牌窗口明细），前端据此按供应商渲染不同余额视图；
-     *                 未提供的实现不输出该键
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    record CreditReading(int index, String mask, boolean ok, String source,
-                         BigDecimal remain, BigDecimal used, BigDecimal total,
-                         String currency, List<CreditPart> parts, String error,
-                         Map<String, Object> extra) {
-    }
-
-    /**
-     * 汇总余额：同币种各 Key 之和。
-     *
-     * @param remain 剩余之和
-     * @param used   已用之和
-     * @param total  总量（remain + used）
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    record CreditTotal(BigDecimal remain, BigDecimal used, BigDecimal total) {
-    }
-
-    /**
      * 余额历史点（前端迷你走势图取数；契约字段名保持 snake_case）。
      *
      * @param syncedAt 回源时间（毫秒）
@@ -2108,69 +681,6 @@ public class ApiProviderController {
                               @JsonProperty("key_mask") String keyMask,
                               Boolean ok, BigDecimal remain, BigDecimal used,
                               String currency, String source) {
-    }
-
-    /**
-     * {@code /credit} 完整载荷（前端契约字段名保持 snake_case）。
-     *
-     * @param providerId 供应商标识
-     * @param url        上游地址
-     * @param kind       余额口径（显式配置或 auto）
-     * @param candidates 候选实现清单
-     * @param level      口径分级（official / openai / relay / manual / none / uncovered）
-     * @param loginUrl   「账号登录」入口（无可登录实现时为 null）
-     * @param ok         是否至少一个 Key 查到读数
-     * @param currency   汇总币种（取第一条成功读数）
-     * @param total      汇总余额
-     * @param keys       逐 Key 读数
-     * @param cached     是否命中缓存（缓存命中 / 快照回放为 true，实时查询为 false）
-     * @param cachedAt   缓存时间（epoch 毫秒）
-     * @param ageSeconds 缓存年龄（秒）
-     * @param message    不可查询时的原因说明
-     * @param warn       余额低量告警判定（未配置阈值为 null）
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    record CreditPanelPayload(@JsonProperty("provider_id") String providerId, String url, String kind,
-                              List<String> candidates, String level,
-                              @JsonProperty("login_url") String loginUrl, boolean ok, String currency,
-                              CreditTotal total, List<CreditReading> keys, Boolean cached,
-                              @JsonProperty("cached_at") Long cachedAt,
-                              @JsonProperty("age_seconds") Long ageSeconds, String message,
-                              @JsonProperty("warn") CreditWarn warn) {
-
-        /**
-         * 14 参便捷构造：warn 缺省 null，兼容存量构造点（告警信息只有实时回源路径会带）。
-         */
-        CreditPanelPayload(String providerId, String url, String kind, List<String> candidates, String level,
-                           String loginUrl, boolean ok, String currency, CreditTotal total, List<CreditReading> keys,
-                           Boolean cached, Long cachedAt, Long ageSeconds, String message) {
-            this(providerId, url, kind, candidates, level, loginUrl, ok, currency, total, keys,
-                    cached, cachedAt, ageSeconds, message, null);
-        }
-
-        /**
-         * 缓存命中副本：保留原读数，改写缓存三件套（cached / cached_at / age_seconds）。
-         *
-         * @param at 命中的快照时间（epoch 毫秒）
-         * @return 带缓存标记的新载荷
-         */
-        CreditPanelPayload cachedCopy(long at) {
-            long now = System.currentTimeMillis();
-            return new CreditPanelPayload(providerId, url, kind, candidates, level, loginUrl, ok,
-                    currency, total, keys, true, at, (now - at) / 1000L, message, warn);
-        }
-    }
-
-    /**
-     * 余额低量告警判定结果（随 {@code /credit} 载荷回给前端展示）。
-     *
-     * @param threshold 命中档位的告警阈值（未触发时为最低档阈值，即 extra.credit_warn_threshold）
-     * @param remain    本次汇总剩余余额（无读数为 null）
-     * @param triggered 余额是否已低于等于某一档阈值
-     * @param level     命中的最高告警档位（warn/critical/urgent；未触发为 null）
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    record CreditWarn(BigDecimal threshold, BigDecimal remain, boolean triggered, String level) {
     }
 
     /**
@@ -2279,304 +789,13 @@ public class ApiProviderController {
     }
 
     /**
-     * 余额同步报告（「同步」响应的 {@code credit} 分节）。
-     *
-     * @param keys     参与查询的 Key 数
-     * @param ok       是否至少一个 Key 查到读数
-     * @param success  查到读数的 Key 数
-     * @param failed   失败的 Key 数
-     * @param syncedAt 本次同步时间（epoch 毫秒；跳过时为 null）
-     * @param message  跳过原因（正常同步时为 null）
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record CreditSyncReport(int keys, boolean ok, long success, long failed,
-                                   @JsonProperty("synced_at") Long syncedAt, String message) {
-
-        /**
-         * 跳过报告：无 Key / 无余额口径，未出网。
-         *
-         * @param reason 跳过原因
-         * @return 报告
-         */
-        static CreditSyncReport skipped(String reason) {
-            return new CreditSyncReport(0, false, 0, 0, null, reason);
-        }
-    }
-
-    /**
-     * 余额读数快照：缓存时间 + 完整响应载荷
-     *
-     * @param at      缓存时间（epoch 毫秒）
-     * @param payload 完整响应
-     */
-    private record CreditSnapshot(long at, CreditPanelPayload payload) {
-    }
-
-    /**
-     * 余额读数的缓存指纹：供应商 + 上游地址 + Key 列表 + 余额口径，任一变化即视为新键。
-     *
-     * @param providerId     供应商标识
-     * @param baseUrl        上游地址
-     * @param keys           参与查询的 Key
-     * @param configuredKind 显式余额实现（可为 null）
-     * @param extra          供应商扩展配置
-     * @return 指纹串
-     */
-    private static String creditFingerprint(String providerId, String baseUrl, List<String> keys,
-                                            String configuredKind, Map<String, Object> extra) {
-        return providerId + "|" + baseUrl + "|" + keys + "|" + configuredKind
-                + "|" + strOf(extra, "credit_url") + "|" + strOf(extra, "credit_expression")
-                + "|" + strOf(extra, "credit_mapping");
-    }
-
-    /**
-     * 写入余额读数缓存：超限时先清过期条目，仍超则整体清空。
-     *
-     * @param fingerprint 缓存指纹
-     * @param payload     完整响应
-     */
-    private static void cacheCredit(String fingerprint, CreditPanelPayload payload) {
-        if (CREDIT_CACHE.size() >= CREDIT_CACHE_LIMIT) {
-            long now = System.currentTimeMillis();
-            CREDIT_CACHE.values().removeIf(snapshot -> now - snapshot.at() > CREDIT_CACHE_TTL_MS);
-            if (CREDIT_CACHE.size() >= CREDIT_CACHE_LIMIT) {
-                CREDIT_CACHE.clear();
-            }
-        }
-        CREDIT_CACHE.put(fingerprint, new CreditSnapshot(System.currentTimeMillis(), payload));
-    }
-
-    /**
-     * 余额密钥哈希：SHA-256 十六进制（落库不存明文）。
-     *
-     * @param key 余额密钥明文
-     * @return 64 位十六进制串
-     */
-    private static String creditKeyHash(String key) {
-        try {
-            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-            byte[] bytes = digest.digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) {
-                hex.append(Character.forDigit((b >> 4) & 0xF, 16))
-                        .append(Character.forDigit(b & 0xF, 16));
-            }
-            return hex.toString();
-        } catch (java.security.NoSuchAlgorithmException e) {
-            // JVM 必有 SHA-256；异常环境退化为哈希码，至少不落明文
-            return String.format("%064x", key.hashCode());
-        }
-    }
-
-    /**
-     * 把本轮逐 Key 读数落库（先删后增，整批同一 synced_at）。
-     *
-     * <p>落库失败只记日志：余额面板的主链路（进程内缓存 + 实时查询）不受影响。</p>
-     *
-     * @param providerId 供应商标识
-     * @param keys       参与查询的 Key（与 rows 同序）
-     * @param rows       creditOfKey 产出的逐 Key 读数
-     */
-    private void persistCreditSnapshots(String providerId, List<String> keys, List<CreditReading> rows) {
-        try {
-            long now = System.currentTimeMillis();
-            List<SysAiProviderCredit> snapshots = new ArrayList<>(rows.size());
-            for (int i = 0; i < rows.size(); i++) {
-                CreditReading row = rows.get(i);
-                SysAiProviderCredit snapshot = new SysAiProviderCredit();
-                snapshot.setProviderId(providerId);
-                snapshot.setKeyHash(creditKeyHash(keys.get(i)));
-                // 掩码取读数行自带值：正常 Key 是 maskKey(key)，AK/SK 占位链路是「AK/SK」
-                snapshot.setKeyMask(rows.get(i).mask());
-                snapshot.setOk(row.ok());
-                snapshot.setRemain(row.remain() == null ? null : row.remain().doubleValue());
-                snapshot.setUsed(row.used() == null ? null : row.used().doubleValue());
-                snapshot.setTotal(row.total() == null ? null : row.total().doubleValue());
-                snapshot.setCurrency(row.currency());
-                snapshot.setSource(row.source());
-                snapshot.setParts(objectMapper.writeValueAsString(row.parts()));
-                snapshot.setExtra(row.extra() == null ? null : objectMapper.writeValueAsString(row.extra()));
-                snapshot.setError(row.error());
-                snapshot.setSyncedAt(now);
-                snapshot.setCreateTime(now);
-                snapshot.setUpdateTime(now);
-                snapshots.add(snapshot);
-            }
-            providerCreditSnapshotService.replaceAll(snapshots);
-            // 追加余额历史（趋势图取数）：与快照同批同参逐 Key 落一行；
-            // 历史是增值数据，追加 / 清理失败只记日志，不影响快照主链路
-            List<SysAiProviderCreditHistory> history = new ArrayList<>(snapshots.size());
-            for (SysAiProviderCredit snapshot : snapshots) {
-                SysAiProviderCreditHistory row = new SysAiProviderCreditHistory();
-                row.setProviderId(snapshot.getProviderId());
-                row.setKeyHash(snapshot.getKeyHash());
-                row.setKeyMask(snapshot.getKeyMask());
-                row.setOk(snapshot.getOk());
-                row.setRemain(snapshot.getRemain());
-                row.setUsed(snapshot.getUsed());
-                row.setCurrency(snapshot.getCurrency());
-                row.setSource(snapshot.getSource());
-                row.setSyncedAt(now);
-                row.setCreateTime(now);
-                history.add(row);
-            }
-            providerCreditSnapshotService.appendHistory(history);
-            providerCreditSnapshotService.pruneHistory(now);
-        } catch (Exception e) {
-            log.warn("[ProviderCredit] 余额快照落库失败 provider={}: {}", providerId, e.getMessage());
-        }
-    }
-
-    /**
-     * 读最近一次落库的按 Key 快照，拼成 /credit 页面载荷。
-     *
-     * <p>只在「快照未过期（TTL 内）、Key 清单与当前完全一致、且至少一个 Key 成功」
-     * 时可用；否则返回 null 走实时回源——全失败快照是上一轮的失败现场，
-     * 不当新鲜读数回放。汇总口径与实时查询一致：只累加与第一条
-     * 成功读数同币种的行。</p>
-     *
-     * @param entity         供应商
-     * @param extra          供应商扩展配置
-     * @param keys           当前参与查询的 Key
-     * @param configuredKind 显式余额实现（可为 null）
-     * @return 页面载荷；快照不可用时为 null
-     */
-    private CreditPanelPayload persistedCreditPayload(SysAccountChannel entity, Map<String, Object> extra,
-                                                      List<String> keys, String configuredKind) {
-        List<SysAiProviderCredit> snapshots = providerCreditSnapshotService.listByProvider(entity.getProviderId());
-        if (snapshots.isEmpty()) {
-            return null;
-        }
-        long now = System.currentTimeMillis();
-        Long syncedAt = snapshots.get(0).getSyncedAt();
-        if (syncedAt == null || now - syncedAt > CREDIT_CACHE_TTL_MS) {
-            return null;
-        }
-        // 全失败快照不回放：那是上一轮的失败现场（上游抖动 / 配置未就绪），当缓存
-        // 供出去就是「面板首刷陈旧错误」；返回 null 走实时回源拿当下的真实结果
-        boolean anyOkSnapshot = snapshots.stream().anyMatch(s -> Boolean.TRUE.equals(s.getOk()));
-        if (!anyOkSnapshot) {
-            return null;
-        }
-        Map<String, SysAiProviderCredit> byHash = new HashMap<>(snapshots.size() * 2);
-        for (SysAiProviderCredit snapshot : snapshots) {
-            byHash.put(snapshot.getKeyHash(), snapshot);
-        }
-        List<CreditReading> rows = new ArrayList<>(keys.size());
-        for (int i = 0; i < keys.size(); i++) {
-            SysAiProviderCredit snapshot = byHash.get(creditKeyHash(keys.get(i)));
-            if (snapshot == null) {
-                // Key 清单已变（增删改密钥）：落库快照与当前口径不一致，回源
-                return null;
-            }
-            rows.add(creditRowOfSnapshot(snapshot, i));
-        }
-        BigDecimal sumRemain = BigDecimal.ZERO;
-        BigDecimal sumUsed = BigDecimal.ZERO;
-        boolean anyRemain = false;
-        String currency = null;
-        for (CreditReading row : rows) {
-            if (row.remain() == null) {
-                continue;
-            }
-            anyRemain = true;
-            if (currency == null) {
-                currency = row.currency();
-            }
-            if (currency == null || currency.equals(row.currency())) {
-                sumRemain = sumRemain.add(row.remain());
-                if (row.used() != null) {
-                    sumUsed = sumUsed.add(row.used());
-                }
-            }
-        }
-        boolean anyOk = rows.stream().anyMatch(CreditReading::ok);
-        return new CreditPanelPayload(entity.getProviderId(),
-                entity.getBaseUrl() == null ? "" : entity.getBaseUrl().trim(),
-                configuredKind == null ? "auto" : configuredKind,
-                candidateKinds(entity, extra), creditLevel(entity, extra), findLoginUrl(entity, extra),
-                anyOk, currency, creditTotal(anyRemain ? sumRemain : null, sumUsed), rows, true, syncedAt,
-                (now - syncedAt) / 1000L, null);
-    }
-
-    /**
-     * 落库快照 → /credit 逐 Key 行（结构与实时查询的 creditRow 一致）。
-     *
-     * @param snapshot 快照行
-     * @param index    Key 序号
-     * @return 页面行
-     */
-    private CreditReading creditRowOfSnapshot(SysAiProviderCredit snapshot, int index) {
-        boolean ok = Boolean.TRUE.equals(snapshot.getOk());
-        String error = !ok && snapshot.getError() != null && !snapshot.getError().isBlank()
-                ? snapshot.getError() : null;
-        return new CreditReading(index, snapshot.getKeyMask(), ok, snapshot.getSource(),
-                snapshot.getRemain() == null ? null : BigDecimal.valueOf(snapshot.getRemain()),
-                snapshot.getUsed() == null ? null : BigDecimal.valueOf(snapshot.getUsed()),
-                snapshot.getTotal() == null ? null : BigDecimal.valueOf(snapshot.getTotal()),
-                snapshot.getCurrency(), creditPartsOfSnapshot(snapshot.getParts()), error,
-                creditExtraOfSnapshot(snapshot.getExtra()));
-    }
-
-    /**
-     * 反序列化快照里的多段读数 JSON；损坏时返回空列表（不抛异常）。
-     *
-     * @param partsJson 快照 JSON
-     * @return 多段读数
-     */
-    private List<CreditPart> creditPartsOfSnapshot(String partsJson) {
-        if (partsJson == null || partsJson.isBlank()) {
-            return List.of();
-        }
-        try {
-            List<CreditPart> parts = objectMapper.readValue(partsJson, new TypeReference<List<CreditPart>>() {
-            });
-            return parts == null ? List.of() : parts;
-        } catch (Exception ignored) {
-            // 快照 JSON 损坏：按无多段读数处理
-        }
-        return List.of();
-    }
-
-    /**
-     * 反序列化快照里的供应商专属结构化数据 JSON（sub2api 订阅明细等）；
-     * 损坏时返回 null（不抛异常，前端按无 extra 渲染）。
-     *
-     * @param extraJson 快照 JSON
-     * @return 供应商专属结构化数据；无 / 损坏时为 null
-     */
-    private Map<String, Object> creditExtraOfSnapshot(String extraJson) {
-        if (extraJson == null || extraJson.isBlank()) {
-            return null;
-        }
-        try {
-            Map<String, Object> extra = objectMapper.readValue(extraJson, new TypeReference<Map<String, Object>>() {
-            });
-            return CollectionUtils.isEmpty(extra) ? null : extra;
-        } catch (Exception ignored) {
-            // 快照 JSON 损坏：按无 extra 处理
-        }
-        return null;
-    }
-
-    /**
      * 拆分余额密钥：支持多账号，换行 / 逗号 / 分号（含全角）分隔，保序去重去空。
      *
      * @param raw 页面保存的余额密钥原文
      * @return Key 列表
      */
     private static List<String> splitCreditKeys(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return List.of();
-        }
-        LinkedHashSet<String> keys = new LinkedHashSet<>();
-        for (String piece : raw.split("[\\r\\n,;，；]+")) {
-            String key = piece.trim();
-            if (!key.isBlank()) {
-                keys.add(key);
-            }
-        }
-        return new ArrayList<>(keys);
+        return AccountChannelCreditCredentialService.splitCreditKeys(raw);
     }
 
     /**
@@ -2593,43 +812,7 @@ public class ApiProviderController {
      * @return 参与查询的 Key；未配置时为空列表
      */
     private List<String> resolveCreditKeys(SysAccountChannel entity, Map<String, Object> extra) {
-        Object configured = extra.get("credit_key");
-        if (configured != null) {
-            // 显式配置（含清空成空串）：空串表示「不查询余额」，不再回落、不再回填
-            return splitCreditKeys(String.valueOf(configured));
-        }
-        List<String> inherited = extractAllKeys(entity.getCredentials());
-        if (inherited.isEmpty() && isCopilotProvider(entity)) {
-            // Copilot 渠道行没有 API Key：设备码授权的 ghu_ 长效令牌落在绑定连接
-            // （连接表 credentials.refresh_token），从最近一条连接促升为余额密钥。
-            inherited = copilotConnectionKeys(entity);
-        }
-        if (inherited.isEmpty()) {
-            return List.of();
-        }
-        promoteCreditKey(entity, extra, inherited);
-        return inherited;
-    }
-
-    /**
-     * 从 Copilot 最近一次绑定连接取长效令牌（ghu_）作余额密钥候选。
-     *
-     * <p>Copilot 不接受 PAT，配额接口（{@code copilot_internal/v2/token}）认 OAuth
-     * 设备码授权换来的 {@code ghu_} 长效令牌；绑定成功后凭据由账号模块落在连接表
-     * （{@code credentials.refresh_token}），渠道行本身没有 API Key。这里只读最近一条
-     * 绑定连接的 {@code refresh_token} 作为候选，促升与落库交给
-     * {@link #promoteCreditKey}（经 {@code updateExtra} 合规写路径）。</p>
-     *
-     * @param entity 供应商行
-     * @return ghu_ 长效令牌列表（无绑定连接或凭据缺失时为空）
-     */
-    private List<String> copilotConnectionKeys(SysAccountChannel entity) {
-        SysAccountChannelConnection conn = accountChannelConnectionService.findLatest(entity.getProviderId());
-        if (conn == null || conn.getCredentials() == null) {
-            return List.of();
-        }
-        String token = str(conn.getCredentials(), "refresh_token");
-        return token == null || token.isBlank() ? List.of() : List.of(token);
+        return creditCredentialService.resolveCreditKeys(entity, extra);
     }
 
     /**
@@ -2642,11 +825,7 @@ public class ApiProviderController {
      * @return 参与查询的 Key；两者都没有时为空列表
      */
     private List<String> effectiveCreditKeys(SysAccountChannel entity, Map<String, Object> extra) {
-        List<String> keys = resolveCreditKeys(entity, extra);
-        if (!keys.isEmpty()) {
-            return keys;
-        }
-        return hasCreditAkSk(extra) ? List.of(CREDIT_AKSK_KEY) : keys;
+        return creditCredentialService.effectiveCreditKeys(entity, extra);
     }
 
     /**
@@ -2659,46 +838,7 @@ public class ApiProviderController {
      * @return 是否配齐
      */
     private boolean hasCreditAkSk(Map<String, Object> extra) {
-        String accessKey = str(extra, "credit_access_key");
-        String secretKey = str(extra, "credit_secret_key");
-        return accessKey != null && !accessKey.isBlank()
-                && secretKey != null && !secretKey.isBlank();
-    }
-
-    /**
-     * 替换读数行的展示掩码（AK/SK 占位链路把 **** 换成「AK/SK」标识）。
-     *
-     * @param row  原读数行
-     * @param mask 新掩码
-     * @return 仅掩码不同的新读数行
-     */
-    private static CreditReading withMask(CreditReading row, String mask) {
-        return new CreditReading(row.index(), mask, row.ok(), row.source(), row.remain(), row.used(),
-                row.total(), row.currency(), row.parts(), row.error(), row.extra());
-    }
-
-    /**
-     * 存量回填：把渠道 API Key 显式落为余额密钥（extra.credit_key），一次生效。
-     *
-     * <p>只经 {@code AccountChannelService#updateExtra} 走账号模块的命令接口落库，
-     * 失败只记日志：本次查询仍按继承到的 Key 执行，下次访问再试。</p>
-     *
-     * @param entity 供应商行
-     * @param extra  供应商扩展配置
-     * @param keys   渠道 API Key 列表
-     */
-    private void promoteCreditKey(SysAccountChannel entity, Map<String, Object> extra, List<String> keys) {
-        String joined = String.join("\n", keys);
-        try {
-            Map<String, Object> patch = new LinkedHashMap<>(extra);
-            patch.put("credit_key", joined);
-            accountChannelService.updateExtra(entity.getProviderId(), patch);
-            extra.put("credit_key", joined);
-            log.info("[credit] 供应商 {} 未配置余额密钥，已把渠道 API Key 回填为余额密钥", entity.getProviderId());
-        } catch (Exception e) {
-            log.warn("[credit] 供应商 {} 余额密钥回填失败（本次仍按渠道 Key 查询）: {}",
-                    entity.getProviderId(), e.getMessage());
-        }
+        return creditCredentialService.hasCreditAkSk(extra);
     }
 
     /**
@@ -2836,108 +976,7 @@ public class ApiProviderController {
     public ApiResult<CreditPanelPayload> providerCredit(@PathVariable("provider_id") String providerId,
             @RequestParam(value = "refresh", required = false, defaultValue = "false") boolean refresh) {
         SysAccountChannel entity = requireProvider(providerId);
-        Map<String, Object> extra = entity.getExtra() == null ? new HashMap<>(4) : entity.getExtra();
-        String baseUrl = entity.getBaseUrl() == null ? "" : entity.getBaseUrl().trim();
-        String configuredKind = str(extra, "credit_kind");
-        String kind = configuredKind == null ? "auto" : configuredKind;
-        // 余额专用密钥（extra.credit_key）：Moss 这类「查询令牌 ≠ 渠道 Key」的上游用它查余额；
-        // 支持多账号：换行 / 逗号 / 分号分隔逐个查。不再静默沿用渠道 API Key——沿用会让
-        // 编辑页看不见真正查余额的 Key、无法删除，且同 Key 的新供应商会显示同一份余额；
-        // 历史数据由 resolveCreditKeys 在首次查询时把渠道 Key 回填为显式余额密钥。
-        // 无余额令牌但配齐 AK/SK（火山 Billing / 百度财务 / 七牛 / 阿里云 BSS 等签名型）时，
-        // 用占位 Key 走签名链路，同样能查余额
-        List<String> keys = effectiveCreditKeys(entity, extra);
-        // 是否为 AK/SK 占位链路：读数行统一标「AK/SK」，让用户知道走的不是余额令牌
-        boolean akSkOnly = keys.size() == 1 && CREDIT_AKSK_KEY.equals(keys.get(0));
-        // 本次按哪条链路查的：自动识别时是「厂商官方 → OpenAI → OpenAI 兼容计费 → Moss 非官方 → 表达式」
-        List<String> candidates = candidateKinds(entity, extra);
-        // 余额口径分级：official（有官方预设）/ openai（OpenAI 官方）/ uncovered（官方站点但未收录余额接口）/
-        // relay（中转站按协议探测）/ manual（页面上指定了唯一实现）/ none（没有上游地址，查不了）
-        String level = creditLevel(entity, extra);
-        // 「账号登录」入口：候选实现里能给出登录页的（如 Agnes），前端据此展示按钮
-        String loginUrl = findLoginUrl(entity, extra);
-        // 账密登录是令牌来源，与最终选择的余额查询类型无关；只要有可用登录页就引导登录
-        boolean accountLogin = loginUrl != null;
-        CreditPanelPayload blocked = null;
-        if (baseUrl.isBlank() && str(extra, "credit_url") == null) {
-            blocked = new CreditPanelPayload(providerId, baseUrl, kind, candidates, level, loginUrl,
-                    false, null, null, List.of(), null, null, null, "未配置上游地址，无法查询余额");
-        } else if ("uncovered".equals(level)) {
-            String host = hostOf(baseUrl);
-            String vendor = entity.getPlatform() == null || entity.getPlatform().isBlank()
-                    ? "该厂商" : entity.getPlatform();
-            blocked = new CreditPanelPayload(providerId, baseUrl, kind, candidates, level, loginUrl,
-                    false, null, null, List.of(), null, null, null,
-                    "上游是 " + vendor + " 官方站点（" + (host == null ? baseUrl : host) + "），"
-                            + "本系统未收录它的余额接口；官方站点上没有中转计费协议，不做探测。"
-                            + "可在「余额」里配自定义地址与字段表达式。");
-        } else if (keys.isEmpty()) {
-            blocked = new CreditPanelPayload(providerId, baseUrl, kind, candidates, level, loginUrl,
-                    false, null, null, List.of(), null, null, null,
-                    accountLogin
-                            ? "尚未获取会话令牌：点击「登录」按钮打开上游门户完成登录，令牌会自动回填为余额密钥。"
-                            : "未配置余额密钥，不查询余额；可在「编辑供应商 → 更多设置 → 余额 → 密钥」中填写。");
-        }
-        if (blocked != null) {
-            return ApiResult.ok(blocked);
-        }
-        // 读数缓存：余额接口逐 Key 出网，面板每次打开都真查一遍太重；同一口径 5 分钟内直接回缓存，
-        // 改了地址 / Key / 口径指纹即变，refresh=true 强制回源
-        String fingerprint = creditFingerprint(providerId, baseUrl, keys, configuredKind, extra);
-        if (!refresh) {
-            CreditSnapshot hit = CREDIT_CACHE.get(fingerprint);
-            if (hit != null && System.currentTimeMillis() - hit.at() <= CREDIT_CACHE_TTL_MS) {
-                return ApiResult.ok(hit.payload().cachedCopy(hit.at()));
-            }
-            // 进程内缓存未命中（重启 / 过期）：读最近一次落库的按 Key 快照，TTL 内仍当缓存用，
-            // 面板不再因为重启就显示「暂无数据」
-            CreditPanelPayload persisted = persistedCreditPayload(entity, extra, keys, configuredKind);
-            if (persisted != null) {
-                CREDIT_CACHE.put(fingerprint, new CreditSnapshot(persisted.cachedAt(), persisted));
-                return ApiResult.ok(persisted);
-            }
-        }
-        List<CreditReading> rows = queryCreditRows(entity, extra, keys);
-        BigDecimal sumRemain = BigDecimal.ZERO;
-        BigDecimal sumUsed = BigDecimal.ZERO;
-        boolean anyRemain = false;
-        String currency = null;
-        for (CreditReading row : rows) {
-            if (row.remain() == null) {
-                continue;
-            }
-            anyRemain = true;
-            if (currency == null) {
-                currency = row.currency();
-            }
-            if (currency == null || currency.equals(row.currency())) {
-                sumRemain = sumRemain.add(row.remain());
-                if (row.used() != null) {
-                    sumUsed = sumUsed.add(row.used());
-                }
-            }
-        }
-        // AK/SK 占位链路：唯一读数行标「AK/SK」，页面与快照同口径
-        if (akSkOnly && !rows.isEmpty()) {
-            rows.set(0, withMask(rows.get(0), CREDIT_AKSK_MASK));
-        }
-        boolean anyOk = rows.stream().anyMatch(CreditReading::ok);
-        CreditTotal total = creditTotal(anyRemain ? sumRemain : null, sumUsed);
-        // 低量告警只挂实时回源路径：缓存命中 / 快照回放不重复评估，也不重复推送
-        CreditWarn warn = evaluateCreditWarn(entity, extra, anyOk, total);
-        // 账密登录且全部读数失败：通常是会话令牌过期，引导回「登录」按钮重新登录
-        String note = accountLogin && !anyOk
-                ? "会话令牌可能已失效：请点击「登录」按钮重新登录后再查询。" : null;
-        CreditPanelPayload payload = new CreditPanelPayload(providerId, baseUrl, kind, candidates, level,
-                loginUrl, anyOk, currency, total, rows, false, null, null, note, warn);
-        // 失败读数不进缓存：全部 Key 都查失败只代表当下，缓存它会让面板在 TTL 内
-        // 反复吃到陈旧错误（只能靠 refresh 翻案）；成功读数才值得缓存复用
-        if (payload.ok()) {
-            cacheCredit(fingerprint, payload);
-        }
-        // 按 Key 持久化：重启 / 过期后面板仍能读到最近一次读数，时间轮也复用这张表
-        persistCreditSnapshots(providerId, keys, rows);
-        return ApiResult.ok(payload);
+        return creditReadService.providerCredit(providerId, entity, refresh, this::evaluateCreditWarn);
     }
 
     /**
@@ -3248,7 +1287,7 @@ public class ApiProviderController {
                     .POST(HttpRequest.BodyPublishers.ofString(creditWebhookBody(webhook, title, content),
                             StandardCharsets.UTF_8))
                     .build();
-            HttpResponse<String> response = upstreamHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = httpClient(null).send(request, HttpResponse.BodyHandlers.ofString());
             boolean ok = response.statusCode() >= 200 && response.statusCode() < 300;
             if (ok) {
                 log.info("[credit] 余额告警 Webhook 已推送 status={}", response.statusCode());
@@ -4084,7 +2123,7 @@ public class ApiProviderController {
             row.put("has_token", !keys.isEmpty());
             row.put("key_count", keys.size());
             row.put("expire_at", expireAt);
-            row.put("due", !keys.isEmpty() && CreditTokenRenewScheduler.isDue(extra, now));
+            row.put("due", !keys.isEmpty() && com.chua.starter.account.channel.support.AccountChannelCreditRenewalPolicy.isDue(extra, now));
             row.put("last_renew_at", longOf(extra.get("credit_last_renew_at")));
             row.put("renew_status", str(extra, "credit_renew_status"));
             row.put("fail_count", intOf(extra.get("credit_renew_fail_count")));
@@ -4113,42 +2152,6 @@ public class ApiProviderController {
     }
 
     /**
-     * 余额令牌续期结果（手动续期接口与调度器共用）。
-     *
-     * @param providerId 供应商标识
-     * @param status     renewed / valid-no-rotation / rejected / skipped
-     * @param message    结果说明（skipped 时为跳过原因）
-     * @param tokenMask  新令牌掩码（仅 renewed 时有值）
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record CreditRenewReport(@JsonProperty("provider_id") String providerId, String status,
-                                    String message, @JsonProperty("token_mask") String tokenMask) {
-
-        /** 平台轮换了令牌，新令牌已回填 */
-        public static final String RENEWED = ProviderCreditLoginService.RenewOutcome.RENEWED;
-
-        /** 会话有效，本次回访未轮换令牌 */
-        public static final String VALID_NO_ROTATION = ProviderCreditLoginService.RenewOutcome.VALID_NO_ROTATION;
-
-        /** 续期失败，需人工重登 */
-        public static final String REJECTED = ProviderCreditLoginService.RenewOutcome.REJECTED;
-
-        /** 未参与续期（口径不符 / SPI 不支持 / 无令牌） */
-        public static final String SKIPPED = "skipped";
-
-        /**
-         * 跳过报告。
-         *
-         * @param providerId 供应商标识
-         * @param reason     跳过原因
-         * @return 报告
-         */
-        public static CreditRenewReport skipped(String providerId, String reason) {
-            return new CreditRenewReport(providerId, SKIPPED, reason, null);
-        }
-    }
-
-    /**
      * 执行一次余额令牌续期（调度器与「手动续期」接口共用）。
      *
      * <p>判定链：账密登录口径 → SPI 支持静默续期 → 有令牌；通过后无头回访门户
@@ -4161,87 +2164,7 @@ public class ApiProviderController {
      * @return 续期结果报告
      */
     public CreditRenewReport renewProviderCreditToken(SysAccountChannel entity) {
-        Map<String, Object> extra = entity.getExtra() == null ? new HashMap<>(4) : entity.getExtra();
-        if (!ProviderCreditLoginService.KIND.equals(str(extra, "credit_kind"))) {
-            return CreditRenewReport.skipped(entity.getProviderId(), "非账密登录口径，无需续期");
-        }
-        CreditQueryProvider spi = loginSpiFor(entity, extra);
-        if (spi == null || !spi.supportsTokenRenewal()) {
-            return CreditRenewReport.skipped(entity.getProviderId(), "该供应商不支持静默续期");
-        }
-        List<String> keys = ProviderCreditLoginService.splitCreditKeys(str(extra, "credit_key"));
-        if (keys.isEmpty()) {
-            return CreditRenewReport.skipped(entity.getProviderId(), "无余额令牌，请先登录");
-        }
-        // 多账号逐令牌续期：每个 Key 独立回访一次，轮换的换新、失效的记失败，互不影响
-        LinkedHashSet<String> merged = new LinkedHashSet<>(keys);
-        int renewedCount = 0;
-        int rejectedCount = 0;
-        String firstRenewedToken = null;
-        StringBuilder failReasons = new StringBuilder();
-        for (String oldKey : keys) {
-            ProviderCreditLoginService.RenewOutcome outcome =
-                    providerCreditLoginService.renewByPageVisit(entity, spi, oldKey);
-            if (ProviderCreditLoginService.RenewOutcome.RENEWED.equals(outcome.status())
-                    && outcome.token() != null && !outcome.token().isBlank()) {
-                merged.remove(oldKey);
-                merged.add(outcome.token());
-                renewedCount++;
-                if (firstRenewedToken == null) {
-                    firstRenewedToken = outcome.token();
-                }
-            } else if (ProviderCreditLoginService.RenewOutcome.REJECTED.equals(outcome.status())) {
-                rejectedCount++;
-                if (failReasons.length() > 0) {
-                    failReasons.append("；");
-                }
-                failReasons.append(outcome.message());
-            }
-            // valid-no-rotation：门户会话仍有效，旧令牌原样保留
-        }
-        boolean anyRejected = rejectedCount > 0;
-        String status = anyRejected ? CreditRenewReport.REJECTED
-                : (renewedCount > 0 ? CreditRenewReport.RENEWED : CreditRenewReport.VALID_NO_ROTATION);
-        String message;
-        if (anyRejected) {
-            message = renewedCount > 0
-                    ? renewedCount + " 个账号令牌已续期，" + rejectedCount + " 个续期失败：" + failReasons
-                    : rejectedCount + " 个账号令牌续期失败：" + failReasons;
-        } else if (renewedCount > 0) {
-            message = renewedCount + " 个账号令牌已轮换续期";
-        } else {
-            message = "门户会话仍有效，本次回访未轮换令牌";
-        }
-        int failCount = intOf(extra.get("credit_renew_fail_count"));
-        failCount = anyRejected ? failCount + 1 : 0;
-        // 读-合并-写：updateExtra 是整列覆盖，必须带着完整 extra 传；密钥列表与状态字段一次写入
-        Map<String, Object> patch = new LinkedHashMap<>(extra);
-        patch.put("credit_last_renew_at", System.currentTimeMillis());
-        patch.put("credit_renew_status", status);
-        patch.put("credit_renew_fail_count", failCount);
-        patch.put("credit_key", String.join("\n", merged));
-        String tokenMask = firstRenewedToken == null ? null : maskKey(firstRenewedToken);
-        Long expireAt = earliestExpireAt(merged);
-        if (expireAt != null) {
-            patch.put("credit_token_expire_at", expireAt);
-        } else {
-            patch.remove("credit_token_expire_at");
-        }
-        try {
-            accountChannelService.updateExtra(entity.getProviderId(), patch);
-            // 同步内存 extra（与实体共享同一 Map），调度器循环里的后续读取与库一致
-            extra.clear();
-            extra.putAll(patch);
-        } catch (RuntimeException e) {
-            log.warn("[credit-renew] 供应商 {} 续期状态回写失败: {}", entity.getProviderId(), e.getMessage());
-        }
-        log.info("[credit-renew] 供应商 {} 续期完成：{}；{}（{} 个 Key，{} 个轮换，{} 个失败）",
-                entity.getProviderId(), status, message, keys.size(), renewedCount, rejectedCount);
-        if (anyRejected && failCount == 1) {
-            notifyCreditTokenRejected(entity, extra, new ProviderCreditLoginService.RenewOutcome(
-                    ProviderCreditLoginService.RenewOutcome.REJECTED, null, message, null));
-        }
-        return new CreditRenewReport(entity.getProviderId(), status, message, tokenMask);
+        return creditRenewalService.renewProviderCreditToken(entity);
     }
 
     /**
@@ -4251,14 +2174,17 @@ public class ApiProviderController {
      * @return 最早到期时间（epoch 毫秒）；都不是 JWT（解不出 exp）时为 null
      */
     private static Long earliestExpireAt(Iterable<String> tokens) {
-        Long earliest = null;
-        for (String token : tokens) {
-            Long expireAt = CreditTokens.expireAtMs(token);
-            if (expireAt != null && (earliest == null || expireAt < earliest)) {
-                earliest = expireAt;
-            }
-        }
-        return earliest;
+        return AccountChannelCreditRenewalService.earliestExpireAt(tokens);
+    }
+
+    /**
+     * 同步消费账号模块的首次失败通知，复用当前 AI 告警管线。
+     *
+     * @param event 续期状态回写尝试后的通知
+     */
+    @EventListener
+    public void onCreditTokenRejected(ChannelCreditTokenRejectedEvent event) {
+        notifyCreditTokenRejected(event.channel(), event.extra(), event.outcome());
     }
 
     /**
@@ -4294,14 +2220,7 @@ public class ApiProviderController {
      * @return int 值
      */
     private static int intOf(Object v) {
-        if (v instanceof Number n) {
-            return n.intValue();
-        }
-        try {
-            return v == null ? 0 : Integer.parseInt(String.valueOf(v).trim());
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return AccountChannelCreditRenewalService.intOf(v);
     }
 
     /**
@@ -4347,17 +2266,7 @@ public class ApiProviderController {
      * @return 登录页地址；没有支持账号登录的实现为 null
      */
     private String findLoginUrl(SysAccountChannel entity, Map<String, Object> extra) {
-        String explicit = str(extra, "credit_login_url");
-        if (explicit != null) {
-            return explicit;
-        }
-        for (String kind : candidateKinds(entity, extra)) {
-            CreditQueryProvider provider = CreditQueries.find(kind);
-            if (provider != null && provider.loginPageUrl(entity.getBaseUrl()) != null) {
-                return provider.loginPageUrl(entity.getBaseUrl());
-            }
-        }
-        return null;
+        return creditProviderService.findLoginUrl(entity, extra);
     }
 
     /**
@@ -4372,13 +2281,7 @@ public class ApiProviderController {
      * @return 余额 SPI 实现；候选里没有可登录实现时为 null
      */
     private CreditQueryProvider loginSpiFor(SysAccountChannel entity, Map<String, Object> extra) {
-        for (String kind : candidateKinds(entity, extra)) {
-            CreditQueryProvider provider = CreditQueries.find(kind);
-            if (provider != null && provider.loginPageUrl(entity.getBaseUrl()) != null) {
-                return provider;
-            }
-        }
-        return null;
+        return creditProviderService.loginSpiFor(entity, extra);
     }
 
     /**
@@ -4391,147 +2294,7 @@ public class ApiProviderController {
      */
     private List<CreditReading> queryCreditRows(SysAccountChannel entity, Map<String, Object> extra,
                                                 List<String> keys) {
-        List<CreditReading> rows = new ArrayList<>(keys.size());
-        for (int i = 0; i < keys.size(); i++) {
-            rows.add(creditOfKey(entity, extra, keys.get(i), i));
-        }
-        return rows;
-    }
-
-    /**
-     * 单个 Key 的余额读数：按候选实现依次尝试，第一条成功的胜出。
-     *
-     * <p>全部失败时把各实现的错误拼进一行返回，页面据此提示「为什么查不到」，
-     * 而不是笼统显示查询失败。</p>
-     *
-     * @param entity 供应商
-     * @param extra  供应商扩展配置
-     * @param key    API Key（作为查询令牌）
-     * @param index  Key 序号（从 0 开始，页面按它排序）
-     * @return 单个 Key 的读数行
-     */
-    private CreditReading creditOfKey(SysAccountChannel entity, Map<String, Object> extra,
-                                      String key, int index) {
-        List<CreditQuery> queries = creditCandidates(entity, extra, key);
-        List<String> failures = new ArrayList<>(queries.size());
-        for (CreditQuery query : queries) {
-            CreditResult result = CreditQueries.query(query);
-            if (result.isOk()) {
-                return creditRow(result, index, key);
-            }
-            String reason = result.getError() == null ? "未返回余额" : result.getError();
-            failures.add(query.getKind() + ": " + reason);
-        }
-        return new CreditReading(index, maskKey(key), false, null, null, null, null, null, null,
-                creditErrorText(failures), null);
-    }
-
-    /**
-     * 组装候选余额查询：显式配置优先，否则按厂商与地址自动回落。
-     *
-     * @param entity 供应商
-     * @param extra  供应商扩展配置
-     * @param key    查询令牌
-     * @return 候选查询（按尝试顺序）
-     */
-    private List<CreditQuery> creditCandidates(SysAccountChannel entity, Map<String, Object> extra, String key) {
-        List<String> kinds = candidateKinds(entity, extra);
-        String kind = explicitCreditKind(extra);
-        String explicitUrl = str(extra, "credit_url");
-        String expression = str(extra, "credit_expression");
-        String brand = creditBrand(entity, extra);
-        // 显式指定唯一实现时，候选只有它一条；「账号密码登录」只是令牌来源，
-        // 真正的查询实现在 candidateKinds 里已按登录页收窄
-        List<String> attempts = kind != null && !ProviderCreditLoginService.KIND.equals(kind)
-                ? List.of(kind) : kinds;
-        List<CreditQuery> queries = new ArrayList<>(attempts.size());
-        for (String candidate : attempts) {
-            CreditQuery query = new CreditQuery();
-            query.setKind(candidate);
-            query.setProviderId(brand);
-            query.setExpression(expression);
-            // Key 所属站点：host / openai 用它自证「这把 Key 是不是这家的」
-            query.setOriginUrl(entity.getBaseUrl());
-            // 厂商官方 / OpenAI 官方 / 登记表 / Moss 实现自带地址，只有显式配了地址才覆盖；
-            // billing / custom 需要站点根地址，没配就用供应商的上游地址
-            boolean builtinUrl = "host".equals(candidate) || "openai".equals(candidate)
-                    || "registry".equals(candidate) || "moss".equals(candidate)
-                    || "agnes".equals(candidate) || "deepseek".equals(candidate)
-                    || "opencode".equals(candidate) || "opencode-console".equals(candidate)
-                    || "shusheng".equals(candidate) || "zai".equals(candidate)
-                    || "volc-plan".equals(candidate)
-                    || "ppio".equals(candidate) || "anthropic".equals(candidate)
-                    || "xai".equals(candidate) || "sensenova".equals(candidate)
-                    || "qianfan".equals(candidate) || "copilot".equals(candidate);
-            String url = explicitUrl != null ? explicitUrl : (builtinUrl ? null : entity.getBaseUrl());
-            query.setUrl(url);
-            // 出网代理：供应商配了 proxy 按供应商的走；没配时 CreditHttp 回落 JVM 全局代理属性
-            query.setProxy(entity.getProxy());
-            if ("custom".equals(candidate)) {
-                // 自定义映射：后端字段 → JSONPath / XPath 表达式
-                query.setMapping(creditMappings(extra));
-            }
-            applyCreditAuth(query, entity, extra, key, candidate);
-            applyCreditClientHeaders(query, extra);
-            // AK/SK 签名类余额接口（如阿里云百炼走 BSS 账户余额）从扩展配置取密钥；
-            // Bearer 类实现不读这两个字段，配了也无副作用
-            String accessKey = str(extra, "credit_access_key");
-            String secretKey = str(extra, "credit_secret_key");
-            if (accessKey != null && !accessKey.isBlank()) {
-                query.setAccessKey(accessKey.trim());
-            }
-            if (secretKey != null && !secretKey.isBlank()) {
-                query.setSecretKey(secretKey.trim());
-            }
-            queries.add(query);
-        }
-        return queries;
-    }
-
-    /**
-     * 透传页面配置的 UA / 自定义请求头到余额查询。
-     *
-     * <p>{@code extra.credit_ua} 覆盖默认 User-Agent；{@code extra.credit_headers}
-     * 支持 {@code {name:value}} 对象与 {@code [{name,value}]} 数组两种页面形态。
-     * 不配置时不设头，由 {@code CreditHttp} 落到后端默认值。</p>
-     *
-     * @param query 余额查询请求
-     * @param extra 供应商扩展配置
-     */
-    private static void applyCreditClientHeaders(CreditQuery query, Map<String, Object> extra) {
-        String ua = strOf(extra, "credit_ua");
-        if (ua != null && !ua.isBlank()) {
-            query.header("User-Agent", ua.trim());
-        }
-        Object raw = extra.get("credit_headers");
-        if (raw instanceof Map<?, ?> headers) {
-            for (Map.Entry<?, ?> entry : headers.entrySet()) {
-                if (entry.getKey() == null || entry.getValue() == null) {
-                    continue;
-                }
-                String name = entry.getKey().toString().trim();
-                String value = entry.getValue().toString().trim();
-                if (!name.isBlank() && !value.isBlank()) {
-                    query.header(name, value);
-                }
-            }
-        } else if (raw instanceof List<?> rows) {
-            for (Object item : rows) {
-                if (!(item instanceof Map<?, ?> map)) {
-                    continue;
-                }
-                Object name = map.get("name");
-                Object value = map.get("value");
-                if (name == null || value == null) {
-                    continue;
-                }
-                String nameText = name.toString().trim();
-                String valueText = value.toString().trim();
-                if (!nameText.isBlank() && !valueText.isBlank()) {
-                    query.header(nameText, valueText);
-                }
-            }
-        }
+        return creditQueryService.queryCreditRows(entity, extra, keys);
     }
 
     /**
@@ -4543,11 +2306,7 @@ public class ApiProviderController {
      * @return 实现标识；未配置或「自动」时为 null
      */
     private String explicitCreditKind(Map<String, Object> extra) {
-        String kind = str(extra, "credit_kind");
-        if (kind == null || "auto".equalsIgnoreCase(kind.trim())) {
-            return null;
-        }
-        return kind.trim();
+        return creditProviderService.explicitCreditKind(extra);
     }
 
     /**
@@ -4561,33 +2320,7 @@ public class ApiProviderController {
      * @return 实现标识（按尝试顺序）
      */
     private List<String> candidateKinds(SysAccountChannel entity, Map<String, Object> extra) {
-        String kind = explicitCreditKind(extra);
-        if (ProviderCreditLoginService.KIND.equals(kind)) {
-            // 「账号密码登录」是令牌来源而非查询实现：真正发请求的是自动链里
-            // 给出登录页的实现（如 DeepSeek / 书生 / sub2api），按它收窄候选链；
-            // 没有可登录实现时保留完整自动链，让「已尝试」链路如实展示失败原因
-            List<String> auto = autoCandidateKinds(entity, extra);
-            List<String> loginKinds = new ArrayList<>(2);
-            for (String candidate : auto) {
-                CreditQueryProvider provider = CreditQueries.find(candidate);
-                if (provider != null && provider.loginPageUrl(entity.getBaseUrl()) != null) {
-                    loginKinds.add(candidate);
-                }
-            }
-            List<String> chain = loginKinds.isEmpty() ? auto : loginKinds;
-            // 显式配了 credit_url / credit_mapping 的（含登记表没收录、没有可登录
-            // SPI 的任意上游）把 custom 追加到链尾：CDP 登录截获的令牌 + 显式地址
-            // 与字段映射，就是这类供应商的通用查询出口
-            if ((str(extra, "credit_url") != null || str(extra, "credit_mapping") != null)
-                    && !chain.contains("custom")) {
-                chain.add("custom");
-            }
-            return chain;
-        }
-        if (kind != null) {
-            return List.of(kind);
-        }
-        return autoCandidateKinds(entity, extra);
+        return creditProviderService.candidateKinds(entity, extra);
     }
 
     /**
@@ -4598,148 +2331,7 @@ public class ApiProviderController {
      * @return 实现标识（按尝试顺序）
      */
     private List<String> autoCandidateKinds(SysAccountChannel entity, Map<String, Object> extra) {
-        List<String> kinds = new ArrayList<>(5);
-        String brand = creditBrand(entity, extra);
-        // DeepSeek 平台门户余额接口：用「账号登录」截获的门户会话令牌查
-        // platform.deepseek.com，排最前（会话令牌在官方 API 余额接口上必失败，
-        // 先试它省一次白发请求）；登记表里的 API Key 口径（host）保留在后面兜底
-        if (isDeepSeekProvider(entity)) {
-            kinds.add("deepseek");
-        }
-        // OpenCode（Go / Zen）官方用量 + 预算聚合接口：API Key Bearer 鉴权，多端点聚合
-        // （登记表单表达式装不下），只对 OpenCode 官方站点有意义，放 host 之前
-        if (isOpencodeProvider(entity)) {
-            kinds.add("opencode");
-        }
-        // OpenCode 控制台现金余额：控制台同源接口（非公开文档 API），需 __Host-console_session
-        // 会话 Cookie（API Key 会 403），放在官方 API 聚合之后作为 Zen 现金余额口径的回落
-        if (isOpencodeProvider(entity)) {
-            kinds.add("opencode-console");
-        }
-        // 官方预设只在这家 Key 确实属于该厂商站点时才试：中转站的 Key 问厂商官方接口只会 401
-        if (brand != null && HostCreditQueryProvider.supportsHost(brand)
-                && HostCreditQueryProvider.sameOrigin(brand, entity.getBaseUrl())) {
-            kinds.add("host");
-        }
-        // 阿里云百炼（DashScope）的 sk- API Key 没有厂商余额接口（/v1/credits 等路径均 404），
-        // 账户余额走登记表的阿里云 BSS 预设（AK/SK 签名，品牌别名挂在 aliyun-bss 上）；
-        // 缺 AK/SK 时签名器提前拦下并提示配置，不发必然失败的请求
-        if (isAliyunBailianProvider(entity)) {
-            kinds.add("host");
-        }
-        // 百度千帆控制台余额：控制台同源账户接口（Cookie 会话鉴权，推理 API Key 与
-        // AK/SK 都查不了），放登记表的 AK/SK 签名预设（host）之前；Cookie 失效时
-        // 自动回落 host（需配 AK/SK），两条失败原因都会出现在「已尝试」链路里
-        if (isQianfanProvider(entity)) {
-            kinds.add("qianfan");
-        }
-        // 腾讯云 / 华为云 / 七牛云 / 百度千帆：模型域名（hunyuan.cloud.tencent.com /
-        // modelarts-maas.com / api.qnaigc.com / qianfan.baidubce.com）与计费域名不同根，
-        // 同样走登记表的账户余额预设（AK/SK 签名，品牌别名挂在 tencent-billing / huawei-bss /
-        // qiniu / baidu-bce 上）；缺 AK/SK 时签名器提前拦下并提示配置，不发必然失败的请求
-        if (isTencentCloudProvider(entity) || isHuaweiCloudProvider(entity) || isQiniuProvider(entity)
-                || isQianfanProvider(entity)) {
-            kinds.add("host");
-        }
-        // 豆包（火山方舟）：模型域名（ark.cn-beijing.volces.com）与计费域名
-        // （billing.volcengineapi.com）不同根。订阅聚合（余额 + 个人套餐 + 用量窗口，
-        // kind=volc-plan）放最前——首个成功者胜出，聚合成功时把纯余额的 host 口径
-        // 顶掉，页面才能看到订阅窗口；聚合失败（如方舟接口抖动）仍有 host 纯余额兜底。
-        // 均为 AK/SK 签名，缺 AK/SK 时各自提前拦下并提示配置，不发必然失败的请求
-        if (isDoubaoProvider(entity)) {
-            kinds.add("volc-plan");
-            kinds.add("host");
-        }
-        if (isOfficialOpenAi(entity.getBaseUrl())) {
-            kinds.add("openai");
-        }
-        // Agnes 平台余额接口：只对 Agnes 站点有意义，别的站点上纯属白发请求；
-        // 放在通用探测之前，Agnes 站点不必先白发 billing / new-api / sub2api 三个请求
-        if (isAgnesProvider(entity)) {
-            kinds.add("agnes");
-        }
-        // SenseNova（商汤）平台余额接口：只对商汤官方站点有意义，同上放探测之前
-        if (isSenseNovaProvider(entity)) {
-            kinds.add("sensenova");
-        }
-        // 书生（InternAI）平台余额接口：用「账号登录」截获的门户会话 Cookie（uaa-token）
-        // 查 discovery.intern-ai.org.cn，只对书生官方站点有意义，同上放探测之前
-        if (isShushengProvider(entity)) {
-            kinds.add("shusheng");
-        }
-        // sub2api 订阅余额接口：用「账号登录」截获的会话 JWT 查 /api/v1/subscriptions，
-        // 只对 platform=sub2api 的行有意义，放通用探测之前
-        if (isSub2ApiProvider(entity)) {
-            kinds.add("sub2api");
-        }
-        // MiniMax 平台余额接口：用「账号登录」截获的会话令牌查 Coding Plan 配额，
-        // 只对 MiniMax 官方站点有意义，放通用探测之前（kind 用 minimax-platform，避开 account 旧渠道体系已占用的 minimax）
-        if (isMinimaxProvider(entity)) {
-            kinds.add("minimax-platform");
-        }
-        // GitHub Copilot 配额：copilot_internal/v2/token 认设备码授权的 ghu_ 长效令牌
-        // （Bearer），实现自带地址；只对 Copilot 站点有意义，放通用探测之前
-        if (isCopilotProvider(entity)) {
-            kinds.add("copilot");
-        }
-        // ModelScope（魔搭）没有独立余额端点：发一次 max_tokens=1 的最小对话请求，
-        // 从响应头读当日限流配额；只对魔搭官方站点有意义，放通用探测之前
-        if (isModelScopeProvider(entity)) {
-            kinds.add("modelscope");
-        }
-        // z.ai（智谱 GLM）余额与 Coding Plan 配额：标准 API Key Bearer 鉴权，按 Key 所属
-        // 站点取国际站 api.z.ai / 国内站 open.bigmodel.cn 口径，放通用探测之前
-        if (isZaiProvider(entity)) {
-            kinds.add("zai");
-        }
-        // OpenRouter 余额：官方 /api/v1/credits 返回累计充值/消费、需管理 Key，普通推理 Key
-        // 会 403，实现里自动回落 /api/v1/key 读本 Key 用量；只对 OpenRouter 官方站点有意义，
-        // 放通用探测之前
-        if (isOpenRouterProvider(entity)) {
-            kinds.add("openrouter");
-        }
-        // PPIO 派欧云余额：计费域 api.ppio.com 与模型网关 api.ppinfra.com 不同主域，
-        // 登记表 sameOrigin 兜底不可用，走专用实现；只对 PPIO 官方站点有意义，
-        // 放通用探测之前
-        if (isPpioProvider(entity)) {
-            kinds.add("ppio");
-        }
-        // Anthropic 官方预付余额：官方没有 API-Key 余额接口，走控制台非公开接口
-        // （sessionKey 会话 Cookie 鉴权，org_id 可自动发现）；只对 Anthropic 官方站点
-        // 有意义，放通用探测之前
-        if (isAnthropicProvider(entity)) {
-            kinds.add("anthropic");
-        }
-        // xAI 官方预付余额：余额在 Management API，需管理密钥（推理 API Key 查不了），
-        // team_id 可经管理密钥校验接口自动发现；只对 xAI 官方站点有意义，放通用探测之前
-        if (isXaiProvider(entity)) {
-            kinds.add("xai");
-        }
-        // 探测只对「上游不是厂商官方站点」有意义：官方站点没有 OpenAI 兼容计费接口，
-        // 拿官方 Key 去问 /v1/dashboard/billing/* 只会 404，纯属白发一次请求。
-        // 显式配了 credit_url 时以用户配置为准，照旧探测。
-        if (str(extra, "credit_url") != null || !isOfficialSite(entity)) {
-            // 自动适配：先按站点指纹认出中转网关软件（new-api / sub2api），把专属实现
-            // 排到通用计费探测之前；认不出维持通用探测。指纹按站点缓存，不逐请求探测。
-            for (String relayKind : relayCreditKinds(entity)) {
-                if (!kinds.contains(relayKind)) {
-                    kinds.add(relayKind);
-                }
-            }
-        }
-        // Moss 非官方余额接口：只对 Moss 站点有意义，别的站点上纯属白发请求
-        if (isMossProvider(entity)) {
-            kinds.add("moss");
-        }
-        // 基元律动（TokenRhythm）控制台余额：tr_session 会话 Cookie 鉴权，推理 Key 查不了；
-        // 只对 TokenRhythm 站点有意义，放表达式兜底之前
-        if (isTokenRhythmProvider(entity)) {
-            kinds.add("tokenrhythm");
-        }
-        if (str(extra, "credit_expression") != null) {
-            kinds.add(CreditQueries.KIND_EXPRESSION);
-        }
-        return kinds;
+        return creditProviderService.autoCandidateKinds(entity, extra);
     }
 
     /**
@@ -4760,18 +2352,7 @@ public class ApiProviderController {
      * @return 认出的余额实现标识（按尝试顺序）；未认出为空列表
      */
     private List<String> relayCreditKinds(SysAccountChannel entity) {
-        String base = relayProbeBase(entity.getBaseUrl());
-        if (base == null) {
-            return List.of();
-        }
-        long now = System.currentTimeMillis();
-        RelayFingerprint cached = relayFingerprints.get(base);
-        if (cached != null && now - cached.at() < RELAY_FINGERPRINT_TTL_MILLIS) {
-            return cached.kinds();
-        }
-        List<String> kinds = probeRelayKinds(entity.getProxy(), base);
-        relayFingerprints.put(base, new RelayFingerprint(List.copyOf(kinds), now));
-        return kinds;
+        return creditProviderService.relayCreditKinds(entity);
     }
 
     /**
@@ -4782,20 +2363,7 @@ public class ApiProviderController {
      * @return 认出的余额实现标识（按尝试顺序）；未认出为空列表
      */
     private List<String> probeRelayKinds(String proxy, String base) {
-        List<String> kinds = new ArrayList<>(2);
-        // sub2api：模型广场是它的公开标志性端点（code/data.groups 信封），无需密钥。
-        // 排在 new-api 之前：sub2api 的订阅接口认「账号登录」的会话 JWT，命中后即使
-        // 还没绑定账号，失败原因也会明确出现在「已尝试」链路里提示用户去绑定
-        if (isSub2ApiGateway(proxy, base)) {
-            kinds.add("sub2api");
-        }
-        // new-api / one-api 系：/api/status 是这一族网关共同的标志性端点
-        // （success=true + data.version）。纯 one-api 没有 /api/usage/token，
-        // 误认成 new-api 时该候选自然失败，链路落回通用探测，不会出错数
-        if (isNewApiGateway(proxy, base)) {
-            kinds.add("new-api");
-        }
-        return kinds;
+        return creditProviderService.probeRelayKinds(proxy, base);
     }
 
     /**
@@ -4806,16 +2374,7 @@ public class ApiProviderController {
      * @return 命中 sub2api 指纹为 true
      */
     private boolean isSub2ApiGateway(String proxy, String base) {
-        String raw = relayProbeGet(proxy, relayJoin(base, "/api/v1/model-plaza"));
-        if (raw == null) {
-            return false;
-        }
-        try {
-            com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(raw);
-            return root.path("code").isNumber() && root.path("data").has("groups");
-        } catch (Exception e) {
-            return false;
-        }
+        return creditProviderService.isSub2ApiGateway(proxy, base);
     }
 
     /**
@@ -4826,16 +2385,7 @@ public class ApiProviderController {
      * @return 命中 new-api / one-api 系指纹为 true
      */
     private boolean isNewApiGateway(String proxy, String base) {
-        String raw = relayProbeGet(proxy, relayJoin(base, "/api/status"));
-        if (raw == null) {
-            return false;
-        }
-        try {
-            com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(raw);
-            return root.path("success").asBoolean(false) && root.path("data").has("version");
-        } catch (Exception e) {
-            return false;
-        }
+        return creditProviderService.isNewApiGateway(proxy, base);
     }
 
     /**
@@ -4846,24 +2396,7 @@ public class ApiProviderController {
      * @return 2xx 响应体；非 2xx 或网络异常为 null
      */
     private String relayProbeGet(String proxy, String url) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(RELAY_PROBE_TIMEOUT)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", "spring-support-ai/1.0")
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = httpClient(proxy).send(request, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 != 2) {
-                return null;
-            }
-            return resp.body();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
-        } catch (Exception e) {
-            return null;
-        }
+        return creditProviderService.relayProbeGet(proxy, url);
     }
 
     /**
@@ -4875,17 +2408,7 @@ public class ApiProviderController {
      * @return 拼接后的地址
      */
     private static String relayJoin(String base, String path) {
-        if (base == null || base.isBlank()) {
-            return path;
-        }
-        String text = base;
-        while (text.endsWith("/")) {
-            text = text.substring(0, text.length() - 1);
-        }
-        if (StringUtils.isEmpty(path)) {
-            return text;
-        }
-        return text + (path.startsWith("/") ? path : "/" + path);
+        return AccountChannelCreditProviderService.relayJoin(base, path);
     }
 
     /**
@@ -4895,23 +2418,7 @@ public class ApiProviderController {
      * @return 站点根地址；缺失、非 http(s) 时为 null
      */
     private static String relayProbeBase(String url) {
-        if (url == null || url.isBlank()) {
-            return null;
-        }
-        String text = url.trim();
-        while (text.endsWith("/")) {
-            text = text.substring(0, text.length() - 1);
-        }
-        for (String suffix : RELAY_API_PREFIXES) {
-            if (text.endsWith(suffix)) {
-                text = text.substring(0, text.length() - suffix.length());
-                break;
-            }
-        }
-        while (text.endsWith("/")) {
-            text = text.substring(0, text.length() - 1);
-        }
-        return text.startsWith("http://") || text.startsWith("https://") ? text : null;
+        return AccountChannelCreditProviderService.relayProbeBase(url);
     }
 
     /**
@@ -4923,28 +2430,7 @@ public class ApiProviderController {
      * @return 网关名称与说明；未认出为 null
      */
     private Map<String, Object> detectRelayGateway(String apiUrl, String proxy) {
-        String base = relayProbeBase(apiUrl);
-        if (base == null) {
-            return null;
-        }
-        if (isSub2ApiGateway(proxy, base)) {
-            return Map.of("name", "sub2api", "label", "sub2api 网关",
-                    "detail", "余额将按订阅口径自动查询；请在该供应商的余额面板绑定「账号登录」获取会话令牌");
-        }
-        if (isNewApiGateway(proxy, base)) {
-            return Map.of("name", "new-api", "label", "new-api 网关",
-                    "detail", "余额将按站点额度口径自动查询（500000 额度 = 1 美元）");
-        }
-        return null;
-    }
-
-    /**
-     * 一次网关指纹识别的结论：认出的余额实现（按尝试顺序）与识别时间。
-     *
-     * @param kinds 余额实现标识
-     * @param at    识别时间（epoch 毫秒）
-     */
-    private record RelayFingerprint(List<String> kinds, long at) {
+        return creditProviderService.detectRelayGateway(apiUrl, proxy);
     }
 
     /**
@@ -4966,53 +2452,7 @@ public class ApiProviderController {
      * @return 分级标识
      */
     private String creditLevel(SysAccountChannel entity, Map<String, Object> extra) {
-        if (explicitCreditKind(extra) != null) {
-            return "manual";
-        }
-        String brand = creditBrand(entity, extra);
-        if (brand != null && HostCreditQueryProvider.supportsHost(brand)
-                && HostCreditQueryProvider.sameOrigin(brand, entity.getBaseUrl())) {
-            return "official";
-        }
-        if (isOfficialOpenAi(entity.getBaseUrl())) {
-            return "openai";
-        }
-        // 本地推理（ONNX / 本机地址）没有远端账户，不存在余额可查
-        if (isLocalEndpoint(entity.getBaseUrl())) {
-            return "none";
-        }
-        boolean remote = (entity.getBaseUrl() != null && !entity.getBaseUrl().isBlank())
-                || str(extra, "credit_url") != null;
-        if (!remote) {
-            return "none";
-        }
-        // Agnes / DeepSeek / SenseNova / 书生 / sub2api / MiniMax 有专属平台实现（官方平台接口 + 账号登录取令牌）：
-        // 即使登记表把它们当官方站点，也不算「未收录」，照常查询；
-        // 阿里云百炼 / 腾讯云 / 华为云 / 七牛云 / 百度千帆 / 豆包（火山方舟）走登记表的账户余额预设（AK/SK 签名），同样算已收录；
-        // ModelScope（魔搭）走「对话请求读响应头限流配额」的专用实现，也算已收录；
-        // OpenRouter 走专用实现（/credits 需管理 Key，普通推理 Key 回落 /api/v1/key），也算已收录；
-        // OpenCode 走官方用量 + 预算聚合的专属实现（kind=opencode），也算已收录；
-        // PPIO / Anthropic / xAI 走各自官方余额口径的专属实现（跨主域 / 控制台 Cookie / Management API），也算已收录；
-        // Moss 走门户非官方余额接口（platform.moss.cn，Cookie 会话令牌，kind=moss），也算已收录：
-        // 不加这条会被上面的「官方站点未收录」分支拦下，余额面板永远只显示「未收录」而发不出查询
-        if (isAgnesProvider(entity) || isDeepSeekProvider(entity) || isSenseNovaProvider(entity)
-                || isShushengProvider(entity) || isSub2ApiProvider(entity) || isMinimaxProvider(entity)
-                || isAliyunBailianProvider(entity) || isTencentCloudProvider(entity)
-                || isHuaweiCloudProvider(entity) || isQiniuProvider(entity)
-                || isQianfanProvider(entity) || isDoubaoProvider(entity)
-                || isModelScopeProvider(entity) || isZaiProvider(entity)
-                || isOpenRouterProvider(entity) || isOpencodeProvider(entity)
-                || isPpioProvider(entity) || isAnthropicProvider(entity) || isXaiProvider(entity)
-                || isMossProvider(entity)) {
-            return "official";
-        }
-        // 官方站点但没有可用的官方余额接口：不当中转站，一个请求都不发。
-        // 官方站点上没有 OpenAI 兼容计费接口，探测只会 404，还会把「查不到」写成假结论。
-        // 例外：页面显式配了 credit_url（自定义地址）时以用户配置为准，照旧探测。
-        if (str(extra, "credit_url") == null && isOfficialSite(entity)) {
-            return "uncovered";
-        }
-        return "relay";
+        return creditProviderService.creditLevel(entity, extra);
     }
 
     /**
@@ -5026,7 +2466,7 @@ public class ApiProviderController {
      * @return 官方站点为 true
      */
     private static boolean isOfficialSite(SysAccountChannel entity) {
-        return ProviderRegistries.isOfficialSite(entity.getPlatform(), entity.getBaseUrl());
+        return AccountChannelCreditProviderService.isOfficialSite(entity);
     }
 
     /**
@@ -5036,60 +2476,7 @@ public class ApiProviderController {
      * @return 本机地址为 true
      */
     private static boolean isLocalEndpoint(String url) {
-        String host = hostOf(url);
-        if (host == null) {
-            return false;
-        }
-        return "localhost".equals(host) || "127.0.0.1".equals(host) || "0.0.0.0".equals(host)
-                || "::1".equals(host) || "[::1]".equals(host);
-    }
-
-    /**
-     * 把供应商的认证方式带到余额请求上。
-     *
-     * <p>口径与出站聊天请求一致：头名取 {@code extra.auth_header}（缺省
-     * {@code Authorization}），前缀取 {@code extra.auth_prefix}（自定义头缺省无前缀）。
-     * 自定义头走 {@link CreditQuery#header}，标准头走令牌字段，交给请求出口统一补前缀。</p>
-     *
-     * <p>例外：Moss 门户与 MiniMax 控制台认 Cookie 会话令牌（Moss 为
-     * {@code moss_studio_prod_access_token}，MiniMax 确切 Cookie 名以真实登录观测为准），
-     * 令牌原值交给各自实现包装成 Cookie；Agnes / DeepSeek / sub2api / z.ai 余额接口
-     * 固定 Bearer，令牌原值交给请求出口补前缀。这些实现都不走渠道鉴权前缀。</p>
-     *
-     * @param query  余额查询
-     * @param entity 供应商
-     * @param extra  供应商扩展配置
-     * @param key    API Key
-     * @param kind   余额实现标识
-     */
-    private static void applyCreditAuth(CreditQuery query, SysAccountChannel entity,
-                                        Map<String, Object> extra, String key, String kind) {
-        if ("moss".equals(kind) || "agnes".equals(kind) || "deepseek".equals(kind) || "sub2api".equals(kind)
-                || "minimax-platform".equals(kind) || "zai".equals(kind) || "opencode".equals(kind)
-                || "opencode-console".equals(kind) || "ppio".equals(kind)
-                || "anthropic".equals(kind) || "xai".equals(kind) || "tokenrhythm".equals(kind)
-                || "qianfan".equals(kind) || "copilot".equals(kind)) {
-            // Moss / MiniMax / OpenCode / Anthropic 控制台认 Cookie 会话（opencode-console 为
-            // __Host-console_session、anthropic 为 sessionKey，由各自实现包装成 Cookie 头）、
-            // Agnes / DeepSeek / sub2api / z.ai / OpenCode / PPIO / xAI 官方 API 认 Bearer、
-            // Copilot 配额接口认设备码授权的 ghu_ 长效令牌（Bearer，实现自带地址与 UA）、
-            // TokenRhythm / 百度千帆控制台认会话 Cookie（由实现包装成 Cookie 头）：
-            // 令牌原值交给各自实现 / 请求出口包装，不走渠道鉴权前缀，避免与余额接口的实际口径错位
-            query.setToken(key);
-            return;
-        }
-        if (AuthHeaders.isNone(entity.getAuthScheme())) {
-            return;
-        }
-        String rawHeader = strOf(extra, "auth_header");
-        String header = AuthHeaders.headerName(rawHeader);
-        String prefix = AuthHeaders.headerPrefix(rawHeader, strOf(extra, "auth_prefix"));
-        String value = prefix + key;
-        if (AuthHeaders.DEFAULT_HEADER.equalsIgnoreCase(header)) {
-            query.setToken(value);
-        } else {
-            query.header(header, value);
-        }
+        return AccountChannelCreditProviderService.isLocalEndpoint(url);
     }
 
     /**
@@ -5108,33 +2495,7 @@ public class ApiProviderController {
      * @return 厂商标识；都取不到时为 null
      */
     private static String creditBrand(SysAccountChannel entity, Map<String, Object> extra) {
-        String explicit = strOf(extra, "credit_host");
-        if (explicit != null) {
-            return explicit.trim().toLowerCase(Locale.ROOT);
-        }
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        String host = hostOf(entity.getBaseUrl());
-        if (host != null) {
-            String byHost = HostCreditQueryProvider.brandByHost(host);
-            if (byHost != null && !byHost.isBlank()) {
-                return byHost;
-            }
-        }
-        if (CREDIT_HOST_BRANDS.contains(platform)) {
-            return platform;
-        }
-        if (host != null) {
-            for (String brand : CREDIT_HOST_BRANDS) {
-                if (host.contains(brand)) {
-                    return brand;
-                }
-            }
-        }
-        if (!platform.isBlank()) {
-            return platform;
-        }
-        return host;
+        return AccountChannelCreditProviderService.creditBrand(entity, extra);
     }
 
     /**
@@ -5144,8 +2505,7 @@ public class ApiProviderController {
      * @return 官方域名时为 true
      */
     private static boolean isOfficialOpenAi(String url) {
-        String host = hostOf(url);
-        return host != null && ("api.openai.com".equals(host) || host.endsWith(".openai.com"));
+        return AccountChannelCreditProviderService.isOfficialOpenAi(url);
     }
 
     /**
@@ -5158,13 +2518,7 @@ public class ApiProviderController {
      * @return Moss 站点为 true
      */
     private static boolean isMossProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("moss".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && (host.endsWith("moss.cn") || host.endsWith("mosi.cn"));
+        return AccountChannelCreditProviderService.isMossProvider(entity);
     }
 
     /**
@@ -5176,13 +2530,7 @@ public class ApiProviderController {
      * @return Agnes 站点为 true
      */
     private static boolean isAgnesProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("agnes".equals(platform) || "agnes-ai".equals(platform) || "agnes ai".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("agnes-ai.com");
+        return AccountChannelCreditProviderService.isAgnesProvider(entity);
     }
 
     /**
@@ -5195,13 +2543,7 @@ public class ApiProviderController {
      * @return TokenRhythm 站点为 true
      */
     private static boolean isTokenRhythmProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("tokenrhythm".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("tokenrhythm.studio");
+        return AccountChannelCreditProviderService.isTokenRhythmProvider(entity);
     }
 
     /**
@@ -5215,13 +2557,7 @@ public class ApiProviderController {
      * @return DeepSeek 站点为 true
      */
     private static boolean isDeepSeekProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("deepseek".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("deepseek.com");
+        return AccountChannelCreditProviderService.isDeepSeekProvider(entity);
     }
 
     /**
@@ -5234,13 +2570,7 @@ public class ApiProviderController {
      * @return SenseNova 站点为 true
      */
     private static boolean isSenseNovaProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("sensenova".equals(platform) || "sensetime".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("sensenova.cn");
+        return AccountChannelCreditProviderService.isSenseNovaProvider(entity);
     }
 
     /**
@@ -5255,13 +2585,7 @@ public class ApiProviderController {
      * @return Copilot 站点为 true
      */
     private static boolean isCopilotProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("github-copilot".equals(platform) || "copilot".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("githubcopilot.com");
+        return AccountChannelCreditProviderService.isCopilotProvider(entity);
     }
 
     /**
@@ -5275,13 +2599,7 @@ public class ApiProviderController {
      * @return 书生站点为 true
      */
     private static boolean isShushengProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("shusheng".equals(platform) || "intern-ai".equals(platform) || "internai".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("intern-ai.org.cn");
+        return AccountChannelCreditProviderService.isShushengProvider(entity);
     }
 
     /**
@@ -5296,17 +2614,7 @@ public class ApiProviderController {
      * @return 阿里云百炼站点为 true
      */
     private static boolean isAliyunBailianProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("aliyun-bailian".equals(platform) || "dashscope".equals(platform) || "bailian".equals(platform)
-                || "qwen".equals(platform) || "tongyi".equals(platform) || "aliyun".equals(platform)
-                || "alibaba".equals(platform) || "alibaba-coding-plan-cn".equals(platform)
-                || "alibaba-coding-plan".equals(platform) || "alibaba-token-plan-cn".equals(platform)
-                || "alibaba-token-plan".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("aliyuncs.com");
+        return AccountChannelCreditProviderService.isAliyunBailianProvider(entity);
     }
 
     /**
@@ -5320,13 +2628,7 @@ public class ApiProviderController {
      * @return 腾讯云站点为 true
      */
     private static boolean isTencentCloudProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.startsWith("tencent") || "hunyuan".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && (host.endsWith("tencentcloudapi.com") || host.endsWith("tencent.com"));
+        return AccountChannelCreditProviderService.isTencentCloudProvider(entity);
     }
 
     /**
@@ -5340,14 +2642,7 @@ public class ApiProviderController {
      * @return 华为云站点为 true
      */
     private static boolean isHuaweiCloudProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.startsWith("huawei")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && (host.endsWith("myhuaweicloud.com") || host.endsWith("modelarts-maas.com")
-                || host.endsWith("huaweicloud.com"));
+        return AccountChannelCreditProviderService.isHuaweiCloudProvider(entity);
     }
 
     /**
@@ -5361,13 +2656,7 @@ public class ApiProviderController {
      * @return 七牛云站点为 true
      */
     private static boolean isQiniuProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("qiniu".equals(platform) || "qiniu-ai".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && (host.endsWith("qiniu.com") || host.endsWith("qnaigc.com"));
+        return AccountChannelCreditProviderService.isQiniuProvider(entity);
     }
 
     /**
@@ -5381,13 +2670,7 @@ public class ApiProviderController {
      * @return 百度千帆站点为 true
      */
     private static boolean isQianfanProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("qianfan".equals(platform) || "qianfan-coding-plan".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("baidubce.com");
+        return AccountChannelCreditProviderService.isQianfanProvider(entity);
     }
 
     /**
@@ -5402,14 +2685,7 @@ public class ApiProviderController {
      * @return 豆包（火山方舟）站点为 true
      */
     private static boolean isDoubaoProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("doubao") || platform.startsWith("volcengine")
-                || "ark".equals(platform) || platform.startsWith("ark-")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && (host.endsWith("volces.com") || host.endsWith("volcengine.com"));
+        return AccountChannelCreditProviderService.isDoubaoProvider(entity);
     }
 
     /**
@@ -5426,31 +2702,7 @@ public class ApiProviderController {
      * @return 绑定厂商官方口径为 true
      */
     private static boolean isCreditKindLockedProvider(SysAccountChannel entity) {
-        return isAliyunBailianProvider(entity) || isDoubaoProvider(entity)
-                || isQianfanProvider(entity) || isQiniuProvider(entity);
-    }
-
-    /**
-     * 绑定厂商官方口径的供应商落库前剥掉 {@code extra.credit_kind}。
-     *
-     * @param entity 供应商
-     */
-    private static void stripLockedCreditKind(SysAccountChannel entity) {
-        if (entity == null || !isCreditKindLockedProvider(entity)) {
-            return;
-        }
-        Map<String, Object> extra = entity.getExtra();
-        if (CollectionUtils.isEmpty(extra) || !extra.containsKey("credit_kind")) {
-            return;
-        }
-        try {
-            extra.remove("credit_kind");
-        } catch (UnsupportedOperationException e) {
-            // 个别映射产物不可变：拷贝一份再剥，保持「锁定族不落 credit_kind」的口径
-            Map<String, Object> copy = new HashMap<>(extra);
-            copy.remove("credit_kind");
-            entity.setExtra(copy);
-        }
+        return com.chua.starter.account.channel.support.AccountChannelCreditPolicy.isCreditKindLockedProvider(entity);
     }
 
     /**
@@ -5463,9 +2715,7 @@ public class ApiProviderController {
      * @return sub2api 站点为 true
      */
     private static boolean isSub2ApiProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        return "sub2api".equals(platform) || "sub-api".equals(platform);
+        return AccountChannelCreditProviderService.isSub2ApiProvider(entity);
     }
 
     /**
@@ -5479,13 +2729,7 @@ public class ApiProviderController {
      * @return MiniMax 站点为 true
      */
     private static boolean isMinimaxProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("minimax")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.contains("minimax");
+        return AccountChannelCreditProviderService.isMinimaxProvider(entity);
     }
 
     /**
@@ -5499,17 +2743,7 @@ public class ApiProviderController {
      * @return z.ai 站点为 true
      */
     private static boolean isZaiProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("zai") || platform.contains("zhipu") || platform.contains("glm")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        if (host == null) {
-            return false;
-        }
-        return "z.ai".equals(host) || host.endsWith(".z.ai")
-                || "bigmodel.cn".equals(host) || host.endsWith(".bigmodel.cn");
+        return AccountChannelCreditProviderService.isZaiProvider(entity);
     }
 
     /**
@@ -5524,13 +2758,7 @@ public class ApiProviderController {
      * @return OpenCode 站点为 true
      */
     private static boolean isOpencodeProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("opencode")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("opencode.ai");
+        return AccountChannelCreditProviderService.isOpencodeProvider(entity);
     }
 
     /**
@@ -5543,13 +2771,7 @@ public class ApiProviderController {
      * @return 魔搭站点为 true
      */
     private static boolean isModelScopeProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if ("modelscope".equals(platform) || "model-scope".equals(platform)) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && host.endsWith("modelscope.cn");
+        return AccountChannelCreditProviderService.isModelScopeProvider(entity);
     }
 
     /**
@@ -5560,13 +2782,7 @@ public class ApiProviderController {
      * @return OpenRouter 站点为 true
      */
     private static boolean isOpenRouterProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("openrouter")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && ("openrouter.ai".equals(host) || host.endsWith(".openrouter.ai"));
+        return AccountChannelCreditProviderService.isOpenRouterProvider(entity);
     }
 
     /**
@@ -5581,13 +2797,7 @@ public class ApiProviderController {
      * @return PPIO 站点为 true
      */
     private static boolean isPpioProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("ppio") || platform.contains("ppinfra") || platform.contains("派欧")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && (host.endsWith("ppinfra.com") || host.endsWith("ppio.com"));
+        return AccountChannelCreditProviderService.isPpioProvider(entity);
     }
 
     /**
@@ -5601,17 +2811,7 @@ public class ApiProviderController {
      * @return Anthropic 站点为 true
      */
     private static boolean isAnthropicProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("anthropic") || platform.contains("claude")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        if (host == null) {
-            return false;
-        }
-        return "anthropic.com".equals(host) || host.endsWith(".anthropic.com")
-                || "claude.com".equals(host) || host.endsWith(".claude.com");
+        return AccountChannelCreditProviderService.isAnthropicProvider(entity);
     }
 
     /**
@@ -5626,46 +2826,7 @@ public class ApiProviderController {
      * @return xAI 站点为 true
      */
     private static boolean isXaiProvider(SysAccountChannel entity) {
-        String platform = entity.getPlatform() == null
-                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
-        if (platform.contains("xai") || platform.contains("grok")) {
-            return true;
-        }
-        String host = hostOf(entity.getBaseUrl());
-        return host != null && ("x.ai".equals(host) || host.endsWith(".x.ai"));
-    }
-
-    /**
-     * 读取自定义字段映射（extra.credit_mapping）。
-     *
-     * <p>结构：{@code [{field: remain|used|currency, expression: JSONPath/XPath}]}。
-     * 空缺行跳过；一条有效映射都没有时返回 null，custom 实现会回落到整条表达式口径。</p>
-     *
-     * @param extra 供应商扩展配置
-     * @return 映射列表；没有有效映射为 null
-     */
-    private static List<CreditMapping> creditMappings(Map<String, Object> extra) {
-        Object raw = extra.get("credit_mapping");
-        if (!(raw instanceof List<?> rows)) {
-            return null;
-        }
-        List<CreditMapping> mappings = new ArrayList<>(rows.size());
-        for (Object row : rows) {
-            if (!(row instanceof Map<?, ?> map)) {
-                continue;
-            }
-            Object field = map.get("field");
-            Object expression = map.get("expression");
-            if (!(field instanceof String fieldName) || fieldName.isBlank()
-                    || !(expression instanceof String expr) || expr.isBlank()) {
-                continue;
-            }
-            CreditMapping mapping = new CreditMapping();
-            mapping.setField(fieldName.trim().toLowerCase(Locale.ROOT));
-            mapping.setExpression(expr.trim());
-            mappings.add(mapping);
-        }
-        return mappings.isEmpty() ? null : mappings;
+        return AccountChannelCreditProviderService.isXaiProvider(entity);
     }
 
     /**
@@ -5675,15 +2836,7 @@ public class ApiProviderController {
      * @return 小写域名；地址非法或缺失时为 null
      */
     private static String hostOf(String url) {
-        if (url == null || url.isBlank()) {
-            return null;
-        }
-        try {
-            String host = URI.create(url.trim()).getHost();
-            return host == null ? null : host.toLowerCase(Locale.ROOT);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        return AccountChannelCreditProviderService.hostOf(url);
     }
 
     /**
@@ -5694,107 +2847,7 @@ public class ApiProviderController {
      * @return 非空字符串；空串或缺失为 null
      */
     private static String strOf(Map<String, Object> map, String key) {
-        Object value = map == null ? null : map.get(key);
-        if (value == null) {
-            return null;
-        }
-        String text = String.valueOf(value);
-        return text.isBlank() ? null : text;
-    }
-
-    /**
-     * 一次查询结果 → 页面读数行。
-     *
-     * <p>约定 {@code parts[0]} 是剩余、{@code parts[1]} 是已用/用量，总量是两者之和；
-     * 只有一段时把这一段同时当作总量。</p>
-     *
-     * @param result 查询结果
-     * @param index  Key 序号
-     * @param key    API Key（生成脱敏展示）
-     * @return 读数行
-     */
-    private CreditReading creditRow(CreditResult result, int index, String key) {
-        List<BalancePart> rawParts = result.getParts() == null ? List.of() : result.getParts();
-        List<CreditPart> parts = new ArrayList<>(rawParts.size());
-        for (BalancePart part : rawParts) {
-            parts.add(new CreditPart(part.getLabel(), part.getAmount(), part.getCurrency()));
-        }
-        BigDecimal remain = rawParts.isEmpty() ? null : rawParts.get(0).getAmount();
-        BigDecimal used = rawParts.size() > 1 ? rawParts.get(1).getAmount() : null;
-        // JWT 形态的令牌把 exp 过期时间合入 extra：面板据此在临期时提醒续票
-        // （商汤等供应商的令牌只有几小时有效期）。extra 随快照 sys_ai_provider_credit_extra
-        // 列落库回放，前端无需二次解析 JWT。
-        Map<String, Object> extra = result.getExtra();
-        Long expiresAt = jwtExpiresAt(key);
-        if (expiresAt != null) {
-            Map<String, Object> merged = extra == null
-                    ? new LinkedHashMap<>(4) : new LinkedHashMap<>(extra);
-            merged.put("expires_at", expiresAt);
-            extra = merged;
-        }
-        return new CreditReading(index, maskKey(key), true, result.getSource(), remain, used,
-                remain == null ? null : (used == null ? remain : remain.add(used)),
-                result.getCurrency(), parts, null, extra);
-    }
-
-    /**
-     * 从三段式 JWT 令牌解析 exp 过期时间。
-     *
-     * <p>非 JWT（分段数不对）、payload 非 JSON、没有 exp 声明、解码失败，
-     * 一律返回 null：过期提示是增值信息，任何解析问题都不影响余额主链路。
-     * exp 是秒级时间戳（10~11 位）时乘 1000 转毫秒，毫秒级（13 位）直接用。</p>
-     *
-     * @param key 余额密钥（可能是三段式 JWT）
-     * @return 过期时间（毫秒）；无法解析为 null
-     */
-    private Long jwtExpiresAt(String key) {
-        if (key == null) {
-            return null;
-        }
-        String[] segments = key.split("\\.");
-        if (segments.length != 3) {
-            return null;
-        }
-        try {
-            byte[] payload = java.util.Base64.getUrlDecoder().decode(segments[1]);
-            com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(payload);
-            com.fasterxml.jackson.databind.JsonNode exp = node.get("exp");
-            if (exp == null || !exp.canConvertToLong()) {
-                return null;
-            }
-            long value = exp.asLong();
-            return value < 100_000_000_000L ? value * 1000L : value;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /**
-     * 汇总余额。
-     *
-     * <p>没有任何带余额的行（如 ModelScope 只有当日用量、无主余额）时返回 null，
-     * 载荷里省略 total，避免下游把占位的 0 当「余额 0.00」展示。</p>
-     *
-     * @param remain 各 Key 剩余之和；无余额行时为 null
-     * @param used   各 Key 已用之和
-     * @return 汇总余额（remain / used / total）；无余额行时为 null
-     */
-    private static CreditTotal creditTotal(BigDecimal remain, BigDecimal used) {
-        if (remain == null) {
-            return null;
-        }
-        return new CreditTotal(remain, used, remain.add(used == null ? BigDecimal.ZERO : used));
-    }
-
-    /**
-     * 各实现的失败原因合成一行提示。
-     *
-     * @param failures 失败原因
-     * @return 提示文本（过长时截断）
-     */
-    private static String creditErrorText(List<String> failures) {
-        String text = failures.isEmpty() ? "没有可用的余额查询实现" : String.join("；", failures);
-        return text.length() <= CREDIT_ERROR_LIMIT ? text : text.substring(0, CREDIT_ERROR_LIMIT) + "…";
+        return AccountChannelCreditProviderService.strOf(map, key);
     }
 
     /**
@@ -6226,10 +3279,7 @@ public class ApiProviderController {
      * @return maskKey的结果
      */
     private static String maskKey(String key) {
-        if (key == null || key.length() <= 10) {
-            return "****";
-        }
-        return key.substring(0, 6) + "..." + key.substring(key.length() - 4);
+        return com.chua.starter.account.channel.view.AccountChannelView.maskKey(key);
     }
 
     /**
@@ -6239,263 +3289,7 @@ public class ApiProviderController {
      * @return extract全部Key的结果
      */
     private List<String> extractAllKeys(Map<String, Object> credentials) {
-        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
-        if (credentials != null) {
-            Object multi = credentials.get("api_keys");
-            if (multi instanceof List<?> list) {
-                for (Object o : list) {
-                    if (o != null && !o.toString().isBlank()) {
-                        set.add(o.toString());
-                    }
-                }
-            }
-            Object single = credentials.get("api_key");
-            if (single instanceof String s && !s.isBlank()) {
-                // 多 Key 以逗号拼接存储（与 api_keys 列表、列表统计 api_key_count 的口径一致），
-                // 按逗号拆开后逐项入集，避免只取到单个 Key 导致余额面板少显示
-                for (String part : s.split(",")) {
-                    String trimmed = part.trim();
-                    if (!trimmed.isEmpty()) {
-                        set.add(trimmed);
-                    }
-                }
-            }
-        }
-        return new ArrayList<>(set);
-    }
-
-    // ==================== 提供者 Connections ====================
-
-    /**
-     * 列举 提供者 的额外连接（按 角色）。
-     *
-     * @param providerId 提供者 标识
-     * @return 提供者连接响应列表
-     */
-    @GetMapping("/providers/{provider_id}/connections")
-    public ApiResult<List<Map<String, Object>>> listConnections(@PathVariable("provider_id") String providerId) {
-        requireVisibleProvider(providerId);
-        List<SysAccountChannelConnection> conns = accountChannelService.connectionsOf(providerId);
-        List<Map<String, Object>> items = conns.stream()
-                .map(this::toConnectionResponse)
-                .collect(Collectors.toList());
-        return ApiResult.ok(items);
-    }
-
-    /**
-     * 获取单条 提供者 连接。
-     *
-     * @param providerId 提供者 标识
-     * @param role       连接角色
-     * @return 提供者连接详情
-     */
-    @GetMapping("/providers/{provider_id}/connections/{role}")
-    public ApiResult<Map<String, Object>> getConnection(@PathVariable("provider_id") String providerId,
-                                                        @PathVariable("role") String role) {
-        requireVisibleProvider(providerId);
-        // 账号隔离与「自己名下优先」的取值规则由账号模块的连接业务负责
-        return ApiResult.ok(toConnectionResponse(accountChannelConnectionService.require(providerId, role)));
-    }
-
-    /**
-     * 保存（新建或更新）提供者 连接。
-     *
-     * @param providerId 提供者 标识
-     * @param body       保存提供者connection请求
-     * @return 提供者连接详情
-     */
-    @Permission("admin")
-    @PutMapping("/providers/{provider_id}/connections")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> saveConnection(@PathVariable("provider_id") String providerId,
-                                                         @RequestBody Map<String, Object> body) {
-        SysAccountChannel entity = requireProvider(providerId);
-        requireStr(body, "role");
-        // 新建必填凭证、更新只覆盖显式字段、归属隔离与事件广播都在账号模块的连接业务里
-        return ApiResult.ok(toConnectionResponse(accountChannelConnectionService.save(providerId, body)));
-    }
-
-    /**
-     * 删除 提供者 连接。
-     *
-     * @param providerId 提供者 标识
-     * @param role       连接角色
-     * @return 成功
-     */
-    @Permission("admin")
-    @DeleteMapping("/providers/{provider_id}/connections/{role}")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Void> deleteConnection(@PathVariable("provider_id") String providerId,
-                                            @PathVariable("role") String role) {
-        requireProvider(providerId);
-        // 只删自己名下的连接，别人的同 role 行不会被这条请求带走
-        accountChannelConnectionService.delete(providerId, role);
-        return ApiResult.ok();
-    }
-
-    // ==================== 提供者 模型 ====================
-
-    /**
-     * 列举 提供者_模型 行（可按 提供者_标识 过滤）。
-     *
-     * @param providerId 可选过滤
-     * @return 提供者模型响应列表
-     */
-    @GetMapping("/provider-models")
-    public ApiResult<List<Map<String, Object>>> listProviderModels(
-            @RequestParam(required = false) String provider_id,
-            @RequestHeader(value = PlatformAccessKeyService.HEADER_ONNX_APP_KEY, required = false) String onnxKey,
-            @RequestHeader(value = PlatformAccessKeyService.HEADER_WEB_APP_KEY, required = false) String webKey) {
-        List<SysAccountChannelModel> models = accountChannelModelService.listAll(provider_id);
-        // ONNX 供应商（用户自己添加、仅管理员可见）的模型同样不外泄
-        boolean admin = com.chua.starter.ai.support.util.AiUserContext.isAdmin();
-        // Web 平台密钥门禁：配置了 web_app_key 后，非管理员必须携带匹配密钥才能拿到 Web 模型
-        boolean webVisible = admin || platformAccessKeyService.verify(PlatformAccessKeyService.PLATFORM_WEB, webKey);
-        List<Map<String, Object>> items = new ArrayList<>(8); // 模型数量不可预估
-        for (SysAccountChannelModel model : models) {
-            SysAccountChannel provider = accountChannelService.find(model.getProviderId());
-            if (provider != null) {
-                if (!admin && isOnnxRow(provider)) {
-                    continue;
-                }
-                if (!webVisible && isWebRow(provider)) {
-                    continue;
-                }
-                items.add(toProviderModelResponse(provider, model));
-            }
-        }
-        return ApiResult.ok(items);
-    }
-
-    /**
-     * 全量保存（upsert）某 提供者 下某模型的完整能力集。
-     *
-     * @param body 保存提供者模型请求
-     * @return 提供者模型详情
-     */
-    @Permission("admin")
-    @PutMapping("/provider-models")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> saveProviderModel(@RequestBody Map<String, Object> body) {
-        String providerId = requireStr(body, "provider_id");
-        SysAccountChannel provider = requireProvider(providerId);
-        Map<String, Object> modelInput = uncheckedCast(body.get("model"));
-        if (modelInput == null) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "model 不能为空");
-        }
-        String modelName = requireStr(modelInput, "model");
-
-        SysAccountChannelModel existing = accountChannelModelService.find(providerId, modelName);
-
-        if (existing == null) {
-            SysAccountChannelModel newModel = toModelEntity(providerId, modelInput, System.currentTimeMillis());
-            // 新增：模型 ID 确定后，用已采集的指标补全上下文长度等参数（仅未配置时）
-            enrichFromMetrics(provider, newModel);
-            // 唯一性与排序由账号模块的模型业务负责
-            accountChannelModelService.create(newModel);
-            refreshOnnxDevice(provider);
-            invalidateRouteCache("provider-model-created");
-            return ApiResult.ok(toProviderModelResponse(provider, newModel));
-        } else {
-            applyModelInput(existing, modelInput);
-            // 可空字段显式更新（允许清空）由账号模块的模型业务负责
-            accountChannelModelService.saveEdited(existing);
-            refreshOnnxDevice(provider);
-            invalidateRouteCache("provider-model-updated");
-            return ApiResult.ok(toProviderModelResponse(provider, existing));
-        }
-    }
-
-    /**
-     * 重命名模型 标识（复合主键变更：复制行到新 标识 并删除旧行，原子完成）。
-     *
-     * @param body { 提供者_标识, 模型, 新_模型 }
-     * @return 重命名后的 提供者模型响应
-     */
-    @Permission("admin")
-    @PostMapping("/provider-models/rename")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> renameProviderModel(@RequestBody Map<String, Object> body) {
-        String providerId = requireStr(body, "provider_id");
-        SysAccountChannel provider = requireProvider(providerId);
-        String oldName = requireStr(body, "model");
-        String newName = requireStr(body, "new_model");
-        SysAccountChannelModel existing = accountChannelModelService.find(providerId, oldName);
-        if (existing == null) {
-            throw new ApiException(ApiErrorCode.NOT_FOUND, "provider model 不存在: " + oldName);
-        }
-        // 同名校验、复制到新标识并删除旧行，统一由账号模块的模型业务负责
-        SysAccountChannelModel renamed = accountChannelModelService.rename(providerId, oldName, newName);
-        // 改名后：新 ID 可能对应另一份已采集指标，用它补全上下文长度等（仅未配置时）
-        if (enrichFromMetrics(provider, renamed)) {
-            accountChannelModelService.updateByKey(renamed);
-        }
-        refreshOnnxDevice(provider);
-        return ApiResult.ok(toProviderModelResponse(provider, renamed));
-    }
-
-    /**
-     * 删除 提供者_模型 行（按复合主键 提供者_标识 + 模型）。
-     *
-     * @param providerId 提供者 标识
-     * @param model      模型名
-     * @return 成功
-     */
-    @Permission("admin")
-    @DeleteMapping("/provider-models")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Void> deleteProviderModel(@RequestParam("provider_id") String providerId,
-                                               @RequestParam("model") String model) {
-        SysAccountChannel provider = requireProvider(providerId);
-        // 模型行由账号模块删除；路由组成员与 ONNX 设备覆盖属于 AI 侧，紧随其后清理
-        accountChannelModelService.delete(providerId, model);
-        pruneRouterGroupMembers(providerId, model);
-        refreshOnnxDevice(provider);
-        return ApiResult.ok();
-    }
-
-    /**
-     * 批量删除 提供者_模型 行（按复合主键 提供者_标识 + 模型）。
-     *
-     * <p>复合 id 用途与 {@link #deleteProviderModel(String, String)} 一致
-     * （如 {@code openai:gpt-4o}），用 {@code ApiErrorCode.NOT_FOUND} 拦住不存在的 provider 行。
-     * 整批解析完成后才删，避免部分删除。每删一个 provider 组刷新一次 ONNX 推理设备覆盖。</p>
-     *
-     * @param body 请求体，须含 {@code ids} 数组（providerId:modelName）
-     * @return 包含 success 与 deletedCount 的结果
-     */
-    @Permission("admin")
-    @DeleteMapping("/provider-models/batch")
-    @Transactional(rollbackFor = Exception.class)
-    public ApiResult<Map<String, Object>> batchDeleteProviderModels(@RequestBody Map<String, ?> body) {
-        @SuppressWarnings("unchecked")
-        List<String> ids = body == null ? null : (List<String>) body.get("ids");
-        if (CollectionUtils.isEmpty(ids)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "ids 不能为空");
-        }
-
-        // 格式校验、整批定位与逐条删除都在账号模块的模型业务里
-        int deleted = accountChannelModelService.deleteBatch(ids);
-        // 路由组成员与 ONNX 设备覆盖属于 AI 侧，删完模型行后一并清理
-        String lastProviderId = null;
-        for (String id : ids) {
-            com.chua.starter.account.channel.service.AccountChannelModelService.ModelKey key =
-                    com.chua.starter.account.channel.service.AccountChannelModelService.ModelKey.parse(id);
-            if (key == null) {
-                continue;
-            }
-            pruneRouterGroupMembers(key.providerId(), key.model());
-            // 同一渠道连续删除时只刷新一次设备覆盖
-            if (!key.providerId().equals(lastProviderId)) {
-                refreshOnnxDevice(requireProvider(key.providerId()));
-                lastProviderId = key.providerId();
-            }
-        }
-
-        Map<String, Object> result = new HashMap<>(2);
-        result.put("success", true);
-        result.put("deletedCount", deleted);
-        return ApiResult.ok(result);
+        return creditCredentialService.extractAllKeys(credentials);
     }
 
     // ==================== 路由组 ====================
@@ -6528,7 +3322,8 @@ public class ApiProviderController {
             }
             // 与模型页同一口径：渠道 OAuth 镀铬行（非免登录渠道）在模型页不展示；
             // chat-<渠道> 免登录行与免费渠道行一样保留
-            if (isOAuthChannelRow(owner) && !isFreeChannelRow(owner)) {
+            if (com.chua.starter.account.channel.support.AccountChannelPlatforms.isOAuthChannelRow(owner)
+                    && !com.chua.starter.account.channel.support.AccountChannelPlatforms.isFreeChannelRow(owner)) {
                 continue;
             }
             if (isOnnxRow(owner) && !onnxVisible) {
@@ -7045,136 +3840,12 @@ public class ApiProviderController {
     }
 
     /**
-     * 路由组在「供应商 → 模型」视图里对外暴露的唯一虚拟模型。
-     *
-     * <p>路由组没有自己的 {@code sys_account_channel_model} 行（成员是模型库里已有的行），
-     * 但会话的模型面板只认 {@code provider.models}，因此这里合成一条模型项，
-     * 让「选中这个路由组」在会话里可选。它不落库，也不出现在模型管理页的模型列表里。</p>
-     *
-     * @param provider 路由组供应商
-     * @return 虚拟模型项
-     */
-    private Map<String, Object> routerGroupVirtualModel(SysAccountChannel provider) {
-        String providerId = provider.getProviderId();
-        String modelName = provider.getName() == null || provider.getName().isBlank()
-                ? providerId : provider.getName();
-        Map<String, Object> model = new LinkedHashMap<>(16);
-        model.put("provider_id", providerId);
-        model.put("model", modelName);
-        model.put("id", providerId + ":" + modelName);
-        model.put("modelType", "text");
-        model.put("enabled", Boolean.TRUE.equals(provider.getEnabled()));
-        model.put("sort_order", 0);
-        model.put("alias", modelName);
-        model.put("router_group", true);
-        Map<String, Object> capability = new LinkedHashMap<>(4);
-        capability.put("task", "chat");
-        capability.put("traits", List.of("input:text", "output:text"));
-        model.put("capabilities", List.of(capability));
-        return model;
-    }
-
-    /**
      * 构造 提供者响应（含模型行与连接档案）。
      */
     private Map<String, Object> toProviderResponse(SysAccountChannel provider,
                                                    List<SysAccountChannelModel> models,
-                                                   List<SysAccountChannelConnection> connections) {        Map<String, Object> map = new LinkedHashMap<>(12);
-        map.put("provider_id", provider.getProviderId());
-        map.put("platform", provider.getPlatform());
-        map.put("name", provider.getName());
-        map.put("base_url", provider.getBaseUrl());
-        // 官网 / 官方文档（只读展示）：模型管理右栏页头「官网」入口点它。
-        // 官网是「213 家模板」这一层的公共数据，由 datasearch 的供应商登记表统一维护，
-        // 渠道行（sys_account_channel）没有这一列、也不该为它加列；查不到就回 null，
-        // 前端隐藏入口 —— 本机 ONNX / 路由组 / 自建供应商没有对外站点。
-        com.chua.starter.datasearch.provider.model.ProviderDescriptor siteDescriptor =
-                ProviderRegistries.find(provider.getPlatform() == null
-                        ? provider.getProviderId() : provider.getPlatform());
-        map.put("website", siteDescriptor == null ? null : siteDescriptor.getWebsite());
-        map.put("doc", siteDescriptor == null ? null : siteDescriptor.getDoc());
-        // ONNX 供应商补 model_root：本地模型的真实落盘位置（绝对路径），供管理面显示与核对。
-        // 用 displayModelRoot() 而非 readModelRoot()：后者未绑定过目录时返回空串，
-        // 页面就不知道「模型该放到哪」；前者回落注册表默认根（models/onnx）并按
-        // user.dir 绝对化，永远给出可直接复制的完整路径。
-        // 只放这一个字段：/providers 是非管理员也可调的接口（写操作才拦），
-        // 而 ONNX 行对非管理员已整体不返回（listProviders / listProviderModels 都过滤），
-        // 因此该路径只可能到达管理员；不放 credentials.api_key（那是凭证语义）。
-        if (isOnnxRow(provider)) {
-            map.put("model_root", onnxExternalDirectoryService.displayModelRoot());
-        }
-        map.put("auth_scheme", provider.getAuthScheme());
-        boolean hasCreds = provider.getCredentials() != null && !provider.getCredentials().isEmpty();
-        map.put("has_credentials", hasCreds);
-        
-        // 返回key数量和掩码，方便前端显示"已配置N个key"
-        if (hasCreds) {
-            Map<String, Object> creds = provider.getCredentials();
-            int keyCount = 0;
-            String firstKeyMask = "";
-            
-            // 单个key
-            Object singleKey = creds.get("api_key");
-            if (singleKey != null && !singleKey.toString().isEmpty()) {
-                String[] keys = singleKey.toString().split(",");
-                keyCount = keys.length;
-                firstKeyMask = maskKey(keys[0].trim());
-            }
-            
-            // 多个key（list形式）
-            Object multiKeys = creds.get("api_keys");
-            if (multiKeys instanceof List) {
-                List<?> keys = (List<?>) multiKeys;
-                keyCount = keys.size();
-                if (!keys.isEmpty() && keys.getFirst() != null) {
-                    firstKeyMask = maskKey(keys.getFirst().toString().trim());
-                }
-            }
-            
-            map.put("api_key_count", keyCount);
-            map.put("api_key_mask", firstKeyMask);
-
-            // 完整 Key 列表只回给管理员：
-            // 本接口（GET /api/providers）是非管理员也能调的读接口，写操作才拦 admin。
-            // 明文 Key 属于凭证语义 —— 回给只读账号等于把可用的上游密钥交给它。
-            // 前端取 api_keys 的地方只有两处，都在 admin-only 的写流程里
-            // （ProviderFormDialog 编辑回显、ModelFetchDialog 拉模型前置判断），
-            // 非管理员拿不到这一段不影响任何只读展示。
-            if (com.chua.starter.ai.support.util.AiUserContext.isAdmin()) {
-                List<String> allKeys = new ArrayList<>();
-                if (singleKey != null && !singleKey.toString().isEmpty()) {
-                    for (String k : singleKey.toString().split(",")) {
-                        String trimmed = k.trim();
-                        if (!trimmed.isEmpty()) {
-                            allKeys.add(trimmed);
-                        }
-                    }
-                }
-                if (multiKeys instanceof List) {
-                    for (Object k : (List<?>) multiKeys) {
-                        if (k != null && !k.toString().isEmpty()) {
-                            allKeys.add(k.toString().trim());
-                        }
-                    }
-                }
-                map.put("api_keys", allKeys);
-            }
-        }
-        List<Map<String, Object>> modelItems = new ArrayList<>(8); // 模型数量不可预估
-        for (SysAccountChannelModel model : models) {
-            modelItems.add(toProviderModelResponse(provider, model));
-        }
-        map.put("models", modelItems);
-        map.put("enabled", provider.getEnabled());
-        if (provider.getBedrockConfig() != null) {
-            map.put("bedrock_config", provider.getBedrockConfig());
-        }
-        map.put("proxy", provider.getProxy());
-        map.put("extra", provider.getExtra());
-        map.put("sort_order", provider.getSortOrder());
-        map.put("created_at", provider.getCreatedAt());
-        map.put("updated_at", provider.getUpdatedAt());
-        return map;
+                                                   List<SysAccountChannelConnection> connections) {
+        return accountChannelView.toResponse(provider, models, connections);
     }
 
     /**
@@ -7184,452 +3855,9 @@ public class ApiProviderController {
      * @return 转为提供者模型响应的结果
      */
     private Map<String, Object> toProviderModelResponse(SysAccountChannel provider, SysAccountChannelModel model) {
-        Map<String, Object> map = new LinkedHashMap<>(20);
-        map.put("provider_id", provider.getProviderId());
-        map.put("model", model.getModel());
-        map.put("id", provider.getProviderId() + ":" + model.getModel());
-        map.put("modelType", "text");
-        map.put("enabled", model.getEnabled());
-        map.put("sort_order", model.getSortOrder());
-        if (model.getAlias() != null) {
-            map.put("alias", model.getAlias());
-        }
-        if (model.getDescription() != null) {
-            map.put("description", model.getDescription());
-        }
-        // 窗口与采样参数为空表示未指定，前端卡片据此回退到指标表中的官方值
-        map.put("context_window", model.getContextWindow());
-        map.put("max_tokens", model.getMaxTokens());
-        map.put("temperature", model.getTemperature());
-        map.put("top_p", model.getTopP());
-        map.put("frequency_penalty", model.getFrequencyPenalty());
-        // 指标回填字段：实体列 + metrics JSON 双存（同步价格时自动回填，编辑可改）
-        if (model.getFamily() != null) {
-            map.put("family", model.getFamily());
-        }
-        if (model.getKnowledge() != null) {
-            map.put("knowledge", model.getKnowledge());
-        }
-        if (model.getReleaseDate() != null) {
-            map.put("release_date", model.getReleaseDate());
-        }
-        if (model.getLastUpdated() != null) {
-            map.put("last_updated", model.getLastUpdated());
-        }
-        if (model.getModalities() != null && !model.getModalities().isEmpty()) {
-            map.put("modalities", model.getModalities());
-        }
-        map.put("open_weights", model.getOpenWeights());
-        map.put("attachment", model.getAttachment());
-        map.put("reasoning", model.getReasoning());
-        map.put("tool_call", model.getToolCall());
-        map.put("temperature_supported", model.getTemperatureSupported());
-        // ONNX 模型补 external / available：设置页的模型选择器在 onnx 分支里
-        // 按 `m.external === true` 过滤（见 DefaultModelSettings.loadModels），
-        // 而本方法此前从不返回这两个键 —— 于是「图片识别/人脸/OCR」等分组的
-        // 模型弹框里 ONNX 模型一个都不显示，提示「没有匹配类型的模型」，
-        // 用户无从配置，只能靠接口写库绕过去。
-        // external=true 表示该模型由「绑定外部目录」登记（模板模型名 + 独立权重目录），
-        // 这类模型的权重一定在本地；内置模型则用 ModelRegistry 是否已注册判定可用性，
-        // 避免把上百个未下载的候选也列出来。
-        if (isOnnxRow(provider)) {
-            boolean external = isExternalBoundModel(model.getModel());
-            map.put("external", external);
-            map.put("available", external || com.chua.deeplearning.support.engine.ModelRegistry
-                    .isRegistered(model.getModel()));
-        }
-        List<Map<String, Object>> caps = model.getCapabilities() != null
-                ? model.getCapabilities().stream().map(this::toCapabilityResponse).collect(Collectors.toList())
-                : new ArrayList<>(1);
-        map.put("capabilities", caps);
-        // 生成参数（参考图 / 张数上限 / 分辨率列表 / 时长列表 / 步数区间）：
-        // 原样回传 capabilities[].generate 节点，前端编辑时原样带回即可
-        if (caps.stream().anyMatch(c -> c.get("generate") != null)) {
-            map.put("generate", caps.stream()
-                    .map(c -> c.get("generate"))
-                    .filter(java.util.Objects::nonNull)
-                    .findFirst()
-                    .orElse(null));
-        }
-        // 思考强度档位：与 generate 同款——原样回传 capabilities[].thinking_efforts，
-        // 缺省不返回该键，前端按默认集合（low/medium/high/max）处理
-        if (caps.stream().anyMatch(c -> c.get("thinking_efforts") != null)) {
-            map.put("thinking_efforts", caps.stream()
-                    .map(c -> c.get("thinking_efforts"))
-                    .filter(java.util.Objects::nonNull)
-                    .findFirst()
-                    .orElse(null));
-        }
-        // 图片输入输出细化（张数 / 参考图）：与 generate 同款——原样回传 capabilities[].image，
-        // 缺省不返回该键，前端编辑弹窗按 null / false 兜底
-        if (caps.stream().anyMatch(c -> c.get("image") != null)) {
-            map.put("image", caps.stream()
-                    .map(c -> c.get("image"))
-                    .filter(java.util.Objects::nonNull)
-                    .findFirst()
-                    .orElse(null));
-        }
-        // 模型指标优先使用自身配置，再从缓存快照补充价格、延迟、智能和速度数据
-        Map<String, Object> metrics = model.getMetrics() != null
-                ? new LinkedHashMap<>(model.getMetrics())
-                : new LinkedHashMap<>(4);
-        Map<String, Object> cached = metricIndex().get(provider.getProviderId() + "::" + model.getModel());
-        if (cached != null) {
-            for (String key : METRIC_KEYS) {
-                Object value = cached.get(key);
-                if (value != null) {
-                    metrics.putIfAbsent(key, value);
-                }
-            }
-        }
-        // 本地指标库兜底：速度 / 首字 / 智能 / 全知 / 价格 / 上下文。快照没给值的键
-        // 从 sys_ai_model_metrics 补，已有的不动（模型自身配置和快照都优先）。
-        try {
-            fillFromMetricsLibrary(provider, model, metrics);
-        } catch (Throwable e) {
-            log.warn("[ApiProvider] 读取本地指标库失败: {}", e.getMessage());
-        }
-        // 公共目录兜底：免登录 / 未绑定账号的渠道没有 baseUrl，渠道目录取不到，
-        // 历史模型行也从未写过模态，卡片上的「输入/输出」与输出上限就一直是空白。
-        // 按模型 id 从 models.dev 快照补齐（只补缺，不覆盖已配置的值）。
-        try {
-            fillFromPublicCatalog(provider, model, metrics);
-        } catch (Throwable e) {
-            log.warn("[ApiProvider] 读取公共模型目录失败: {}", e.getMessage());
-        }
-        if (!metrics.isEmpty()) {
-            map.put("metrics", metrics);
-        }
-        map.put("created_at", model.getCreatedAt());
-        map.put("updated_at", model.getUpdatedAt());
-        return map;
+        return accountChannelModelView.toResponse(provider, model);
     }
 
-    /**
-     * 将键截断为固定长度（可排序、可索引）
-     *
-     * @param value  原值
-     * @param maxLen 最大长度
-     * @return 截断后的值；入参为空时返回空串
-     */
-    private static String truncate(String value, int maxLen) {
-        if (value == null) {
-            return "";
-        }
-        return value.length() <= maxLen ? value : value.substring(0, maxLen);
-    }
-
-    /**
-     * 用本地指标库（sys_ai_model_metrics）补齐模型指标里缺失的键。
-     *
-     * <p><b>为什么需要</b>：卡片的「速度 / 首字 / 智能 / 全知 / 价格 / 上下文」原本只靠
-     * 指标快照填充，而快照来自 Artificial Analysis 网页的 Next.js flight 数据。该页面
-     * 2026-11 起已抓不到 {@code medianOutputTokensPerSecond} /
-     * {@code medianTimeToFirstTokenSeconds} / {@code hle} 三个键（实测抓下来 893KB，
-     * 三个键出现 0 次），这批指标就恒为 —。本地指标库由同步任务写库，这些值是有数的
-     * （hle 305 条、首字 241 条、速度 159 条），按同一归一化模型名兜底补上。</p>
-     *
-     * <p><b>写入规则</b>：</p>
-     * <ul>
-     *   <li>只补缺：模型自身配置、快照已有的键一律不动，不覆盖可信数据；</li>
-     *   <li>速度优先本地均值 {@code avg_output_speed_tps}，其次官方中位
-     *       {@code output_speed_tps}（前端本来就按这个顺序取值）；</li>
-     *   <li>首字延迟列单位混杂（多数是秒，少量历史行是毫秒）：只在 (0, 30] 区间按秒
-     *       写入，超过 30 视作毫秒脏值丢弃 —— 宁可不显示，也不显示 94174ms；</li>
-     *   <li>免费通道的模型名带 {@code -free} 后缀（如 deepseek-v4.1-flash-free）：指标库里
-     *       这种后缀行多数是全空壳，真正有数的是去掉后缀的上游模型行，所以两行都读、
-     *       精确行优先，缺的键再由上游行补齐。</li>
-     * </ul>
-     *
-     * @param provider 供应商行
-     * @param model    模型行
-     * @param metrics  待补充的指标映射（就地写入）
-     */
-    private void fillFromMetricsLibrary(SysAccountChannel provider, SysAccountChannelModel model, Map<String, Object> metrics) {
-        String key = truncate(
-                AiModelMetricKeys.normalizeKey(provider.getProviderId() + "/" + model.getModel()), 160);
-        if (key.isEmpty()) {
-            return;
-        }
-        Map<String, SysAiModelMetrics> index = metricsLibraryIndex();
-        // 价格拆分后价格键以价格库为权威（先放），指标库旧列只补缺、不覆盖
-        applyPriceRow(metrics, modelPriceService.findByKey(key));
-        applyMetricsRow(metrics, index.get(key));
-        if (key.endsWith(FREE_MODEL_SUFFIX)) {
-            // 指标库里常常同时存在「-free 行」和「上游模型行」：前者多为全空壳，
-            // 后者才有速度/智能/HLE。两行都取，精确行优先，缺的键由上游行补。
-            String upstreamKey = key.substring(0, key.length() - FREE_MODEL_SUFFIX.length());
-            if (!upstreamKey.isEmpty()) {
-                applyPriceRow(metrics, modelPriceService.findByKey(upstreamKey));
-                applyMetricsRow(metrics, index.get(upstreamKey));
-            }
-        }
-    }
-
-    /**
-     * 把价格库里的一行并入模型指标（只补缺）。
-     *
-     * <p>价格拆分后 {@code sys_ai_model_price} 是价格字段的权威来源；指标库旧价格列
-     * 不再更新，仅作历史数据回退，因此价格键先于指标行走本方法。</p>
-     *
-     * @param metrics 模型指标映射（就地写入）
-     * @param price   价格库行，可为空
-     */
-    private void applyPriceRow(Map<String, Object> metrics,
-                               com.chua.starter.ai.support.manage.store.SysAiModelPrice price) {
-        if (price == null) {
-            return;
-        }
-        putIfAbsentMetric(metrics, "price_input_per_musd", price.getPriceInput());
-        putIfAbsentMetric(metrics, "price_output_per_musd", price.getPriceOutput());
-    }
-
-    /**
-     * 用公开目录（models.dev 快照）按模型 id 补齐模态、上下限与能力位。
-     *
-     * <p><b>为什么走模型 id</b>：免登录渠道（DuckDuckGo / Pollinations / OpenCode）没有
-     * {@code baseUrl}，登录型渠道在未绑定账号时也没有，「平台 + 上游地址」的渠道目录
-     * 对它们一律落空；而 {@code sys_account_channel_model} 的历史行只存过 {@code tasks}，
-     * 于是模型卡片的输入/输出一直是空白。这里按模型 id 查（{@link ProviderModelMetrics}），
-     * 与渠道挂在哪家公司无关。</p>
-     *
-     * <p><b>写入规则</b>：只补缺，模型自身配置优先；目录没收录的模型什么都不写。</p>
-     *
-     * @param provider 供应商行
-     * @param model    模型行
-     * @param metrics  待补充的指标映射（就地写入）
-     */
-    private void fillFromPublicCatalog(SysAccountChannel provider, SysAccountChannelModel model,
-                                       Map<String, Object> metrics) {
-        Map<String, Object> catalog = ProviderModelMetrics.metricsOf(
-                ProviderModelMetrics.of(provider.getProviderId(), model.getModel()));
-        for (Map.Entry<String, Object> entry : catalog.entrySet()) {
-            putIfAbsentMetric(metrics, entry.getKey(), entry.getValue());
-        }
-    }
-
-    /**
-     * 把指标库里的一行并入模型指标（只补缺）。
-     *
-     * @param metrics 模型指标映射（就地写入）
-     * @param row     指标库行，可为空
-     */
-    private static void applyMetricsRow(Map<String, Object> metrics, SysAiModelMetrics row) {
-        if (row == null) {
-            return;
-        }
-        putIfAbsentMetric(metrics, "avg_output_speed_tps", row.getAvgOutputSpeedTps());
-        putIfAbsentMetric(metrics, "output_speed_tps", row.getOutputSpeedTps());
-        putIfAbsentMetric(metrics, "intelligence_index", row.getIntelligenceIndex());
-        putIfAbsentMetric(metrics, "hle_score", row.getHleScore());
-        putIfAbsentMetric(metrics, "omniscience_index", row.getOmniscienceIndex());
-        putIfAbsentMetric(metrics, "price_input_per_musd", row.getPriceInputPerMusd());
-        putIfAbsentMetric(metrics, "price_output_per_musd", row.getPriceOutputPerMusd());
-        putIfAbsentMetric(metrics, "context_window_tokens", row.getContextWindowTokens());
-        java.math.BigDecimal ttft = row.getLatencyFirstTokenSeconds();
-        if (ttft != null && ttft.signum() > 0
-                && ttft.compareTo(java.math.BigDecimal.valueOf(TRUSTED_FIRST_TOKEN_MAX_SECONDS)) <= 0) {
-            putIfAbsentMetric(metrics, "latency_first_token_seconds", ttft);
-        }
-    }
-
-    /**
-     * 指标缺失时才写入（已有值不动）。
-     *
-     * @param metrics 指标映射
-     * @param key     指标键
-     * @param value   指标值，空则跳过
-     */
-    private static void putIfAbsentMetric(Map<String, Object> metrics, String key, Object value) {
-        if (value != null) {
-            metrics.putIfAbsent(key, value);
-        }
-    }
-
-    /**
-     * 构建（带 TTL 缓存）提供者标识::模型 → 缓存快照行的索引。
-     *
-     * <p>指标由 {@link ModelMetricsPushTask} 定时写入 Redis，本方法优先读取
-     * Redis 快照并本地缓存 30 秒，避免每个模型行重复解析快照。</p>
-     *
-     * @return 指标索引，快照为空时返回空 映射
-     */
-    private Map<String, Map<String, Object>> metricIndex() {
-        long now = System.currentTimeMillis();
-        Map<String, Map<String, Object>> current = metricsIndex;
-        if (now - metricsIndexLoadedAt <= METRICS_INDEX_TTL_MILLIS) {
-            return current;
-        }
-        if (now < metricsIndexRetryAt) {
-            // 上一次构建刚失败：退避期内直接给旧索引，别让每个请求都去打一次快照
-            return current;
-        }
-        // 单飞：并发请求不排队也不重复重建，抢不到的那一个用旧索引立即返回。
-        // 不加实例锁（锁会把外部延迟放大成全局串行），也不放任重复构建（冷启动 30 个并发
-        // 就是 30 次全表查询，跨隧道等于 60 次往返）。
-        if (!metricsIndexRefreshing.compareAndSet(false, true)) {
-            return current;
-        }
-        try {
-            Map<String, Map<String, Object>> index = new HashMap<>(64); // 提供者模型索引不可预估
-            Map<String, Object> snapshot = metricsSnapshotService.latestSnapshot();
-            Object modelsObj = snapshot.get("models");
-            if (modelsObj instanceof List<?> list) {
-                for (Object item : list) {
-                    if (!(item instanceof Map<?, ?> row)) {
-                        continue;
-                    }
-                    Object providerId = row.get("provider_id");
-                    Object modelName = row.get("model");
-                    if (providerId != null && modelName != null) {
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> rowMap = (Map<String, Object>) row;
-                        index.put(providerId + "::" + modelName, rowMap);
-                    }
-                }
-            }
-            metricsIndex = index;
-            metricsIndexLoadedAt = System.currentTimeMillis();
-            return index;
-        } catch (Exception e) {
-            // 失败绝不能覆盖已有索引：原来这里无条件 metricsIndex = index，
-            // 一次抖动就把整页指标清空，且空表不进 TTL 缓存 → 后续每个请求都重查。
-            metricsIndexRetryAt = System.currentTimeMillis() + METRICS_INDEX_RETRY_BACKOFF_MILLIS;
-            log.warn("[ApiProvider] 缓存指标索引构建失败，继续使用旧索引: {}", e.getMessage());
-            return current;
-        } finally {
-            metricsIndexRefreshing.set(false);
-        }
-    }
-
-    /**
-     * 构建（带 TTL 缓存）本地指标库索引：归一化模型键 → 指标行。
-     *
-     * <p>一次 {@code selectList} 取全表（千行级别）在内存里建索引，替代原先
-     * 「每个模型 getByKey 一次」的做法。后者在跨网络访问数据库时会把一次列表
-     * 请求放大成上百次往返，把接口拖到分钟级；同时本方法不加锁，冷启动并发
-     * 最多重复构建一次，不会互相阻塞。</p>
-     *
-     * @return 模型键 → 指标行，读取失败时返回上一次的索引（可能为空）
-     */
-    private Map<String, SysAiModelMetrics> metricsLibraryIndex() {
-        long now = System.currentTimeMillis();
-        Map<String, SysAiModelMetrics> current = metricsLibraryIndex;
-        if (now - metricsLibraryLoadedAt <= METRICS_LIBRARY_TTL_MILLIS) {
-            return current;
-        }
-        if (now < metricsLibraryRetryAt) {
-            return current;
-        }
-        if (!metricsLibraryRefreshing.compareAndSet(false, true)) {
-            return current;
-        }
-        try {
-            Map<String, SysAiModelMetrics> index = new HashMap<>(1024);
-            for (SysAiModelMetrics row : sysAiModelMetricsService.listAll()) {
-                index.put(row.getModelKey(), row);
-            }
-            metricsLibraryIndex = index;
-            metricsLibraryLoadedAt = System.currentTimeMillis();
-            return index;
-        } catch (Exception e) {
-            metricsLibraryRetryAt = System.currentTimeMillis() + METRICS_LIBRARY_RETRY_BACKOFF_MILLIS;
-            log.warn("[ApiProvider] 本地指标库索引构建失败，继续使用旧索引: {}", e.getMessage());
-            return current;
-        } finally {
-            metricsLibraryRefreshing.set(false);
-        }
-    }
-
-    /**
-     * 构造单任务能力响应（含最近健康探测结果回显）。
-     * @param cap 模型能力配置映射
-     * @return 转为capability响应的结果
-     */
-    private Map<String, Object> toCapabilityResponse(Map<String, Object> cap) {
-        Map<String, Object> map = new LinkedHashMap<>(14);
-        map.put("task", cap.get("task"));
-        map.put("traits", cap.get("traits") != null ? cap.get("traits") : List.of());
-        map.put("protocol", cap.get("protocol"));
-        // Web 浏览器推理的脚本路径：与 protocol 同级显式透传，
-        // 供前端按模型动态 import 对应的推理 JS 模块
-        if (cap.get("js_path") != null) {
-            map.put("js_path", cap.get("js_path"));
-        }
-        map.put("connection_role", cap.get("connection_role"));
-        // OCR/人脸组合模型细分类型：与 generate 同理，必须显式透传，
-        // 否则数据库虽已保存，前端刷新后只能看到粗类型。
-        if (cap.get("subtype") != null) {
-            map.put("subtype", cap.get("subtype"));
-        }
-        // 生成参数节点：白名单式构造会丢字段，这里显式透传，供模型弹框回显与编辑
-        if (cap.get("generate") != null) {
-            map.put("generate", cap.get("generate"));
-        }
-        // 思考强度档位（low/medium/high/max）：与 generate 同理，显式透传，
-        // 供模型管理弹框回显与编辑；未配置时前端回退到默认集合
-        if (cap.get("thinking_efforts") != null) {
-            map.put("thinking_efforts", cap.get("thinking_efforts"));
-        }
-        // 图片输入输出细化（张数 / 参考图）：与 generate 同理，显式透传，
-        // 供模型弹框回显与编辑；未配置时缺省不返回该键
-        if (cap.get("image") != null) {
-            map.put("image", cap.get("image"));
-        }
-        if (cap.get("base_url_override") != null) {
-            map.put("base_url_override", cap.get("base_url_override"));
-        }
-        if (cap.get("endpoint") != null) {
-            map.put("endpoint", cap.get("endpoint"));
-        }
-        if (cap.get("poll_endpoint") != null) {
-            map.put("poll_endpoint", cap.get("poll_endpoint"));
-        }
-        if (cap.get("content_endpoint") != null) {
-            map.put("content_endpoint", cap.get("content_endpoint"));
-        }
-        if (cap.get("realtime_endpoint") != null) {
-            map.put("realtime_endpoint", cap.get("realtime_endpoint"));
-        }
-        map.put("allow_cross_origin_credentials", cap.get("allow_cross_origin_credentials") != null
-                && (boolean) cap.get("allow_cross_origin_credentials"));
-        map.put("provider_params", cap.get("provider_params"));
-        if (cap.get("context_limit") != null) {
-            map.put("context_limit", cap.get("context_limit"));
-        }
-        // 最近一次健康探测结果，包括状态、延迟和错误信息
-        if (cap.get("health") != null) {
-            map.put("health", cap.get("health"));
-        }
-        if (cap.get("health_checked_at") != null) {
-            map.put("health_checked_at", cap.get("health_checked_at"));
-        }
-        map.put("created_at", cap.get("created_at"));
-        map.put("updated_at", cap.get("updated_at"));
-        return map;
-    }
-
-    /**
-     * 构造 提供者connection响应（不回显 凭证）。
-     * @param conn 提供者连接配置
-     * @return 转为connection响应的结果
-     */
-    private Map<String, Object> toConnectionResponse(SysAccountChannelConnection conn) {
-        Map<String, Object> map = new LinkedHashMap<>(10);
-        map.put("connection_id", conn.getConnectionId());
-        map.put("provider_id", conn.getProviderId());
-        map.put("role", conn.getRole());
-        if (conn.getLabel() != null) {
-            map.put("label", conn.getLabel());
-        }
-        map.put("base_url", conn.getBaseUrl());
-        map.put("auth_scheme", conn.getAuthScheme());
-        map.put("has_credentials", conn.getCredentials() != null && !conn.getCredentials().isEmpty());
-        map.put("extra", conn.getExtra());
-        map.put("created_at", conn.getCreatedAt());
-        map.put("updated_at", conn.getUpdatedAt());
-        return map;
-    }
 
     // ==================== 实体构建 ====================
 
@@ -7642,58 +3870,7 @@ public class ApiProviderController {
      */
     @SuppressWarnings("unchecked")
     private SysAccountChannelModel toModelEntity(String providerId, Map<String, Object> input, long now) {
-        SysAccountChannelModel e = new SysAccountChannelModel();
-        e.setProviderId(providerId);
-        e.setModel(requireStr(input, "model"));
-        e.setAlias(str(input, "alias"));
-        e.setEnabled(bool(input, "enabled", true));
-        e.setSortOrder(intv(input, "sort_order", 0));
-        e.setDescription(str(input, "description"));
-    // 窗口与采样参数：模型弹框填了就落库；留空表示「未指定」，
-    // 前端模型卡片会回退到指标表（sys_ai_model_metrics）里的官方值
-        e.setContextWindow(intOrNull(input, "context_window"));
-        e.setMaxTokens(intOrNull(input, "max_tokens"));
-        e.setTemperature(dblOrNull(input, "temperature"));
-        e.setTopP(dblOrNull(input, "top_p"));
-        e.setFrequencyPenalty(dblOrNull(input, "frequency_penalty"));
-        // 模型能力列表直接保存原始数据
-        Object capsObj = input.get("capabilities");
-        if (capsObj instanceof List<?> capsList) {
-            List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
-            for (Object c : capsList) {
-                if (c instanceof Map<?, ?> m) {
-                    caps.add((Map<String, Object>) m);
-                }
-            }
-            e.setCapabilities(caps);
-        } else {
-            e.setCapabilities(new ArrayList<>(1));
-        }
-        // 生成参数（参考图 / 张数上限 / 分辨率列表 / 时长列表 / 步数区间）：
-        // 复用 capabilities[].generate 节点，不新增数据库字段
-        applyGenerateConfig(e, input.get("generate"));
-        // 思考强度档位（none/minimal/low/medium/high/max）：
-        // 同样复用 capabilities[].thinking_efforts
-        applyThinkingEfforts(e, input.get("thinking_efforts"));
-        // 指标回填字段（实体列，同步价格回填 + 编辑可改）
-        e.setFamily(str(input, "family"));
-        e.setKnowledge(str(input, "knowledge"));
-        e.setReleaseDate(str(input, "release_date"));
-        e.setLastUpdated(str(input, "last_updated"));
-        e.setModalities(toModalitiesMap(input.get("modalities")));
-        e.setOpenWeights(boolOrNull(input, "open_weights"));
-        e.setAttachment(boolOrNull(input, "attachment"));
-        e.setReasoning(boolOrNull(input, "reasoning"));
-        e.setToolCall(boolOrNull(input, "tool_call"));
-        e.setTemperatureSupported(boolOrNull(input, "temperature_supported"));
-        // 指标数据直接保存延迟、智能和输出速度等原始数据
-        Object metricsObj = input.get("metrics");
-        if (metricsObj instanceof Map<?, ?> metricsMap) {
-            e.setMetrics((Map<String, Object>) metricsMap);
-        }
-        e.setCreatedAt(now);
-        e.setUpdatedAt(now);
-        return e;
+        return com.chua.starter.account.channel.support.AccountChannelModelInput.toModelEntity(providerId, input, now, requireStr(input, "model"));
     }
 
     /**
@@ -7716,62 +3893,7 @@ public class ApiProviderController {
      * @return 是否有字段被回填
      */
     private boolean enrichFromMetrics(SysAccountChannel provider, SysAccountChannelModel model) {
-        if (model == null || model.getModel() == null || model.getModel().isBlank()) {
-            return false;
-        }
-        Map<String, Object> row = new LinkedHashMap<>(32);
-        try {
-            ProviderModelMetrics.mergeInto(model.getModel(), row);
-        } catch (Exception e) {
-            log.debug("[provider-model] 指标补全跳过 model={} 原因={}", model.getModel(), e.getMessage());
-            row.clear();
-        }
-        boolean changed = false;
-        if (model.getContextWindow() == null) {
-            Integer ctx = intOrNull(row, "context_window_tokens");
-            if (ctx != null && ctx > 0) {
-                model.setContextWindow(ctx);
-                changed = true;
-            }
-        }
-        if (model.getMaxTokens() == null) {
-            Integer max = intOrNull(row, "max_output_tokens");
-            if (max == null) {
-                max = intOrNull(row, "max_tokens");
-            }
-            if (max != null && max > 0) {
-                model.setMaxTokens(max);
-                changed = true;
-            }
-        }
-        // 其余指标（价格、评分、能力标记）合并进 metrics 原始列，不覆盖已有键
-        Map<String, Object> current = model.getMetrics();
-        Map<String, Object> metrics = current == null
-                ? new LinkedHashMap<>(32)
-                : new LinkedHashMap<>(current);
-        for (Map.Entry<String, Object> item : row.entrySet()) {
-            String key = item.getKey();
-            if (metrics.containsKey(key)) {
-                continue;
-            }
-            if ("context_window_tokens".equals(key) || "max_output_tokens".equals(key)
-                    || "max_tokens".equals(key)) {
-                // 已映射到实体列，不再重复写入 metrics
-                continue;
-            }
-            metrics.put(key, item.getValue());
-        }
-        if (!metrics.equals(current)) {
-            model.setMetrics(metrics);
-            changed = true;
-        }
-        // 服务商指标端点（Models.dev 等）：按模型名匹配快照，回填指标实体列
-        changed |= enrichFromIndicator(provider, model);
-        if (changed) {
-            log.info("[provider-model] 已用采集指标补全参数 model={} contextWindow={} maxTokens={}",
-                    model.getModel(), model.getContextWindow(), model.getMaxTokens());
-        }
-        return changed;
+        return modelMetadataService.enrichFromMetrics(provider, model);
     }
 
     /**
@@ -7784,73 +3906,9 @@ public class ApiProviderController {
      * @return 指标快照（Models.dev 等 indicator 的标准键），未找到返回 null
      */
     private Map<String, Object> findIndicatorMetrics(SysAccountChannel provider, String modelName) {
-        try {
-            ChatClientIndicator indicator = resolveIndicator(provider);
-            if (indicator == null) {
-                return null;
-            }
-            Map<String, Map<String, Object>> all = indicator.modelMetrics();
-            if (CollectionUtils.isEmpty(all)) {
-                return null;
-            }
-            if (modelName == null || modelName.isBlank()) {
-                return null;
-            }
-            Map<String, Object> hit = all.get(modelName);
-            if (hit == null) {
-                String key = AiModelMetricKeys.normalizeKey(modelName);
-                if (key != null && !key.isBlank()) {
-                    hit = all.get(key);
-                    if (hit == null) {
-                        for (Map.Entry<String, Map<String, Object>> e : all.entrySet()) {
-                            if (key.equals(AiModelMetricKeys.normalizeKey(e.getKey()))) {
-                                hit = e.getValue();
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            return hit;
-        } catch (Exception e) {
-            log.debug("[provider-model] 指标快照查询跳过 model={} 原因={}", modelName, e.getMessage());
-            return null;
-        }
+        return modelMetadataService.findIndicatorMetrics(provider, modelName);
     }
 
-    /**
-     * 从服务商指标端点（Models.dev 等）按模型名回填指标实体列与 metrics JSON。
-     *
-     * <p>复用 {@link SysAiModelMetricsService#enrichRowFromMetrics}：与价格同步
-     * 走同一套口径（family / knowledge / release_date / last_updated / modalities /
-     * open_weights / attachment / reasoning / tool_call / temperature_supported），
-     * 仅在实体列为空时回填。指标端点不可用或未收录该模型时返回 false。</p>
-     *
-     * @param provider 服务商行
-     * @param model    模型实体（就地修改）
-     * @return 是否回填了指标实体列
-     */
-    private boolean enrichFromIndicator(SysAccountChannel provider, SysAccountChannelModel model) {
-        try {
-            Map<String, Object> hit = findIndicatorMetrics(provider, model.getModel());
-            if (CollectionUtils.isEmpty(hit)) {
-                return false;
-            }
-            Map<String, Object> current = model.getMetrics() == null
-                    ? new LinkedHashMap<>(32)
-                    : new LinkedHashMap<>(model.getMetrics());
-            ChatClientIndicator indicator = resolveIndicator(provider);
-            Long capturedAt = indicator == null ? null : indicator.capturedAt();
-            sysAiModelMetricsService.enrichRowFromMetrics(model, current, hit,
-                    indicator == null ? null : indicator.source(),
-                    indicator == null ? null : indicator.sourceUrl(),
-                    capturedAt == null ? System.currentTimeMillis() : capturedAt);
-            return true;
-        } catch (Exception e) {
-            log.debug("[provider-model] 指标端点回填跳过 model={} 原因={}", model.getModel(), e.getMessage());
-            return false;
-        }
-    }
 
     /**
      * 把模型输入应用到已有实体（更新，替换完整能力集）。
@@ -7859,158 +3917,9 @@ public class ApiProviderController {
      */
     @SuppressWarnings("unchecked")
     private void applyModelInput(SysAccountChannelModel e, Map<String, Object> input) {
-        if (input.containsKey("alias")) {
-            e.setAlias(str(input, "alias"));
-        }
-        if (input.containsKey("enabled")) {
-            e.setEnabled(bool(input, "enabled", e.getEnabled()));
-        }
-        if (input.containsKey("sort_order")) {
-            e.setSortOrder(intv(input, "sort_order", e.getSortOrder()));
-        }
-        if (input.containsKey("description")) {
-            e.setDescription(str(input, "description"));
-        }
-    // 窗口与采样参数：按字段存在与否覆盖，允许显式传 null 清空
-        if (input.containsKey("context_window")) {
-            e.setContextWindow(intOrNull(input, "context_window"));
-        }
-        if (input.containsKey("max_tokens")) {
-            e.setMaxTokens(intOrNull(input, "max_tokens"));
-        }
-        if (input.containsKey("temperature")) {
-            e.setTemperature(dblOrNull(input, "temperature"));
-        }
-        if (input.containsKey("top_p")) {
-            e.setTopP(dblOrNull(input, "top_p"));
-        }
-        if (input.containsKey("frequency_penalty")) {
-            e.setFrequencyPenalty(dblOrNull(input, "frequency_penalty"));
-        }
-        if (input.containsKey("capabilities")) {
-            Object capsObj = input.get("capabilities");
-            if (capsObj instanceof List<?> capsList) {
-List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
-                for (Object c : capsList) {
-                    if (c instanceof Map<?, ?> m) {
-                        caps.add((Map<String, Object>) m);
-                    }
-                }
-                e.setCapabilities(caps);
-            }
-        }
-        // 生成参数：按字段存在与否覆盖（复用 capabilities[].generate 节点）
-        if (input.containsKey("generate")) {
-            applyGenerateConfig(e, input.get("generate"));
-        }
-        // 思考强度档位：按字段存在与否覆盖（复用 capabilities[].thinking_efforts 节点）
-        if (input.containsKey("thinking_efforts")) {
-            applyThinkingEfforts(e, input.get("thinking_efforts"));
-        }
-        if (input.containsKey("metrics")) {
-            Object metricsObj = input.get("metrics");
-            if (metricsObj instanceof Map<?, ?> metricsMap) {
-                e.setMetrics((Map<String, Object>) metricsMap);
-            } else {
-                e.setMetrics(null);
-            }
-        }
+        com.chua.starter.account.channel.support.AccountChannelModelInput.applyModelInput(e, input);
     }
 
-    /**
-     * 把请求体中的生成参数写入实体的 {@code capabilities[].generate} 节点。
-     *
-     * <p>capabilities 为空时会先建一条空记录，保证 generate 有处安放；整段生成参数
-     * 复用已有 JSON 列，不新增数据库字段。</p>
-     *
-     * @param entity 模型实体（原地修改）
-     * @param raw    请求体中的 generate 对象，可为 null（表示不处理）
-     */
-    @SuppressWarnings("unchecked")
-    private void applyGenerateConfig(SysAccountChannelModel entity, Object raw) {
-        if (raw == null) {
-            return;
-        }
-        Map<String, Object> gen;
-        if (raw instanceof Map<?, ?> map) {
-            gen = (Map<String, Object>) map;
-        } else {
-            return;
-        }
-        List<Map<String, Object>> caps = entity.getCapabilities();
-        if (CollectionUtils.isEmpty(caps)) {
-            caps = new ArrayList<>(1);
-            caps.add(new LinkedHashMap<>(4));
-            entity.setCapabilities(caps);
-        }
-        Map<String, Object> node = caps.getFirst();
-        if (node == null) {
-            node = new LinkedHashMap<>(4);
-            caps.set(0, node);
-        }
-        node.put("generate", gen);
-    }
-
-    /**
-     * 把请求体中的思考强度档位写入实体的 {@code capabilities[].thinking_efforts} 节点。
-     *
-     * <p>与 {@link #applyGenerateConfig} 同款：整段档位清单复用已有 JSON 列，不新增
-     * 数据库字段；空列表表示「未配置」——前端按默认集合（low/medium/high/max）兜底。</p>
-     *
-     * @param entity 模型实体
-     * @param raw    档位清单（List&lt;String&gt;；null 表示本次不改动）
-     */
-    @SuppressWarnings("unchecked")
-    private void applyThinkingEfforts(SysAccountChannelModel entity, Object raw) {
-        if (!(raw instanceof List<?> list)) {
-            return;
-        }
-        List<String> efforts = new ArrayList<>(list.size());
-        for (Object item : list) {
-            if (item != null && !String.valueOf(item).isBlank()) {
-                efforts.add(String.valueOf(item).trim());
-            }
-        }
-        List<Map<String, Object>> caps = entity.getCapabilities();
-        if (CollectionUtils.isEmpty(caps)) {
-            caps = new ArrayList<>(1);
-            caps.add(new LinkedHashMap<>(4));
-            entity.setCapabilities(caps);
-        }
-        Map<String, Object> node = caps.getFirst();
-        if (node == null) {
-            node = new LinkedHashMap<>(4);
-            caps.set(0, node);
-        }
-        node.put("thinking_efforts", efforts);
-    }
-
-    /**
-     * 由连接输入构造连接实体（新建）。
-     * @param providerId 提供者标识
-     * @param input 输入
-     * @param now now
-     * @return 转为connection实体的结果
-     */
-    private SysAccountChannelConnection toConnectionEntity(String providerId, Map<String, Object> input, long now) {
-        SysAccountChannelConnection e = new SysAccountChannelConnection();
-        e.setConnectionId(String.valueOf(System.currentTimeMillis() + (int)(Math.random() * 1000)));
-        e.setProviderId(providerId);
-        e.setRole(requireStr(input, "role"));
-        e.setLabel(str(input, "label"));
-        // 归属**故意留空**：本链路的写入入口全部是 admin-only（createProvider / saveConnection /
-        // cloneProvider），落成 user_id IS NULL 即 SysAccountChannelConnection 里定义的
-        // 「管理员/系统账号池」—— 管理员读得到（账号模块的归属过滤额外放行 NULL），
-        // 普通用户读不到，免费渠道（_free 作用域）也靠这批行取账号。
-        // 不要在这里写 currentUserId()：那样免费渠道路由会一条都取不到。
-        e.setBaseUrl(requireStr(input, "base_url"));
-        e.setAuthScheme(requireStr(input, "auth_scheme"));
-        e.setCredentials(uncheckedCast(input.get("credentials")));
-        e.setExtra(uncheckedCast(input.get("extra")));
-        e.setCreatedAt(now);
-        e.setUpdatedAt(now);
-        return e;
-    }
 
     // ==================== 模型协议清单 ====================
 
@@ -8298,634 +4207,34 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
         }
     }
 
-    /**
-     * 真实调用上游 {@code GET {base_url}/模型} 拉取模型目录。
-     *
-     * <p>OpenAI 兼容协议：{@code Authorization: Bearer <key>}，响应 {@code data[].id}；
-     * Google Gemini 协议：{@code ?key=<key>} 查询参数，响应 {@code models[].name}（形如 模型/gemini-xx）。
-     * 拉取失败时抛出与前端契约对应的错误码（UNAUTHORIZED / FORBIDDEN / RATE_限制 / 超时 / BAD_GATEWAY）。</p>
-     *
-     * @param platform    平台标识（zhipu/openai/google/...）
-     * @param baseUrl     供应商 API 基础地址
-     * @param credentials 凭证（兼容 api_Key 字符串与 api_Key 数组两种形态）
-     * @param auth        鉴权参数（方案 + 头名 + 前缀）
-     * @param proxy       HTTP 代理地址（可为空）
-     * @param tryFix      是否在 404 时尝试补全 /v1 后重试
-     * @return 上游模型列表响应（models + 可选 fixed_基础_url）
-     */
+    /** AI 探测和同步只消费账号模块的目录查询，不实现渠道目录业务。 */
     private Map<String, Object> fetchModelsFromUpstream(String platform, String baseUrl,
-                                                        Map<String, Object> credentials,
-                                                        UpstreamAuth auth, String proxy, boolean tryFix,
-                                                        Map<String, Object> extra, String providerId) {
-        // 平台标识统一小写后再判断协议族（前端可能传大写形式）
-        String platformLower = platform == null ? "" : platform.toLowerCase();
-        // 本地推理（ONNX）没有远端模型目录可拉，改为分发给本地模型门面（ModelRegistry），
-        // 由门面返回已注册且已就绪的模型 id 清单 —— 返回形态与其它供应商的「从提供商获取」一致。
-        // 注意：ONNX 的基础地址与凭证与其余供应商同字段同语义，地址指向本机，
-        // 不再把凭证当作模型文件路径使用。
-        if (platformLower.contains("onnx")) {
-            return fetchLocalModelsFromFacade();
-        }
-        // Web 浏览器推理：没有远端目录可拉，返回随前端发布的内置演示模型
-        // （含缺省 JS 路径），用户导入后可在模型表单里把 JS 路径改成自己的脚本。
-        if (isWebPlatform(platform)) {
-            return fetchWebModelsCatalog();
-        }
-        // 免费渠道是纯路由聚合：模型清单 = 运行时同一份合并路由表（静态 extra.routes +
-        // 动态渠道管理里的 OAuth 渠道模型 + Magpie 网关），**绝不真实请求占位 baseUrl 的 /models**。
-        // 之前只读 extra.routes，导致「渠道管理里明明有模型，FreeChannel 拉取却看不到」。
-        if (ProviderRouteTargets.isFreeChannel(platform)) {
-            return fetchFreeChannelRoutes(providerId, extra);
-        }
-        // 免登录内置渠道（DuckDuckGo 等）：没有上游地址，模型目录由 ChatClient SPI 自己给出，
-        // 不能按云端供应商去请求 {base_url}/models，也不能报「base_url 未配置」。
-        Map<String, Object> builtinModels = fetchKeylessBuiltinModels(platform, baseUrl, auth);
-        if (builtinModels != null) {
-            return builtinModels;
-        }
-        // 基础地址缺失直接判参数错误
-        if (baseUrl == null || baseUrl.isBlank()) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "base_url 未配置，无法拉取模型列表");
-        }
-        String apiKey = extractApiKey(credentials);
-        boolean googleProtocol = platformLower.contains("gemini") || platformLower.contains("google");
-        boolean ollamaProtocol = platformLower.contains("ollama");
-
-        // 首次按原始地址拉取
-        List<Map<String, Object>> models = requestUpstreamModels(baseUrl, apiKey, googleProtocol, proxy, auth, platform);
-        String fixedBaseUrl = null;
-        // 404 且允许修正时，尝试补全 /v1 再拉一次（用户常见漏填 /v1 的场景）
-        if (models == null && tryFix && !googleProtocol) {
-            String fixed = baseUrl.endsWith("/") ? baseUrl + "v1" : baseUrl + "/v1";
-            models = requestUpstreamModels(fixed, apiKey, false, proxy, auth, platform);
-            if (models != null) {
-                fixedBaseUrl = fixed;
-            }
-        }
-        // 兼容回退使用原生标签接口，响应中包含模型名称列表
-        if (models == null && ollamaProtocol) {
-            String tagsUrl = baseUrl.replaceAll("/v1/?$", "");
-            models = requestOllamaTags(tagsUrl, apiKey, proxy);
-        }
-        // 仍然失败则按无法连接处理
-        if (models == null) {
-            throw new ApiException(ApiErrorCode.BAD_GATEWAY, "无法从供应商拉取模型列表，请检查 API 地址和 Key");
-        }
-        Map<String, Object> out = new LinkedHashMap<>(4);
-        out.put("models", models);
-        if (fixedBaseUrl != null) {
-            out.put("fixed_base_url", fixedBaseUrl);
-        }
-        return out;
-    }
-
-    /**
-     * 免登录内置渠道的模型清单（不发任何 HTTP 请求）。
-     *
-     * <p>DuckDuckGo 这类渠道由 {@code ChatClient} 扩展自身提供模型表（{@code models()}），
-     * 供应商行没有 base_url、也没有 Key。此前「从提供商获取模型列表」固定按
-     * {@code {base_url}/models} 拉取，这类渠道一律卡在「base_url 未配置」。</p>
-     *
-     * <p>触发条件（同时满足，避免误伤正常云端供应商）：</p>
-     * <ul>
-     *   <li>base_url 为空；</li>
-     *   <li>auth_scheme=none，或 platform 是渠道管理物化的 {@code chat-<渠道>} 行。</li>
-     * </ul>
-     *
-     * @param platform 平台标识（{@code duckduckgo} / {@code CHAT-DUCKDUCKGO} 等）
-     * @param baseUrl  基础地址（为空才走本分支）
-     * @param auth     鉴权参数
-     * @return 与其它供应商同形态的 {@code {models:[...]}}；不适用时返回 {@code null}
-     */
-    private Map<String, Object> fetchKeylessBuiltinModels(String platform, String baseUrl, UpstreamAuth auth) {
-        if (baseUrl != null && !baseUrl.isBlank()) {
-            return null;
-        }
-        String platformLower = platform == null ? "" : platform.trim().toLowerCase(Locale.ROOT);
-        boolean keyless = platformLower.startsWith(CHAT_CHANNEL_PREFIX)
-                || (auth != null && "none".equalsIgnoreCase(String.valueOf(auth.scheme()).trim()));
-        if (!keyless || platformLower.isEmpty()) {
-            return null;
-        }
-        String clientName = platformLower.startsWith(CHAT_CHANNEL_PREFIX)
-                ? platformLower.substring(CHAT_CHANNEL_PREFIX.length())
-                : platformLower;
-        ChatClient client = ChatClient.create(ChatClientSetting.builder().provider(clientName).build());
-        if (client == null) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM,
-                    "该供应商没有上游地址，且未找到内置对话客户端: " + clientName);
-        }
-        List<ModelDefinition> definitions;
+            Map<String, Object> credentials, UpstreamAuth auth, String proxy, boolean tryFix,
+            Map<String, Object> extra, String providerId) {
         try {
-            definitions = client.models();
-        } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.BAD_GATEWAY,
-                    "内置对话客户端读取模型清单失败: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
-        }
-        List<Map<String, Object>> models = new ArrayList<>(8);
-        if (definitions != null) {
-            for (ModelDefinition definition : definitions) {
-                if (definition == null || definition.getId() == null || definition.getId().isBlank()) {
-                    continue;
-                }
-                String modelId = definition.getId().trim();
-                Map<String, Object> row = new LinkedHashMap<>(6);
-                row.put("id", modelId);
-                String displayName = definition.getName();
-                row.put("name", displayName == null || displayName.isBlank() ? modelId : displayName);
-                row.put("tasks", inferTasks(modelId));
-                row.put("traits", List.of("streaming"));
-                String description = definition.getDescription();
-                if (description != null && !description.isBlank()) {
-                    row.put("description", description);
-                }
-                models.add(row);
-            }
-        }
-        Map<String, Object> out = new LinkedHashMap<>(4);
-        out.put("models", models);
-        if (models.isEmpty()) {
-            out.put("hint", "该渠道未提供模型清单");
-        }
-        return out;
-    }
-
-    /**
-     * Web 浏览器推理的内置模型清单（不发任何 HTTP 请求）。
-     *
-     * <p>Web 供应商与 ONNX 同构：没有上游地址，「从提供商获取」返回随前端
-     * 发布的脚本模型（JS 路径指向前端静态资源目录 {@code /web-chat/}）。
-     * 其中聊天模型为真实 Hugging Face 仓库 id，经 {@code js_path} 的
-     * {@code ?model=} 查询参数指定权重；演示 / 工具脚本（回显、文生图、
-     * OCR、人脸检测、上色）保持内置脚本行。用户导入后可在模型表单里把
-     * JS 路径改成自己的推理脚本 —— 脚本以
-     * ES Module 形式被前端动态 import，默认导出 {@code createClient(modelInfo)}
-     * 工厂，返回 {@code load/chat/dispose} 客户端。</p>
-     *
-     * @return 与其它供应商同形态的 {@code {models:[...]}}
-     */
-    private Map<String, Object> fetchWebModelsCatalog() {
-        Map<String, Object> echo = new LinkedHashMap<>(8);
-        echo.put("id", "web-echo-demo");
-        echo.put("name", "浏览器回显演示（Echo Demo）");
-        echo.put("tasks", List.of("chat"));
-        echo.put("traits", List.of("streaming"));
-        echo.put("js_path", "/web-chat/echo-demo.js");
-        echo.put("description", "浏览器端推理演示模型：逐字回显输入，用于验证 Web 推理链路；"
-                + "可将 JS 路径替换为自定义推理脚本。");
-
-        Map<String, Object> imageGen = new LinkedHashMap<>(8);
-        imageGen.put("id", "web-image-gen");
-        imageGen.put("name", "浏览器文生图（Image Gen）");
-        imageGen.put("tasks", List.of("image"));
-        imageGen.put("traits", List.of("streaming"));
-        imageGen.put("js_path", "/web-chat/image-gen.js");
-        imageGen.put("description", "浏览器端文生图模型：以提示词为种子经 Canvas 2D 程序化渲染，"
-                + "结果以 Markdown 图片回显，无外部依赖；可将 JS 路径替换为自定义推理脚本。");
-
-        Map<String, Object> ocr = new LinkedHashMap<>(8);
-        ocr.put("id", "web-ocr");
-        ocr.put("name", "浏览器 OCR 识别（Tesseract）");
-        ocr.put("tasks", List.of("ocr"));
-        ocr.put("traits", List.of("streaming"));
-        ocr.put("js_path", "/web-chat/ocr.js");
-        ocr.put("description", "浏览器端 OCR 模型：基于 Tesseract.js（CDN 加载）识别上传图片中的"
-                + "中英文文字，首次运行需下载语言包；可将 JS 路径替换为自定义推理脚本。");
-
-        Map<String, Object> faceDetect = new LinkedHashMap<>(8);
-        faceDetect.put("id", "web-face-detect");
-        faceDetect.put("name", "浏览器人脸检测（Face Detect）");
-        faceDetect.put("tasks", List.of("face"));
-        faceDetect.put("traits", List.of("streaming"));
-        faceDetect.put("js_path", "/web-chat/face-detect.js");
-        faceDetect.put("description", "浏览器端人脸检测模型：基于 face-api.js（CDN 加载）检测上传图片中"
-                + "的人脸数量、置信度与位置，首次运行需下载 tiny 权重；可将 JS 路径替换为自定义推理脚本。");
-
-        // 聊天模型：目录 id 直接用真实 Hugging Face 仓库 id（已逐个核对 onnx/ 目录有权重文件），
-        // 经 js_path 的 ?model= 查询参数落到 chat-local.js；导入后真实 id 落模型列（batchModelInput）。
-        List<Map<String, Object>> chatModels = List.of(
-                webChatModel("HuggingFaceTB/SmolLM2-135M-Instruct", "SmolLM2 135M Instruct（轻量默认）",
-                        "约 100MB（q4f16），体积最小、加载最快，适合首次体验与低配设备；中文能力有限。"),
-                webChatModel("onnx-community/Qwen2.5-0.5B-Instruct", "Qwen2.5 0.5B Instruct",
-                        "约 0.5B 参数，中文对话质量明显优于 135M 档，日常问答性价比首选。"),
-                webChatModel("onnx-community/Qwen2.5-1.5B-Instruct", "Qwen2.5 1.5B Instruct",
-                        "约 1.5B 参数，中文与指令跟随更强，首次运行需下载数百 MB 至 1GB+ 权重。"),
-                webChatModel("onnx-community/Qwen2.5-Coder-0.5B-Instruct", "Qwen2.5 Coder 0.5B Instruct",
-                        "代码补全与生成特化，适合代码片段编写、解释与改写。"),
-                webChatModel("onnx-community/Qwen3-0.6B-ONNX", "Qwen3 0.6B",
-                        "Qwen3 新一代小模型，支持思考模式，推理质量优于同体积 Qwen2.5。"),
-                webChatModel("onnx-community/Qwen3-1.7B-ONNX", "Qwen3 1.7B",
-                        "Qwen3 新一代 1.7B，质量与速度均衡，适合作为浏览器端主力对话模型。"),
-                webChatModel("onnx-community/Llama-3.2-1B-Instruct", "Llama 3.2 1B Instruct",
-                        "Meta Llama 3.2 1B，英文能力强，多语言对话可用。"),
-                webChatModel("onnx-community/Llama-3.2-3B-Instruct", "Llama 3.2 3B Instruct",
-                        "Meta Llama 3.2 3B，质量更高，首次运行需下载约 1GB+ 权重，建议 WebGPU 环境。"));
-
-        Map<String, Object> colorize = new LinkedHashMap<>(8);
-        colorize.put("id", "web-colorize");
-        colorize.put("name", "浏览器图片上色（DDColor）");
-        colorize.put("tasks", List.of("image"));
-        colorize.put("traits", List.of("streaming"));
-        colorize.put("js_path", "/web-chat/colorize.js");
-        colorize.put("description", "浏览器端图片上色模型：基于 DDColor fp16 ONNX（onnxruntime-web CDN 加载，"
-                + "WebGPU 优先、WASM 兜底），黑白照片本地还原成彩色，结果以 Markdown 图片回显，"
-                + "首次运行需下载约 108MB 权重；可将 JS 路径替换为自定义推理脚本。");
-
-        List<Object> models = new ArrayList<>(12);
-        models.add(echo);
-        models.add(imageGen);
-        models.add(ocr);
-        models.add(faceDetect);
-        models.addAll(chatModels);
-        models.add(colorize);
-        Map<String, Object> out = new LinkedHashMap<>(4);
-        out.put("models", models);
-        return out;
-    }
-
-    /**
-     * 构造一个 Web 浏览器本地对话模型目录行。
-     *
-     * <p>目录 id 即真实 Hugging Face 仓库 id；推理脚本固定为内置
-     * {@code chat-local.js}，模型经 {@code ?model=} 查询参数注入 ——
-     * 脚本按该参数从镜像拉取对应 ONNX 权重。</p>
-     *
-     * @param modelId     真实模型仓库 id（如 onnx-community/Qwen2.5-0.5B-Instruct）
-     * @param label       目录展示名（导入后退为模型别名）
-     * @param description 一句话说明（体积 / 能力定位）
-     * @return 与其它供应商目录行同形态的模型条目
-     */
-    private Map<String, Object> webChatModel(String modelId, String label, String description) {
-        Map<String, Object> row = new LinkedHashMap<>(8);
-        row.put("id", modelId);
-        row.put("name", label);
-        row.put("tasks", List.of("chat"));
-        row.put("traits", List.of("streaming"));
-        row.put("js_path", "/web-chat/chat-local.js?model=" + modelId);
-        row.put("description", "浏览器端本地对话（transformers.js，WebGPU 优先、WASM 兜底，权重按需从镜像下载）："
-                + description + "；可将 JS 路径替换为自定义推理脚本。");
-        return row;
-    }
-
-    /**
-     * 免费渠道（free-channel）拉模型：返回路由表 {@code extra.routes} 的模型/前缀键清单。
-     *
-     * <p>免费渠道是纯路由聚合，没有真实上游目录可拉；模型清单即路由键（如
-     * {@code glm-4.7}、{@code kilo}），用户选中哪个键，请求就路由到对应的
-     * baseUrl —— 对应 {@code FreeChannelChatClient.route(model)} 的命中键。</p>
-     *
-     * <p>{@code default} 键是兜底路由，不是可选择的模型，返回时剔除。
-     * 未配置 {@code routes} 时返回空清单 + 提示，不抛错。</p>
-     *
-     * <p>每行补充路由表节点提供的上游信息（provider / baseUrl / authScheme）；
-     * 语义交给前端的 {@code describeFetchRow} 渲染成行内小字，让用户看到这一行
-     * 实际走哪个上游通道，而不是只看到裸路由键。</p>
-     *
-     * @param extra 供应商扩展配置（{@code extra.routes}）
-     * @return { models: [...], hint?: 字符串 }；形态与其它供应商拉取一致
-     */
-    private Map<String, Object> fetchFreeChannelRoutes(String providerId, Map<String, Object> extra) {
-        Map<String, RouteTarget> routes = ProviderRouteTargets.fromExtra(extra);
-        // 与运行时同源：FreeChannelChatClient 用的就是 ModelClientResolver#mergedRoutes
-        // （静态 extra.routes + 从渠道管理动态收集的 OAuth 渠道路由 + Magpie）。
-        // 拉取列表若只读 extra.routes，就会出现「渠道管理里 82 个模型、这里只看到 2 个」。
-        if (providerId != null && !providerId.isBlank()) {
-            try {
-                SysAccountChannel channelProvider = requireProvider(providerId);
-                routes = modelClientResolver.mergedRoutes(
-                        channelProvider, com.chua.starter.ai.support.chat.ModelClientResolver.ownerScopeOf(channelProvider));
-            } catch (Exception e) {
-                // 必须 WARN：退回 extra.routes 只会给出静态那几条路由（实测 2 条），
-                // 用户在界面上看到的就是「渠道里明明有 80+ 个模型，这里只拉到 2 个」。
-                // 之前打 DEBUG，日志被 INFO 级别吞掉，排查时只能看到结果不对劲，
-                // 看不到「合并路由失败」这个真正原因。
-                log.warn("[Provider] 合并渠道路由失败，已退回 extra.routes（模型清单会明显变少）: {}",
-                        e.toString());
-            }
-        }
-        List<Map<String, Object>> models = new ArrayList<>(8);
-        if (routes != null) {
-            // 渠道前缀键（平台名，如 OPENCODE / KILO）也是路由键，但它只是「该渠道任意模型」
-            // 的前缀兜底，不是可选模型；混在模型列表里会让人以为有个叫 OPENCODE 的模型。
-            java.util.Set<String> channelPlatformKeys = new java.util.HashSet<>();
-            try {
-                for (SysAccountChannel p : accountChannelService.listByAuthScheme("oauth")) {
-                    if (p.getPlatform() != null && !p.getPlatform().isBlank()) {
-                        channelPlatformKeys.add(p.getPlatform().trim().toLowerCase(java.util.Locale.ROOT));
-                    }
-                }
-            } catch (Exception e) {
-                log.debug("[Provider] 读取渠道平台键失败（不影响模型列表）: {}", e.getMessage());
-            }
-            // 静态 extra.routes 里显式写下的键一律保留：它们可能正好与渠道平台同名
-            // （例如 kilo 渠道 + extra.routes 里的 kilo 路由），那是管理员明确要暴露的入口。
-            // 注意必须按**原样大小写**判断：平台键是 KILO，静态键是 kilo，两者不同名。
-            Map<String, RouteTarget> staticRoutes = ProviderRouteTargets.fromExtra(extra);
-            for (Map.Entry<String, RouteTarget> entry : routes.entrySet()) {
-                String key = entry.getKey();
-                // default 是兜底路由，不作为可选模型暴露
-                if ("default".equalsIgnoreCase(key)) {
-                    continue;
-                }
-                // 渠道前缀键同样跳过，但静态路由显式声明的不动（见 staticRoutes 注释）
-                String lowerKey = key.trim().toLowerCase(java.util.Locale.ROOT);
-                if (channelPlatformKeys.contains(lowerKey) && (staticRoutes == null || !staticRoutes.containsKey(key))) {
-                    continue;
-                }
-                RouteTarget target = entry.getValue();
-                Map<String, Object> m = new LinkedHashMap<>(7);
-                // 路由表节点信息：这一行实际路由到的上游提供商（后端状态色、
-                // 前端通道徽标都靠它，不是裸路由键）
-                m.put("id", key);
-                m.put("name", key);
-                m.put("provider", target.getProvider());
-                m.put("baseUrl", target.getBaseUrl());
-                m.put("authScheme", target.getAuthScheme());
-                m.put("tasks", inferTasks(key));
-                m.put("traits", List.of("streaming"));
-                m.put("description", describeRouteTarget(key, target));
-                // 免登录渠道路由键即运行时可用集合：路由表只收录已启用的渠道模型
-                // （AccountChannelRouteSource 按 listEnabled() 注册），出现在这里就代表可用。
-                // 导入按启用落库，避免「导入即停用」把模型管理各下拉过滤得只剩手工启用过的模型。
-                m.put("enabled", true);
-                models.add(m);
-            }
-        }
-        // Magpie 网关的模型目录由网关自己维护、不落库：拉取时并入当前可用模型。
-        // 与路由合并口径一致——已由 extra.routes 显式登记的 id 不重复添加。
-        java.util.Set<String> seenIds = new HashSet<>();
-        for (Map<String, Object> m : models) {
-            seenIds.add(String.valueOf(m.get("id")));
-        }
-        try {
-            for (Map<String, Object> row : magpieRouteSource.modelRows("_free")) {
-                String id = String.valueOf(row.get("id"));
-                if (!seenIds.add(id)) {
-                    continue;
-                }
-                Object upstream = row.get("provider");
-                Map<String, Object> m = new LinkedHashMap<>(7);
-                m.put("id", id);
-                m.put("name", row.get("name"));
-                m.put("provider", MagpieRouteSource.CHANNEL);
-                m.put("baseUrl", row.get("baseUrl"));
-                m.put("authScheme", "api_key");
-                m.put("tasks", inferTasks(id));
-                m.put("traits", List.of("streaming"));
-                m.put("description", "Magpie 网关"
-                        + (upstream == null ? "" : " · 上游 " + upstream)
-                        + (row.get("baseUrl") == null ? "" : " · " + row.get("baseUrl")));
-                // 与路由键行同口径：进入免登录目录即代表可用，导入按启用落库
-                m.put("enabled", true);
-                models.add(m);
-            }
-        } catch (Exception e) {
-            log.debug("[Provider] 并入 Magpie 网关模型失败: {}", e.getMessage());
-        }
-        // 免登录生成类渠道（文生图 / 文生视频）：duckduckgo / pollinations 等渠道的产出模型
-        // 不在聊天路由表里（FreeChannelChatClient 只跑对话），但用户要的是「免费渠道下能看到
-        // 所有渠道的全部 chat 与 image 模型」。这里按渠道实现各自声明的 tasks 补进行目录，
-        // 出图模型才不会被当成对话模型或直接缺席。
-        appendKeylessMediaModels(models, seenIds);
-        Map<String, Object> out = new LinkedHashMap<>(4);
-        out.put("models", models);
-        out.put("route_keys", true);
-        if (models.isEmpty()) {
-            out.put("hint", "暂无可用模型：请先在渠道管理启用模型，或检查上游渠道连接后重试");
-        }
-        return out;
-    }
-
-    /**
-     * 把免登录生成类渠道（文生图 / 文生视频）的内置模型并入免费渠道目录。
-     *
-     * <p>这些渠道不出现在聊天路由表里：免费渠道客户端只负责对话路由，出图 / 出视频
-     * 由账号模块的 {@code ImageChannelProvider} / {@code VideoChannelProvider} 直接执行。
-     * 但「从供应商获取模型」是模型目录，用户要在免费渠道下看到渠道管理里的<b>全部</b>
-     * chat 与 image 模型，因此这里按渠道声明的 {@code tasks} 补挂目录行：
-     * 例如 {@code image-pollinations} 的 {@code flux} / {@code turbo} 会以
-     * {@code image_generation} 能力出现，而不是缺席或被误标成对话模型。</p>
-     *
-     * <p>去重沿用调用方传入的 {@code seenIds}：聊天路由或 Magpie 已经给出的同名模型
-     * 不再重复追加（同一模型有两份目录行会让批量录入产生重复行）。</p>
-     *
-     * @param models  已收集的模型行（原地追加）
-     * @param seenIds 已出现的模型标识（原地更新）
-     */
-    private void appendKeylessMediaModels(List<Map<String, Object>> models, Set<String> seenIds) {
-        Map<String, KeylessMediaChannel> channels;
-        try {
-            channels = ServiceProvider.of(KeylessMediaChannel.class).list();
-        } catch (Exception e) {
-            log.debug("[Provider] 免登录生成类渠道未接入: {}", e.getMessage());
-            return;
-        }
-        if (channels == null || channels.isEmpty()) {
-            return;
-        }
-        for (KeylessMediaChannel channel : channels.values()) {
-            if (channel == null || StringUtils.isBlank(channel.channel())) {
-                continue;
-            }
-            List<Map<String, Object>> rows;
-            try {
-                rows = channel.listModels();
-            } catch (Exception e) {
-                // 单个渠道取模型失败不影响其它渠道的目录
-                log.debug("[Provider] 生成类渠道 {} 模型清单读取失败: {}", channel.channel(), e.getMessage());
-                continue;
-            }
-            if (CollectionUtils.isEmpty(rows)) {
-                continue;
-            }
-            String source = StringUtils.isBlank(channel.extension()) ? channel.channel() : channel.extension();
-            List<String> tasks = channel.tasks();
-            for (Map<String, Object> row : rows) {
-                Object rawId = row == null ? null : row.get("id");
-                if (rawId == null || StringUtils.isBlank(String.valueOf(rawId))) {
-                    continue;
-                }
-                String id = String.valueOf(rawId).trim();
-                if (!seenIds.add(id)) {
-                    continue;
-                }
-                // modelName 必须落到模型标识（id）：批量录入按 modelName 建行，
-                // 用展示名（如「Flux（默认）」）入库会得到一条永远路由不到的模型。
-                // 展示名改放描述，列表里仍能看到人可读的名称。
-                Object rawName = row.get("name");
-                String modelLabel = rawName == null ? "" : String.valueOf(rawName).trim();
-                Map<String, Object> m = new LinkedHashMap<>(8);
-                m.put("id", id);
-                m.put("name", id);
-                m.put("provider", source);
-                m.put("baseUrl", "");
-                m.put("authScheme", "none");
-                m.put("tasks", CollectionUtils.isEmpty(tasks) ? List.of("chat") : tasks);
-                // 生成类模型不是流式对话能力，只有上游行显式给出 traits 才带
-                m.put("traits", row.get("traits") instanceof List<?> traits ? traits : List.of());
-                m.put("description", modelLabel.isEmpty() || modelLabel.equals(id)
-                        ? channel.displayName() : channel.displayName() + " · " + modelLabel);
-                // 与路由键行同口径：免登录渠道目录行 = 平台声明的能力集合，导入按启用落库，
-                // 避免出图/出视频/3D 模型「导入即停用」而被模型下拉过滤
-                m.put("enabled", true);
-                models.add(m);
-            }
+            return channelModelDirectory.fetch(new com.chua.starter.account.channel.support.ChannelModelDirectoryRequest(
+                    platform, baseUrl, credentials, directoryAuth(auth), proxy, tryFix, extra, providerId));
+        } catch (com.chua.starter.account.channel.support.ChannelManagementException ex) {
+            throw new ApiException(ApiErrorCode.valueOf(ex.getErrorCode().name()), ex.getMessage());
         }
     }
 
-    /**
-     * 免费渠道行内描述：这条路由通往的上游 provider 与地址。
-     *
-     * <p>文本直接落到模型行的 {@code description} 字段，前端 {@code describeFetchRow}
-     * 取到它后在模型名下方渲染一行小字；没有描述信息时返回空串，前端不渲染。</p>
-     *
-     * @param key    路由键（线程缺失 provider 时的兜底标识）
-     * @param target 路由目标
-     * @return 描述文本（provider · baseUrl，鉴权方案存在时一并给出）
-     */
-    private String describeRouteTarget(String key, RouteTarget target) {
-        if (target == null) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder();
-        sb.append(target.getProvider() != null ? target.getProvider() : key);
-        String baseUrl = target.getBaseUrl();
-        if (baseUrl != null && !baseUrl.isBlank()) {
-            sb.append(" · ").append(baseUrl);
-        }
-        String scheme = target.getAuthScheme();
-        if (scheme != null && !scheme.isBlank() && !"none".equalsIgnoreCase(scheme)) {
-            sb.append(" · ").append(scheme);
-        }
-        return sb.toString();
-    }
 
-    /**
-     * 请求 Ollama 原生 {@code GET {base}/api/标签} 模型列表。
-     *
-     * @param baseUrl 基础地址（不含 /v1）
-     * @param apiKey  API Key（Ollama 通常无需鉴权，可为 空）
-     * @param proxy   HTTP 代理地址（可为空）
-     * @return 模型条目列表；请求失败返回 空
-     */
-    private List<Map<String, Object>> requestOllamaTags(String baseUrl, String apiKey, String proxy) {
-        String url = baseUrl.endsWith("/") ? baseUrl + "api/tags" : baseUrl + "/api/tags";
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(UPSTREAM_TIMEOUT)
-                .GET();
-        try {
-            HttpResponse<String> response = httpClient(proxy).send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return null;
-            }
-            List<Map<String, Object>> models = new ArrayList<>(8); // 模型数量不可预估
-            com.fasterxml.jackson.databind.JsonNode root = readJson(response.body());
-            com.fasterxml.jackson.databind.JsonNode data = root == null ? null : root.get("models");
-            if (data != null && data.isArray()) {
-                for (com.fasterxml.jackson.databind.JsonNode item : data) {
-                    String name = item.path("name").asText(null);
-                    // 跳过无名条目
-                    if (name == null || name.isBlank()) {
-                        continue;
-                    }
-                    Map<String, Object> m = new LinkedHashMap<>(4);
-                    m.put("id", name);
-                    m.put("name", name);
-                    m.put("tasks", inferTasks(name));
-                    m.put("traits", List.of("streaming"));
-                    models.add(m);
-                }
-            }
-            return models;
-        } catch (Exception e) {
-            // 网络层异常按不可达处理
-            return null;
-        }
-    }
-
-    /**
-     * 请求上游模型列表接口。
-     *
-     * @param baseUrl        基础地址
-     * @param apiKey         API Key（可能为 空，如 Ollama 本地实例）
-     * @param googleProtocol 是否使用 Gemini 协议
-     * @param proxy          HTTP 代理地址（可为空）
-     * @param auth           鉴权参数（方案 + 头名 + 前缀）
-     * @param platform       供应商平台标识（价格口径换算用，可为空）
-     * @return 模型条目列表；请求失败返回 空（由调用方决定是否重试/报错）
-     */
+    /** Key 校验复用账号模块的上游目录请求，沿用 AI 探测的错误类型。 */
     private List<Map<String, Object>> requestUpstreamModels(String baseUrl, String apiKey, boolean googleProtocol,
-                                                           String proxy, UpstreamAuth auth, String platform) {
-        // 地址为空时必须在拼 URL 之前拦住：原实现的 baseUrl.endsWith(...) 会直接 NPE，
-        // 异常 message 为 null，最终在界面上显示成「无法连接供应商模型接口: null」。
-        if (baseUrl == null || baseUrl.isBlank()) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "base_url 未配置，无法拉取模型列表");
-        }
-        // 每次请求前清空，避免线程池复用时带上上一次的响应头
-        lastUpstreamHeaders.remove();
-        baseUrl = baseUrl.trim();
-        // 凭证里的 Key 可能带首尾空白（复制粘贴 / 多行输入），先归一化再发请求
-        if (apiKey != null) {
-            apiKey = apiKey.trim();
-        }
-        // 拼接模型列表地址，兼容接口使用标准路径，生成式接口附带密钥参数
-        StringBuilder url = new StringBuilder(baseUrl.endsWith("/") ? baseUrl + "models" : baseUrl + "/models");
-        if (googleProtocol && apiKey != null && !apiKey.isBlank()) {
-            url.append(url.indexOf("?") >= 0 ? "&" : "?").append("key=").append(apiKey);
-        }
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(url.toString()))
-                .timeout(UPSTREAM_TIMEOUT)
-                .GET();
-    // 按供应商配置的认证方案发送认证头。
-        // 历史实现恒发 Authorization: Bearer，导致 Dots Studio 这类只认 api-key 头的
-        // 服务商拉取模型必然 401；auth_scheme / extra.auth_header 此前被完全忽略。
-        if (!googleProtocol) {
-            Map.Entry<String, String> resolved = auth == null ? null
-                    : AuthHeaders.resolve(auth.scheme(), auth.header(), auth.prefix(), apiKey);
-            if (resolved != null) {
-                builder.header(resolved.getKey(), resolved.getValue());
-            }
-        }
+            String proxy, UpstreamAuth auth, String platform) {
         try {
-            HttpResponse<String> response = httpClient(proxy).send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            int status = response.statusCode();
-            // 按前端契约映射错误码
-            if (status == 401) {
-                throw new ApiException(ApiErrorCode.UNAUTHORIZED, "API Key 无效或已过期");
-            }
-            if (status == 403) {
-                throw new ApiException(ApiErrorCode.FORBIDDEN, "该 API Key 没有读取模型列表的权限");
-            }
-            if (status == 429) {
-                throw new ApiException(ApiErrorCode.RATE_LIMITED, "供应商请求过于频繁，请稍后重试");
-            }
-            if (status == 404) {
-                // 返回空结果，由调用方决定是否尝试修复后重试
-                return null;
-            }
-            if (status < 200 || status >= 300) {
-                throw new ApiException(ApiErrorCode.BAD_GATEWAY, "供应商模型接口返回 " + status);
-            }
-            // 限制探测复用同一次请求的响应头（x-ratelimit-* / ratelimit-*），不额外发一次。
-            // 只在拿到 2xx 时留存：401 / 429 的响应头来自失败的候选（鉴权不对 / 已被限流），
-            // 拿它当这家供应商的限额只会写进一条假口径。
-            lastUpstreamHeaders.set(new LinkedHashMap<>(response.headers().map()));
-            return googleProtocol ? parseGoogleModels(response.body(), platform) : parseOpenAiModels(response.body(), platform);
-        } catch (ApiException e) {
-            // 业务异常直接向上抛出
-            throw e;
-        } catch (java.net.http.HttpTimeoutException e) {
-            throw new ApiException(ApiErrorCode.TIMEOUT, "供应商模型接口请求超时");
-        } catch (Exception e) {
-            // 网络层异常统一按网关错误处理。e.getMessage() 可能为 null（如 NPE），
-            // 不能拼进字符串，否则界面出现「无法连接供应商模型接口: null」这种无信息量的报错。
-            // 按异常类型给出可操作的文案，别再笼统显示「（网络异常）」。
-            String reason = friendlyNetworkReason(e);
-            throw new ApiException(ApiErrorCode.BAD_GATEWAY,
-                    "无法连接供应商模型接口" + (reason == null ? "" : "：" + reason));
+            return channelModelDirectory.requestUpstreamModels(baseUrl, apiKey, googleProtocol,
+                    proxy, directoryAuth(auth), platform);
+        } catch (com.chua.starter.account.channel.support.ChannelManagementException ex) {
+            throw new ApiException(ApiErrorCode.valueOf(ex.getErrorCode().name()), ex.getMessage());
         }
+    }
+
+    /** 保留已有探测请求的鉴权头及前缀。 */
+    private static com.chua.starter.account.channel.support.ChannelDirectoryAuth directoryAuth(UpstreamAuth auth) {
+        return auth == null ? null : new com.chua.starter.account.channel.support.ChannelDirectoryAuth(
+                auth.scheme(), auth.header(), auth.prefix());
     }
 
     /**
@@ -8958,352 +4267,6 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
         return (msg == null || msg.isBlank()) ? null : msg;
     }
 
-    /**
-     * 解析 打开AI 兼容的模型列表响应（数据[].标识）。
-     *
-     * <p>除了 {@code id/name}，上游条目里的上下文窗口、输出上限、价格、能力开关、
-     * 输入输出模态等元数据也一并解析（见 {@link #upstreamModelRow}）——
-     * 这正是「模型元数据必须来自真实 {@code /models} 响应」的入口，
-     * 不能用模型名猜。</p>
-     *
-     * @param body     响应体 JSON
-     * @param platform 供应商平台标识（价格口径换算用，可为空）
-     * @return 模型条目列表
-     */
-    private List<Map<String, Object>> parseOpenAiModels(String body, String platform) {
-        List<Map<String, Object>> models = new ArrayList<>(8); // 模型数量不可预估
-        com.fasterxml.jackson.databind.JsonNode root = readJson(body);
-        // 响应格式为数据数组，每个元素包含模型标识等字段。
-        // 少数网关直接回裸数组或把列表放在 models 键下，这里一并兼容，
-        // 避免「Key 有效但列表为空」被误判。
-        com.fasterxml.jackson.databind.JsonNode data = root == null ? null
-                : (root.isArray() ? root : root.get("data"));
-        if (data == null && root != null) {
-            data = root.get("models");
-        }
-        if (data != null && data.isArray()) {
-            for (com.fasterxml.jackson.databind.JsonNode item : data) {
-                String id = item.path("id").asText(null);
-            // 跳过缺少模型标识的条目
-                if (id == null || id.isBlank()) {
-                    continue;
-                }
-                models.add(upstreamModelRow(id, item.path("name").asText(id), item, platform));
-            }
-        }
-        return models;
-    }
-
-    /**
-     * 解析 Google Gemini 的模型列表响应（模型[].名称，形如 模型/gemini-xx）。
-     *
-     * <p>Gemini 的条目用 {@code inputTokenLimit} / {@code outputTokenLimit} 表达窗口与
-     * 输出上限（已由统一解析口径识别），这里只补 Gemini 特有的
-     * {@code temperature} 能力与 {@code description / version}。</p>
-     *
-     * @param body     响应体 JSON
-     * @param platform 供应商平台标识（价格口径换算用，可为空）
-     * @return 模型条目列表
-     */
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> parseGoogleModels(String body, String platform) {
-        List<Map<String, Object>> models = new ArrayList<>(8); // 模型数量不可预估
-        com.fasterxml.jackson.databind.JsonNode root = readJson(body);
-        com.fasterxml.jackson.databind.JsonNode data = root == null ? null : root.get("models");
-        if (data != null && data.isArray()) {
-            for (com.fasterxml.jackson.databind.JsonNode item : data) {
-                String name = item.path("name").asText(null);
-            // 去掉模型路径前缀作为模型标识
-                String id = name != null && name.startsWith("models/") ? name.substring("models/".length()) : name;
-                if (id == null || id.isBlank()) {
-                    continue;
-                }
-                String displayName = item.path("displayName").asText(id);
-                Map<String, Object> m = upstreamModelRow(id, displayName, item, platform);
-                // description 已由 upstreamModelRow 统一读取（description / summary），
-                // 这里不再单独补一次，避免两处口径分叉。
-                Map<String, Object> extra = new LinkedHashMap<>(4);
-                // temperature 字段存在即表示支持采样温度（默认 1.0），不是「取值」
-                if (item.has("temperature") && item.get("temperature").isNumber()) {
-                    extra.put("temperature", true);
-                }
-                Long version = longOrNull(item, "version");
-                if (version != null && version > 0) {
-                    extra.put("created", version);
-                }
-                if (!extra.isEmpty()) {
-                    Map<String, Object> merged = m.get("metrics") instanceof Map<?, ?> raw
-                            ? new LinkedHashMap<>((Map<String, Object>) raw)
-                            : new LinkedHashMap<>(4);
-                    merged.putAll(extra);
-                    m.put("metrics", merged);
-                    applyUpstreamMetrics(m, merged);
-                }
-                models.add(m);
-            }
-        }
-        return models;
-    }
-
-    /**
-     * 上游模型条目 → 「从提供商获取」列表行（含可落库的指标元数据）。
-     *
-     * <p>上游 {@code /models} 的元数据字段各家差异很大（OpenRouter 的
-     * {@code pricing} / {@code limit}、intern-ai schema 2.4 的模态数组、
-     * Pollinations 的 {@code supported_parameters} 等），统一交给
-     * {@link HttpChatClientIndicator#parseModelMetrics} 归一成标准指标键，
-     * 再推导出模型弹框与批量录入认识的实体列键。</p>
-     *
-     * <p><b>只放上游真实给过的值</b>：解析不到的键不写入，前端按「未知」处理。
-     * 后续指标库快照只在字段仍为空时兜底，不会覆盖上游真实元数据。</p>
-     *
-     * @param id       模型标识
-     * @param name     模型展示名
-     * @param item     上游条目 JSON
-     * @param platform 供应商平台标识（价格口径换算用，可为空）
-     * @return 列表行
-     */
-    private Map<String, Object> upstreamModelRow(String id, String name,
-                                                 com.fasterxml.jackson.databind.JsonNode item, String platform) {
-        Map<String, Object> m = new LinkedHashMap<>(12);
-        m.put("id", id);
-        m.put("name", name);
-        m.put("tasks", inferTasks(id));
-        m.put("traits", List.of("streaming"));
-        // 模型描述：OpenAI 兼容目录（OpenRouter / intern-ai 等）用 description，
-        // 少数网关用 summary。此前只有 Google 分支单独补了 description，其余协议
-        // 一律拿不到 —— 「从提供商获取」列表与保存后的模型副标题都因此为空。
-        String description = textOrNull(item, "description");
-        if (description == null) {
-            description = textOrNull(item, "summary");
-        }
-        if (description != null) {
-            m.put("description", description);
-        }
-        Map<String, Object> metrics = HttpChatClientIndicator.parseModelMetrics(item, platform);
-        if (!metrics.isEmpty()) {
-            m.put("metrics", metrics);
-            applyUpstreamMetrics(m, metrics);
-        }
-        return m;
-    }
-
-    /**
-     * 标准指标键 → 模型实体列键（字段名与「保存提供者模型」接口完全一致）。
-     *
-     * <p>映射口径与 {@link SysAiModelMetricsService#enrichRowFromMetrics} 相同，
-     * 提前做一次是为了让「从提供商获取」列表与批量录入拿到同一份元数据，
-     * 避免列表里看得到、落库后却丢了。</p>
-     *
-     * @param row     列表行（就地写入）
-     * @param metrics 标准指标
-     */
-    private void applyUpstreamMetrics(Map<String, Object> row, Map<String, Object> metrics) {
-        // 免费渠道 / 路由聚合行的「模型」是路由键，没有上游指标；调用方会传 null，
-        // 这里直接跳过，否则 NPE 会把整个 remote_models 打成 500（实测）。
-        if (CollectionUtils.isEmpty(metrics)) {
-            return;
-        }
-        putIfPresent(row, "context_window", metrics.get("context_window_tokens"));
-        putIfPresent(row, "max_tokens", metrics.get("max_output_tokens"));
-        putIfPresent(row, "family", metrics.get("model_family"));
-        putIfPresent(row, "knowledge", metrics.get("knowledge_cutoff"));
-        putIfPresent(row, "release_date", metrics.get("release_date"));
-        putIfPresent(row, "last_updated", metrics.get("last_updated"));
-        putIfPresent(row, "open_weights", metrics.get("open_weights"));
-        putIfPresent(row, "attachment", metrics.get("attachment"));
-        putIfPresent(row, "reasoning", metrics.get("reasoning"));
-        putIfPresent(row, "tool_call", metrics.get("function_calling"));
-        putIfPresent(row, "temperature_supported", metrics.get("temperature"));
-        // 价格：上游 /models 的 pricing 已由 parseModelMetrics 归一成「每百万 token 美元」。
-        // 提到行顶层是为了让「从提供商获取」列表能直接标注价格/免费，
-        // 落库时仍走 metrics 同一份数据（见 mergeUpstreamMetadata）。
-        putIfPresent(row, "price_input_per_musd", metrics.get("price_input_per_musd"));
-        putIfPresent(row, "price_output_per_musd", metrics.get("price_output_per_musd"));
-        putIfPresent(row, "price_cache_hit_per_musd", metrics.get("price_cache_hit_per_musd"));
-        putIfPresent(row, "price_cache_write_per_musd", metrics.get("price_cache_write_per_musd"));
-        putIfPresent(row, "cost_per_task", metrics.get("cost_per_task"));
-        Map<String, Object> modalities = modalityMapOf(metrics);
-        if (!modalities.isEmpty()) {
-            row.put("modalities", modalities);
-        }
-    }
-
-    /**
-     * 由标准指标组装 {@code {input:[...], output:[...]}} 模态结构。
-     *
-     * <p>优先使用上游显式声明的 {@code input_modalities} / {@code output_modalities}；
-     * 输入侧缺失时按 image / audio / video / file 能力标记补齐。元素一定是字符串，
-     * 与前端 {@code modalities} 契约一致。</p>
-     *
-     * @param metrics 标准指标
-     * @return 模态 Map；两侧都无信息时返回空 Map
-     */
-    private static Map<String, Object> modalityMapOf(Map<String, Object> metrics) {
-        Map<String, Object> result = new LinkedHashMap<>(4);
-        List<String> inputs = stringValues(metrics.get("input_modalities"));
-        if (inputs.isEmpty()) {
-            inputs = new ArrayList<>(4);
-            inputs.add("text");
-            for (String[] pair : new String[][]{{"image_input", "image"}, {"audio_input", "audio"},
-                    {"video_input", "video"}, {"file_input", "file"}}) {
-                if (Boolean.TRUE.equals(metrics.get(pair[0]))) {
-                    inputs.add(pair[1]);
-                }
-            }
-        }
-        if (!inputs.isEmpty()) {
-            result.put("input", inputs);
-        }
-        List<String> outputs = stringValues(metrics.get("output_modalities"));
-        if (!outputs.isEmpty()) {
-            result.put("output", outputs);
-        }
-        return result;
-    }
-
-    /**
-     * 宽松转字符串列表（字符串元素 / {@code {name}} 对象都接受）。
-     *
-     * @param value 原始值
-     * @return 字符串列表；无法识别时返回空列表
-     */
-    private static List<String> stringValues(Object value) {
-        if (!(value instanceof List<?> list)) {
-            return List.of();
-        }
-        List<String> values = new ArrayList<>(list.size());
-        for (Object item : list) {
-            if (item instanceof String text) {
-                if (!text.isBlank()) {
-                    values.add(text);
-                }
-            } else if (item instanceof Map<?, ?> map) {
-                Object name = map.get("name") != null ? map.get("name") : map.get("type");
-                if (name != null) {
-                    values.add(String.valueOf(name));
-                }
-            }
-        }
-        return values;
-    }
-
-    /**
-     * 值非空时写入行。
-     *
-     * @param row   目标行
-     * @param key   键
-     * @param value 值
-     */
-    private static void putIfPresent(Map<String, Object> row, String key, Object value) {
-        if (value != null) {
-            row.put(key, value);
-        }
-    }
-
-    /**
-     * 读取文本字段（缺失 / 非文本 / 空白返回 null）。
-     *
-     * <p>{@code asText(null)} 在节点存在但为 JSON null 时会回字符串 {@code "null"}，
-     * 直接用会把字面量 {@code "null"} 写进模型描述；这里统一走一次判空与去空白。</p>
-     *
-     * @param node 节点
-     * @param key  字段名
-     * @return 文本；无有效值时 null
-     */
-    private static String textOrNull(com.fasterxml.jackson.databind.JsonNode node, String key) {
-        if (node == null) {
-            return null;
-        }
-        com.fasterxml.jackson.databind.JsonNode value = node.get(key);
-        if (value == null || value.isNull() || !value.isValueNode()) {
-            return null;
-        }
-        String text = value.asText();
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-        return text.trim();
-    }
-
-    /**
-     * 读取 Long 字段（缺失或非数值返回 null）。
-     *
-     * @param node 节点
-     * @param key  字段名
-     * @return 数值
-     */
-    private static Long longOrNull(com.fasterxml.jackson.databind.JsonNode node, String key) {
-        if (node == null) {
-            return null;
-        }
-        com.fasterxml.jackson.databind.JsonNode value = node.get(key);
-        if (value == null || value.isNull()) {
-            return null;
-        }
-        if (value.isNumber()) {
-            return value.asLong();
-        }
-        try {
-            return Long.parseLong(value.asText().trim());
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
-    /**
-     * 解析 JSON 字符串，失败返回 空。
-     *
-     * @param body JSON 字符串
-     * @return JsonNode 或 空
-     */
-    private com.fasterxml.jackson.databind.JsonNode readJson(String body) {
-        try {
-            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(body);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /**
-     * 依据模型 标识 关键字推断任务类型。
-     *
-     * @param modelId 模型 标识
-     * @return 任务类型列表（默认 对话）
-     */
-    private List<String> inferTasks(String modelId) {
-        String lower = modelId.toLowerCase();
-        // 按关键字匹配任务类型
-        if (lower.contains("embedding") || lower.contains("embed") || lower.contains("-bge-")) {
-            return List.of("embedding");
-        }
-        if (lower.contains("rerank")) {
-            return List.of("rerank");
-        }
-        if (lower.contains("tts") || lower.contains("speech-synthesis") || lower.contains("speech_synthesis")) {
-            return List.of("speech_synthesis");
-        }
-        if (lower.contains("whisper") || lower.contains("asr") || lower.contains("speech-recognition")
-                || lower.contains("transcribe") || lower.contains("transcription")) {
-            return List.of("speech_recognition");
-        }
-        // 图像/视频：除 dall-e/cogview 这类专名，还要认裸 token。
-        // 「厂商-类型-版本」命名（agnes-image-2.1-flash / agnes-video-2.5）原先只匹配
-        // image-gen/video-gen，全部回落成 chat —— 人工建模时是手选类型，批量录入没
-        // 这个机会，模型选择器就会把图像/视频模型分进「文本」组。
-        // 代价：视频理解类对话模型（video-llava 之类）会被误判成生成类，罕见且只影响分组。
-        if (lower.contains("image") || lower.contains("dall-e") || lower.contains("cogview")
-                || lower.contains("flux") || lower.contains("sdxl")) {
-            return List.of("image_generation");
-        }
-        if (lower.contains("video")) {
-            return List.of("video_generation");
-        }
-        if (lower.contains("realtime")) {
-            return List.of("realtime_conversation");
-        }
-        return List.of("chat");
-    }
 
     /**
      * 从凭证 映射 中提取 API Key，兼容 api_Key（字符串）与 api_Key（数组）两种形态。
@@ -9312,23 +4275,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return API Key 或 空
      */
     private String extractApiKey(Map<String, Object> credentials) {
-        // 没有凭证时直接返回空结果
-        if (CollectionUtils.isEmpty(credentials)) {
-            return null;
-        }
-        Object single = credentials.get("api_key");
-        if (single instanceof String && !((String) single).isBlank()) {
-            return (String) single;
-        }
-        Object multi = credentials.get("api_keys");
-        // 多密钥数组取第一个值作为拉取凭证
-        if (multi instanceof List<?> list && !list.isEmpty()) {
-            Object first = list.getFirst();
-            if (first instanceof String s && !s.isBlank()) {
-                return s;
-            }
-        }
-        return null;
+        return modelMetadataService.extractApiKey(credentials);
     }
 
     // ==================== 工具方法 ====================
@@ -9342,34 +4289,6 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
         return accountChannelService.require(providerId);
     }
 
-    /**
-     * ONNX 供应商或其模型行变更后，刷新 provider 级推理设备覆盖。
-     *
-     * @param provider 供应商行
-     */
-    private void refreshOnnxDevice(SysAccountChannel provider) {
-        if (isOnnxRow(provider)) {
-            onnxProviderMaterializer.syncProviderDevice(provider.getProviderId());
-        }
-    }
-
-    /**
-     * 获取 提供者 实体，并对非管理员隐藏 ONNX 行（不存在语义，不泄露该行存在）。
-     *
-     * <p>供所有「读」路径使用：详情、连接列表、连接详情。写路径本身已是 admin-only，
-     * 无需再判断；此处只负责让非管理员读不到 ONNX 那一行。</p>
-     *
-     * @param providerId 提供者 标识
-     * @return 提供者实体
-     */
-    private SysAccountChannel requireVisibleProvider(String providerId) {
-        SysAccountChannel e = requireProvider(providerId);
-        if (isOnnxRow(e) && !com.chua.starter.ai.support.util.AiUserContext.isAdmin()) {
-            throw new ApiException(ApiErrorCode.NOT_FOUND, "provider 不存在: " + providerId);
-        }
-        return e;
-    }
-
 
     /**
      * str。
@@ -9378,12 +4297,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return str的结果
      */
     private String str(Map<String, Object> map, String key) {
-        Object v = map.get(key);
-        if (v == null) {
-            return null;
-        }
-        String s = String.valueOf(v);
-        return s.isBlank() ? null : s;
+        return com.chua.starter.account.channel.support.AccountChannelModelInput.str(map, key);
     }
 
     /**
@@ -9408,14 +4322,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return bool的结果
      */
     private boolean bool(Map<String, Object> map, String key, boolean def) {
-        Object v = map.get(key);
-        if (v == null) {
-            return def;
-        }
-        if (v instanceof Boolean b) {
-            return b;
-        }
-        return Boolean.parseBoolean(String.valueOf(v));
+        return com.chua.starter.account.channel.support.AccountChannelModelInput.bool(map, key, def);
     }
 
     /**
@@ -9425,69 +4332,9 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return Boolean 或 null
      */
     private Boolean boolOrNull(Map<String, Object> map, String key) {
-        Object v = map.get(key);
-        if (v == null) {
-            return null;
-        }
-        if (v instanceof Boolean b) {
-            return b;
-        }
-        String s = String.valueOf(v);
-        if (s.isBlank() || "null".equalsIgnoreCase(s)) {
-            return null;
-        }
-        return Boolean.parseBoolean(s);
+        return com.chua.starter.account.channel.support.AccountChannelModelInput.boolOrNull(map, key);
     }
 
-    /**
-     * toModalitiesMap：归一化 inputs。 input / output 模态为字符串列表的 Map。
-     *
-     * <p>接受 {@code {input:[...], output:[...]}} 结构或 null；字符串值视为
-     * 逗号分隔列表。返回值可变，便于后续写入实体。</p>
-     *
-     * @param value 原始值
-     * @return 归一化的 Map；无有效内容时返回空 Map
-     */
-    private Map<String, Object> toModalitiesMap(Object value) {
-        Map<String, Object> result = new java.util.LinkedHashMap<>(2);
-        List<String> reduced = new java.util.ArrayList<>(6);
-        if (value instanceof Map<?, ?> raw) {
-            Object in = raw.get("input");
-            reduced.clear();
-            collectModalityItems(in, reduced);
-            if (!reduced.isEmpty()) {
-                result.put("input", reduced);
-            }
-            Object out = raw.get("output");
-            reduced = new java.util.ArrayList<>(6);
-            collectModalityItems(out, reduced);
-            if (!reduced.isEmpty()) {
-                result.put("output", reduced);
-            }
-        }
-        return result;
-    }
-
-    /**
-     * collectModalityItems：把模态字段值规整成字符串列表（字符串按逗号拆分）。
-     * @param value 原始值
-     * @param target 收集目标
-     */
-    private void collectModalityItems(Object value, List<String> target) {
-        if (value instanceof java.util.Collection<?> coll) {
-            for (Object item : coll) {
-                if (item != null && !String.valueOf(item).isBlank()) {
-                    target.add(String.valueOf(item).trim());
-                }
-            }
-        } else if (value != null && !String.valueOf(value).isBlank()) {
-            for (String part : String.valueOf(value).split(",")) {
-                if (!part.isBlank()) {
-                    target.add(part.trim());
-                }
-            }
-        }
-    }
 
     /**
      * intv。
@@ -9497,18 +4344,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return intv的结果
      */
     private int intv(Map<String, Object> map, String key, int def) {
-        Object v = map.get(key);
-        if (v == null) {
-            return def;
-        }
-        if (v instanceof Number n) {
-            return n.intValue();
-        }
-        try {
-            return Integer.parseInt(String.valueOf(v));
-        } catch (NumberFormatException ex) {
-            return def;
-        }
+        return com.chua.starter.account.channel.support.AccountChannelModelInput.intv(map, key, def);
     }
 
     /**
@@ -9522,22 +4358,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return 解析结果，无法解析时为 null
      */
     private Integer intOrNull(Map<String, Object> map, String key) {
-        Object v = map.get(key);
-        if (v == null) {
-            return null;
-        }
-        if (v instanceof Number n) {
-            return n.intValue();
-        }
-        String s = String.valueOf(v).trim();
-        if (s.isEmpty()) {
-            return null;
-        }
-        try {
-            return Integer.valueOf(s);
-        } catch (NumberFormatException ex) {
-            return null;
-        }
+        return com.chua.starter.account.channel.support.AccountChannelModelInput.intOrNull(map, key);
     }
 
     /**
@@ -9548,22 +4369,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return 解析结果，无法解析时为 null
      */
     private Double dblOrNull(Map<String, Object> map, String key) {
-        Object v = map.get(key);
-        if (v == null) {
-            return null;
-        }
-        if (v instanceof Number n) {
-            return n.doubleValue();
-        }
-        String s = String.valueOf(v).trim();
-        if (s.isEmpty()) {
-            return null;
-        }
-        try {
-            return Double.valueOf(s);
-        } catch (NumberFormatException ex) {
-            return null;
-        }
+        return com.chua.starter.account.channel.support.AccountChannelModelInput.dblOrNull(map, key);
     }
 
     @SuppressWarnings("unchecked")
@@ -9621,7 +4427,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
     /**
      * 按代理地址获取（缓存）的 HTTP 客户端。
      *
-     * <p>未配置代理时返回共享 {@link #upstreamHttpClient}；配置了代理（如
+     * <p>未配置代理时返回账号模块维护的共享客户端；配置了代理（如
      * {@code http://127.0.0.1:7890}、{@code socks5://127.0.0.1:1080}）时按代理地址
      * 复用缓存的带 {@link ProxySelector} 客户端，避免每个请求重复创建。</p>
      *
@@ -9629,15 +4435,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return HttpClient
      */
     private HttpClient httpClient(String proxy) {
-        if (proxy == null || proxy.isBlank()) {
-            return upstreamHttpClient;
-        }
-        return proxyHttpClients.computeIfAbsent(proxy.trim(), addr -> HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(Duration.ofSeconds(10))
-                .proxy(ProxySelector.of(new java.net.InetSocketAddress(
-                        proxyHost(addr), proxyPort(addr))))
-                .build());
+        return creditProviderService.httpClient(proxy);
     }
 
     /**
@@ -9646,11 +4444,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return 代理主机的结果
      */
     private static String proxyHost(String proxy) {
-        String trimmed = proxy.trim();
-        int scheme = trimmed.indexOf("://");
-        String rest = scheme >= 0 ? trimmed.substring(scheme + 3) : trimmed;
-        int colon = rest.lastIndexOf(':');
-        return colon > 0 ? rest.substring(0, colon) : rest;
+        return AccountChannelCreditProviderService.proxyHost(proxy);
     }
 
     /**
@@ -9659,228 +4453,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return 代理端口的结果
      */
     private static int proxyPort(String proxy) {
-        String trimmed = proxy.trim();
-        int scheme = trimmed.indexOf("://");
-        String rest = scheme >= 0 ? trimmed.substring(scheme + 3) : trimmed;
-        int colon = rest.lastIndexOf(':');
-        if (colon <= 0 || colon == rest.length() - 1) {
-            return 8080;
-        }
-        try {
-            return Integer.parseInt(rest.substring(colon + 1));
-        } catch (NumberFormatException ex) {
-            return 8080;
-        }
-    }
-
-    /**
-     * 所有已注册的 对话客户端 列表
-     */
-    private final Map<String, HttpClient> proxyHttpClients = new java.util.concurrent.ConcurrentHashMap<>();
-
-    /**
-     * canonical Dir
-     * @param raw 字符串
-     * @return 返回值
-    */
-    private static String canonicalDir(String raw) {
-        return com.chua.starter.ai.support.manage.service.OnnxExternalDirectoryService.canonicalDir(raw);
-    }
-
-        /**
-     * 通过本地模型门面拉取 ONNX 模型清单。
-     *
-     * <p>ONNX 提供商的"凭证"是本地模型路径而非远程 Key，没有可拉取的远程目录，
-     * 因此不能走 HTTP 拉取；改为按平台类型分发给本地模型门面
-     * （{@code AiModelCatalogService}，底层为 {@code ModelRegistry} SPI 注册表），
-     * 与其它提供商的「从提供商获取」体验保持一致。</p>
-     *
-     * <p>只返回用户可见范围内的模型，避免把整个注册表（上百个未下载模型）全列出来：</p>
-     * <ul>
-     *   <li>外部目录模型：仅返回「绑定外部目录」中登记过的路径</li>
-     *   <li>内置模型：仅在模型文件已就绪时返回</li>
-     * </ul>
-     *
-     * @return 与上游一致的 models 结构（{@code name}/{@code modelName}）并附带 onnx 专有字段
-     */
-    private Map<String, Object> fetchLocalModelsFromFacade() {
-        List<Map<String, Object>> models = listVisibleLocalModels();
-        Map<String, Object> out = new LinkedHashMap<>(4);
-        out.put("models", models);
-        return out;
-    }
-
-    /**
-     * 通过本地模型注册表拉取 GGUF 模型清单。
-     *
-     * <p>GGUF 提供商与 ONNX 一样没有可拉取的远程目录：模型元数据由 jitllm 的
-     * GGUF 注册器经 SPI 集中登记进 {@code ModelRegistry}，这里直接枚举注册表中
-     * {@code .gguf} 条目并按本机硬件过滤（{@code ModelHardwareFilter}），
-     * 只返回当前机器跑得动的模型，避免用户选中后运行即 OOM/崩溃。</p>
-     *
-     * @return 与上游一致的 models 结构（{@code name}/{@code modelName}）并附带 gguf 专有字段
-     */
-    private Map<String, Object> fetchGgufModelsFromFacade() {
-        Map<String, Object> out = new LinkedHashMap<>(4);
-        out.put("models", listGgufModels());
-        return out;
-    }
-
-    /**
-     * 列出当前硬件可运行的 GGUF 模型（gguf 提供商的模型目录）。
-     *
-     * <p>数据来源是 {@code ModelRegistry} SPI 注册表；权重是否已下载不影响目录展示
-     * （{@code available} 恒为 false，下载/放置动作由用户完成），但硬件跑不动的模型
-     * 直接不进目录（后端自动过滤，前端无需再判）。</p>
-     *
-     * @return 模型条目列表（含 id/name/modelName/capability/task/tasks/supported 等）
-     */
-    private List<Map<String, Object>> listGgufModels() {
-        try {
-            ModelRegistry.discoverAll();
-        } catch (Exception e) {
-            log.debug("[GGUF] 模型注册表发现失败: {}", e.getMessage());
-        }
-        // discoverAll 会把模型根重置为库默认值：与本地模型门面同口径，立即恢复持久化根目录
-        try {
-            onnxExternalDirectoryService.applyModelRoot();
-        } catch (Exception e) {
-            log.debug("[GGUF] 恢复模型根失败: {}", e.getMessage());
-        }
-        List<Map<String, Object>> models = new ArrayList<>();
-        for (ModelRegistry.Entry entry : ModelRegistry.getAll()) {
-            String file = entry.downloadFileName();
-            if (file == null || !file.toLowerCase(Locale.ROOT).endsWith(".gguf")) {
-                continue;
-            }
-            // 本机硬件跑不动的模型直接不进目录
-            if (!ModelHardwareFilter.isSupported(entry)) {
-                continue;
-            }
-            String modelId = entry.modelId();
-            Map<String, Object> item = new LinkedHashMap<>(12);
-            item.put("id", modelId);
-            item.put("name", modelId);
-            item.put("modelName", modelId);
-            item.put("capability", "chat");
-            item.put("external", false);
-            item.put("available", false);
-            item.put("supported", true);
-            item.put("recommended", entry.isRecommended());
-            item.put("task", "chat");
-            item.put("tasks", List.of("chat"));
-            item.put("file", file);
-            item.put("download_url", entry.downloadUrl());
-            item.put("description", modelId + "（GGUF · " + file + " · 本机硬件满足）");
-            models.add(item);
-        }
-        return models;
-    }
-
-    /**
-     * 列出用户可见的本地模型（ONNX 提供商的模型目录）。
-     *
-     * <p>数据来源统一走本地模型门面 {@code AiModelCatalogService}（底层 {@code ModelRegistry} SPI），
-     * 不再自己遍历注册表。门面的 {@code available} 字段由只读探测得出，不会触发模型下载。</p>
-     *
-     * <p>过滤规则（避免把注册表里上百个未下载模型全部列出）：</p>
-     * <ul>
-     *   <li>外部目录模型：仅返回「绑定外部目录」中登记过的路径</li>
-     *   <li>内置模型：仅在模型文件已就绪（{@code available=true}）时返回</li>
-     * </ul>
-     *
-     * @return 模型条目列表（含 id/name/modelName/capability/external/available）
-     */
-    private List<Map<String, Object>> listVisibleLocalModels() {
-        List<Map<String, Object>> details;
-        try {
-            details = aiModelCatalogService.listLocalModelDetails();
-        } catch (Exception e) {
-            log.warn("[ONNX] 本地模型门面返回失败: {}", e.getMessage());
-            return List.of();
-        }
-        if (details == null) {
-            return List.of();
-        }
-
-        // 已绑定的外部目录：目录 → 任务（按绑定时登记的模板模型归类）
-        Set<String> boundDirs = new HashSet<>();
-        Map<String, String> externalTaskByDir = new java.util.HashMap<>(8);
-        for (Map<String, String> en : onnxExternalDirectoryService.readEntries()) {
-            String d = canonicalDir(en.get("dir"));
-            if (d != null && !d.isBlank()) {
-                boundDirs.add(d);
-                String tpl = en.get("template");
-                externalTaskByDir.put(d, classifyOnnxTask(tpl == null ? d : tpl));
-            }
-        }
-
-        List<Map<String, Object>> models = new ArrayList<>();
-        // 外部目录模型以「用户通过 ReFileSystem 选中的目录清单」为准：
-        // 外部目录在 ModelRegistry 里是独立结构，不会出现在 getAll()，
-        // 只靠目录门面过滤会一个都取不到（ONNX 刷新模型返回空）。
-        for (Map<String, String> en : onnxExternalDirectoryService.readEntries()) {
-            String d = canonicalDir(en.get("dir"));
-            if (d == null || d.isBlank()) {
-                continue;
-            }
-            String tpl = en.get("template");
-            // id/name/modelName 用注册表模型标识（template），与其它提供商的模型名同构；
-            // 目录路径单独放 path，不混进模型名
-            String name = tpl == null || tpl.isBlank() ? dirNameOf(d) : tpl.trim();
-            String task = classifyOnnxTask(name);
-            Map<String, Object> item = new LinkedHashMap<>(9);
-            item.put("id", name);
-            item.put("name", name);
-            item.put("modelName", name);
-            item.put("path", d);
-            item.put("capability", null);
-            item.put("external", true);
-            item.put("available", true);
-            item.put("task", task);
-            item.put("description", "外部目录 · " + d + " · " + onnxTaskLabel(task));
-            models.add(item);
-        }
-        // 再补上本地已就绪的内置模型（available=true），避免把上百个未下载候选全列出来
-        for (Map<String, Object> detail : details) {
-            Object modelId = detail.get("modelId");
-            if (modelId == null || String.valueOf(modelId).isBlank()) {
-                continue;
-            }
-            String id = String.valueOf(modelId);
-            if (models.stream().anyMatch(m -> id.equals(m.get("id")))) {
-                continue;
-            }
-            // 外部目录在注册表里是以「绝对路径」为 key 注册的独立条目，会被模型门面
-            // 当作内置模型一并返回；这些模型上面已按模板模型标识登记过，若不去重，
-            // 同一个模型会以目录路径的形态重复出现（「从提供商获取」列表里混进路径）。
-            if (boundDirs.contains(canonicalDir(id)) || isAbsolutePathLike(id)) {
-                continue;
-            }
-            if (!Boolean.TRUE.equals(detail.get("available"))) {
-                continue;
-            }
-            String task = classifyOnnxTask(id);
-            Map<String, Object> item = new LinkedHashMap<>(12);
-            item.put("id", id);
-            item.put("name", id);
-            item.put("modelName", id);
-            item.put("path", null);
-            item.put("capability", detail.get("capability"));
-            item.put("external", false);
-            item.put("available", true);
-            item.put("task", task);
-            // 批量录入（import-all）读的是 tasks/subtype：不带上这两个字段，
-            // ONNX 模型入库后会没有 capabilities，前端只能按名字兜底成「文本」。
-            item.put("tasks", List.of(task));
-            String subType = OnnxModelTaxonomy.subtype(id, task);
-            if (!subType.isBlank()) {
-                item.put("subtype", subType);
-            }
-            item.put("description", "ONNX 本地模型 · " + onnxTaskLabel(task));
-            models.add(item);
-        }
-        return models;
+        return AccountChannelCreditProviderService.proxyPort(proxy);
     }
 
     /**
@@ -9907,54 +4480,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @param id 模型标识候选值
      * @return true 表示形如 {@code /xxx}（Unix）或 {@code X:/xxx} / {@code X:\xxx}（Windows）
      */
-    /**
-     * 判断某个 ONNX 模型名是否由「绑定外部目录」登记而来。
-     *
-     * <p>外部目录绑定时会把「模板模型名」写进条目（{@code template} 字段），
-     * 所以拿模型名去比对 template 即可 —— 目录路径本身不是模型名，不参与比对。</p>
-     *
-     * <p>为什么需要：设置页模型选择器在 onnx 分支按 {@code external === true} 过滤，
-     * 而 {@code /api/providers} 原先不返回该键，导致所有 ONNX 模型都选不到。</p>
-     *
-     * @param modelName 模型名（如 {@code image-colorize}）
-     * @return true 表示由外部目录登记
-     */
-    private boolean isExternalBoundModel(String modelName) {
-        if (modelName == null || modelName.isBlank()) {
-            return false;
-        }
-        try {
-            for (Map<String, String> en : onnxExternalDirectoryService.readEntries()) {
-                String tpl = en.get("template");
-                if (tpl != null && !tpl.isBlank() && tpl.trim().equals(modelName.trim())) {
-                    return true;
-                }
-            }
-        } catch (Exception e) {
-            // 外部目录读取失败不能让整个 providers 列表挂掉，按「内置模型」处理
-            log.debug("[ONNX] 读取外部目录失败，按内置处理: {}", e.getMessage());
-        }
-        return false;
-    }
 
-    /**
-     * is Absolute Path Like
-     * @param id 字符串
-     * @return 返回值
-    */
-    private static boolean isAbsolutePathLike(String id) {
-        if (id == null || id.isBlank()) {
-            return false;
-        }
-        String v = id.trim();
-        if (v.startsWith("/") || v.startsWith("\\\\")) {
-            return true;
-        }
-        return v.length() >= 3
-                && Character.isLetter(v.charAt(0))
-                && v.charAt(1) == ':'
-                && (v.charAt(2) == '/' || v.charAt(2) == '\\');
-    }
 
     /**
      * 判断是否为本地推理供应商（ONNX / GGUF）。
@@ -9971,16 +4497,6 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
         return isOnnxProvider(providerId) || isGgufProvider(providerId);
     }
 
-    /**
-     * 按模型名约定把 ONNX 注册表模型归类到唯一规范 capability.task。 顺序敏感：布局 → OCR → 人脸 → 语音 → 嵌入 → 重排序 → 生成类 → 其余归图片识别。
-     * @param modelId 字符串
-     * @return 返回值
-    */
-    private static String classifyOnnxTask(String modelId) {
-        // 统一走 OnnxModelTaxonomy：修复了旧实现里 "age" 命中 "image" 把图像编码器
-        // 误判成人脸的问题，并与物化器 / 前端使用同一套词表。
-        return OnnxModelTaxonomy.task(modelId);
-    }
 
     /**
      * onnx Traits For Task
@@ -10002,37 +4518,6 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
         }
     }
 
-    /**
-     * 取目录名（未登记模板时作为模型名的回退）。
-     *
-     * @param dir 模型目录
-     * @return 目录名
-     */
-    private static String dirNameOf(String dir) {
-        int slash = dir.lastIndexOf('/');
-        return slash < 0 || slash == dir.length() - 1 ? dir : dir.substring(slash + 1);
-    }
-
-    /**
-     * onnx Task Label
-     * @param task 字符串
-     * @return 返回值
-    */
-    private static String onnxTaskLabel(String task) {
-        switch (task) {
-            case "layout": return "布局识别";
-            case "ocr": return "OCR 识别";
-            case "face_recognition": return "人脸识别";
-            case "speech_recognition": return "语音识别";
-            case "speech_synthesis": return "语音合成";
-            case "embedding": return "特征嵌入";
-            case "rerank": return "重排序";
-            case "image_generation": return "文生图";
-            case "video_generation": return "文生视频";
-            case "image_cv":
-            default: return "图片识别";
-        }
-    }
 
     // ==================== ONNX 外部服务器目录 ====================
 
@@ -10116,350 +4601,6 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
     }
 
     /**
-     * 构建 Agent 虚拟 提供者（含已注册的 Agent 模型列表）。
-     * @param modelNames 模型名称
-     * @return 构建Agent提供者的结果
-     */
-    private Map<String, Object> buildAgentProvider(List<String> modelNames) {
-        long now = System.currentTimeMillis();
-        List<Map<String, Object>> models = new ArrayList<>(8); // 模型数量不可预估
-        for (String modelName : modelNames) {
-            Map<String, Object> model = new LinkedHashMap<>(10);
-            model.put("provider_id", "agent");
-            model.put("model", modelName);
-            model.put("enabled", true);
-            model.put("sort_order", 0);
-            model.put("description", "Agent: " + modelName.replace("agent-", ""));
-            Map<String, Object> capability = new LinkedHashMap<>(8);
-            capability.put("task", "chat");
-            capability.put("traits", List.of());
-            capability.put("protocol", "agent");
-            capability.put("connection_role", "user");
-            capability.put("allow_cross_origin_credentials", false);
-            capability.put("provider_params", null);
-            capability.put("created_at", now);
-            capability.put("updated_at", now);
-            model.put("capabilities", List.of(capability));
-            model.put("created_at", now);
-            model.put("updated_at", now);
-            models.add(model);
-        }
-        Map<String, Object> provider = new LinkedHashMap<>(10);
-        provider.put("provider_id", "agent");
-        provider.put("platform", "agent");
-        provider.put("name", "Agent");
-        provider.put("base_url", "");
-        provider.put("auth_scheme", "none");
-        provider.put("has_credentials", false);
-        provider.put("models", models);
-        provider.put("enabled", true);
-        provider.put("sort_order", -1);
-        provider.put("created_at", now);
-        provider.put("updated_at", now);
-        return provider;
-    }
-
-    /**
-     * 供应商「同步」：限制 + 计费标准 + 模型描述一次完成（异步任务）。
-     *
-     * <p>全量同步耗时可达分钟级，本端点只做校验与提交：立即返回 {@code task_id}，
-     * 前端轮询 {@code GET /api/provider-sync-tasks/{task_id}} 取进度与结果。同步内容包括：</p>
-     * <ul>
-     *   <li><b>限制</b>：走 {@link ProviderLimitCollector} 的三段链路（手动配置 → 官方文档预设
-     *       → 上游响应头），结果落到 {@code sys_account_channel.extra.provider_limits}；</li>
-     *   <li><b>计费标准</b>：官方指标源（{@link ChatClientIndicator}）与上游
-     *       {@code /models} 自带 pricing 两条都落库，价格入价格库 {@code sys_ai_model_price}；</li>
-     *   <li><b>模型描述</b>：把上游目录里的 description / summary 补到已配置模型行，
-     *       默认只补空值（{@code overwrite_descriptions=true} 才覆盖），缺失的再由
-     *       公开目录（models.dev）补位；</li>
-     *   <li><b>公开目录</b>：models.dev 的说明 / 上下文 / 多模态 / 能力位 / 计费标准，
-     *       其余只补空值。</li>
-     * </ul>
-     *
-     * <p>上游只请求一次 {@code GET /models}：描述与计费共用这份目录，限制复用同一次
-     * 请求的响应头。拉取失败不会让整个同步失败 —— 限制与官方指标源仍可独立完成，
-     * 失败原因在 {@code fetch_error} / 各分节里如实返回。</p>
-     *
-     * @param providerId 提供商标识
-     * @param body       可选 { try_fix, overwrite_descriptions }
-     * @return { provider_id, task_id, status, submitted_at }
-     */
-    @Permission("admin")
-    @PostMapping("/providers/{provider_id}/sync")
-    public ApiResult<Map<String, Object>> syncProvider(@PathVariable("provider_id") String providerId,
-                                                       @RequestBody(required = false) Map<String, Object> body) {
-        // 渠道不存在时同步失败（快速失败，不进异步队列）
-        requireProvider(providerId);
-        boolean tryFix = body != null && Boolean.TRUE.equals(body.get("try_fix"));
-        boolean overwriteDescriptions = body != null
-                && Boolean.TRUE.equals(body.get("overwrite_descriptions"));
-        // 经自代理调 runProviderSync，保住 @Transactional（自调用会绕过事务切面）
-        ApiProviderController self = selfProvider.getObject();
-        com.chua.starter.ai.support.manage.service.ProviderSyncTaskService.SyncTask task =
-                providerSyncTaskService.submit(providerId,
-                        () -> self.runProviderSync(providerId, tryFix, overwriteDescriptions));
-        Map<String, Object> out = new LinkedHashMap<>(8);
-        out.put("provider_id", providerId);
-        out.put("task_id", task.getTaskId());
-        out.put("status", task.getStatus().name());
-        out.put("submitted_at", task.getSubmittedAt());
-        return ApiResult.ok(out);
-    }
-
-    /**
-     * 渠道同步任务状态查询（前端轮询端点）。
-     *
-     * @param taskId 任务 id
-     * @return 状态与结果：SUCCESS 附 result（各分节同步结果），FAILED 附 error
-     */
-    @Permission("admin")
-    @GetMapping("/provider-sync-tasks/{task_id}")
-    public ApiResult<Map<String, Object>> providerSyncTask(@PathVariable("task_id") String taskId) {
-        com.chua.starter.ai.support.manage.service.ProviderSyncTaskService.SyncTask task =
-                providerSyncTaskService.get(taskId);
-        if (task == null) {
-            throw new ApiException(ApiErrorCode.NOT_FOUND, "同步任务不存在或已过期: " + taskId);
-        }
-        Map<String, Object> out = new LinkedHashMap<>(10);
-        out.put("task_id", task.getTaskId());
-        out.put("provider_id", task.getProviderId());
-        out.put("status", task.getStatus().name());
-        out.put("submitted_at", task.getSubmittedAt());
-        out.put("started_at", task.getStartedAt());
-        out.put("finished_at", task.getFinishedAt());
-        if (task.getResult() != null) {
-            out.put("result", task.getResult());
-        }
-        if (task.getError() != null) {
-            out.put("error", task.getError());
-        }
-        return ApiResult.ok(out);
-    }
-
-    /**
-     * 渠道同步主流程（原同步端点逻辑，供异步任务经容器代理调用以保事务）。
-     *
-     * @param providerId            提供商标识
-     * @param tryFix                拉取失败时是否尝试修正 base_url 等配置
-     * @param overwriteDescriptions 是否用上游文本覆盖已有模型描述
-     * @return 各分节同步结果
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> runProviderSync(String providerId, boolean tryFix,
-                                               boolean overwriteDescriptions) {
-        SysAccountChannel entity = requireProvider(providerId);
-        long now = System.currentTimeMillis();
-        Map<String, Object> out = new LinkedHashMap<>(10);
-        out.put("provider_id", providerId);
-        out.put("synced_at", now);
-
-        List<Map<String, Object>> upstreamModels = new ArrayList<>(0);
-        String fetchError = null;
-        try {
-            Map<String, Object> upstream = fetchModelsFromUpstream(entity.getPlatform(), entity.getBaseUrl(),
-                    entity.getCredentials(), UpstreamAuth.of(entity.getAuthScheme(), entity.getExtra()),
-                    entity.getProxy(), tryFix, entity.getExtra(), entity.getProviderId());
-            if (upstream.get("models") instanceof List<?> raw) {
-                for (Object item : raw) {
-                    if (item instanceof Map<?, ?>) {
-                        upstreamModels.add(uncheckedCast(item));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            fetchError = e.getMessage() == null ? e.toString() : e.getMessage();
-        }
-        // 取走即清：ThreadLocal 不能留到下一次请求
-        Map<String, List<String>> headers = lastUpstreamHeaders.get();
-        lastUpstreamHeaders.remove();
-        out.put("models", upstreamModels.size());
-
-        Map<String, Object> limits = syncProviderLimits(entity, headers);
-        out.put("limits", limits);
-        out.put("descriptions", syncProviderDescriptions(entity, upstreamModels,
-                overwriteDescriptions, fetchError, now));
-        out.put("pricing", syncProviderPricing(entity, upstreamModels, fetchError, limits));
-        out.put("catalog", providerCatalogSyncService.sync(entity));
-        // 余额分节：逐 Key 真查并按 Key 落库（sys_ai_provider_credit，先删后增）
-        out.put("credit", syncProviderCredit(entity));
-        if (fetchError != null) {
-            out.put("fetch_error", fetchError);
-        }
-        return out;
-    }
-
-    /**
-     * 限制同步：探测并持久化到 {@code extra.provider_limits}。
-     *
-     * @param entity  提供商行
-     * @param headers 本次上游 {@code /models} 响应头（可为空）
-     * @return 限制报告（declared / observed / attempted / supported / pricing_url）
-     */
-    private Map<String, Object> syncProviderLimits(SysAccountChannel entity, Map<String, List<String>> headers) {
-        ProviderLimitContext context = ProviderLimitContext.builder()
-                .platform(entity.getPlatform())
-                .baseUrl(entity.getBaseUrl())
-                .apiKey(extractApiKey(entity.getCredentials()))
-                .authScheme(entity.getAuthScheme())
-                .authHeader(extraString(entity.getExtra(), "auth_header"))
-                .authPrefix(extraString(entity.getExtra(), "auth_prefix"))
-                .extraHeaders(extractExtraHeaders(entity.getExtra()))
-                .proxy(entity.getProxy())
-                .extra(entity.getExtra())
-                .responseHeaders(headers)
-                .build();
-        Map<String, Object> report = ProviderLimitCollector.collect(context);
-        report.put("supported", report.get("declared") != null || report.get("observed") != null);
-        report.put("pricing_url", ChatClientIndicators.officialPricingUrl(entity.getPlatform()));
-
-        Map<String, Object> extra = entity.getExtra() == null
-                ? new LinkedHashMap<>() : new LinkedHashMap<>(entity.getExtra());
-        extra.put("provider_limits", report);
-        // extra 列由账号模块统一写入（带 JacksonTypeHandler）
-        accountChannelService.updateExtra(entity.getProviderId(), extra);
-        log.info("[ProviderSync] provider={} 限制来源={} declared={} observed={}",
-                entity.getProviderId(), report.get("source"),
-                report.get("declared") != null, report.get("observed") != null);
-        return report;
-    }
-
-    /**
-     * 模型描述同步：上游目录 → 已配置模型行的 {@code description}。
-     *
-     * <p>默认只补空值（不覆盖管理员手写的描述）；{@code overwrite=true} 时才用上游
-     * 文本覆盖。上游条目按模型 id 优先、展示名兜底匹配，避免把 OpenRouter 这类
-     * 「name 是展示名」的目录匹配错。</p>
-     *
-     * @param entity      提供商行
-     * @param upstream    上游模型目录
-     * @param overwrite   是否覆盖已有描述
-     * @param fetchError  上游拉取失败原因（空表示成功）
-     * @param now         本次同步时间
-     * @return 统计与失败原因
-     */
-    private Map<String, Object> syncProviderDescriptions(SysAccountChannel entity,
-                                                         List<Map<String, Object>> upstream,
-                                                         boolean overwrite, String fetchError, long now) {
-        Map<String, Object> out = new LinkedHashMap<>(8);
-        int fetched = upstream == null ? 0 : upstream.size();
-        out.put("supported", fetchError == null);
-        out.put("fetched", fetched);
-        out.put("updated", 0);
-        out.put("unchanged", 0);
-        out.put("missing", 0);
-        if (fetchError != null) {
-            out.put("message", "拉取上游模型目录失败：" + fetchError);
-            return out;
-        }
-        if (fetched == 0) {
-            out.put("message", "上游未返回模型目录");
-            return out;
-        }
-        Map<String, SysAccountChannelModel> existing = new HashMap<>(16);
-        for (SysAccountChannelModel row : accountChannelModelService.listAll(entity.getProviderId())) {
-            if (row.getModel() != null) {
-                existing.put(row.getModel(), row);
-            }
-        }
-        int updated = 0;
-        int unchanged = 0;
-        int missing = 0;
-        for (Map<String, Object> m : upstream) {
-            String id = m.get("id") instanceof String s ? s : null;
-            String name = m.get("name") instanceof String s ? s : null;
-            SysAccountChannelModel row = id == null ? null : existing.get(id);
-            if (row == null && name != null) {
-                row = existing.get(name);
-            }
-            if (row == null) {
-                missing++;
-                continue;
-            }
-            Object rawDescription = m.get("description");
-            String description = rawDescription instanceof String s && !s.isBlank() ? s.trim() : null;
-            if (description == null) {
-                unchanged++;
-                continue;
-            }
-            boolean hasCurrent = row.getDescription() != null && !row.getDescription().isBlank();
-            if (hasCurrent && !overwrite) {
-                unchanged++;
-                continue;
-            }
-            if (description.equals(row.getDescription())) {
-                unchanged++;
-                continue;
-            }
-            row.setDescription(description);
-            row.setUpdatedAt(now);
-            accountChannelModelService.updateByKey(row);
-            updated++;
-        }
-        out.put("updated", updated);
-        out.put("unchanged", unchanged);
-        out.put("missing", missing);
-        if (updated == 0) {
-            out.put("message", "上游未提供新的模型描述");
-        }
-        return out;
-    }
-
-    /**
-     * 计费标准同步：官方指标源 + 上游 {@code /models} pricing。
-     *
-     * @param entity   提供商行
-     * @param upstream 上游模型目录
-     * @param fetchError 上游拉取失败原因（空表示成功）
-     * @param limits   限制报告（取 {@code billing_basis}）
-     * @return 计费同步分节
-     */
-    private Map<String, Object> syncProviderPricing(SysAccountChannel entity,
-                                                    List<Map<String, Object>> upstream,
-                                                    String fetchError,
-                                                    Map<String, Object> limits) {
-        Map<String, Object> out = new LinkedHashMap<>(12);
-        ChatClientIndicator indicator = resolveIndicator(entity);
-        if (indicator != null) {
-            SysAiModelMetricsService.SyncResult result =
-                    sysAiModelMetricsService.syncFromIndicator(indicator, entity.getProviderId());
-            out.put("supported", true);
-            out.put("source", indicator.source());
-            out.put("source_url", indicator.sourceUrl());
-            out.put("models", indicator.modelMetrics() == null ? 0 : indicator.modelMetrics().size());
-            out.put("updated", result.getUpdated());
-            out.put("inserted", result.getInserted());
-            out.put("provider_models", result.getProviderModels());
-        } else {
-            out.put("supported", false);
-            out.put("source", null);
-            out.put("source_url", null);
-            out.put("updated", 0);
-            out.put("inserted", 0);
-            out.put("provider_models", 0);
-            out.put("pricing_url", ChatClientIndicators.officialPricingUrl(entity.getPlatform()));
-        }
-        Object billingBasis = billingBasisOf(limits);
-        if (billingBasis != null) {
-            out.put("billing_basis", billingBasis);
-        }
-        if (fetchError == null) {
-            // 先删后增：本来源（upstream:/models）的指标行整体替换，陈旧价格不残留；
-            // 其它来源与手动锁定的行不动
-            SysAiModelMetricsService.UpstreamPricingResult upstreamPricing =
-                    sysAiModelMetricsService.replaceUpstreamPricing(entity.getProviderId(), upstream,
-                            entity.getBaseUrl(), "upstream:/models");
-            Map<String, Object> upstreamRow = new LinkedHashMap<>(4);
-            upstreamRow.put("updated", upstreamPricing.getUpdated());
-            upstreamRow.put("inserted", upstreamPricing.getInserted());
-            upstreamRow.put("provider_models", upstreamPricing.getProviderModels());
-            out.put("upstream", upstreamRow);
-        } else {
-            out.put("upstream_error", fetchError);
-        }
-        return out;
-    }
-
-    /**
      * 余额刷新：逐 Key 真查一次上游余额并按 Key 落库（sys_ai_provider_credit，先删后增）。
      *
      * <p>三个调用方共用本方法：「同步」的余额分节、面板的 {@code refresh=true} 强制回源
@@ -10471,67 +4612,7 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @return 余额报告（keys / ok / success / failed / synced_at）；无 Key 或无余额口径时返回 null
      */
     public CreditSyncReport refreshProviderCredit(SysAccountChannel entity) {
-        Map<String, Object> extra = entity.getExtra() == null ? new HashMap<>(4) : entity.getExtra();
-        // 与 /credit 同口径：显式余额密钥优先，无令牌但配齐 AK/SK 时走签名链路（见 effectiveCreditKeys）
-        List<String> keys = effectiveCreditKeys(entity, extra);
-        if (keys.isEmpty()) {
-            return null;
-        }
-        // 无上游地址（none）或官方站点未收录余额接口（uncovered）：没有可查的口径，不浪费出网
-        String level = creditLevel(entity, extra);
-        if ("none".equals(level) || "uncovered".equals(level)) {
-            return null;
-        }
-        List<CreditReading> rows = new ArrayList<>(keys.size());
-        for (int i = 0; i < keys.size(); i++) {
-            rows.add(creditOfKey(entity, extra, keys.get(i), i));
-        }
-        // AK/SK 占位链路：唯一读数行标「AK/SK」，快照与面板同口径
-        if (keys.size() == 1 && CREDIT_AKSK_KEY.equals(keys.get(0)) && !rows.isEmpty()) {
-            rows.set(0, withMask(rows.get(0), CREDIT_AKSK_MASK));
-        }
-        long success = rows.stream().filter(CreditReading::ok).count();
-        persistCreditSnapshots(entity.getProviderId(), keys, rows);
-        // 刷新后失效面板的进程内读缓存：下次打开 /credit 会读到刚落库的新快照
-        CREDIT_CACHE.remove(creditFingerprint(entity.getProviderId(),
-                entity.getBaseUrl() == null ? "" : entity.getBaseUrl().trim(),
-                keys, str(extra, "credit_kind"), extra));
-        return new CreditSyncReport(keys.size(), success > 0, success, keys.size() - success,
-                System.currentTimeMillis(), null);
-    }
-
-    /**
-     * 「同步」里的余额分节报告：无 Key / 无口径时给出可读的跳过原因。
-     *
-     * @param entity 提供商行
-     * @return 余额同步报告
-     */
-    private CreditSyncReport syncProviderCredit(SysAccountChannel entity) {
-        CreditSyncReport report = refreshProviderCredit(entity);
-        if (report != null) {
-            log.info("[ProviderSync] provider={} 余额同步完成：{}/{} 个 Key 查到读数",
-                    entity.getProviderId(), report.success(), report.keys());
-            return report;
-        }
-        return CreditSyncReport.skipped("没有可用的 Key 或未收录余额口径，跳过余额同步");
-    }
-
-    /**
-     * 从限制报告里取计费口径（declared 优先，其次 observed）。
-     *
-     * @param limits 限制报告
-     * @return 计费口径文本；没有返回 null
-     */
-    private static Object billingBasisOf(Map<String, Object> limits) {
-        if (limits == null) {
-            return null;
-        }
-        for (String key : new String[]{"declared", "observed"}) {
-            if (limits.get(key) instanceof Map<?, ?> map && map.get("billing_basis") != null) {
-                return map.get("billing_basis");
-            }
-        }
-        return null;
+        return creditReadService.refreshProviderCredit(entity);
     }
 
     /**
@@ -10547,28 +4628,8 @@ List<Map<String, Object>> caps = new ArrayList<>(8); // 能力数量不可预估
      * @param reason 变更原因（日志用）
      */
     private void invalidateRouteCache(String reason) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    doInvalidateRouteCache(reason);
-                }
-            });
-            return;
-        }
-        doInvalidateRouteCache(reason);
+        modelRouteCacheInvalidator.invalidateRouteCache(reason);
     }
 
-    /**
-     * 实际清理两处缓存。
-     *
-     * @param reason 变更原因（日志用）
-     */
-    private void doInvalidateRouteCache(String reason) {
-        try {
-            modelClientResolver.invalidateRouteCache();
-        } catch (Exception e) {
-            log.debug("[Provider] 清理模型路由缓存失败 reason={} : {}", reason, e.getMessage());
-        }
-    }
+
 }

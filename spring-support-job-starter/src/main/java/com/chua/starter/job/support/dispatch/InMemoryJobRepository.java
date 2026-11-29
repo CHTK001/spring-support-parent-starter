@@ -6,10 +6,12 @@ import com.chua.common.support.task.scheduler.Trigger;
 import com.chua.starter.job.support.handler.JobHandlerFactory;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import com.chua.common.support.utils.StringUtils;
 
@@ -20,7 +22,8 @@ import com.chua.common.support.utils.StringUtils;
  * {@link com.chua.common.support.task.scheduler.CronTrigger} / {@link com.chua.common.support.task.scheduler.FixedTrigger}),
  * 支持 cron / fixed延迟 / fixedrate 三种调度方式;</p>
  *
- * <p>每个任务的触发器与最近一次触发时间都在内存中维护, 以实现固定的频率/延迟序列推进。</p>
+ * <p>每个任务的触发器、待触发槽位与最近一次已派发时间都在内存中维护,
+ * 以保证首次槽位固定且同一槽位只领取一次。</p>
  *
  * @since 4.0.0.42
  * @author CH
@@ -32,6 +35,11 @@ public class InMemoryJobRepository implements JobRepository {
      * 未指定分组时使用的默认分组
      */
     private static final String DEFAULT_GROUP = "default";
+
+    /**
+     * 运行态读取使用的时钟；调度扫描仍以调用方传入的当前时刻为准。
+     */
+    private final Clock clock;
 
     /**
      * 任务存储表
@@ -49,61 +57,75 @@ public class InMemoryJobRepository implements JobRepository {
     private final Map<String, Trigger> triggerCache = new ConcurrentHashMap<>();
 
     /**
-     * 最近一次触发时间, Key 为任务名
+     * 最近一次已派发的触发时间, Key 为任务名
      */
     private final Map<String, Long> lastFireMs = new ConcurrentHashMap<>();
+
+    /**
+     * 尚未领取的固定槽位；未配置或非法调度使用 -1，直到刷新配置才重新计算。
+     */
+    private final Map<String, Long> nextFireMs = new ConcurrentHashMap<>();
+
+    /**
+     * 使用系统时钟创建内存仓库。
+     */
+    public InMemoryJobRepository() {
+        this(Clock.systemDefaultZone());
+    }
+
+    /**
+     * 使用给定时钟创建仓库，供同包的确定性调度验证使用。
+     *
+     * @param clock 运行态时钟
+     */
+    InMemoryJobRepository(Clock clock) {
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
 
     /**
      * 注册任务。
      *
      * @param definition 任务定义
      */
-    public void upsert(JobDefinition definition) {
+    public synchronized void upsert(JobDefinition definition) {
         if (definition == null || definition.getName() == null) {
             return;
         }
         table.put(definition.getName(), definition);
         // 重新初始化该任务的触发器状态, 避免复用旧调度配置
-        triggerCache.remove(definition.getName());
-        lastFireMs.remove(definition.getName());
+        refresh(definition.getName());
     }
 
     /**
      * 查询到期任务。
      *
      * @param now          当前时间戳
-     * @param preReadMs    预读时间窗
+     * @param preReadMs    预读时间窗；未来槽位不会因此提前领取
      * @param preReadCount 最大返回数
      * @return 任务列表
      */
     @Override
-    public List<JobDefinition> findDue(long now, long preReadMs, int preReadCount) {
+    public synchronized List<JobDefinition> findDue(long now, long preReadMs, int preReadCount) {
         List<JobDefinition> due = new ArrayList<>();
+        if (preReadCount <= 0) {
+            return due;
+        }
         for (JobDefinition definition : table.values()) {
+            if (due.size() >= preReadCount) {
+                break;
+            }
             if (!definition.isEnabled()) {
                 continue;
             }
-            Trigger trigger = triggerCache.get(definition.getName());
-            if (trigger == null) {
-                trigger = JobTriggering.createTrigger(definition);
-                if (trigger == null) {
-                    continue;
-                }
-                triggerCache.put(definition.getName(), trigger);
-            }
-            Long last = lastFireMs.get(definition.getName());
-            long nextFire = JobTriggering.nextFireMs(definition, trigger,
-                    last == null ? 0L : last, now);
+            long nextFire = computeNextFireMs(definition, now);
             if (nextFire < 0L) {
                 continue;
             }
-            if (nextFire <= now + preReadMs) {
+            if (nextFire <= now) {
                 due.add(definition);
                 lastFireMs.put(definition.getName(), nextFire);
+                nextFireMs.remove(definition.getName());
             }
-        }
-        if (due.size() > preReadCount) {
-            return new ArrayList<>(due.subList(0, preReadCount));
         }
         return due;
     }
@@ -114,7 +136,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param spec 参数
      * @return 返回值
     */
-    public boolean save(JobSpec spec) {
+    public synchronized boolean save(JobSpec spec) {
         if (spec == null || spec.getJobKey() == null || spec.getJobKey().isBlank()) {
             return false;
         }
@@ -125,6 +147,7 @@ public class InMemoryJobRepository implements JobRepository {
                 && !table.containsKey(jobKey)) {
             JobDefinition origin = table.remove(originKey);
             JobSpec originSpec = specs.remove(originKey);
+            refresh(originKey);
             if (origin != null) {
                 origin.setName(jobKey);
                 if (origin.getJobName() == null || origin.getJobName().isBlank()) {
@@ -171,7 +194,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param jobKey 字符串
      * @return 返回值
     */
-    public JobDefinition find(String jobKey) {
+    public synchronized JobDefinition find(String jobKey) {
         return jobKey == null ? null : table.get(jobKey.trim());
     }
 
@@ -181,7 +204,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param jobKey 字符串
      * @return 返回值
     */
-    public JobRuntime runtime(String jobKey) {
+    public synchronized JobRuntime runtime(String jobKey) {
         JobDefinition definition = find(jobKey);
         return definition == null ? null
                 : toRuntime(definition, specs.get(jobKey.trim()));
@@ -193,7 +216,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param query 查询
      * @return 返回值
     */
-    public PageResult<JobRuntime> page(JobQuery query) {
+    public synchronized PageResult<JobRuntime> page(JobQuery query) {
         JobQuery condition = query == null ? new JobQuery() : query;
         List<JobRuntime> matched = listGroup(condition.getGroup());
         String keyword = condition.getKeyword() == null ? "" : condition.getKeyword().trim().toLowerCase();
@@ -234,7 +257,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param group 字符串
      * @return 返回值
     */
-    public List<JobRuntime> listGroup(String group) {
+    public synchronized List<JobRuntime> listGroup(String group) {
         List<JobRuntime> rows = new ArrayList<>();
         for (JobDefinition definition : table.values()) {
             JobSpec spec = specs.get(definition.getName());
@@ -256,7 +279,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param scheduleType 字符串
      * @return 返回值
     */
-    public boolean updateSchedule(String jobKey, String scheduleType, String scheduleTime) {
+    public synchronized boolean updateSchedule(String jobKey, String scheduleType, String scheduleTime) {
         JobDefinition definition = find(jobKey);
         if (definition == null) {
             return false;
@@ -273,7 +296,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param jobKey 字符串
      * @return 返回值
     */
-    public boolean changeStatus(String jobKey, boolean enabled) {
+    public synchronized boolean changeStatus(String jobKey, boolean enabled) {
         JobDefinition definition = find(jobKey);
         if (definition == null) {
             return false;
@@ -289,7 +312,7 @@ public class InMemoryJobRepository implements JobRepository {
      * @param jobKey 字符串
      * @return 返回值
     */
-    public boolean remove(String jobKey) {
+    public synchronized boolean remove(String jobKey) {
         if (jobKey == null || jobKey.isBlank()) {
             return false;
         }
@@ -302,17 +325,18 @@ public class InMemoryJobRepository implements JobRepository {
 
     @Override
     /**
-     * 失效本地触发器缓存与已派发时刻记录
+     * 失效本地触发器、待领取槽位与已派发时刻记录
      * @param jobKey 字符串
      * @return 返回值
     */
-    public void refresh(String jobKey) {
+    public synchronized void refresh(String jobKey) {
         if (jobKey == null || jobKey.isBlank()) {
             return;
         }
         String key = jobKey.trim();
         triggerCache.remove(key);
         lastFireMs.remove(key);
+        nextFireMs.remove(key);
     }
 
     /**
@@ -374,7 +398,7 @@ public class InMemoryJobRepository implements JobRepository {
         runtime.setAlarmEmail(definition.getAlarmEmail());
         Long last = lastFireMs.get(key);
         runtime.setLastFireMs(last == null ? 0L : last);
-        runtime.setNextFireMs(definition.isEnabled() ? computeNextFireMs(definition) : 0L);
+        runtime.setNextFireMs(definition.isEnabled() ? computeNextFireMs(definition, clock.millis()) : 0L);
         runtime.setHandlerRegistered(JobHandlerFactory.getInstance().contains(key));
         return runtime;
     }
@@ -418,18 +442,29 @@ public class InMemoryJobRepository implements JobRepository {
     }
 
     /**
-     * 现算下一次触发时刻 (不复用派发序列的触发器, 避免只读操作推进调度)。
+     * 首次计算并固定尚未领取的槽位；读取运行态与扫描共享该槽位，不推进已派发记录。
      *
      * @param definition 任务定义
+     * @param now        当前时间戳
      * @return 毫秒时间戳, 未配置或表达式非法返回 -1
      */
-    private long computeNextFireMs(JobDefinition definition) {
-        try {
-            Trigger trigger = JobTriggering.createTrigger(definition);
-            return JobTriggering.nextFireMs(definition, trigger, 0L, System.currentTimeMillis());
-        } catch (Exception ex) {
-            return -1L;
-        }
+    private long computeNextFireMs(JobDefinition definition, long now) {
+        String key = definition.getName();
+        return nextFireMs.computeIfAbsent(key, ignored -> {
+            try {
+                Trigger trigger = triggerCache.get(key);
+                if (trigger == null) {
+                    trigger = JobTriggering.createTrigger(definition);
+                    if (trigger == null) {
+                        return -1L;
+                    }
+                    triggerCache.put(key, trigger);
+                }
+                return JobTriggering.nextFireMs(definition, trigger, lastFireMs.getOrDefault(key, 0L), now);
+            } catch (Exception ex) {
+                return -1L;
+            }
+        });
     }
 
     /**

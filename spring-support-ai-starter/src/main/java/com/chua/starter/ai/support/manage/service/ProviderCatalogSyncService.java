@@ -1,34 +1,23 @@
 package com.chua.starter.ai.support.manage.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.chua.starter.account.channel.service.AccountChannelModelService;
+import com.chua.starter.account.channel.service.AccountChannelCatalogSyncService;
 import com.chua.starter.account.channel.store.SysAccountChannel;
-import com.chua.starter.account.channel.store.SysAccountChannelModel;
 import com.chua.starter.datasearch.provider.model.ProviderModelCatalog;
 import com.chua.starter.datasearch.provider.model.ProviderModelInfo;
-import com.chua.starter.datasearch.provider.model.ProviderPricingRefresh;
 import com.chua.starter.datasearch.provider.model.ProviderPricingRule;
 import com.chua.starter.datasearch.provider.model.PriceWindow;
-import com.chua.starter.datasearch.provider.support.ProviderModelCatalogs;
 import com.chua.starter.datasearch.provider.support.ProviderPricings;
-import com.chua.starter.datasearch.provider.support.ProviderProtocolCapabilities;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import com.chua.common.support.utils.CollectionUtils;
 
 /**
- * 模型目录同步：公开目录（models.dev）→ 服务商模型行 + 指标库。
+ * 公开目录的指标适配：把目录价格与能力字段写入指标库并统计覆盖情况。
  *
  * <p>与「同步」里另外两节的边界：</p>
  * <ul>
@@ -40,15 +29,12 @@ import com.chua.common.support.utils.CollectionUtils;
  *       {@code models.dev}），能力位走模型指标回填链路，只补空值。</li>
  * </ul>
  *
- * <p>模型识别按 id 精确匹配，其次按别名（模型行 alias 或目录 id）忽略大小写匹配。
- * 目录没有的字段一律不写；流式 / 异步按
- * {@link com.chua.starter.datasearch.provider.support.ProviderProtocolCapabilities}
- * 的口径补位（流式走协议、异步只认实测端点），判定不了就返回 {@code null} 表示「未收录」。</p>
+ * <p>目录读取、协议补位、渠道描述更新、执行顺序及事务由
+ * {@link AccountChannelCatalogSyncService} 负责，本类只提供指标分节回调。</p>
  *
  * @author CH
  * @since 4.0.0.55
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProviderCatalogSyncService {
@@ -58,7 +44,7 @@ public class ProviderCatalogSyncService {
      */
     private static final String SOURCE = "models.dev";
 
-    private final AccountChannelModelService channelModelService;
+    private final AccountChannelCatalogSyncService channelCatalogSyncService;
 
     private final SysAiModelMetricsService metricsService;
 
@@ -71,56 +57,19 @@ public class ProviderCatalogSyncService {
      * @param provider 服务商行
      * @return 各分节统计
      */
-    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> sync(SysAccountChannel provider) {
-        Map<String, Object> out = new LinkedHashMap<>(12);
-        out.put("supported", false);
-        if (provider == null) {
-            out.put("message", "服务商不存在");
-            return out;
-        }
-        ProviderModelCatalog catalog = ProviderModelCatalogs.of(provider.getPlatform(), provider.getBaseUrl());
-        if (catalog == null || catalog.getModels() == null || catalog.getModels().isEmpty()) {
-            out.put("message", "公开目录未收录该服务商，可用上游 /models 或手工维护模型信息");
-            return out;
-        }
-        out.put("supported", true);
-        out.put("source", catalog.getSource());
-        out.put("provider", catalog.getProviderId());
-        out.put("doc", catalog.getDoc());
-        out.put("models", catalog.getModels().size());
+        return channelCatalogSyncService.sync(provider,
+                catalog -> syncPricing(provider, catalog), this::capabilityCounts);
+    }
 
-        // 点击同步时实时抓官方价格页；抓取失败就不写规则，保留库里的上一次价格。
-        ProviderPricingRefresh refresh = ProviderPricings.refresh(
-                provider.getPlatform(), provider.getBaseUrl());
-        if (refresh.isSupported()) {
-            catalog.setPricingRules(refresh.getRules());
-            catalog.setPricingLive(refresh.isLive());
-            catalog.setPricingFetchedAt(refresh.getFetchedAt());
-            catalog.setPricingError(refresh.getError());
-        }
-
-        // 流式 / 异步：models.dev 没有这两个字段，按协议级口径补位；
-        // 判定不了（协议未知 / 厂商未实测）就留 null = 未收录，不默认成支持。
-        String protocol = providerProtocol(provider);
-        Boolean streaming = ProviderProtocolCapabilities.supportsStreaming(protocol);
-        Boolean asyncSupported = ProviderProtocolCapabilities.supportsAsync(provider.getPlatform(), protocol);
-        String streamingSource = ProviderProtocolCapabilities.streamingSource(protocol);
-        String asyncSource = ProviderProtocolCapabilities.asyncSource(provider.getPlatform(), protocol);
-
-        // 目录不提供这两个字段：把结论写回模型信息，metricsOf 会带进指标库与模型行，
-        // 指标表（sys_ai_model_metrics）据此更新 support_streaming / support_async。
-        for (ProviderModelInfo model : catalog.getModels()) {
-            if (model.getStreaming() == null && streaming != null) {
-                model.setStreaming(streaming);
-                model.setStreamingSource(streamingSource);
-            }
-            if (model.getAsyncSupported() == null && asyncSupported != null) {
-                model.setAsyncSupported(asyncSupported);
-                model.setAsyncSource(asyncSource);
-            }
-        }
-
+    /**
+     * 同步目录指标并返回计费分节统计。
+     *
+     * @param provider 渠道行
+     * @param catalog 已读取并完成协议补位的目录
+     * @return 指标写入统计
+     */
+    private Map<String, Object> syncPricing(SysAccountChannel provider, ProviderModelCatalog catalog) {
         List<Map<String, Object>> rows = new ArrayList<>(catalog.getModels().size());
         for (ProviderModelInfo model : catalog.getModels()) {
             Map<String, Object> metrics = metricsOf(model, catalog.getPricingRules());
@@ -140,114 +89,7 @@ public class ProviderCatalogSyncService {
         pricingOut.put("provider_models", pricing.getProviderModels());
         pricingOut.put("source", SOURCE);
         pricingOut.put("rules_count", catalog.getPricingRules() == null ? 0 : catalog.getPricingRules().size());
-        out.put("pricing", pricingOut);
-
-        out.put("descriptions", syncDescriptions(provider.getProviderId(), catalog));
-        out.put("capabilities", capabilityCounts(catalog));
-        out.put("pricing_rules", catalog.getPricingRules() == null ? 0 : catalog.getPricingRules().size());
-        out.put("pricing_live", catalog.getPricingLive());
-        out.put("pricing_fetched_at", catalog.getPricingFetchedAt());
-        out.put("pricing_error", catalog.getPricingError());
-        // 流式 / 异步：目录不提供，按协议级口径判定后的结论与来源一起回传，
-        // 前端据此区分「支持（来源：协议）」与「未收录」。
-        out.put("streaming", streaming);
-        out.put("streaming_source", streamingSource);
-        out.put("async", asyncSupported);
-        out.put("async_source", asyncSource);
-        log.info("[ProviderSync] provider={} 目录={} 模型={} 说明更新={} 计费新增={}",
-                provider.getProviderId(), catalog.getProviderId(), catalog.getModels().size(),
-                ((Map<?, ?>) out.get("descriptions")).get("updated"), pricing.getInserted());
-        return out;
-    }
-
-    /**
-     * 解析服务商的接入协议：取已配置模型行能力位里的 {@code protocol}。
-     *
-     * <p>一个服务商只应有一种协议（保存时协议会同步写到该服务商的全部模型），
-     * 因此只有「恰好一种」时才认定；混装、或还没配置任何模型时返回 {@code null} ——
-     * 协议不确定就不给流式 / 异步下结论。</p>
-     *
-     * @param provider 服务商行
-     * @return 协议标识（小写）；无法确定返回 null
-     */
-    private String providerProtocol(SysAccountChannel provider) {
-        if (provider.getProviderId() == null) {
-            return null;
-        }
-        List<SysAccountChannelModel> rows = channelModelService.listAll(provider.getProviderId());
-        Set<String> protocols = new LinkedHashSet<>(4);
-        for (SysAccountChannelModel row : rows) {
-            List<Map<String, Object>> caps = row.getCapabilities();
-            if (caps == null) {
-                continue;
-            }
-            for (Map<String, Object> cap : caps) {
-                Object protocol = cap == null ? null : cap.get("protocol");
-                if (protocol != null && !String.valueOf(protocol).isBlank()) {
-                    protocols.add(String.valueOf(protocol).trim().toLowerCase(Locale.ROOT));
-                }
-            }
-        }
-        return protocols.size() == 1 ? protocols.iterator().next() : null;
-    }
-
-    /**
-     * 说明补空（或按需覆盖）。
-     *
-     * @param providerId 服务商标识
-     * @param catalog    目录
-     * @return 统计
-     */
-    private Map<String, Object> syncDescriptions(String providerId, ProviderModelCatalog catalog) {
-        Map<String, Object> out = new LinkedHashMap<>(6);
-        List<SysAccountChannelModel> rows = channelModelService.listAll(providerId);
-        Map<String, SysAccountChannelModel> byModel = new HashMap<>(rows.size());
-        for (SysAccountChannelModel row : rows) {
-            if (row.getModel() != null) {
-                byModel.putIfAbsent(row.getModel().toLowerCase(Locale.ROOT), row);
-            }
-            if (row.getAlias() != null && !row.getAlias().isBlank()) {
-                byModel.putIfAbsent(row.getAlias().toLowerCase(Locale.ROOT), row);
-            }
-        }
-        int updated = 0;
-        int unchanged = 0;
-        int missing = 0;
-        long now = System.currentTimeMillis();
-        for (ProviderModelInfo model : catalog.getModels()) {
-            SysAccountChannelModel row = byModel.get(model.getId().toLowerCase(Locale.ROOT));
-            if (row == null && model.getName() != null) {
-                row = byModel.get(model.getName().toLowerCase(Locale.ROOT));
-            }
-            if (row == null) {
-                missing++;
-                continue;
-            }
-            String description = model.getDescription();
-            if (description == null || description.isBlank()) {
-                unchanged++;
-                continue;
-            }
-            boolean hasCurrent = row.getDescription() != null && !row.getDescription().isBlank();
-            if (hasCurrent) {
-                unchanged++;
-                continue;
-            }
-            if (description.equals(row.getDescription())) {
-                unchanged++;
-                continue;
-            }
-            SysAccountChannelModel update = new SysAccountChannelModel();
-            update.setProviderId(providerId);
-            update.setModel(row.getModel());
-            update.setDescription(description.trim());
-            update.setUpdatedAt(now);
-            updated += channelModelService.updateByKey(update);
-        }
-        out.put("updated", updated);
-        out.put("unchanged", unchanged);
-        out.put("missing", missing);
-        return out;
+        return pricingOut;
     }
 
     /**

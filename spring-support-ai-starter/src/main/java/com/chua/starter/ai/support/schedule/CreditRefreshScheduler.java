@@ -5,7 +5,7 @@ import com.chua.common.support.task.timer.Timer;
 import com.chua.starter.account.channel.service.AccountChannelService;
 import com.chua.starter.account.channel.store.SysAccountChannel;
 import com.chua.starter.ai.support.configuration.client.GlobalSettingReader;
-import com.chua.starter.ai.support.manage.api.ApiProviderController;
+import com.chua.starter.ai.support.manage.service.ProviderCreditReadService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -29,10 +29,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>调度复用 {@link com.chua.common.support.task.timer.Timer} 时间轮（自续调度：
  * 每轮 tick 执行完再注册下一次，天然不重叠），与 {@link UsageAggregationTask} 的
  * 时间轮口径一致。余额查询逻辑直接复用
- * {@link ApiProviderController#refreshProviderCredit(SysAccountChannel)}——
+ * {@link ProviderCreditReadService#refreshProviderCredit(SysAccountChannel)}——
  * 该方法与「同步」余额分节、面板强制刷新共用同一套候选实现、鉴权与落库口径；
- * 余额链路（候选实现 / 鉴权 / 缓存失效 / 快照落库）都在控制器里闭环，单独抽
- * Service 等于把整条链路搬一遍，收益只有「注入得更体面」。</p>
+ * 渠道查询由账号模块负责，快照与缓存由共享读取服务维护。</p>
  *
  * @since 4.0.0.42
  * @author CH
@@ -78,9 +77,9 @@ public class CreditRefreshScheduler {
     private final AccountChannelService channelService;
 
     /**
-     * 供应商管理 API：余额刷新逻辑（候选实现、鉴权、落库）都在这里，直接复用。
+     * 与余额面板和同步操作共用的读取、快照及缓存服务。
      */
-    private final ApiProviderController providerController;
+    private final ProviderCreditReadService creditReadService;
 
     /**
      * 全局设置读取（开关每轮实时读）。
@@ -229,7 +228,7 @@ public class CreditRefreshScheduler {
 
     /**
      * 刷新全部已启用供应商的余额；无 Key / 无余额口径的供应商由
-     * {@link ApiProviderController#refreshProviderCredit(SysAccountChannel)}
+     * {@link ProviderCreditReadService#refreshProviderCredit(SysAccountChannel)}
      * 返回 null 跳过，不出网。本轮的扫描 / 触达 / 成功计数写入可观测字段。
      */
     private void refreshAll() {
@@ -241,7 +240,7 @@ public class CreditRefreshScheduler {
         int succeeded = 0;
         for (SysAccountChannel channel : channels) {
             try {
-                ApiProviderController.CreditSyncReport report = providerController.refreshProviderCredit(channel);
+                ProviderCreditReadService.CreditSyncReport report = creditReadService.refreshProviderCredit(channel);
                 if (report != null) {
                     touched++;
                     if (report.ok()) {

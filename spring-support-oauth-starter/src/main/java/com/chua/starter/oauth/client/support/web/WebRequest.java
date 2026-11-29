@@ -169,6 +169,11 @@ public class WebRequest {
         if (null != requestMappingHandlerMapping) {
             HandlerMethod handlerMethod = null;
             try {
+                // 过滤器早于 DispatcherServlet 执行，通配路径匹配前须先缓存解析后的路径。
+                if (requestMappingHandlerMapping.usesPathPatterns()
+                        && !org.springframework.web.util.ServletRequestPathUtils.hasParsedRequestPath(request)) {
+                    org.springframework.web.util.ServletRequestPathUtils.parseAndCache(request);
+                }
                 handlerMethod = (HandlerMethod) requestMappingHandlerMapping.getHandler(request).getHandler();
             } catch (HttpRequestMethodNotSupportedException exception) {
                   // 路径有处理器但方法不支持：不是白名单命中，保持 handlerMethod 为空继续按需要认证处理，

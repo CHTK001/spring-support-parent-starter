@@ -64,16 +64,10 @@
             <artifactId>spring-support-common-starter</artifactId>
         </dependency>
 
-        <!-- MyBatis Plus（实体、Mapper、Service） -->
+        <!-- 文件台账 ORM 与数据源路由：包含 Mapper 切库及物化 SQL 拦截器 -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>spring-support-mybatis-starter</artifactId>
-        </dependency>
-
-        <!-- 数据源 starter（提供 MaterializedSqlDataSourceRouter 等基础类） -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-datasource-starter</artifactId>
+            <artifactId>spring-support-mybatis-datasource-starter</artifactId>
         </dependency>
 
         <!-- Swagger API文档 -->
@@ -93,7 +87,7 @@
             <artifactId>spring-jdbc</artifactId>
         </dependency>
 
-        <!-- @PostConstruct（建表钩子）等 Jakarta 注解 -->
+        <!-- @PostConstruct（建表钩子）等 Jakarta 注解：本模块源码直接引用 -->
         <dependency>
             <groupId>jakarta.annotation</groupId>
             <artifactId>jakarta.annotation-api</artifactId>

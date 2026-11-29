@@ -35,12 +35,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *       port: 19391                 # TCP 监听端口
  *       service-name: logger-server # 注册到发现中心的服务名（与客户端对齐）
  *       scatter-id: prod-cluster    # 注册分组；空则回落 service-name
- *       ingest-token: change-me     # POST /v2/logger/ingest 共享密钥；空不校验（请求头 x-logger-token）
+ *       ingest-token: change-me     # ingest 的额外共享密钥校验；无论是否配置都需要登录身份
  *     storage:
      *       engine: datasource-bean     # 存储引擎：datasource-bean | memory | redis-bean
      *       retention-hours: 72         # 原始日志保留时长（小时）
      *       memory-capacity: 100000     # memory 引擎最大保留条数
-     *       trace-state-path: ./data/logger/trace-state # 无 JDBC/Redis 时的 trace 状态磁盘目录
  * }</pre>
  *
  * @author CH
@@ -296,8 +295,8 @@ public class LoggerProperties {
         private String scatterId = "";
 
         /**
-         * HTTP 推送（{@code POST /v2/logger/ingest}）共享密钥；为空表示不校验。
-         * 校验方式：请求头 {@code x-logger-token} 必须与该值相等。
+         * HTTP 推送（{@code POST /v2/logger/ingest}）的额外共享密钥；为空时仅跳过该项校验。
+         * 所有 ingest 请求仍须有已认证用户；配置后请求头 {@code x-logger-token} 还必须与该值相等。
          *
          * <p>默认 {@code ""}（不校验）；生产环境建议显式配置。</p>
          *
@@ -313,6 +312,9 @@ public class LoggerProperties {
 
         /** 每个用户与应用组合每分钟允许登记的请求生命周期数量。 */
         private int traceRequestsPerMinute = 60;
+
+        /** 每个已认证用户与应用组合每分钟允许的 ingest 请求数；超限后持久封锁 30 分钟。 */
+        private int ingestRequestsPerMinute = 300;
     }
 
     /**
@@ -376,7 +378,5 @@ public class LoggerProperties {
          */
         private int memoryCapacity = 100000;
 
-        /** 无 JDBC/Redis 时保存 trace 登记与频控状态的本地磁盘目录。 */
-        private String traceStatePath = "./data/logger/trace-state";
     }
 }

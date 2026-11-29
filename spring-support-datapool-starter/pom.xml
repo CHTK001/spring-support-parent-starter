@@ -41,33 +41,22 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- 数据访问：应用主数据源 + MyBatis-Plus -->
+        <!-- 数据源台账 ORM 与运行时路由：完整保留 Mapper 切库和物化 SQL 拦截器 -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>spring-support-datasource-starter</artifactId>
+            <artifactId>spring-support-mybatis-datasource-starter</artifactId>
         </dependency>
-        <!-- Calcite 联邦内核（数据源合并的编译前提）：datasource-starter 里声明为
-             optional，传递不到本模块；合并功能是本模块的一等能力，故显式引入。
-             未引时 CalciteMergeDataSourceFactory 编译不过，这属于「功能与依赖同进退」。 -->
+        <!-- 联邦合并实现：CalciteMergeDataSourceFactory 直接使用 Calcite 转换实现 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-calcite-starter</artifactId>
         </dependency>
-        <!-- 中间件 SPI 契约（MiddlewareClientProvider / Capability / VO）与
-             DocumentParser("database") 均来自 utils-support-datasource-starter：
-             它已由上面的 spring-support-datasource-starter 以 compile 作用域传递带入，
-             不再重复声明（重复声明会让同一能力出现两条依赖路径，见 R7）。
-             宿主只认契约，不认具体中间件客户端 —— Kafka / InfluxDB / ZooKeeper
-             等实现放在各自 utils-support-*-starter 里，按需引入或 OSGi 后装。 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-mybatis-starter</artifactId>
-        </dependency>
 
-        <!-- 文档 -->
+        <!-- 文档注解（@Tag/@Operation）：库模块用 provided，knife4j 运行时由部署壳声明 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
         </dependency>
 
         <!-- 工具：ReturnResult / SqlName / ExpireValue -->
@@ -81,33 +70,15 @@
             <artifactId>utils-support-redis-starter</artifactId>
         </dependency>
 
-        <!-- AI 文本生成 SQL（text2sql）：optional —— 只有宿主应用同时引入 ai-starter 时
-             该能力才生效；未引入时 ObjectProvider 取不到实现，ai/status 端点如实上报
-             「不可用」，前端据隐藏 text2sql 入口（不会因缺包而启动失败）。 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-ai-starter</artifactId>
-            <optional>true</optional>
-        </dependency>
-
         <!-- 数据库文档导出（/ms/monitor/db/document/export）：
              结构采集用 utils-support-datasource-starter 里的 DocumentParser("database")，
              markdown / html 渲染器在 utils-support-common-starter 里（已由上面两个依赖带入）。
-             word / pdf 渲染器分属独立模块，且 pdf 还要求服务端装 wkhtmltopdf，
-             故与 ai-starter 同口径声明为 optional：宿主不引就没有这两个导出格式，
-             端点会如实 501、前端据 /document/formats 隐藏入口，而不是给一个点了就报错的按钮。 -->
+             word 渲染器是独立模块，本模块源码直接使用 Word 文档模型，故声明为必需依赖；
+             PDF 渲染需服务端另装 wkhtmltopdf，源码零引用，不在此声明。 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-word-starter</artifactId>
-            <optional>true</optional>
         </dependency>
-        <!-- PDF 导出（optional）：需宿主提供 wkhtmltopdf 二进制，未引入时端点如实 501 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-pdf-starter</artifactId>
-            <optional>true</optional>
-        </dependency>
-
         <!-- SSH 隧道（高级配置）：复用 utils 层已有的 MINA SSHD 客户端，
              其 SshTunnel 已支持 LOCAL/REMOTE(-R 反向)/DYNAMIC(SOCKS5)，
              故本模块不再单独引入任何 SSH 第三方依赖 -->
@@ -116,12 +87,7 @@
             <artifactId>utils-support-ssh-starter</artifactId>
         </dependency>
 
-        <!-- 数据库驱动（本地直跑/便携部署）：MySQL -->
-        <dependency>
-            <groupId>com.mysql</groupId>
-            <artifactId>mysql-connector-j</artifactId>
-            <scope>runtime</scope>
-        </dependency>
+        <!-- 数据库驱动由部署壳以 runtime 声明（本模块不绑定数据库产品，R7） -->
 
         <!-- 数据同步：复用 utils 层已有的 DataSyncEngine / JdbcSyncSource / SyncMapping -->
         <dependency>

@@ -3,6 +3,7 @@ package com.chua.starter.logger.store;
 
 import com.chua.common.support.lang.datasource.kv.KvEngine;
 import com.chua.common.support.lang.datasource.series.SeriesEngine;
+import com.chua.datasource.support.kv.JdbcKvEngine;
 import com.chua.starter.logger.event.LoggerEvent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.sql.Connection;
+import java.util.UUID;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
 
@@ -109,6 +112,34 @@ public class KvLoggerEventStore implements LoggerEventStore {
         if (CollectionUtils.isEmpty(events)) {
             return;
         }
+        JdbcKvEngine jdbc = jdbcEngine();
+        if (jdbc != null) {
+            boolean committed = false;
+            try (Connection connection = jdbc.openConnection()) {
+                connection.setAutoCommit(false);
+                try {
+                    for (LoggerEvent event : events) {
+                        append(connection, event);
+                    }
+                    connection.commit();
+                    committed = true;
+                } catch (Exception e) {
+                    try { connection.rollback(); } catch (Exception rollback) { e.addSuppressed(rollback); }
+                    throw e;
+                }
+            } catch (Exception e) {
+                if (!committed) {
+                    throw new IllegalStateException("日志批次 JDBC 事务写入失败", e);
+                }
+                log.warn("[logger] 日志批次 JDBC 事务已提交，但连接关闭失败", e);
+            }
+            Map<String, Integer> counts = new HashMap<>();
+            for (LoggerEvent event : events) {
+                counts.merge(String.valueOf(event.getApp()), 1, Integer::sum);
+            }
+            writeCommittedEps(counts);
+            return;
+        }
         Duration ttl = Duration.ofHours(retentionHours);
         Map<String, Integer> epsCounts = new HashMap<>();
         Set<String> touched = new HashSet<>();
@@ -122,11 +153,11 @@ public class KvLoggerEventStore implements LoggerEventStore {
                     kv.put(key, json);
                 }
             } catch (Exception e) {
-                // 单条写入失败不阻断批次；但必须留痕——静默会掩盖缺表/断链等系统性故障
+                // 非事务引擎可能已有部分写入；必须报告失败，禁止调用方发布整批成功事件。
                 if (kvWriteWarned.compareAndSet(false, true)) {
                     log.warn("[logger] 日志事件 KV 落库失败（本实例仅告警一次）: {}", e.getMessage());
                 }
-                continue;
+                throw new IllegalStateException("日志事件 KV 写入失败", e);
             }
             // 同一批同 (app, instance) 只探测登记一次，避免逐条 kv.get 的读放大
             if (touched.add(event.getApp() + "|" + event.getInstance())) {
@@ -148,7 +179,51 @@ public class KvLoggerEventStore implements LoggerEventStore {
                 }
             }
         }
-        writeEps(epsCounts);
+        writeCommittedEps(epsCounts);
+    }
+
+    /** Returns the shared JDBC KV engine when this store uses datasource-bean persistence. */
+    JdbcKvEngine jdbcEngine() {
+        return kv instanceof JdbcKvEngine engine ? engine : null;
+    }
+
+    /** Writes a lifecycle event and its counters/registry rows on the caller's transaction. */
+    void append(Connection connection, LoggerEvent event) {
+        JdbcKvEngine engine = jdbcEngine();
+        if (engine == null) {
+            throw new IllegalStateException("生命周期事件要求 JDBC KV 引擎");
+        }
+        try {
+            long now = event.getTs() <= 0 ? System.currentTimeMillis() : event.getTs();
+            event.setTs(now);
+            String key = eventKey(event);
+            String json = MAPPER.writeValueAsString(event);
+            engine.put(connection, key, json, now + retentionHours * 3_600_000L);
+            engine.increment(connection, "logger-cnt:" + event.getApp() + ":total");
+            if ("ERROR".equalsIgnoreCase(event.getLevel())) {
+                engine.increment(connection, "logger-cnt:" + event.getApp() + ":error");
+            }
+            String appKey = "logger-app:" + event.getApp();
+            Map<String, Object> appNode = readMap(engine.get(connection, appKey, now));
+            if (appNode == null || asLong(appNode.get("lastSeen")) < now - 30_000L) {
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("app", event.getApp());
+                node.put("lastSeen", now);
+                engine.put(connection, appKey, MAPPER.writeValueAsString(node), null);
+            }
+            String instanceKey = "logger-inst:" + event.getApp() + ":" + shortHash(event.getInstance());
+            Map<String, Object> instanceNode = readMap(engine.get(connection, instanceKey, now));
+            if (instanceNode == null || asLong(instanceNode.get("lastSeen")) < now - 30_000L) {
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("app", event.getApp());
+                node.put("instance", event.getInstance());
+                node.put("host", MemoryLoggerEventStore.hostOf(event.getInstance()));
+                node.put("lastSeen", now);
+                engine.put(connection, instanceKey, MAPPER.writeValueAsString(node), now + Duration.ofHours(2).toMillis());
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("SDK 生命周期日志事务写入失败", e);
+        }
     }
 
     @Override
@@ -159,7 +234,8 @@ public class KvLoggerEventStore implements LoggerEventStore {
         long cTs = 0L;
         long cSeq = 0L;
         String cursorKey = cursor == null ? "" : cursor.trim();
-        if (!cursorKey.isEmpty()) {
+        boolean fullKeyCursor = cursorKey.startsWith("logger:");
+        if (!cursorKey.isEmpty() && !fullKeyCursor) {
             String[] parts = cursorKey.split(":");
             if (parts.length >= 2) {
                 cTs = parse(parts[0]);
@@ -171,7 +247,7 @@ public class KvLoggerEventStore implements LoggerEventStore {
         // 流式分批扫描：凑满 limit+1 条匹配即可判定还有下一页并收口，
         // 避免全量物化大前缀数据把堆打爆
         List<Object[]> matched = new ArrayList<>();
-        String afterKey = "";
+        String afterKey = fullKeyCursor ? cursorKey : "";
         while (matched.size() < limit + 1) {
             Map<String, String> batch = kv.findAllByPrefix(prefix, afterKey, SCAN_BATCH);
             if (batch.isEmpty()) {
@@ -183,7 +259,7 @@ public class KvLoggerEventStore implements LoggerEventStore {
                 if (order == null) {
                     continue;
                 }
-                if (order[0] < cTs || (order[0] == cTs && order[1] <= cSeq)) {
+                if (!fullKeyCursor && (order[0] < cTs || (order[0] == cTs && order[1] <= cSeq))) {
                     continue;
                 }
                 LoggerEvent event = parseEvent(en.getValue());
@@ -191,7 +267,7 @@ public class KvLoggerEventStore implements LoggerEventStore {
                     continue;
                 }
                 if (MemoryLoggerEventStore.match(event, app, instance, levels, kw, traceId, start, end)) {
-                    matched.add(new Object[]{order[0], order[1], event});
+                    matched.add(new Object[]{en.getKey(), event});
                     if (matched.size() > limit) {
                         break;
                     }
@@ -204,8 +280,8 @@ public class KvLoggerEventStore implements LoggerEventStore {
         int bound = Math.min(limit, matched.size());
         for (int i = 0; i < bound; i++) {
             Object[] row = matched.get(i);
-            items.add((LoggerEvent) row[2]);
-            nextCursor = row[0] + ":" + row[1];
+            items.add((LoggerEvent) row[1]);
+            nextCursor = (String) row[0];
         }
         return new LoggerPage(items, hasMore ? nextCursor : "");
     }
@@ -403,7 +479,8 @@ public class KvLoggerEventStore implements LoggerEventStore {
         }
     }
 
-    private void writeEps(Map<String, Integer> epsCounts) {
+    /** 仅在事件事务成功提交后调用；指标失败不回滚日志，也不向调用方报告写入失败。 */
+    void writeCommittedEps(Map<String, Integer> epsCounts) {
         if (series == null || epsCounts.isEmpty()) {
             return;
         }
@@ -504,7 +581,8 @@ public class KvLoggerEventStore implements LoggerEventStore {
         event.setTs(ts);
         int s = seq.incrementAndGet() & 0xFFFFF;
         return "logger:" + event.getApp() + ":"
-                + String.format("%016d", ts) + ":" + String.format("%06d", s);
+                + String.format("%016d", ts) + ":" + String.format("%06d", s)
+                + ":" + UUID.randomUUID().toString().replace("-", "");
     }
 
     /**

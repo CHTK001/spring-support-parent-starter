@@ -1,15 +1,15 @@
 // [P3C A20 豁免] A20/A30/A31: SQL/日志字符串字面量场景，豁免。
 package com.chua.starter.datasource.runtime.calcite;
 
-import com.chua.calcite.support.conversion.CalciteDataSourceConversion;
+import com.chua.datasource.support.engine.DataSourceConversion;
 import com.chua.starter.datasource.runtime.model.DsCalciteFederation;
 import com.chua.starter.datasource.runtime.model.FederationMember;
 import com.chua.starter.datasource.runtime.store.DsRuntimeConfigStore;
 import com.chua.starter.datasource.runtime.support.MemberDataSourcePool;
 import com.chua.starter.datasource.support.DataSourceContextSupport;
+import com.chua.starter.datasource.support.DataSourceConversionSupport;
 import com.chua.starter.datasource.support.DynamicDataSource;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.calcite.jdbc.CalciteConnection;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.event.EventListener;
@@ -51,7 +51,6 @@ public class CalciteFederationManager {
     private final DsRuntimeConfigStore store;
     private final MemberDataSourcePool pool;
     private final ApplicationContext applicationContext;
-    private final CalciteDataSourceConversion conversion = new CalciteDataSourceConversion();
 
     /**
      * 当前生效的联邦配置快照（供概览页展示）
@@ -114,6 +113,8 @@ public class CalciteFederationManager {
                 activeMemberCount = 0;
                 lastRefreshResult = "无启用联邦，聚合数据源已摘除";
             } else {
+                DataSourceConversion conversion = DataSourceConversionSupport.resolve(
+                        applicationContext, "calciteDataSourceConversion", "CALCITE");
                 DataSource federated = conversion.convertNamed(named);
                 DataSourceContextSupport.addDatasource(BEAN_NAME, federated);
                 // 单业务数据源场景下，联邦源接管默认源（业务免 @DS 直走联邦）

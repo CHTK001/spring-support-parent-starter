@@ -187,7 +187,7 @@ public class ThirdPartyPlatformCallbackController {
         if (userThirdParty == null) {
             log.warn("{}登录失败: 未绑定系统用户 uuid={}", label, authUser.getUuid());
             // 未绑定：暂存三方身份为一次性待绑定凭证，引导前端绑定页完成账密核验后再签发令牌
-            String bindToken = ThirdPartyPendingBindStore.create(type, normalized, authUser);
+            String bindToken = thirdPartyLoginOrchestrator.createPendingBind(type, normalized, authUser);
             errorView.addStaticAttribute("bindToken", bindToken);
             return errorView;
         }
@@ -207,7 +207,7 @@ public class ThirdPartyPlatformCallbackController {
         RedirectView view = new RedirectView();
         String nanoTime = StringUtils.padAfter(System.nanoTime() + "", 16, '0');
         // 加密登录结果 + 登记一次性 nonce（供 /v2/user/third/login/exchange 兑换）
-        String encrypt = ThirdPartyCallbackSupport.encryptRedirectParam(loginResult, securityProperties);
+        String encrypt = thirdPartyLoginOrchestrator.issueRedirectParam(loginResult);
         response.setHeader("x-response-time", nanoTime);
         view.addStaticAttribute("redirectParam", encrypt);
         view.setUrl(ThirdPartyCallbackSupport.safeSystemCallback(systemCallback, securityProperties));

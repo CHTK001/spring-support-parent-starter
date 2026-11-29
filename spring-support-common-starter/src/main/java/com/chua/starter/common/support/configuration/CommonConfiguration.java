@@ -2,7 +2,11 @@
 package com.chua.starter.common.support.configuration;
 
 import com.chua.starter.common.support.actuator.ActuatorProperties;
+import com.chua.starter.common.support.api.permission.PermissionRules;
 import com.chua.starter.common.support.oauth.AuthService;
+import com.chua.starter.common.support.oauth.CurrentUser;
+import com.chua.starter.logger.server.LoggerIdentityProvider;
+import org.springframework.beans.factory.ObjectProvider;
 import com.chua.starter.common.support.properties.*;
 import com.chua.starter.common.support.utils.NonceUtils;
 import org.springframework.core.env.Environment;
@@ -35,6 +39,23 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
  * @since 4.0.0
  */
 public class CommonConfiguration {
+
+    /** 仅适配当前认证身份；Logger 的权限与生命周期业务仍由 logger 模块负责。 */
+    @Bean
+    @ConditionalOnMissingBean(LoggerIdentityProvider.class)
+    public LoggerIdentityProvider loggerIdentityProvider(ObjectProvider<AuthService> authServices) {
+        return () -> {
+            AuthService authService = authServices.getIfAvailable();
+            CurrentUser user = authService == null ? null : authService.getCurrentUser();
+            if (user == null || user.getUserId() == null || user.getUserId().isBlank()) {
+                return null;
+            }
+            boolean admin = user.getRoles() != null && user.getRoles().stream().anyMatch(role ->
+                    PermissionRules.ADMIN.equalsIgnoreCase(role)
+                            || PermissionRules.SUPER_ADMIN.equalsIgnoreCase(role));
+            return new LoggerIdentityProvider.Identity(user.getUserId(), admin, user.getPermission());
+        };
+    }
 
 
     /**

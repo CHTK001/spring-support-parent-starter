@@ -34,4 +34,17 @@ public interface SsoSettingService {
      * @return 开启返回 {@code true}；缺失、停用或异常均返回 {@code false}
      */
     boolean isAutoRegisterEnabled(String platform);
+
+    /** @return 数据库小程序凭据；未配置时返回 null，显式关闭不回落配置文件。 */
+    default MiniAppCredential miniAppCredential() {
+        return null;
+    }
+
+    /** 小程序凭据仅供服务端使用，禁止输出到日志或接口响应。 */
+    record MiniAppCredential(boolean enabled, String clientId, String clientSecret) {
+        @Override
+        public String toString() {
+            return "MiniAppCredential[redacted]";
+        }
+    }
 }

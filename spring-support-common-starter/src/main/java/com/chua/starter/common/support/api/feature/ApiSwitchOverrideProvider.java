@@ -3,7 +3,7 @@ package com.chua.starter.common.support.api.feature;
 /**
  * 注解驱动开关（@api特征 / @apigray）的运行时覆盖提供者。
  *
- * <p>由 console-starter 等管理端实现并注册 Bean；{@link com.chua.starter.common.support.api.interceptor.ApiControlInterceptor}
+ * <p>由宿主或扩展包实现并注册 Bean；{@link com.chua.starter.common.support.api.interceptor.ApiControlInterceptor}
  * 在判定时优先咨询覆盖（有覆盖则生效），无覆盖时回退注解 + {@link ApiFeatureManager} 默认判定——
  * 因此未注册任何实现时，行为与现有完全一致（默认方法全部返回 空）。</p>
  *

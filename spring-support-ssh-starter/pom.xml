@@ -43,10 +43,10 @@
       <artifactId>spring-boot-configuration-processor</artifactId>
       <optional>true</optional>
     </dependency>
-    <!-- Spring Support Common - 提供通用功能 -->
+    <!-- 日志与服务信息契约：ModuleLog / ServiceInfoContributor / ServiceInfoRegistry -->
     <dependency>
       <groupId>com.chua</groupId>
-      <artifactId>spring-support-common-starter</artifactId>
+      <artifactId>spring-support-logger-starter</artifactId>
     </dependency>
         
   </dependencies>

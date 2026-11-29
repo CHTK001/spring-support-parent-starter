@@ -227,7 +227,7 @@ public class GiteeCallbackController {
                 log.warn("Gitee自动注册未成功，回落到绑定流程: uid={}", authUser.getUuid());
             }
             // 未绑定：暂存三方身份为一次性待绑定凭证，引导前端绑定页完成账密核验后再签发令牌
-            String bindToken = ThirdPartyPendingBindStore.create(THIRD_PARTY_TYPE, THIRD_PARTY_TYPE, authUser);
+            String bindToken = thirdPartyLoginOrchestrator.createPendingBind(THIRD_PARTY_TYPE, THIRD_PARTY_TYPE, authUser);
             errorView.addStaticAttribute("bindToken", bindToken);
             return errorView;
         }
@@ -242,7 +242,7 @@ public class GiteeCallbackController {
         RedirectView view = new RedirectView();
         String nanoTime = StringUtils.padAfter(System.nanoTime() + "", 16, '0');
         // 加密登录结果 + 登记一次性 nonce（供 /v2/user/third/login/exchange 兑换）
-        String encrypt = ThirdPartyCallbackSupport.encryptRedirectParam(loginResult, securityProperties);
+        String encrypt = thirdPartyLoginOrchestrator.issueRedirectParam(loginResult);
         response.setHeader("x-response-time", nanoTime);
         view.addStaticAttribute("redirectParam", encrypt);
         view.setUrl(ThirdPartyCallbackSupport.safeSystemCallback(systemCallback, securityProperties));
@@ -293,7 +293,7 @@ public class GiteeCallbackController {
         LoginResult loginResult = thirdPartyLoginOrchestrator.toLoginResult(accessToken, response);
         String nanoTime = StringUtils.padAfter(System.nanoTime() + "", 16, '0');
         // 加密登录结果 + 登记一次性 nonce（供 /v2/user/third/login/exchange 兑换）
-        String encrypt = ThirdPartyCallbackSupport.encryptRedirectParam(loginResult, securityProperties);
+        String encrypt = thirdPartyLoginOrchestrator.issueRedirectParam(loginResult);
         response.setHeader("x-response-time", nanoTime);
         view.addStaticAttribute("redirectParam", encrypt);
         return view;

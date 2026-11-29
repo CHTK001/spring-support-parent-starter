@@ -56,8 +56,8 @@ public class LoggerEvent implements Serializable {
     private String logger;
 
     /**
-     * 链路追踪标识（可空）：服务端采集取自 MDC 的 traceId，
-     * HTTP 推送缺省时回落请求头 x-trace-id；用于链路追踪聚合
+     * 链路追踪标识（可空）：服务端采集取自 MDC 的 traceId；普通 HTTP ingest
+     * 会清除此字段，浏览器 SDK 请求阶段由专用 trace API 写入
      */
     private String traceId;
 

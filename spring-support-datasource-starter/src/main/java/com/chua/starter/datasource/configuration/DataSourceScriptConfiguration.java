@@ -8,6 +8,7 @@ import com.chua.common.support.lang.version.Version;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
 import com.chua.common.support.lang.datasource.flyway.Flyway;
 import com.chua.common.support.lang.datasource.flyway.FlywayScripts;
+import com.chua.common.support.lang.datasource.flyway.ScriptConverter;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.starter.datasource.properties.DataSourceScriptProperties;
 import com.chua.starter.datasource.support.DatabaseFileProvider;
@@ -21,13 +22,11 @@ import org.springframework.core.io.support.EncodedResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.util.DigestUtils;
 import org.springframework.util.StringUtils;
 
 import javax.sql.DataSource;
 import java.io.IOException;
-import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -118,52 +117,60 @@ public class DataSourceScriptConfiguration {
       /**
        * 尝试通过 SPI 获取 Flyway 高优先级实现并执行迁移。
        * <p>仅在存在可用 SPI 实现（如 utils-support-flyway-starter 的 DataSourceFlyway）
-       * 且能成功实例化时委托；否则返回 false 由内置 flywaylikepopulator 兜底。</p>
+       * 且能成功实例化时委托；仅未取得实现时返回 false。迁移开始后的异常向上传播，
+       * 避免已经执行部分脚本后切换执行器重放。</p>
        *
        * @param ds       数据源
        * @param beanName Bean 名称
-       * @return true 表示已由 SPI Flyway 完成迁移
+       * @return true 表示本次迁移已由 SPI 接管，包括零待执行脚本
        */
     boolean tryMigrateWithSpiFlyway(DataSource ds, String beanName) {
+        List<Flyway> extensions;
         try {
-            List<String> locations = splitLocations(dataSourceScriptProperties.getScriptPath());
-              // 诊断日志：实际绑定的 scriptPath 与拆分后的 location 列表；
-              // locations 为空直接解释 "SPI Flyway 0 个脚本" 的根因。
-            log.info("DataSource [{}] SPI Flyway scriptPath='{}', locations={}",
-                    beanName, dataSourceScriptProperties.getScriptPath(), locations);
-            List<Flyway> extensions = ServiceProvider.of(Flyway.class)
+            extensions = ServiceProvider.of(Flyway.class)
                     .getNewExtensions(Flyway.SPI_NAME, ds);
-            boolean anyScript = false;
-            for (Flyway flyway : extensions) {
-                if (flyway == null) {
-                    continue;
-                }
-                for (String location : locations) {
-                    flyway.location(location);
-                }
-                flyway.separator(dataSourceScriptProperties.getVersionSeparator());
-                  // 新版 Flyway SPI 不再承载 continueOnError：该配置仅由内置回退迁移器（FlywayLikePopulator）读取
-                flyway.protocol(resolveProtocol(ds));
-                int initCount = flyway.migrateInit();
-                int initDataCount = flyway.migrateInitData();
-                log.info("DataSource [{}] SPI Flyway 迁移完成，执行结构 {} 个脚本、数据 {} 个脚本",
-                        beanName, initCount, initDataCount);
-                logSkippedStatements(beanName, flyway);
-                if (initCount > 0 || initDataCount > 0) {
-                    anyScript = true;
-                    return true;
-                }
-                  // 没有执行任何脚本不是成功：scriptPath 未正确绑定（为空）或类路径下未匹配到
-                  // db/init 资源时，SPI Flyway 内部不报错、静默返回 0 ，这里继续验证下一个扩展。
-                log.warn("DataSource [{}] SPI Flyway 扩展未扫描到有效脚本", beanName);
-            }
-            if (!anyScript) {
-                  // 所有扩展都返回 0 个脚本：SPI Flyway 对 "空扫描" 声称成功，但内置兜底
-                  // 迁移器同样扫描这个 classpath，坚持把活交给它。
-                log.warn("DataSource [{}] SPI Flyway 未扫描到任何有效脚本，回退到内置迁移器", beanName);
-            }
         } catch (Exception e) {
-            log.warn("DataSource [{}] SPI Flyway 不可用，回退内置迁移器: {}", beanName, e.getMessage());
+            log.warn("DataSource [{}] 无法取得 SPI Flyway，使用内置迁移器", beanName, e);
+            return false;
+        }
+        if (extensions == null) {
+            return false;
+        }
+        List<String> locations = splitLocations(dataSourceScriptProperties.getScriptPath());
+        log.info("DataSource [{}] SPI Flyway scriptPath='{}', locations={}",
+                beanName, dataSourceScriptProperties.getScriptPath(), locations);
+        for (Flyway flyway : extensions) {
+            if (flyway == null) {
+                continue;
+            }
+            for (String location : locations) {
+                flyway.location(location);
+            }
+            flyway.separator(dataSourceScriptProperties.getVersionSeparator());
+            flyway.continueOnError(dataSourceScriptProperties.isContinueOnError());
+            flyway.protocol(resolveProtocol(ds));
+            int initCount;
+            int initFailures;
+            try {
+                initCount = flyway.migrateInit();
+            } finally {
+                initFailures = logSkippedStatements(beanName, "结构", flyway);
+            }
+            int initDataCount;
+            int dataFailures;
+            try {
+                initDataCount = flyway.migrateInitData();
+            } finally {
+                dataFailures = logSkippedStatements(beanName, "数据", flyway);
+            }
+            if (initFailures + dataFailures > 0) {
+                log.warn("DataSource [{}] SPI Flyway 含失败语句：结构 {} 条、数据 {} 条；成功脚本结构 {} 个、数据 {} 个",
+                        beanName, initFailures, dataFailures, initCount, initDataCount);
+            } else {
+                log.info("DataSource [{}] SPI Flyway 成功脚本：结构 {} 个、数据 {} 个（计数为零不表示未扫描到脚本）",
+                        beanName, initCount, initDataCount);
+            }
+            return true;
         }
         return false;
     }
@@ -176,54 +183,30 @@ public class DataSourceScriptConfiguration {
        * {@code false}，排查时无从知道是哪条语句、为什么失败。这里把失败语句补到日志里，
        * 避免「迁移成功」的汇总行掩盖掉真实的跳过。
        *
-       * <p>用反射取 {@code getFailedStatements()}：该方法是 {@code DataSourceFlyway} 的额外能力，
-       * 不在 {@link Flyway} 契约内，其它 SPI 实现没有时静默跳过。
+       * <p>每个阶段结束后立即读取契约诊断，避免后续阶段清空前一阶段的失败信息。
        *
        * @param beanName 数据源名
+       * @param phase    阶段名称
        * @param flyway   迁移器实例
+       * @return 该阶段的失败语句数
        */
-    private void logSkippedStatements(String beanName, Flyway flyway) {
-        Map<String, String> reasons = readFailureReasons(flyway);
-        try {
-            Method method = flyway.getClass().getMethod("getFailedStatements");
-            Object value = method.invoke(flyway);
-            if (!(value instanceof Collection<?> statements) || statements.isEmpty()) {
-                return;
-            }
-            log.warn("DataSource [{}] SPI Flyway 有 {} 条语句被容错跳过（脚本已记为 success=false）：",
-                    beanName, statements.size());
-            for (Object statement : statements) {
-                String key = String.valueOf(statement);
-                String reason = reasons.get(key);
-                if (reason != null) {
-                    log.warn("DataSource [{}]   跳过语句: {} | 原因: {}", beanName,
-                            key.replaceAll("\\s+", " "), reason.replaceAll("\\s+", " "));
-                } else {
-                    log.warn("DataSource [{}]   跳过语句: {}", beanName, key.replaceAll("\\s+", " "));
-                }
-            }
-        } catch (NoSuchMethodException | IllegalAccessException e) {
-              // 该 SPI 实现未暴露失败语句明细，属正常情况
-        } catch (Exception e) {
-            log.debug("DataSource [{}] 读取 Flyway 失败语句明细时出错", beanName, e);
+    private int logSkippedStatements(String beanName, String phase, Flyway flyway) {
+        Map<String, String> reasons = flyway.getFailureReasons();
+        List<String> statements = flyway.getFailedStatements();
+        if (statements.isEmpty()) {
+            return 0;
         }
-    }
-
-      /**
-       * 读取 {@code getFailureReasons()}：语句 -&gt; 异常信息。
-       *
-       * @param flyway 迁移器实例
-       * @return 失败原因表，实现未提供时返回空表
-       */
-    private Map<String, String> readFailureReasons(Flyway flyway) {
-        try {
-            Method method = flyway.getClass().getMethod("getFailureReasons");
-            Object value = method.invoke(flyway);
-            return value instanceof Map<?, ?> map ? (Map<String, String>) map : Map.of();
-        } catch (ReflectiveOperationException e) {
-            // instanceof 已确保 value 为 Map，此处的强转在运行期不会抛出 ClassCastException
-            return Map.of();
+        log.warn("DataSource [{}] SPI Flyway {}阶段有 {} 条失败语句：", beanName, phase, statements.size());
+        for (String statement : statements) {
+            String reason = reasons.get(statement);
+            if (reason != null) {
+                log.warn("DataSource [{}]   失败语句: {} | 原因: {}", beanName,
+                        statement.replaceAll("\\s+", " "), reason.replaceAll("\\s+", " "));
+            } else {
+                log.warn("DataSource [{}]   失败语句: {}", beanName, statement.replaceAll("\\s+", " "));
+            }
         }
+        return statements.size();
     }
 
       /**
@@ -240,13 +223,23 @@ public class DataSourceScriptConfiguration {
        * @return 协议名；无需转换或无法判定时为 {@code null}
        */
     static String resolveProtocol(DataSource ds) {
-        String product;
         try (java.sql.Connection connection = ds.getConnection()) {
-            product = connection.getMetaData().getDatabaseProductName();
+            return resolveProtocol(connection);
         } catch (Exception e) {
             log.debug("解析目标库协议失败，按原样执行: {}", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 从当前脚本连接解析协议，不额外占用连接池。
+     *
+     * @param connection 当前连接
+     * @return 转换器协议名；未知产品返回 null
+     * @throws SQLException 元数据读取失败
+     */
+    static String resolveProtocol(Connection connection) throws SQLException {
+        String product = connection.getMetaData().getDatabaseProductName();
         if (product == null) {
             return null;
         }
@@ -675,15 +668,15 @@ public class DataSourceScriptConfiguration {
                                       // 创建编码资源
                                     EncodedResource encodedResource = new EncodedResource(res, dataSourceScriptProperties.getSqlScriptEncoding());
 
-                                      // 执行脚本（使用优化的批量执行）
-                                    executeScriptWithProgress(
+                                      // 在当前连接上逐条执行转换后的语句
+                                    boolean scriptSucceeded = executeScriptWithProgress(
                                             scriptConnection,
                                             encodedResource,
                                             fileName);
 
                                       // 提交事务
                                     scriptConnection.commit();
-                                    success = "true";
+                                    success = Boolean.toString(scriptSucceeded);
 
                                 } catch (Exception e) {
                                       // 回滚事务
@@ -718,7 +711,9 @@ public class DataSourceScriptConfiguration {
                                 overallProgressBar.step();
                             }
 
-                            if (!dataSourceScriptProperties.isVerbose()) {
+                            if (!"true".equals(success)) {
+                                log.warn("迁移脚本 {} (版本: {}) 存在失败语句，已记录 success=false，下次启动重试", fileName, version);
+                            } else if (!dataSourceScriptProperties.isVerbose()) {
                                 log.info("[{}/{}] 成功执行迁移脚本: {} (版本: {}) - 耗时: {}ms",
                                         executedCount,
                                         actualScriptsToExecute,
@@ -876,13 +871,14 @@ public class DataSourceScriptConfiguration {
                                    * @param encodedResource 已编码的脚本资源
                                    * @param fileName 文件名称
                                    */
-                                executeScriptWithProgress(scriptConnection, encodedResource, fileName);
+                                boolean scriptSucceeded = executeScriptWithProgress(scriptConnection, encodedResource, fileName);
                                 scriptConnection.commit();
-                                success = "true";
-                                successCount.incrementAndGet();
+                                success = Boolean.toString(scriptSucceeded);
                                 
                                 long duration = System.currentTimeMillis() - startTime;
-                                log.info("[异步] 成功执行数据脚本: {} (v{}) - 耗时: {}ms", fileName, version, duration);
+                                if (scriptSucceeded) {
+                                    log.info("[异步] 执行数据脚本: {} (v{}) - 耗时: {}ms", fileName, version, duration);
+                                }
                                 
                             } catch (Exception e) {
                                 try {
@@ -904,8 +900,15 @@ public class DataSourceScriptConfiguration {
                                 fileName,
                                 scriptType,
                                 description,
-                                currentChecksum,
-                                success);
+                                 currentChecksum,
+                                 success);
+                        if ("true".equals(success)) {
+                            successCount.incrementAndGet();
+                        } else {
+                            failCount.incrementAndGet();
+                            failedScripts.add(fileName);
+                            log.warn("[异步] 数据脚本 {} (v{}) 存在失败语句，已记录 success=false，下次启动重试", fileName, version);
+                        }
                         
                     } catch (Exception e) {
                         failCount.incrementAndGet();
@@ -959,7 +962,7 @@ public class DataSourceScriptConfiguration {
 
           /**
            * 执行SQL脚本并显示进度
-           * 优化版本：使用批量执行提高性能，使用进步bar显示详细进度
+           * 在当前连接上逐条执行转换后的语句，返回脚本是否存在失败。
            *
            * <p>安全豁免：脚本来自部署类路径资源而非用户请求；脚本中的业务值遵循迁移脚本约定，
            * 动态版本表相关记录统一通过 PreparedStatement 参数绑定。</p>
@@ -967,9 +970,10 @@ public class DataSourceScriptConfiguration {
            * @param connection 数据库连接
            * @param resource 脚本资源
            * @param fileName 文件名（用于日志）
+           * @return 所有可执行语句是否均未失败
            * @throws SQLException SQL执行异常
            */
-        private void executeScriptWithProgress(
+        private boolean executeScriptWithProgress(
                 Connection connection,
                 EncodedResource resource,
                 String fileName) throws SQLException {
@@ -980,24 +984,13 @@ public class DataSourceScriptConfiguration {
               // 两文件制对齐），因此这里必须能容下空脚本。
             String content = readScriptContent(resource);
             if (content == null) {
-                  // 读不出来就回退到 Spring 的整体执行，行为与改造前一致
-                ScriptUtils.executeSqlScript(
-                        connection,
-                        resource,
-                        false,
-                        dataSourceScriptProperties.isIgnoreFailedDrops(),
-                        ScriptUtils.DEFAULT_COMMENT_PREFIXES,
-                        dataSourceScriptProperties.getSeparator(),
-                        ScriptUtils.DEFAULT_BLOCK_COMMENT_START_DELIMITER,
-                        ScriptUtils.DEFAULT_BLOCK_COMMENT_END_DELIMITER
-                );
-                return;
+                throw new SQLException("读取迁移脚本失败: " + fileName);
             }
             if (isBlankScript(content)) {
                 if (dataSourceScriptProperties.isVerbose()) {
                     log.info("脚本 {} 无有效语句，跳过执行", fileName);
                 }
-                return;
+                return true;
             }
 
               // 逐条执行，语义与 SPI Flyway（DataSourceFlyway#executeScript）对齐：
@@ -1007,6 +1000,11 @@ public class DataSourceScriptConfiguration {
               // 根本不被读取 —— 各模块 yml 里写了 true 也没用，一条方言差异语句就能让
               // 整个脚本中断（H2 下 MySQL 专属的 SET/PREPARE 段即典型场景）。
             List<String> statements = FlywayScripts.splitStatements(content);
+            String protocol = resolveProtocol(connection);
+            ScriptConverter converter = ScriptConverter.getExtension(protocol);
+            if (converter != null) {
+                statements = converter.convertAll(statements, protocol);
+            }
             int executed = 0;
             int failed = 0;
             int skippedExternal = 0;
@@ -1042,15 +1040,16 @@ public class DataSourceScriptConfiguration {
             }
             if (dataSourceScriptProperties.isVerbose() && (skippedExternal > 0 || executed > 0)) {
                 log.info("脚本 {} 执行完成：成功 {} 条、跳过(跨系统表) {} 条、失败 {} 条",
-                        fileName, executed, skippedExternal, failed);
+                         fileName, executed, skippedExternal, failed);
             }
+            return failed == 0;
         }
 
           /**
            * 读取脚本内容。
            *
            * @param resource 脚本资源
-           * @return 脚本文本；读取失败返回 null（调用方回退到 Spring 的整体执行）
+           * @return 脚本文本；读取失败返回 null，由调用方记录迁移失败
            */
         private String readScriptContent(EncodedResource resource) {
             try (java.io.InputStream in = resource.getInputStream()) {

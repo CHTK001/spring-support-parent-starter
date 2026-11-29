@@ -51,6 +51,18 @@ public final class CredentialResolver {
     }
 
     /**
+     * 解除当前上下文的实例绑定，不移除后来替换的实例。
+     *
+     * @param accountType 账号来源
+     * @param provider 当前上下文创建的凭据实例
+     */
+    public static void unbind(String accountType, CredentialProvider provider) {
+        if (StringUtils.isNotBlank(accountType) && provider != null) {
+            BOUND.remove(accountType.trim().toLowerCase(Locale.ROOT), provider);
+        }
+    }
+
+    /**
      * 按请求解析凭据校验实现。
      *
      * @param request 登录请求上下文
@@ -63,7 +75,7 @@ public final class CredentialResolver {
     /**
      * 按账号来源解析凭据校验实现。
      *
-     * <p>解析顺序：自定义同名实现 → {@code builtin-} 前缀的内置实现 → {@code null}。
+     * <p>解析顺序：已绑定实例 → 自定义同名实现 → {@code builtin-} 前缀的内置实现 → {@code null}。
      * 解析过程不抛异常：SPI 容器尚未初始化或扫描失败时视为「无人接管」，
      * 由调用方回落到既有逻辑，宁可保持旧行为也不能让登录整体不可用。</p>
      *

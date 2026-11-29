@@ -10,28 +10,22 @@ import com.chua.deeplearning.support.reid.PersonTrack;
 import com.chua.starter.ai.support.configuration.client.GlobalSettingReader;
 import com.chua.starter.ai.support.configuration.face.FaceClientManager;
 import com.chua.starter.ai.support.configuration.face.FaceSettingsChangedEvent;
+import com.chua.starter.ai.support.util.AiUserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * 人脸重识别客户端管理器。
  *
- * <p>管理 {@code face} 分组配置对应的运行实例：检测管线（复用
- * {@link FaceClientManager} 的共享实例，不重复加载 ONNX 模型）、特征提取器与跨帧轨迹管理器。
- * 人脸重识别管线与人脸识别<span style="font-style:italic">&#32;</span>使用同一批 ONNX 模型（检测 + 特征），
- * 检测管线直接取 {@link FaceClientManager} 已构建好的单例，模型只加载一次。</p>
- *
- * <p><b>模型共享。</b>重识别与人脸识别用的是同一批 ONNX 模型（SCRFD 检测 + ArcFace 特征）。
- * 检测管线直接取 {@link FaceClientManager} 已构建好的单例 —— 那些 ONNX 模型才是重的部分，
- * 管线本身只是轻量包装，因此共用毫无代价；而各建一份会让同一个模型在内存里出现两次。</p>
- *
- * <p><b>配置热更新。</b>{@code face} 分组变更后 {@link #rebuild()} 重建轨迹管理器与特征提取器。
- * 注意：轨迹管理器重建会<b>清空已有轨迹</b> —— 因为归并阈值/时间窗变了之后，
- * 旧轨迹与新参数的语义不再一致，留着会得出「昨天的人今天还在场」的荒谬结论。</p>
+ * <p>按账号缓存 {@code face} 分组配置对应的检测管线、两套特征提取器和临时轨迹。
+ * 包装实例按账号分开，ONNX 权重仍由底层引擎按模型标识复用。个人配置变更仅失效该账号，
+ * 全局配置变更失效所有账号；下一次请求在对应账号身份下重建。</p>
  *
  * @author CH
  * @since 4.0.0.43
@@ -101,46 +95,41 @@ public class ReidClientManager {
     private final FaceClientManager faceClientManager;
 
     /**
-     * 当前生效的重识别管线。
+     * 按账号隔离的运行实例，由本管理器的同步方法保护。
      */
-    private volatile FaceReidPipeline pipeline;
+    private final Map<String, Runtime> runtimes = new HashMap<>();
 
     /**
-     * 当前生效的轨迹管理器。
-     */
-    private volatile PersonTrack track;
-
-    /**
-     * 当前生效的**重识别**特征提取器（{@code reid_feature_model}，留空回落人脸特征模型）。
-     */
-    private volatile FeatureExtractor featureExtractor;
-
-    /**
-     * 当前生效的**人脸识别**特征提取器（{@code feature_model}）。
+     * 某账号的不可变运行实例，两套特征与检测器同时发布。
      *
-     * <p>与 {@link #featureExtractor} 是两套特征：人脸特征用于 1:N 认人，
-     * 重识别特征用于跨帧轨迹归并。两者可以相同（只配了一个特征模型时），
-     * 但取值来源必须分开 —— 否则「换掉 ReID 模型」会把认人也一起换掉。</p>
+     * @param pipeline 重识别管线
+     * @param track 临时轨迹管理器
+     * @param featureExtractor 重识别特征提取器
+     * @param faceFeatureExtractor 人脸特征提取器
+     * @param detector 检测管线
+     * @param lowThresholdDetector 重识别低阈值检测管线
      */
-    private volatile FeatureExtractor faceFeatureExtractor;
+    private record Runtime(FaceReidPipeline pipeline, PersonTrack track,
+                           FeatureExtractor featureExtractor, FeatureExtractor faceFeatureExtractor,
+                           FacePipeline detector, FacePipeline lowThresholdDetector) {
+    }
 
     /**
-     * 当前生效的检测管线。
-     */
-    private volatile FacePipeline detector;
-
-    /**
-     * 当前生效的**低阈值**检测管线（重识别专用）。
+     * 在当前账号的配置上下文内构建轻量包装，模型权重仍由底层引擎复用。
      *
-     * <p><b>为什么需要单独一份。</b>人脸识别分组的检测阈值是「宁可漏检也不误检」
-     * 的高标准（默认 0.5），而重识别需要「尽量多检出」—— 远处、模糊、侧脸
-     * 才是重识别真正的主场（清晰人脸走人脸识别即可）。两者对同一批框的取舍相反，
-     * 因此重识别用<b>自己的低阈值检测器</b>。</p>
-     *
-     * <p><b>不重复加载 ONNX 模型</b>：底层 Translator 由引擎按 modelId 缓存，
-     * 这里只是换了一个阈值参数重新取一次翻译器，模型权重仍是同一份。</p>
+     * @return 当前账号的运行实例；未配置模型时为空
      */
-    private volatile FacePipeline lowThresholdDetector;
+    private synchronized Runtime currentRuntime() {
+        String account = AiUserContext.requireUserId();
+        Runtime current = runtimes.get(account);
+        if (current == null) {
+            current = buildRuntime();
+            if (current != null) {
+                runtimes.put(account, current);
+            }
+        }
+        return current;
+    }
 
     /**
      * 当前生效的重识别管线（懒构建）。
@@ -148,16 +137,8 @@ public class ReidClientManager {
      * @return 管线；检测或特征模型未配置时返回 {@code null}
      */
     public FaceReidPipeline currentPipeline() {
-        FaceReidPipeline current = pipeline;
-        if (current != null) {
-            return current;
-        }
-        synchronized (this) {
-            if (pipeline == null) {
-                build();
-            }
-            return pipeline;
-        }
+        Runtime current = currentRuntime();
+        return current == null ? null : current.pipeline();
     }
 
     /**
@@ -168,8 +149,8 @@ public class ReidClientManager {
      */
     @Deprecated
     public PersonTrack currentTrack() {
-        currentPipeline();
-        return track;
+        Runtime current = currentRuntime();
+        return current == null ? null : current.track();
     }
 
     /**
@@ -198,8 +179,8 @@ public class ReidClientManager {
      * @return 检测管线；未就绪时返回 {@code null}
      */
     public FacePipeline currentDetector() {
-        currentPipeline();
-        return detector;
+        Runtime current = currentRuntime();
+        return current == null ? null : current.detector();
     }
 
     /**
@@ -212,8 +193,8 @@ public class ReidClientManager {
      * @return 低阈值检测管线；未就绪时返回 {@code null}
      */
     public FacePipeline currentLowThresholdDetector() {
-        currentPipeline();
-        return lowThresholdDetector;
+        Runtime current = currentRuntime();
+        return current == null ? null : current.lowThresholdDetector();
     }
 
     /**
@@ -239,8 +220,8 @@ public class ReidClientManager {
      * @return 特征提取器；未就绪时返回 {@code null}
      */
     public FeatureExtractor currentFeatureExtractor() {
-        currentPipeline();
-        return featureExtractor;
+        Runtime current = currentRuntime();
+        return current == null ? null : current.featureExtractor();
     }
 
     /**
@@ -254,8 +235,8 @@ public class ReidClientManager {
      * @return 人脸识别特征提取器；未就绪时返回 {@code null}
      */
     public FeatureExtractor currentFaceFeatureExtractor() {
-        currentPipeline();
-        return faceFeatureExtractor;
+        Runtime current = currentRuntime();
+        return current == null ? null : current.faceFeatureExtractor();
     }
 
     /**
@@ -273,16 +254,14 @@ public class ReidClientManager {
      * @param event 配置变更事件
      */
     @EventListener
-    public void onSettingsChanged(FaceSettingsChangedEvent event) {
+    public synchronized void onSettingsChanged(FaceSettingsChangedEvent event) {
         if (event == null || !GROUP.equals(event.group())) {
             return;
         }
         if (event.userScoped()) {
-            // 共享实例只承载全局配置：按触发者身份重建会把他的模型烘进共享实例、串掉其他用户。
-            log.debug("[ReidClientManager] 收到用户级 face 配置写入，共享实例不重建");
+            runtimes.remove(event.userId());
             return;
         }
-        log.info("[ReidClientManager] 收到 face 分组配置变更，开始热重建");
         rebuild();
     }
 
@@ -294,34 +273,23 @@ public class ReidClientManager {
      * 与其留下语义不一致的数据，不如清空重建。</p>
      */
     public synchronized void rebuild() {
-        this.pipeline = null;
-        this.track = null;
-        this.featureExtractor = null;
-        this.faceFeatureExtractor = null;
-        this.detector = null;
-        this.lowThresholdDetector = null;
-        build();
-        log.info("[ReidClientManager] 人脸重识别实例热更新完成");
+        runtimes.clear();
+        log.info("[ReidClientManager] 人脸重识别实例已失效，下次请求按各账号配置重建");
     }
 
     /**
      * 按当前配置构建重识别实例。
      *
-     * <p><b>检测与特征都取 {@code face} 分组的配置。</b>重识别与共用的「人脸检测 + 人脸特征」
-     * 管线共享同一批 ONNX 模型：检测管线复用 {@link FaceClientManager} 的单例，
-     * 特征提取器由本类依 {@code feature_model} 重新构建，轨迹由业务侧为每个账号另建。</p>
+     * <p>由当前账号配置构建检测与特征的轻量包装，业务轨迹另按账号与分组创建。</p>
      *
-     * <p>本管理器只负责<b>共享</b>的部分：检测管线与特征提取器。
-     * 轨迹是按账号隔离的状态，由业务侧用 {@link #newTrack()} 为每个账号单独创建 ——
-     * 管理器里不放任何账号的轨迹。</p>
+     * @return 完整实例；未配置模型时为空
      */
-    private void build() {
-        // 检测管线：trunk 走 {@link FaceClientManager#currentPipeline()}（已按 face 分组加载）
-        // ；face 分组没配检测模型时返回 null，能力自然未启用。
-        FacePipeline sharedDetector = faceClientManager.currentPipeline();
+    private Runtime buildRuntime() {
+        // 禁止取共享缓存：它可能由另一个账号先初始化。
+        FacePipeline sharedDetector = faceClientManager.buildPipelineWith(null);
         if (sharedDetector == null) {
             log.info("[Reid] 人脸检测模型未配置，重识别能力未启用");
-            return;
+            return null;
         }
         // 特征模型分两套：
         //   人脸识别：feature_model      → 1:N 认人
@@ -335,7 +303,7 @@ public class ReidClientManager {
         }
         if (StringUtils.isBlank(faceModel)) {
             log.info("[Reid] 人脸特征模型未配置，重识别能力未启用");
-            return;
+            return null;
         }
         String device = settingReader.getStr(GROUP, "device");
         FeatureExtractor faceExtractor = createExtractor(faceModel, device);
@@ -343,16 +311,13 @@ public class ReidClientManager {
                 ? createExtractor(reidModel, device)
                 : faceExtractor;
 
-        this.detector = sharedDetector;
-        this.faceFeatureExtractor = faceExtractor;
-        this.featureExtractor = reidExtractor;
         // 低阈值检测管线：重识别专用，尽量多检出模糊/远处人脸。
         // 构建失败时退回共享管线（阈值高一点而已，不影响功能，只是少检出一些）。
-        this.lowThresholdDetector = buildLowThresholdDetector(sharedDetector);
+        FacePipeline lowDetector = buildLowThresholdDetector(sharedDetector);
         // 管线里的轨迹用一份临时实例：共享实例本身不承载任何账号的轨迹，
         // 业务侧会用各自账号的轨迹管理器另建管线。
-        this.track = newTrack();
-        this.pipeline = new FaceReidPipeline(this.lowThresholdDetector, reidExtractor, this.track);
+        PersonTrack accountTrack = newTrack();
+        FaceReidPipeline accountPipeline = new FaceReidPipeline(lowDetector, reidExtractor, accountTrack);
         log.info("[Reid] 重识别实例就绪: 人脸特征模型={}, 重识别特征模型={}({}), 阈值={}, 归并窗口={}s, 容量={}, 低阈值检测={},"
                         + " 识别分流={}, ReID 分流={}",
                 faceModel, reidModel, reidOwnModel ? "ReID 专用" : "复用人脸特征模型",
@@ -360,6 +325,8 @@ public class ReidClientManager {
                 settingReader.getInt(GROUP, "track_gap_seconds", DEFAULT_GAP_SECONDS),
                 settingReader.getInt(GROUP, "track_max_tracks", DEFAULT_MAX_TRACKS),
                 readLowDetectorThreshold(), faceThreshold(), reidThreshold());
+        return new Runtime(accountPipeline, accountTrack, reidExtractor, faceExtractor,
+                sharedDetector, lowDetector);
     }
 
     /**

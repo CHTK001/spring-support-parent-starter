@@ -36,11 +36,10 @@
             <groupId>jakarta.annotation</groupId>
             <artifactId>jakarta.annotation-api</artifactId>
         </dependency>
-        <!-- 服务端 MVC/SSE：可选 Web 能力，由宿主提供容器 -->
+        <!-- Web MVC 契约（spring-boot-webmvc，不带 Tomcat）：本模块自带 LoggerController 与 SSE 端点 -->
         <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-webmvc</artifactId>
-            <optional>true</optional>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
         </dependency>
         <!-- WebSocket MDC 装饰器：编译期契约 -->
         <dependency>
@@ -48,17 +47,24 @@
             <artifactId>spring-websocket</artifactId>
         </dependency>
 
-        <!-- slf4j 运行时绑定探测与 Appender 注入（optional：不强制翻转宿主既有绑定） -->
+        <!-- Jackson databind：LoggerController 与事件存储直接使用 ObjectMapper -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+        <!-- 日志后端契约（provided）：源码 extends ClassicConverter / AbstractAppender，
+             编译期需要这些类型，运行时绑定由宿主日志层提供，不随本模块传递 -->
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
-        <!-- Log4j2 运行实现（自定义 Appender 与日志事件） -->
+        <!-- Log4j2 运行实现（provided）：自定义 Appender 与日志事件，宿主用 log4j2 时提供 -->
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-core</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
 
         <!-- MDC 跨线程/反应式传播（历史能力随包迁移） -->
@@ -72,7 +78,6 @@
             <artifactId>httpcore5</artifactId>
         </dependency>
 
-        <!-- InterfaceLoggerInfo / AbstractLoggerPointcutAdvisor 等使用 Lombok -->
         <!-- LogConfiguration / TracePortalConfiguration / ServiceInfo* 条件装配 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

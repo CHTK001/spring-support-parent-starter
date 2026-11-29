@@ -157,6 +157,14 @@ public class AiReidServiceImpl implements AiReidService {
         if (tracks.isEmpty() && pipelines.isEmpty()) {
             return;
         }
+        if (event.userScoped()) {
+            if (event.userId() != null) {
+                String prefix = event.userId() + '\u0000';
+                tracks.keySet().removeIf(key -> key.startsWith(prefix));
+                pipelines.keySet().removeIf(key -> key.startsWith(prefix));
+            }
+            return;
+        }
         int cleared = tracks.size();
         tracks.clear();
         pipelines.clear();

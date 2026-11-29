@@ -2,12 +2,16 @@ package com.chua.starter.account.channel.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.chua.starter.account.channel.event.ChannelCatalogChangedEvent;
+import com.chua.starter.account.channel.event.ChannelRemovedEvent;
 import com.chua.starter.account.channel.mapper.SysAccountChannelConnectionMapper;
 import com.chua.starter.account.channel.mapper.SysAccountChannelMapper;
 import com.chua.starter.account.channel.mapper.SysAccountChannelModelMapper;
 import com.chua.starter.account.channel.store.SysAccountChannel;
 import com.chua.starter.account.channel.store.SysAccountChannelConnection;
 import com.chua.starter.account.channel.store.SysAccountChannelModel;
+import com.chua.starter.account.channel.support.AccountChannelManagementIdentity;
+import com.chua.starter.account.channel.support.ChannelManagementException;
+import com.chua.starter.account.channel.support.AccountChannelPlatforms;
 import com.chua.starter.account.common.ApiErrorCode;
 import com.chua.starter.account.common.ApiException;
 import com.chua.starter.account.support.AccountUserContext;
@@ -66,6 +70,9 @@ public class AccountChannelService {
      */
     private final ApplicationEventPublisher events;
 
+    /** 管理入口的宿主身份，不影响既有连接归属读取。 */
+    private final AccountChannelManagementIdentity managementIdentity;
+
     /**
      * 定位渠道，不存在抛 {@code NOT_FOUND}。
      *
@@ -78,6 +85,23 @@ public class AccountChannelService {
             throw new ApiException(ApiErrorCode.NOT_FOUND, "channel 不存在: " + providerId);
         }
         return entity;
+    }
+
+    /**
+     * 定位管理端可见的渠道，对非管理员隐藏本地推理渠道。
+     *
+     * <p>按固定标识或平台列识别本地推理渠道；不可见时沿用不存在语义，
+     * 避免通过详情或连接接口泄露渠道存在性。</p>
+     *
+     * @param providerId 渠道标识
+     * @return 可见的渠道实体
+     */
+    public SysAccountChannel requireVisible(String providerId) {
+        SysAccountChannel e = require(providerId);
+        if (AccountChannelPlatforms.isOnnxRow(e) && !managementIdentity.isAdmin()) {
+            throw new ChannelManagementException(ApiErrorCode.NOT_FOUND, "provider 不存在: " + providerId);
+        }
+        return e;
     }
 
     /**
@@ -419,24 +443,71 @@ public class AccountChannelService {
         }
         int deleted = 0;
         for (SysAccountChannel target : targets) {
-            String providerId = target.getProviderId();
-            List<String> ownedModels = modelsOf(providerId).stream()
-                    .map(SysAccountChannelModel::getModel)
-                    .filter(model -> model != null && !model.isBlank())
-                    .map(String::trim)
-                    .toList();
-            channelMapper.deleteById(providerId);
-            modelMapper.delete(new LambdaQueryWrapper<SysAccountChannelModel>()
-                    .eq(SysAccountChannelModel::getProviderId, providerId));
-            // 渠道行是全局的，它没了之后其下所有连接都不可用：连同别人名下的
-            // 凭证一起清掉，避免同 id 重建渠道时把旧凭证「复活」。
-            connectionMapper.delete(new LambdaQueryWrapper<SysAccountChannelConnection>()
-                    .eq(SysAccountChannelConnection::getProviderId, providerId));
+            deleteTarget(target);
             deleted++;
-            events.publishEvent(ChannelCatalogChangedEvent.catalog("channel-removed:" + providerId));
-            log.info("删除渠道 {}，级联删除模型 {} 条与全部连接", providerId, ownedModels.size());
         }
         return deleted;
+    }
+
+    /**
+     * 删除列表中仍然存在的渠道，保留管理端批量删除跳过缺失项的行为。
+     *
+     * <p>空标识先整批拦截；重复标识在首次删除后按缺失项跳过。
+     * 全部级联与同步事件仍处于同一个事务内。</p>
+     *
+     * @param providerIds 渠道标识列表
+     * @return 实际删除条数
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int deleteExisting(List<String> providerIds) {
+        if (CollectionUtils.isEmpty(providerIds)) {
+            return 0;
+        }
+        for (String providerId : providerIds) {
+            if (providerId == null || providerId.isBlank()) {
+                throw new ApiException(ApiErrorCode.INVALID_PARAM, "id 不能为空");
+            }
+        }
+        int deleted = 0;
+        for (String providerId : providerIds) {
+            if (!exists(providerId)) {
+                continue;
+            }
+            deleteTarget(require(providerId));
+            deleted++;
+        }
+        return deleted;
+    }
+
+    /**
+     * 级联删除已定位的渠道，并在原事务中发布删除前的模型快照。
+     *
+     * @param target 已定位的渠道
+     */
+    private void deleteTarget(SysAccountChannel target) {
+        String providerId = target.getProviderId();
+        List<SysAccountChannelModel> models = modelsOf(providerId);
+        List<String> ownedModels = models.stream()
+                .map(SysAccountChannelModel::getModel)
+                .filter(model -> model != null && !model.isBlank())
+                .map(String::trim)
+                .toList();
+        // 删除通知沿用原管理入口的 trim 口径，保留消费方对裸模型名的清理行为。
+        List<String> removedModels = models.stream()
+                .map(SysAccountChannelModel::getModel)
+                .filter(model -> model != null && !model.trim().isEmpty())
+                .map(String::trim)
+                .toList();
+        channelMapper.deleteById(providerId);
+        modelMapper.delete(new LambdaQueryWrapper<SysAccountChannelModel>()
+                .eq(SysAccountChannelModel::getProviderId, providerId));
+        // 渠道行是全局的，它没了之后其下所有连接都不可用：连同别人名下的
+        // 凭证一起清掉，避免同 id 重建渠道时把旧凭证「复活」。
+        connectionMapper.delete(new LambdaQueryWrapper<SysAccountChannelConnection>()
+                .eq(SysAccountChannelConnection::getProviderId, providerId));
+        events.publishEvent(ChannelCatalogChangedEvent.catalog("channel-removed:" + providerId));
+        log.info("删除渠道 {}，级联删除模型 {} 条与全部连接", providerId, ownedModels.size());
+        events.publishEvent(new ChannelRemovedEvent(providerId, target.getPlatform(), removedModels));
     }
 
     /**

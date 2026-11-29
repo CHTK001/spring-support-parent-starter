@@ -1,11 +1,13 @@
 package com.chua.starter.server.support.config;
 
 import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
+import com.chua.starter.server.support.schedule.ReleaseScheduleAutoConfiguration;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
@@ -23,7 +25,8 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
  * @since 4.0.0.42
  */
 @AutoConfiguration
-@ComponentScan(basePackages = "com.chua.starter.server.support")
+@ComponentScan(basePackages = "com.chua.starter.server.support", excludeFilters =
+        @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = ReleaseScheduleAutoConfiguration.class))
 @MapperScan(basePackages = "com.chua.starter.server.support.mapper")
 @EnableConfigurationProperties({ServerProperties.class, SerialProperties.class})
 @EnableTransactionManagement

@@ -3,6 +3,7 @@ package com.chua.starter.control.configuration;
 import com.chua.common.support.network.ProtocolType;
 import com.chua.common.support.network.server.ServerSetting;
 import com.chua.starter.control.properties.ControlProperties;
+import com.chua.starter.control.controller.ControlController;
 import com.chua.webrtc.server.WebRtcServer;
 import com.chua.webrtc.spi.media.ScreenCaptureService;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 import java.util.UUID;
 
@@ -34,6 +36,7 @@ import java.util.UUID;
 @Slf4j
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ControlProperties.class)
+@Import(ControlController.class)
 @ConditionalOnProperty(prefix = ControlProperties.PREFIX, name = "enabled", havingValue = "true", matchIfMissing = true)
 public class ControlAutoConfiguration {
 

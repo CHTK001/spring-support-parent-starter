@@ -25,6 +25,9 @@ public class SsoProperties {
      */
     public static final String PRE = "plugin.system.security";
 
+    /** 三方换票与扫码状态的共享 KV Bean 名称，必须支持 TTL 和 CAS。 */
+    private String ticketKvEngine = "";
+
     /**
      * 第三方登录回调加密密钥
      * <p>用于加密第三方登录回调时传递的登录信息，密钥长度必须为16位</p>

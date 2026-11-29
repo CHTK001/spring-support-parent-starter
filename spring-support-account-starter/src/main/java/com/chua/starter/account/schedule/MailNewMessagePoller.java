@@ -3,13 +3,13 @@ package com.chua.starter.account.schedule;
 import com.chua.starter.account.mail.MailboxMessage;
 import com.chua.starter.account.mail.MailboxQuery;
 import com.chua.starter.account.mail.MailboxService;
-import com.chua.starter.account.mail.notify.SocketNewMailPublisher;
+import com.chua.starter.account.mail.notify.NewMailNotifier;
 import com.chua.starter.account.manage.event.AccountEventSseService;
 import com.chua.starter.account.manage.service.ManageAccountService;
 import com.chua.starter.account.manage.store.SysAccount;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,13 +26,15 @@ import com.chua.common.support.utils.CollectionUtils;
  *
  * <p>按固定间隔轮询开启了 {@code config.notifyNew} 的邮件账号，取
  * {@code since=上次轮询时间} 之后的新邮件；发现新邮件时通过
- * {@link SocketNewMailPublisher} 推送 Socket 事件。</p>
+ * {@link NewMailNotifier} 通知已安装的通知实现（Socket 推送由独立的
+ * {@code spring-support-account-socket-starter} 提供），并同时走统一 SSE 通道。</p>
  *
- * <p><b>副作用控制（R5）</b>：整个类被 {@code @ConditionalOnClass(SocketSessionTemplate.class)}
- * 兜底，宿主未引入 spring-support-socket-starter 时 Bean 不创建；
- * 再由 {@code @ConditionalOnProperty} 按 {@code plugin.account.mail-notify.enable}
- * 控制（默认 {@code false}）：开关关闭时 Bean 不注册，连
- * {@code @EnableScheduling} 的定时任务都不会带进宿主，只有显式开启后才开始轮询。</p>
+ * <p><b>副作用控制（R5）</b>：本类只依赖 {@code @ConditionalOnProperty}
+ * （{@code plugin.account.mail-notify.enable}，默认 {@code false}）——开关关闭时
+ * Bean 不注册，{@code @EnableScheduling} 的定时任务也不会带进宿主。
+ * 通知实现是可选的：容器里没有 {@link NewMailNotifier} 时只走 SSE，不报错、
+ * 不影响轮询；本类不再以 Socket 类型作为装配前提，删掉 Socket 扩展后
+ * 新邮件轮询与 SSE 推送仍完整可用。</p>
  *
  * @author CH
  * @since 4.0.0.53
@@ -40,7 +42,6 @@ import com.chua.common.support.utils.CollectionUtils;
 @Slf4j
 @Component
 @EnableScheduling
-@ConditionalOnClass(com.chua.socket.support.session.SocketSessionTemplate.class)
 @ConditionalOnProperty(prefix = "plugin.account.mail-notify", name = "enable", havingValue = "true")
 public class MailNewMessagePoller {
 
@@ -51,7 +52,11 @@ public class MailNewMessagePoller {
 
     private final ManageAccountService accountService;
     private final MailboxService mailboxService;
-    private final SocketNewMailPublisher publisher;
+
+    /**
+     * 可选的新邮件通知实现（如 Socket 推送），未安装时为空且只走 SSE
+     */
+    private final ObjectProvider<NewMailNotifier> notifierProvider;
 
     /**
      * 账号页统一 SSE 事件服务（新邮件同时走 SSE，前端逐步切换到单连接）
@@ -73,18 +78,18 @@ public class MailNewMessagePoller {
     /**
      * 构造新邮件轮询器。
      *
-     * @param accountService  账号服务
-     * @param mailboxService  邮箱服务
-     * @param publisher       Socket 新邮件发布器
-     * @param eventSseService 账号页统一 SSE 事件服务
+     * @param accountService   账号服务
+     * @param mailboxService   邮箱服务
+     * @param notifierProvider 可选的新邮件通知实现（未安装时为空）
+     * @param eventSseService  账号页统一 SSE 事件服务
      */
     public MailNewMessagePoller(ManageAccountService accountService,
                                 MailboxService mailboxService,
-                                SocketNewMailPublisher publisher,
+                                ObjectProvider<NewMailNotifier> notifierProvider,
                                 AccountEventSseService eventSseService) {
         this.accountService = accountService;
         this.mailboxService = mailboxService;
-        this.publisher = publisher;
+        this.notifierProvider = notifierProvider;
         this.eventSseService = eventSseService;
     }
 
@@ -155,10 +160,31 @@ public class MailNewMessagePoller {
         // 更新基线为当前时间：只推送本次发现的新邮件
         lastPollAt.put(accountId, System.currentTimeMillis());
         MailboxMessage latest = messages.get(0); // 列表最新在前
-        publisher.publish(accountId, account.getName(), messages.size(), latest);
+        notifyInstalled(account, messages.size(), latest);
         publishSse(account, messages.size(), latest);
         log.info("[mail-notify] 发现新邮件: accountId={}, accountName={}, count={}",
                 accountId, account.getName(), messages.size());
+    }
+
+    /**
+     * 依次调用已安装的通知实现（如 Socket 推送）。
+     *
+     * <p>没有安装任何实现时直接跳过——通知是旁路能力，缺装不影响轮询与 SSE。
+     * 单个实现抛异常只记日志，不影响其它实现与主流程。</p>
+     *
+     * @param account 账号
+     * @param count   新邮件条数
+     * @param latest  最新一封
+     */
+    private void notifyInstalled(SysAccount account, int count, MailboxMessage latest) {
+        for (NewMailNotifier notifier : notifierProvider) {
+            try {
+                notifier.publish(account.getAccountId(), account.getName(), count, latest);
+            } catch (Exception e) {
+                log.warn("[mail-notify] 通知实现推送失败: accountId={}, type={}, error={}",
+                        account.getAccountId(), notifier.getClass().getSimpleName(), e.getMessage());
+            }
+        }
     }
 
     /**

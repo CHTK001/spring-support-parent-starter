@@ -6,6 +6,7 @@ import com.chua.starter.entity.system.SysUserThirdParty;
 import com.chua.starter.sso.mapper.SysUserThirdPartyMapper;
 import com.chua.starter.sso.service.SysUserThirdPartyService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -74,31 +75,11 @@ public class SysUserThirdPartyServiceImpl extends ServiceImpl<SysUserThirdPartyM
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void bindMiniAppByValue(String type, String name, String value, String uid) {
-        if (type == null || value == null || uid == null) {
-            return;
-        }
-        SysUserThirdParty existingByUid = getOne(Wrappers.<SysUserThirdParty>lambdaQuery()
-                .eq(SysUserThirdParty::getSysUserThirdPartyType, type)
-                .eq(SysUserThirdParty::getSysUserThirdPartyUid, uid));
-        if (existingByUid != null) {
-            return;
-        }
-        SysUserThirdParty existing = getByThirdPartyValue(type, value);
-        if (existing != null) {
-            existing.setSysUserThirdPartyUid(uid);
-            updateById(existing);
-            return;
-        }
-        SysUserThirdParty created = new SysUserThirdParty();
-        created.setSysUserThirdPartyType(type);
-        created.setSysUserThirdPartyName(name);
-        created.setSysUserThirdPartyValue(value);
-        created.setSysUserThirdPartyUid(uid);
-        save(created);
+        throw new UnsupportedOperationException("绑定必须提供已验证的本地用户身份，请使用身份绑定服务");
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.SERIALIZABLE, rollbackFor = Exception.class)
     /**
      * 绑定
      *
@@ -106,14 +87,31 @@ public class SysUserThirdPartyServiceImpl extends ServiceImpl<SysUserThirdPartyM
      * @return bind的结果
      */
     public SysUserThirdParty bind(SysUserThirdParty record) {
-        if (record == null || record.getSysUserThirdPartyType() == null
-                || record.getSysUserThirdPartyUid() == null) {
+        if (record == null || record.getSysUserId() == null || record.getSysUserId() <= 0
+                || record.getSysUserThirdPartyType() == null || record.getSysUserThirdPartyType().isBlank()
+                || record.getSysUserThirdPartyUid() == null || record.getSysUserThirdPartyUid().isBlank()) {
             return null;
         }
-        SysUserThirdParty existing = getByThirdPartyUid(
-                record.getSysUserThirdPartyType(), record.getSysUserThirdPartyUid());
+        var identities = list(Wrappers.<SysUserThirdParty>lambdaQuery()
+                .eq(SysUserThirdParty::getSysUserThirdPartyType, record.getSysUserThirdPartyType())
+                .eq(SysUserThirdParty::getSysUserThirdPartyUid, record.getSysUserThirdPartyUid())
+                .last("FOR UPDATE"));
+        if (identities.size() > 1) {
+            throw new IllegalStateException("第三方身份存在重复绑定，请联系管理员");
+        }
+        var userBindings = list(Wrappers.<SysUserThirdParty>lambdaQuery()
+                .eq(SysUserThirdParty::getSysUserId, record.getSysUserId())
+                .eq(SysUserThirdParty::getSysUserThirdPartyType, record.getSysUserThirdPartyType())
+                .last("FOR UPDATE"));
+        if (userBindings.size() > 1 || userBindings.stream().anyMatch(binding ->
+                !record.getSysUserThirdPartyUid().equals(binding.getSysUserThirdPartyUid()))) {
+            throw new IllegalStateException("当前账号已绑定该平台的其他身份，请先解绑");
+        }
+        SysUserThirdParty existing = identities.isEmpty() ? null : identities.getFirst();
         if (existing != null) {
-            existing.setSysUserId(record.getSysUserId());
+            if (!record.getSysUserId().equals(existing.getSysUserId())) {
+                return null;
+            }
             existing.setSysUserThirdPartyName(record.getSysUserThirdPartyName());
             if (record.getSysUserThirdPartyValue() != null) {
                 existing.setSysUserThirdPartyValue(record.getSysUserThirdPartyValue());

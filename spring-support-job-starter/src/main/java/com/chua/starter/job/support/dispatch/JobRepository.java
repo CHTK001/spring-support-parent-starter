@@ -22,6 +22,8 @@ public interface JobRepository {
     /**
      * 查询当前应当被触发执行的任务列表。
      *
+     * <p>预读窗口只扩大候选查询范围；返回的任务必须已经到期，不能把窗口内的未来槽位提前领取或派发。</p>
+     *
      * @param now         当前时间戳 (毫秒)
      * @param preReadMs   预读时间窗 (毫秒)
      * @param preReadCount 最大返回数

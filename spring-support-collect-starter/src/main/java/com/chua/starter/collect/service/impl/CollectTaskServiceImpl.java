@@ -152,24 +152,41 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
                 Wrappers.<CollectTaskLog>lambdaQuery()
                         .eq(CollectTaskLog::getCollectTaskLogTaskId, taskId)
                         .orderByAsc(CollectTaskLog::getCollectTaskLogId));
+        return summarizeQuality(task, allLogs);
+    }
 
+    /**
+     * 汇总真实节点日志；没有持久化来源的历史写入指标保持未知。
+     *
+     * <p>节点组按来源流程、节点ID与类型区分；一组内任何失败优先于成功，
+     * 跳过不参与成功率分母。逐节点成功率按执行次数计算，总体按节点组计算。</p>
+     *
+     * @param task 已存在的任务
+     * @param allLogs 按执行日志ID升序的全部日志
+     * @return 任务质量；缺少写入计量时不输出评分或等级
+     */
+    static CollectQualityVO summarizeQuality(CollectTask task, List<CollectTaskLog> allLogs) {
         CollectQualityVO vo = new CollectQualityVO();
-        vo.setTaskId(taskId);
+        vo.setTaskId(task.getCollectTaskId());
         vo.setTaskNo(task.getCollectTaskNo());
-        vo.setRecordCount(task.getCollectTaskRecordCount() != null ? task.getCollectTaskRecordCount().intValue() : 0);
+        vo.setRecordCount(task.getCollectTaskRecordCount() == null
+                ? null : task.getCollectTaskRecordCount().longValue());
         vo.setTotalCostMs(task.getCollectTaskCost());
 
-        // 按节点分组
-        Map<String, List<CollectTaskLog>> byNode = allLogs.stream()
-                .collect(Collectors.groupingBy(l -> l.getCollectTaskLogNodeId() + ":" + l.getCollectTaskLogNodeShape()));
+        // 使用结构化复合键，避免父子流程同名节点与分隔字符互相冲突。
+        Map<List<Object>, List<CollectTaskLog>> byNode = new LinkedHashMap<>();
+        for (CollectTaskLog entry : allLogs) {
+            List<Object> key = Arrays.asList(entry.getCollectTaskLogFlowId(), entry.getCollectTaskLogNodeId(),
+                    entry.getCollectTaskLogNodeShape());
+            byNode.computeIfAbsent(key, ignored -> new ArrayList<>()).add(entry);
+        }
 
         int successNodes = 0, failedNodes = 0, skippedNodes = 0;
         Long slowestCost = 0L;
         String slowestNode = "";
         List<CollectQualityVO.QualityNode> nodeList = new ArrayList<>();
 
-        for (Map.Entry<String, List<CollectTaskLog>> e : byNode.entrySet()) {
-            List<CollectTaskLog> logs = e.getValue();
+        for (List<CollectTaskLog> logs : byNode.values()) {
             CollectTaskLog last = logs.get(logs.size() - 1);
             int exec = logs.size();
             long nodeTotalCost = logs.stream()
@@ -188,11 +205,11 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
                     sk++;
                 }
             }
-            if (s > 0) {
-                successNodes++;
-            } else if (f > 0) {
+            if (f > 0) {
                 failedNodes++;
-            } else {
+            } else if (s > 0) {
+                successNodes++;
+            } else if (sk > 0) {
                 skippedNodes++;
             }
 
@@ -202,6 +219,7 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
             }
 
             CollectQualityVO.QualityNode qn = new CollectQualityVO.QualityNode();
+            qn.setFlowId(last.getCollectTaskLogFlowId());
             qn.setNodeId(last.getCollectTaskLogNodeId());
             qn.setNodeName(last.getCollectTaskLogNodeName());
             qn.setNodeShape(last.getCollectTaskLogNodeShape());
@@ -211,13 +229,9 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
             qn.setSkippedCount(sk);
             qn.setAvgCostMs(avgCost);
             qn.setTotalCostMs(nodeTotalCost);
-            qn.setSuccessRate(exec > 0 ? BigDecimal.valueOf(s * 100.0 / exec).setScale(1, RoundingMode.HALF_UP) : BigDecimal.ZERO);
+            qn.setSuccessRate(qualitySuccessRate(s, f));
             nodeList.add(qn);
         }
-
-        // 按节点ID（flow+node）进一步细分统计
-        Map<String, List<CollectTaskLog>> byFlowNode = allLogs.stream()
-                .collect(Collectors.groupingBy(l -> l.getCollectTaskLogFlowId() + ":" + l.getCollectTaskLogNodeId()));
 
         int reqSuccess = 0, reqFailed = 0;
         for (CollectTaskLog l : allLogs) {
@@ -233,27 +247,17 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
         vo.setRequestSuccess(reqSuccess);
         vo.setRequestFailed(reqFailed);
 
-        // 新增记录数估算：从 recordCount 中扣除历史重复的保守估计
-        int newRecords = vo.getRecordCount();
-        vo.setNewRecords(Math.max(0, newRecords));
-        vo.setDuplicateRecords(Math.max(0, vo.getRecordCount() - newRecords));
-
-        int totalNodes = allLogs.size();
-        vo.setTotalNodes(totalNodes);
+        // 任务行与节点日志未持久化新增、重复、节点产出及写入成功率，不能从当前结果表倒推。
+        vo.setTotalNodes(byNode.size());
         vo.setSuccessNodes(successNodes);
         vo.setFailedNodes(failedNodes);
         vo.setSkippedNodes(skippedNodes);
-        vo.setNodeSuccessRate(totalNodes > 0
-                ? BigDecimal.valueOf(successNodes * 100.0 / (successNodes + failedNodes + skippedNodes)).setScale(1, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO);
+        vo.setNodeSuccessRate(qualitySuccessRate(successNodes, failedNodes));
         vo.setSlowestNode(slowestNode);
         vo.setSlowestNodeCostMs(slowestCost);
         vo.setNodes(nodeList);
 
-        // 质量评分
-        int score = calcQualityScore(vo);
-        vo.setQualityScore(score);
-        vo.setQualityLevel(score >= 90 ? "EXCELLENT" : score >= 70 ? "GOOD" : score >= 50 ? "FAIR" : "POOR");
+        // 缺少写入计量时保持评分与等级为空，不把未知的入库维度按满分计入。
 
         if (failedNodes > 0) {
             String errMsg = allLogs.stream()
@@ -266,16 +270,17 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
     }
 
     /**
-     * 质量评分：节点成功率 50% + 入库率 30% + 无错误 20%。
+     * 按成功、失败计算百分比，跳过及未知状态不参与分母。
      *
-     * @param vo 任务质量统计
-     * @return 质量得分（0-100）
+     * @param success 成功次数或成功组数
+     * @param failed 失败次数或失败组数，须与成功参数采用同一口径
+     * @return 百分比；没有成功或失败时为空
      */
-    private int calcQualityScore(CollectQualityVO vo) {
-        int nodeScore = vo.getNodeSuccessRate().intValue() / 2;           // 0-50
-        int insertScore = 30;  // 保守给满分，若有入库率数据可进一步计算
-        int errorScore = vo.getFailedNodes() == 0 ? 20 : 0;              // 0-20
-        return Math.min(100, nodeScore + insertScore + errorScore);
+    private static BigDecimal qualitySuccessRate(int success, int failed) {
+        long finished = (long) success + failed;
+        return finished == 0 ? null : BigDecimal.valueOf(success)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(finished), 1, RoundingMode.HALF_UP);
     }
 
     @Override

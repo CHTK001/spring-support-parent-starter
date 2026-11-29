@@ -2,10 +2,8 @@ package com.chua.starter.job;
 
 
 import com.chua.starter.job.support.JobAutoConfiguration;
-import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.context.annotation.Import;
 
 /**
  * 执行器 (执行器) 模式可执行应用, 用于「启动服务测接口」全业务验证。
@@ -23,8 +21,6 @@ import org.springframework.context.annotation.Import;
  * @author CH
  */
 @SpringBootApplication
-@Import(JobAutoConfiguration.class)
-@MapperScan(JobAutoConfiguration.MAPPER_PACKAGE)
 public class JobExecutorApplication {
 
     /**

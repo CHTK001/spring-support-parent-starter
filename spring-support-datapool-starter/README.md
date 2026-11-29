@@ -46,7 +46,7 @@ flowchart LR
     HUB -->|"TCP 探活 + 专用管理页"| MW
 ```
 
-可选依赖（`optional=true`，宿主引了才生效）：`spring-support-ai-starter`（text2sql）、`spring-api-support-common-tenant-starter`（租户库连接口）、`utils-support-word-starter` / `utils-support-pdf-starter`（数据库文档导出）。
+text2sql 只消费 common 的 `TextChatService` Bean；租户库连接只消费 common 的 `TenantDatasourceLookup` 契约，本模块不依赖 AI 或 API 租户实现。Word 文档导出直接使用 Word 模型，因此保留 `utils-support-word-starter` 必需依赖；PDF 渲染按 `DocumentProvider` SPI 取用，本模块不声明 PDF 实现依赖。
 
 ### 1.2 内部分层
 
@@ -458,7 +458,7 @@ curl -N http://127.0.0.1:8080/ms/datasource/metric/stream/1
 
 | 依赖 | 引入后开放的能力 | 不引入时 |
 |:-----|:-----------------|:---------|
-| `spring-support-ai-starter`（optional） | text2sql（`/ms/monitor/db/ai/status`、`ai/text2sql`） | `ObjectProvider` 取不到实现，`ai/status` 如实上报「不可用」，不启动失败 |
+| `TextChatService` Bean（common 契约） | text2sql（`/ms/monitor/db/ai/status`、`ai/text2sql`） | `ObjectProvider` 取不到实现，`ai/status` 如实上报「不可用」，不启动失败 |
 | `utils-support-word-starter` / `utils-support-pdf-starter`（optional） | 数据库文档 word / pdf 导出（pdf 另需服务端装 `wkhtmltopdf`） | `/ms/monitor/db/document/formats` 不列出对应格式，`/export` 返回 501 |
 | `spring-api-support-common-tenant-starter`（optional） | 租户库连接口：`DatasourceTenantLookupAdapter` 补上 `TenantDatasourceLookup` 实现 | 适配器不装配（`@ConditionalOnClass` 不命中），其余能力不受影响 |
 | `utils-support-kafka-starter` 等中间件实现 | 对应中间件管理页「开放」 | `MiddlewareClientRegistry` 抛 `MiddlewareNotInstalledException` → 业务结果「功能未开放」，不落 500 |
@@ -487,7 +487,7 @@ curl -N http://127.0.0.1:8080/ms/datasource/metric/stream/1
 | `spring-support-mybatis-starter` | 本模块依赖它 | 只为本模块台账提供 MyBatis-Plus 映射器 |
 | `spring-support-monitor-starter` | 同源不同模块 | 数据库管理台与全部 `Db*` 支撑类从 monitor 迁到本模块，URL 保持 `/ms/monitor/db/**` 不变；监控与采集各自依赖本模块即得同一套控制台 |
 | `spring-support-collect-starter` | 可组合 | 采集任务的「数据源」取自本模块台账；`DatasourceConnector` 拆分的直接动因是让采集复用同一套建连细节 |
-| `spring-support-ai-starter` | optional | 只为 text2sql；不要为了渠道/模型管理引入（那是 account/ai 的事） |
+| `TextChatService`（common 契约） | 延迟取用 Bean，无 AI 实现依赖 | 默认模型解析、路由与实际生成均由实现方处理；本模块只编排 text2sql |
 | `spring-support-oauth-starter` | 不依赖 | 暴露面由部署侧决定 |
 
 ## 8. 扩展点
@@ -537,7 +537,7 @@ curl -N http://127.0.0.1:8080/ms/datasource/metric/stream/1
 - **定时任务不跑**：本模块由 `DatapoolAutoConfiguration` 启用 `@EnableScheduling`。确认自动配置已导入且没有被宿主显式排除；同步任务由它自己的 `ThreadPoolTaskScheduler` 管理。
 - **中间件管理页 404 / 功能未开放**：对应 `utils-support-*-starter` 实现不在 classpath 且没有上传 jar。`MiddlewareClientRegistry` 会把这种缺失转成「功能未开放」业务结果，不是 500。
 - **SPI 实现注入为 null**：SPI 对象不是 Spring Bean，是无参构造 + `SpringServiceAutowire` 字段注入；实现里写构造器注入拿不到依赖，必须用 `@Autowired` 字段。
-- **text2sql / word / pdf / 租户适配没生效**：这些都是 optional 依赖，按 classpath 探测降级，缺失时如实上报不可用（501 / status 不可用 / 适配器不装配），属预期行为。
+- **text2sql / pdf / 租户适配没生效**：分别检查 `TextChatService` Bean、PDF `DocumentProvider` SPI 与 `TenantDatasourceLookup` Bean，缺少实现时如实上报不可用。Word 模型已是本模块必需依赖，不再要求宿主补齐。
 
 ### 9.2 端口与开关
 

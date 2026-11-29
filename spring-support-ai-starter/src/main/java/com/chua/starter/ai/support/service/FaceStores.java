@@ -1319,6 +1319,8 @@ public class FaceStores {
         private volatile VectorStorage storage;
         /** 人脸管线（按当前设置构建） */
         private volatile FacePipeline pipeline;
+        /** 构建失败原因；保留给业务调用方，避免降级后掩盖配置问题。 */
+        private volatile String initializationError;
 
         /**
          * Account Face
@@ -1339,6 +1341,9 @@ public class FaceStores {
          * @return 人脸管线
          */
         FacePipeline pipeline() {
+            if (initializationError != null) {
+                throw new IllegalStateException(initializationError);
+            }
             return pipeline;
         }
 
@@ -1374,6 +1379,7 @@ public class FaceStores {
          */
         private void doReload() {
             close();
+            initializationError = null;
             try {
                 Files.createDirectories(dir);
             } catch (Exception ex) {
@@ -1396,6 +1402,14 @@ public class FaceStores {
                 }
             }
             try {
+                // 先核对快照，再打开或清空索引；模型换维不能静默丢掉历史向量。
+                int dimension = models.featureDimension();
+                for (Entry entry : snapshot.values()) {
+                    if (entry.feature().length != dimension) {
+                        throw new IllegalStateException("历史人脸向量为 " + entry.feature().length
+                                + " 维，当前模型为 " + dimension + " 维；请恢复原特征模型或迁移到新分组后重新登记");
+                    }
+                }
                 storage = models.buildStorageFor(dir.resolve(INDEX_NAME));
                 pipeline = models.buildPipelineWith(storage);
             } catch (Throwable ex) {
@@ -1410,6 +1424,7 @@ public class FaceStores {
                 // 500「系统繁忙」，列表页只剩一个空表。
                 storage = null;
                 pipeline = null;
+                initializationError = ex.getMessage();
                 log.warn("[Face] 账号 '{}' 分组 '{}' 人脸引擎构建失败，降级为未启用: {}",
                         account, group, ex.toString());
             }

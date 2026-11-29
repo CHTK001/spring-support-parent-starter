@@ -21,21 +21,6 @@
             <artifactId>spring-support-common-starter</artifactId>
         </dependency>
 
-        <!-- Redis 选主实现（可选依赖）：不引入时该扩展取不到，自动回落数据库实现，
-             因此不会把"必须装 Redis"变成任何使用方的启动前提。 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
-            <optional>true</optional>
-        </dependency>
-
-        <!-- 持久层（optional）：作业与任务记录的 MyBatis-Plus 映射，宿主已引入时生效 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-mybatis-starter</artifactId>
-            <optional>true</optional>
-        </dependency>
-
         <!-- RSocket 传输：分布式作业调度与执行节点间通信 -->
         <dependency>
             <groupId>com.chua</groupId>
@@ -45,13 +30,6 @@
 
         
 
-
-        <!-- 任务治理 HTTP 接口 (/v2/job/**) 所需, 可选依赖: 非 Web 应用不引入也不会装配 -->
-        <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-webmvc</artifactId>
-            <optional>true</optional>
-        </dependency>
 
         <!-- 接口文档注解 - 仅 API 文档标记；本模块自带启动类（Job*Application），
              需 compile 让注解与 knife4j 进可执行 jar -->

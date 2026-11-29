@@ -41,7 +41,7 @@ flowchart TB
     HOST["宿主 Spring Boot 应用<br/>按需引入一个或多个 starter"]
     subgraph STARTERS["spring-support-*-starter（48 个在构建模块）"]
         direction LR
-        WEB["Web 公共<br/>common / oauth-client<br/>swagger / swagger2 / console"]
+        WEB["Web 公共<br/>common / oauth-client<br/>swagger"]
         DATA["数据<br/>datasource / datapool / mybatis"]
         CACHE["缓存与队列<br/>cache / redis / queue / message"]
         RT["实时通信<br/>socket* / sync / rpc"]
@@ -70,7 +70,7 @@ flowchart TB
 
 | 业务域 | 模块 | 代表入口 / Bean |
 | --- | --- | --- |
-| Web 公共 | common、oauth-client、swagger、swagger2、console | `ApiProperties`、`AuthService`、`CaptchaProvider`、认证过滤器、Knife4j 页面、`ConsoleOverrideProvider` |
+| Web 公共 | common、oauth-client、swagger | `ApiProperties`、`AuthService`、`CaptchaProvider`、认证过滤器、Knife4j 页面、`ApiSwitchOverrideProvider` |
 | 数据 | datasource、datapool、mybatis | `DataSource`、`JdbcTemplate`、`TransactionTemplate`、`MybatisPlusInterceptor`、`DatapoolProperties` |
 | 缓存与队列 | cache、redis、queue、message | `CacheManager`、`CacheTemplate`、`RedissonClient`、`RedisTemplate`、`LockTemplate`、`MessageTemplate`、`DeadLetterTemplate` |
 | 实时通信 | socket、socket-websocket、socket-io、socket-sse、socket-rsocket、sync、rpc | `SocketSessionTemplate`、`SseTemplate`、`SyncServer`/`SyncClient`、`@RpcService`/`@RpcResource` |
@@ -94,11 +94,9 @@ flowchart TB
 | spring-support-mybatis-starter | MyBatis-Plus 增强：分页/乐观锁/逻辑删除、`@DataScope` 数据权限、慢 SQL、XML 热重载 | [README.md](spring-support-mybatis-starter/README.md) |
 | spring-support-oauth-starter | 单点登录客户端：令牌校验、白名单、权限判定、登录页、会话控制 | [README.md](spring-support-oauth-starter/README.md) |
 | spring-support-oauth-third-starter | 第三方登录：授权 URL、回调换票、账号绑定/解绑、待绑定身份、一次性换票 | [README.md](spring-support-oauth-third-starter/README.md) |
-| spring-support-console-starter | 运行期管理控制台：`@ApiFeature`/`@ApiGray` 覆盖与键值设置（FTL 页面 + SQLite 持久化） | [README.md](spring-support-console-starter/README.md) |
 | spring-support-redis-starter | Redis 集成：Redisson、统一序列化模板、7 档 `CacheManager`、分布式锁、统一 KV 引擎 | [README.md](spring-support-redis-starter/README.md) |
 | spring-support-filesystem-starter | 统一对象存储抽象（多 Provider）+ 内置 HTTP 文件服务器与任务化分片上传 | [README.md](spring-support-filesystem-starter/README.md) |
-| spring-support-swagger-starter | springdoc + Knife4j 的 OpenAPI 3 文档聚合与启动期离线/在线导出 | [README.md](spring-support-swagger-starter/README.md) |
-| spring-support-swagger2-starter | Swagger 2.x 注解兼容壳：仅提供 `io.swagger.annotations` 依赖，无运行时组件 | [README.md](spring-support-swagger2-starter/README.md) |
+| spring-support-swagger-starter | springdoc + Knife4j 的 OpenAPI 3 文档聚合与启动期离线/在线导出；同时提供 v3 与 v1 兼容注解（`io.swagger.annotations`） | [README.md](spring-support-swagger-starter/README.md) |
 | spring-support-queue-starter | 消息队列抽象：`MessageTemplate`、`@QueueListener`、本地 EventBus 实现与死信队列 | [README.md](spring-support-queue-starter/README.md) |
 | spring-support-socket-starter | Socket 通信抽象层：协议枚举、统一会话模型、SPI 发现与自动装配（无传输实现） | [README.md](spring-support-socket-starter/README.md) |
 | spring-support-socket-websocket-starter | Spring 原生 WebSocket 实现：与应用同端口运行、P2P 房间信令 | [README.md](spring-support-socket-websocket-starter/README.md) |
@@ -170,7 +168,7 @@ plugin:
 
 ### 5.1 自动装配发生在哪里
 
-在构建模块的自动配置统一经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册，具体条目以各模块实际文件为准；`socket-io`、`socket-rsocket`、`swagger2` 的文件只保留说明，Bean 或注解分别由 `socket-starter` 门面与 swagger 提供方承担。例如：
+在构建模块的自动配置统一经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册，具体条目以各模块实际文件为准；`socket-io`、`socket-rsocket` 的文件只保留说明，Bean 或注解分别由 `socket-starter` 门面与 swagger 提供方承担。例如：
 
 ```text
 # spring-support-redis-starter
@@ -190,7 +188,7 @@ com.chua.starter.redis.support.LockTemplateConfiguration
 
 ### 5.3 spring.factories 扩展点
 
-仓库里另有 **8 个** `spring.factories`（common、datasource、swagger、oauth-client、configcenter、console、server、taskdistribution），它们**不是自动配置**，只注册 `EnvironmentPostProcessor`、`AdviceResolver`、`Protocol` 等扩展点（配置中心、数据源、Swagger、OAuth 的环境预处理都靠它，早于容器启动）。
+仓库里另有 **7 个** `spring.factories`（common、datasource、swagger、oauth-client、configcenter、server、taskdistribution），它们**不是自动配置**，只注册 `EnvironmentPostProcessor`、`AdviceResolver`、`Protocol` 等扩展点（配置中心、数据源、Swagger、OAuth 的环境预处理都靠它，早于容器启动）。
 
 ### 5.4 开关：`enable` 与 `enabled` 并存
 
@@ -303,7 +301,7 @@ flowchart LR
 | ai | `plugin.ai.chat`、`plugin.ai.default-model`、`plugin.ai.generate`、`plugin.ai.rag` |
 | ai-training | `plugin.ai.training` |
 | eduai、agent、ueba、apm、apm-skywalking、hotsport | `plugin.eduai`、`plugin.agent`、`plugin.ueba`、`plugin.apm`、`plugin.apm.skywalking`、`plugin.hotsport` |
-| discovery、configcenter、console、osgi、bundle、collect、datasync、lowcode | `plugin.discovery`、`plugin.config-center`、`plugin.console`、`plugin.osgi`、`plugin.bundle`、`plugin.collect`、`plugin.datasync`、`plugin.lowcode` |
+| discovery、configcenter、osgi、bundle、collect、datasync、lowcode | `plugin.discovery`、`plugin.config-center`、`plugin.osgi`、`plugin.bundle`、`plugin.collect`、`plugin.datasync`、`plugin.lowcode` |
 | oauth-client、swagger、tunnel、tunnel-ngrok、tunnel-cloudflared、tunnel-tailscale、cdp、tencent、aliyun | `plugin.oauth`、`plugin.swagger`、`plugin.swagger.export`、`plugin.tunnel`、`plugin.ngrok`、`plugin.cloudflared`、`plugin.tailscale`、`spring.cdp`、`plugin.tencent.mini-app` / `.open-platform` / `.wechat-pay`、`plugin.aliyun.alipay` |
 
 ## 七、常见问题
@@ -318,7 +316,7 @@ flowchart LR
 
 **Q5：端口冲突。** 常见默认端口：`control-starter` WebRTC 信令 10000、`ssh-starter` 2222、`redis-starter` 嵌入式 6379、`filesystem-starter` standalone 文件服务端口。同机多实例逐个改独立端口或关掉对应模块。
 
-**Q6：生产环境建议关掉什么。** `cdp-starter`、`console-starter`、`swagger-starter` 的导出/调试页、`agent-starter` 的自注入、`filesystem` 的 `dir-list`。这些默认值不一定是关的（见 5.4），要显式配置。
+**Q6：生产环境建议关掉什么。** `cdp-starter`、`swagger-starter` 的导出/调试页、`agent-starter` 的自注入、`filesystem` 的 `dir-list`。这些默认值不一定是关的（见 5.4），要显式配置。
 
 **Q7：Boot 3 升 Boot 4 要注意什么。** 父 POM 已是 Boot 4.1.2，包名仍是 `jakarta.*`；`@AutoConfiguration` 与 `imports` 机制不变。主要核对三方依赖版本与 `spring.factories` 扩展点，按模块 README 的「与其它 starter 的关系」逐项核对。
 

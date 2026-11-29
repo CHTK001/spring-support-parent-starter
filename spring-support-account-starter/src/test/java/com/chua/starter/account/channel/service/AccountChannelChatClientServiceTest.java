@@ -16,7 +16,9 @@ import com.chua.starter.account.channel.store.ChannelHealthLog;
 import com.chua.starter.account.channel.store.SysAccountChannel;
 import com.chua.starter.account.channel.store.SysAccountChannelConnection;
 import com.chua.starter.account.channel.store.SysAccountChannelModel;
+import com.chua.starter.account.channel.support.AccountChannelManagementIdentity;
 import com.chua.starter.account.common.ApiException;
+import com.chua.starter.common.support.channel.ChannelManagementIdentity;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
@@ -76,7 +78,8 @@ class AccountChannelChatClientServiceTest {
         channels = session.getMapper(SysAccountChannelMapper.class);
         models = session.getMapper(SysAccountChannelModelMapper.class);
         var events = new StaticApplicationContext();
-        var channelService = new AccountChannelService(channels, models, session.getMapper(SysAccountChannelConnectionMapper.class), events);
+        var channelService = new AccountChannelService(channels, models, session.getMapper(SysAccountChannelConnectionMapper.class), events,
+                new AccountChannelManagementIdentity(events.getBeanProvider(ChannelManagementIdentity.class)));
         service = new AccountChannelChatClientService(channelService, new AccountChannelModelService(models, events),
                 new AccountChannelConnectionService(session.getMapper(SysAccountChannelConnectionMapper.class), channelService, events),
                 new AccountChannelHealthService(session.getMapper(ChannelHealthMapper.class), session.getMapper(ChannelHealthLogMapper.class)));
