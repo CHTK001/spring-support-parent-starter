@@ -186,8 +186,8 @@ public class LoggerController {
      * 浏览器/JS 日志推送入口。请求体支持三种形态：事件数组、单事件对象、
      * {@code {"events":[...]}} 包装；单批上限 {@value #MAX_BATCH} 条。
      *
-     * <p>必须经过宿主认证并提供合法 {@code x-logger-app}。事件中的 app、traceId
-     * 与 phase 字段不会作为服务端请求生命周期记录。可选共享密钥
+     * <p>必须经过宿主认证并提供合法 {@code x-logger-app}。事件中的 app、traceId、
+     * SkyWalking 标识与 phase 字段不会作为服务端请求生命周期记录。可选共享密钥
      * {@code plugin.logger.server.ingest-token} 作为额外校验。</p>
      *
      * @param request 请求（取头）
@@ -212,7 +212,9 @@ public class LoggerController {
             if (event.getTs() <= 0) {
                 event.setTs(now);
             }
-            event.setApp(app).setTraceId(null);
+            // SkyWalking 标识必须由服务端 Agent/采集链写入，不能信任浏览器 SDK 自报。
+            event.setApp(app).setTraceId(null)
+                    .setSkywalkingTraceId(null).setSkywalkingSegmentId(null).setSkywalkingSpanId(null);
             if (event.getLevel() == null || event.getLevel().isBlank()) {
                 event.setLevel("INFO");
             }

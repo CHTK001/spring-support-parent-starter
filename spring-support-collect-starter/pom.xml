@@ -81,11 +81,6 @@
       <groupId>org.apache.lucene</groupId>
       <artifactId>lucene-queryparser</artifactId>
     </dependency>
-    <!-- 中文分词与停用词：采集记录检索的中文查询分析器 -->
-    <dependency>
-      <groupId>org.apache.lucene</groupId>
-      <artifactId>lucene-analysis-common</artifactId>
-    </dependency>
   </dependencies>
   <build>
     <resources>

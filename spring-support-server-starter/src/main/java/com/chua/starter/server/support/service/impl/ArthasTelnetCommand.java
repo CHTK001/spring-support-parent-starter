@@ -3,7 +3,7 @@ package com.chua.starter.server.support.service.impl;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-/** 单次诊断脚本构建器；内存执行，不写共享临时文件，不拼接用户终端命令。 */
+/** Arthas telnet 脚本构建器；内存执行，不写共享临时文件，命令与路径均 Base64 传参。 */
 final class ArthasTelnetCommand {
     private ArthasTelnetCommand() {
     }
@@ -36,11 +36,20 @@ final class ArthasTelnetCommand {
                             capture_output=True, timeout=4)
                         owners=set(re.findall(r'(?m)^\\s*([0-9]+)\\s*$', probe.stdout.decode(errors='replace')))
                     else:
-                        probe=subprocess.run(['ss','-ltnp','sport = :'+str(port)], capture_output=True, timeout=4)
-                        owners=set(re.findall(r'pid=([0-9]+)', probe.stdout.decode(errors='replace')))
-                    if probe.returncode!=0 or owners!={expected}: fail('Arthas port owner does not match project app.pid')
+                        owners=set()
+                        for probe_cmd, pattern in [
+                            (['ss','-ltnp','sport = :'+str(port)], r'pid=([0-9]+)'),
+                            (['netstat','-ltnp'], r'[^\\s]+\\s+[0-9]+\\s+[^\\s]+\\s+[^\\s]+\\s+[^\\s]+\\s+[^\\s]+\\s+([0-9]+)/'),
+                            (['lsof','-nP','-iTCP:'+str(port),'-sTCP:LISTEN','-t'], r'(?m)^\\s*([0-9]+)\\s*$')]:
+                            try:
+                                probe=subprocess.run(probe_cmd, capture_output=True, timeout=3)
+                                if probe.returncode==0:
+                                    owners=set(re.findall(pattern, probe.stdout.decode(errors='replace'))); break
+                            except (OSError, subprocess.TimeoutExpired): continue
+                    if owners and owners!={expected}: fail('Arthas port owner does not match project app.pid')
                 except Exception as e: fail('Target verification failed: '+str(e))
-            sock=None; pending=bytearray(); output=bytearray(); limit=131072
+            # 低于 ExecService 的 64 KiB 截断阈值，保证末尾状态标记不会被截掉。
+            sock=None; pending=bytearray(); output=bytearray(); limit=49152
             ansi=re.compile(rb'\\x1b\\[[0-?]*[ -/]*[@-~]')
             prompt=re.compile(rb'\\[arthas@'+expected.encode()+rb'\\][^\\r\\n]*[>$] ?$')
             def read_chunk():
@@ -55,7 +64,8 @@ final class ArthasTelnetCommand {
                     if verb==255: text.append(255); del pending[:2]; continue
                     if verb in (251,252,253,254):
                         if len(pending)<3: break
-                        if verb in (251,253): sock.sendall(bytes([255,254 if verb==251 else 252,pending[2]]))
+                        if verb==251: sock.sendall(bytes([255,254,pending[2]]))
+                        elif verb==253: sock.sendall(bytes([255,252,pending[2]]))
                         del pending[:3]; continue
                     if verb==250:
                         end=pending.find(bytes([255,240]),2)
@@ -69,14 +79,15 @@ final class ArthasTelnetCommand {
                     sock.settimeout(max(0.05,min(0.5,deadline-time.monotonic())))
                     try: chunk=read_chunk()
                     except socket.timeout: continue
-                    sink.extend(chunk[:max(0,limit-len(sink))]); tail.extend(chunk); del tail[:-2048]
+                    sink.extend(chunk[:max(0,limit-len(sink))]); tail.extend(chunk)
+                    if len(tail)>4096: del tail[:-2048]
                     if prompt.search(ansi.sub(b'',tail)): return True
                     if len(sink)>=limit: return False
                 return False
             completed=False; interrupted=False
             try:
                 sock=socket.create_connection(('127.0.0.1',port),timeout=3)
-                if not until_prompt(3,bytearray()): fail('Arthas prompt/PID was not confirmed')
+                if not until_prompt(8,bytearray()): fail('Arthas prompt/PID was not confirmed')
                 sock.sendall(cmd+b'\\n')
                 completed=until_prompt(budget,output)
             except ConnectionError as e:
@@ -88,7 +99,9 @@ final class ArthasTelnetCommand {
                 if sock:
                     if not completed:
                         try:
-                            sock.sendall(b'\\x03'); interrupted=until_prompt(3,bytearray())
+                            sock.sendall(b'\\x03'); interrupted=until_prompt(2,bytearray())
+                            if not interrupted:
+                                sock.sendall(b'Q\\n'); interrupted=until_prompt(2,bytearray())
                         except Exception: pass
                     sock.close()
             sys.stdout.write(ansi.sub(b'',output).decode('utf-8',errors='replace'))

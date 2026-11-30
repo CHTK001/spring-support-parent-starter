@@ -189,7 +189,10 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
 
     @Override
     public AiChatResult callForResult(AiChatRequest request) {
-        if (!acquireRpm(request)) return AiChatResult.failed(request.getModel(), "供应商每分钟请求数已达上限，请稍后重试");
+        if (!acquireRpm(request)) {
+            recordAccessLog(request, appKeyOf(request), AiUserContext.currentUserId(), 429, null, 0L);
+            return AiChatResult.failed(request.getModel(), "供应商每分钟请求数已达上限，请稍后重试");
+        }
         ChatClient client = resolveChatClient(request);
         if (client == null) {
             recordAccessLog(request, appKeyOf(request), AiUserContext.currentUserId(), 400, null, 0L);
@@ -227,7 +230,10 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
             return AiChatResult.ok(text, resolveUsedModel(configured, request, usage), usage);
         } catch (Exception e) {
             log.error("[AiChat] call failed: model={}", request.getModel(), e);
-            recordAccessLog(request, appKeyOf(request), AiUserContext.currentUserId(), 502, null,
+            // 本地并发满/取消不是上游错误：分别记 429/499，避免把本地容量误算成上游故障
+            int status = com.chua.common.support.ai.chat.LocalCapacityException.isCancellation(e) ? 499
+                    : com.chua.common.support.ai.chat.LocalCapacityException.isLocal(e) ? 429 : 502;
+            recordAccessLog(request, appKeyOf(request), AiUserContext.currentUserId(), status, null,
                     System.currentTimeMillis() - start);
             // 只取最外层 message 会把真实原因吞掉：多渠道/多账号客户端包出来的
             // 外层是「[MultiKey] 全部成员调用失败」，429 限流、鉴权失败、超时
@@ -444,19 +450,6 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
             }
             return emitter;
         }
-        var lifecycle = new com.chua.common.support.ai.chat.ChatCall(configured, failure -> { });
-        Runnable cleanup = () -> {
-            if (NpmMiddlewareChatClient.unwrap(configured) instanceof AgentChatClient agentClient) agentClient.close();
-        };
-        emitter.onCompletion(() -> { if (!lifecycle.isFinished()) lifecycle.cancel(); cleanup.run(); });
-        emitter.onError(error -> { lifecycle.cancel(); cleanup.run(); });
-        emitter.onTimeout(() -> {
-            if (!lifecycle.isFinished()) {
-                lifecycle.cancel();
-                notifyError(onError, new java.util.concurrent.TimeoutException("对话流已超时"));
-            }
-            cleanup.run();
-        });
         StringBuilder fullResponse = new StringBuilder(256); // 回复长度不可预估
         final com.chua.common.support.ai.AiUsage[] lastUsage = new com.chua.common.support.ai.AiUsage[1];
         final long start = System.currentTimeMillis();
@@ -468,6 +461,30 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
         // 思考开关在请求线程快照：推理模型可能默认产出 reasoning，
         // 未开启深度思考时必须在回调里丢弃，避免前端仍渲染思考块
         final boolean forwardThinking = Boolean.TRUE.equals(request.getThink());
+        var lifecycle = new com.chua.common.support.ai.chat.ChatCall(configured, failure -> { });
+        Runnable cleanup = () -> {
+            if (NpmMiddlewareChatClient.unwrap(configured) instanceof AgentChatClient agentClient) agentClient.close();
+        };
+        // 客户端断连/超时：先取消调用生命周期，再显式取消客户端，最后释放 Agent 私有资源。
+        // 顺序固定：先取消才能让仍在等待名额或读取流的线程退出，避免只关帧槽不停止上游执行。
+        Runnable abort = () -> {
+            if (!lifecycle.isFinished()) {
+                lifecycle.cancel();
+                configured.cancel();
+            }
+            cleanup.run();
+        };
+        emitter.onCompletion(abort);
+        emitter.onError(error -> abort.run());
+        emitter.onTimeout(() -> {
+            boolean first = !lifecycle.isFinished();
+            abort.run();
+            if (first) {
+                recordAccessLog(request, usageAppKey, usageUserId, 504, lastUsage[0],
+                        System.currentTimeMillis() - start);
+                notifyError(onError, new java.util.concurrent.TimeoutException("对话流已超时"));
+            }
+        });
 
         CompletableFuture.runAsync(MdcWrap.wrap(AiUserContext.capturing(() -> {
             try {
@@ -594,8 +611,9 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                         error -> {
                             if (!lifecycle.finish(error)) return;
                             log.error("[AiChat] stream error: model={}", request.getModel(), error);
-                            recordAccessLog(request, usageAppKey, usageUserId,
-                                    com.chua.common.support.ai.chat.LocalCapacityException.isLocal(error) ? 429 : 502, lastUsage[0],
+                            int status = com.chua.common.support.ai.chat.LocalCapacityException.isCancellation(error) ? 499
+                                    : com.chua.common.support.ai.chat.LocalCapacityException.isLocal(error) ? 429 : 502;
+                            recordAccessLog(request, usageAppKey, usageUserId, status, lastUsage[0],
                                     System.currentTimeMillis() - start);
                             if (onError != null) {
                                 try {
@@ -631,8 +649,8 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
     /**
      * 取得供应商每分钟配额；并发所有权不在外观层。
      *
-     * <p>两项都没配（或配成 0）时返回空许可，几乎零开销；配了才真的排队。
-     * 最多等 2 秒，等不到返回 {@code null}，由调用方回「供应商繁忙」。</p>
+     * <p>未配置（或配成 0）时直接放行，几乎零开销；配了才真的等待配额。
+     * 最多等 2 秒，等不到返回 {@code false}，由调用方回「供应商繁忙」。</p>
      *
      * @param request 对话请求
      * @return 是否放行本次请求

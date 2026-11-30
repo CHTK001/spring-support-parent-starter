@@ -442,7 +442,8 @@ public class ExecServiceImpl implements ExecService {
         item.setServerExecLogHostId(host.getId());
         item.setServerExecLogHostName(host.getServerHostName());
         item.setServerExecLogJobId(jobId);
-        item.setServerExecLogCommand(commandOrPath);
+        // 台账列是 VARCHAR(512)，长脚本（如 Base64 诊断命令）只留可辨识前缀，执行仍用完整命令。
+        item.setServerExecLogCommand(persistableCommand(commandOrPath));
         item.setServerExecLogStartTime(LocalDateTime.now());
         // 本机自采集主机不经 SSH：跑的就是平台所在机器，直接本地执行，
         // 免去回环密钥/口令依赖（未配 authorized_keys 也能用）
@@ -800,9 +801,9 @@ public class ExecServiceImpl implements ExecService {
         item.setServerExecLogType(type);
         item.setServerExecLogHostId(host == null ? null : host.getId());
         item.setServerExecLogHostName(host == null ? null : host.getServerHostName());
-        item.setServerExecLogCommand(target);
+        item.setServerExecLogCommand(persistableCommand(target));
         item.setServerExecLogStatus(ServerConstants.EXEC_STATUS_FAIL);
-        item.setServerExecLogError(reason);
+        item.setServerExecLogError(persistableError(reason));
         /**
          * fillcost。
          * @param item item
@@ -827,7 +828,7 @@ public class ExecServiceImpl implements ExecService {
      */
     private MsExecLog fail(MsExecLog item, String reason, long startMs) {
         item.setServerExecLogStatus(ServerConstants.EXEC_STATUS_FAIL);
-        item.setServerExecLogError(reason);
+        item.setServerExecLogError(persistableError(reason));
         /**
          * fillcost。
          * @param item item
@@ -873,6 +874,22 @@ public class ExecServiceImpl implements ExecService {
      * @param output 原始输出
      * @return 截断后输出
      */
+    /** 入库命令摘要：与 {@code server_exec_log_command VARCHAR(512)} 对齐。 */
+    private String persistableCommand(String command) {
+        if (command == null || command.length() <= 480) {
+            return command;
+        }
+        return command.substring(0, 480) + "...[已截断]";
+    }
+
+    /** 入库错误摘要：与 {@code server_exec_log_error VARCHAR(1024)} 对齐。 */
+    private String persistableError(String reason) {
+        if (reason == null || reason.length() <= 1000) {
+            return reason;
+        }
+        return reason.substring(0, 1000) + "...[已截断]";
+    }
+
     private String truncate(String output) {
         if (output == null || output.length() <= OUTPUT_TRUNCATE) {
             return output;

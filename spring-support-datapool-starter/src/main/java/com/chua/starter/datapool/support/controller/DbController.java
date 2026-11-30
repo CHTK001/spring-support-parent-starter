@@ -4,8 +4,13 @@ import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.lang.document.DocumentData;
 import com.chua.starter.common.support.datasource.DataSourceCatalog;
 import com.chua.starter.common.support.annotations.Permission;
+import com.chua.starter.datapool.support.dbconsole.DbColumnVO;
 import com.chua.starter.datapool.support.dbconsole.DbDatabaseDTO;
+import com.chua.starter.datapool.support.dbconsole.DbInfoVO;
 import com.chua.starter.datapool.support.dbconsole.DbSchemaVO;
+import com.chua.starter.datapool.support.dbconsole.DbTableDataVO;
+import com.chua.starter.datapool.support.dbconsole.DbTableDetailVO;
+import com.chua.starter.datapool.support.dbconsole.DbTableVO;
 import com.chua.starter.datapool.support.dbconsole.DbSqlBatchVO;
 import com.chua.starter.datapool.support.dbconsole.DbSqlExecuteDTO;
 import com.chua.starter.datapool.support.dbconsole.DbSqlResultVO;
@@ -27,6 +32,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.sql.DataSource;
@@ -79,7 +85,7 @@ public class DbController {
      * @return 数据源目录
      */
     @Operation(summary = "列举运行时数据源")
-    @GetMapping("/sources")
+    @GetMapping("/_meta/sources")
     public ReturnResult<List<DbSourceVO>> sources() {
         DataSourceCatalog catalog = dataSourceCatalogProvider.getIfAvailable();
         if (catalog == null) {
@@ -95,6 +101,149 @@ public class DbController {
                 .sorted((left, right) -> left.id().compareToIgnoreCase(right.id()))
                 .toList();
         return ReturnResult.ok(result);
+    }
+
+    /**
+     * 获取指定数据库基本信息。
+     *
+     * @param db       物理库名
+     * @param request  Bean 与临时账号
+     * @param username 临时账号请求头
+     * @param password 临时口令请求头
+     * @return 数据库基本信息
+     */
+    @Operation(summary = "获取数据库信息")
+    @GetMapping("/{db}")
+    public ReturnResult<DbInfoVO> info(
+            @PathVariable String db,
+            @ModelAttribute DbConnectionRequest request,
+            @RequestHeader(value = USERNAME_HEADER, required = false) String username,
+            @RequestHeader(value = PASSWORD_HEADER, required = false) String password) {
+        DbConnectionProperties properties = mergeProperties(request.properties(), username, password);
+        String denied = requireVisible(db, request.datasourceId(), properties);
+        if (denied != null) {
+            return ReturnResult.error(denied);
+        }
+        return dbConsoleController.databaseInfo(request.datasourceId(), db, properties);
+    }
+
+    /**
+     * 获取指定库的表和视图列表。
+     *
+     * @param db       物理库名
+     * @param request  Bean 与临时账号
+     * @param username 临时账号请求头
+     * @param password 临时口令请求头
+     * @return 表/视图列表
+     */
+    @Operation(summary = "获取表和视图列表")
+    @GetMapping("/{db}/tables")
+    public ReturnResult<List<DbTableVO>> tables(
+            @PathVariable String db,
+            @ModelAttribute DbConnectionRequest request,
+            @RequestHeader(value = USERNAME_HEADER, required = false) String username,
+            @RequestHeader(value = PASSWORD_HEADER, required = false) String password) {
+        DbConnectionProperties properties = mergeProperties(request.properties(), username, password);
+        String denied = requireVisible(db, request.datasourceId(), properties);
+        if (denied != null) {
+            return ReturnResult.error(denied);
+        }
+        return dbConsoleController.getDbTables(null, request.datasourceId(), db, properties);
+    }
+
+    /**
+     * 获取表结构聚合：DDL、列、索引和外键。
+     *
+     * @param db       物理库名
+     * @param table    表或视图名
+     * @param request  Bean 与临时账号
+     * @param username 临时账号请求头
+     * @param password 临时口令请求头
+     * @return 表结构聚合
+     */
+    @Operation(summary = "获取表结构聚合")
+    @GetMapping("/{db}/tables/{table}")
+    public ReturnResult<DbTableDetailVO> table(
+            @PathVariable String db,
+            @PathVariable String table,
+            @ModelAttribute DbConnectionRequest request,
+            @RequestHeader(value = USERNAME_HEADER, required = false) String username,
+            @RequestHeader(value = PASSWORD_HEADER, required = false) String password) {
+        DbConnectionProperties properties = mergeProperties(request.properties(), username, password);
+        String denied = requireVisible(db, request.datasourceId(), properties);
+        if (denied != null) {
+            return ReturnResult.error(denied);
+        }
+        ReturnResult<List<DbTableVO>> listed = dbConsoleController.getDbTables(
+                null, request.datasourceId(), db, properties);
+        if (!listed.isSuccess()) {
+            return ReturnResult.error(listed.getMsg());
+        }
+        DbTableVO meta = listed.getData().stream()
+                .filter(item -> item.name().equalsIgnoreCase(table))
+                .findFirst()
+                .orElse(null);
+        if (meta == null) {
+            return ReturnResult.error("表或视图不存在: " + table);
+        }
+        String resolvedTable = meta.name();
+        boolean view = "VIEW".equalsIgnoreCase(meta.type());
+        ReturnResult<String> ddl = view ? ReturnResult.ok(null)
+                : dbConsoleController.getTableDdl(resolvedTable, null, request.datasourceId(), db, properties);
+        ReturnResult<List<DbColumnVO>> columns =
+                dbConsoleController.getTableColumns(resolvedTable, null, request.datasourceId(), db, properties);
+        ReturnResult<List<Map<String, Object>>> indexes = view ? ReturnResult.ok(List.of())
+                : dbConsoleController.getTableIndexes(resolvedTable, null, request.datasourceId(), db, properties);
+        ReturnResult<List<Map<String, Object>>> foreignKeys = view ? ReturnResult.ok(List.of())
+                : dbConsoleController.getForeignKeys(resolvedTable, null, request.datasourceId(), db, properties);
+        if (!ddl.isSuccess() || !columns.isSuccess() || !indexes.isSuccess() || !foreignKeys.isSuccess()) {
+            return ReturnResult.error(!ddl.isSuccess() ? ddl.getMsg()
+                    : !columns.isSuccess() ? columns.getMsg()
+                    : !indexes.isSuccess() ? indexes.getMsg() : foreignKeys.getMsg());
+        }
+        return ReturnResult.ok(new DbTableDetailVO(meta.name(), meta.type(), meta.remark(),
+                ddl.getData(), columns.getData(), indexes.getData(), foreignKeys.getData()));
+    }
+
+    /**
+     * 获取表数据分页。
+     *
+     * @param db       物理库名
+     * @param table    表或视图名
+     * @param request  Bean 与临时账号
+     * @param username 临时账号请求头
+     * @param password 临时口令请求头
+     * @param page     页码
+     * @param pageSize 每页条数
+     * @param orderBy  排序列
+     * @param orderDir 排序方向
+     * @param count    是否统计总数
+     * @param where    自由 WHERE 条件
+     * @param filters  结构化筛选 JSON
+     * @return 表数据分页结果
+     */
+    @Operation(summary = "获取表数据分页")
+    @GetMapping("/{db}/tables/{table}/data")
+    public ReturnResult<DbTableDataVO> tableData(
+            @PathVariable String db,
+            @PathVariable String table,
+            @ModelAttribute DbConnectionRequest request,
+            @RequestHeader(value = USERNAME_HEADER, required = false) String username,
+            @RequestHeader(value = PASSWORD_HEADER, required = false) String password,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "50") int pageSize,
+            @RequestParam(required = false) String orderBy,
+            @RequestParam(required = false) String orderDir,
+            @RequestParam(defaultValue = "true") boolean count,
+            @RequestParam(required = false) String where,
+            @RequestParam(required = false) String filters) {
+        DbConnectionProperties properties = mergeProperties(request.properties(), username, password);
+        String denied = requireVisible(db, request.datasourceId(), properties);
+        if (denied != null) {
+            return ReturnResult.error(denied);
+        }
+        return dbConsoleController.getTableData(table, page, pageSize, orderBy, orderDir, null,
+                request.datasourceId(), db, count, where, filters, properties);
     }
 
     /**

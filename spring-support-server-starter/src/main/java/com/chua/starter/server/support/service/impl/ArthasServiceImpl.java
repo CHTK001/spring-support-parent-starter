@@ -59,6 +59,9 @@ public class ArthasServiceImpl implements ArthasService {
       /** Arthas 默认 telnet 端口 */
     private static final int DEFAULT_TELNET_PORT = 3658;
 
+    /** 通用终端命令的状态标记前缀；只在内部传输，不透出给页面。 */
+    private static final String CONSOLE_MARKER = "ARTHAS_CONSOLE";
+
     @Override
     public ReturnResult<List<Map<String, Object>>> listArthasProjects(Long releaseId) {
         List<MsServerProject> projects = projectMapper.selectList(
@@ -252,7 +255,7 @@ public class ArthasServiceImpl implements ArthasService {
         ReturnResult<List<MsExecLog>> logs = execService.runCommand(
                 Collections.singletonList(ctx.hostId), execCmd, 30, null);
         if (logs.isOk() && logs.getData() != null && !logs.getData().isEmpty()) {
-            return ReturnResult.ok(logs.getData().get(0).getServerExecLogOutput());
+            return ReturnResult.ok(cleanConsoleOutput(logs.getData().get(0).getServerExecLogOutput()));
         }
         return ReturnResult.error("命令执行失败");
     }
@@ -272,7 +275,7 @@ public class ArthasServiceImpl implements ArthasService {
         ReturnResult<List<MsExecLog>> logs = execService.runCommand(
                 Collections.singletonList(ctx.hostId), consoleCmd, 10, null);
         if (logs.isOk() && logs.getData() != null && !logs.getData().isEmpty()) {
-            return ReturnResult.ok(logs.getData().get(0).getServerExecLogOutput());
+            return ReturnResult.ok(cleanConsoleOutput(logs.getData().get(0).getServerExecLogOutput()));
         }
         return ReturnResult.error("获取终端输出失败");
     }
@@ -480,7 +483,19 @@ public class ArthasServiceImpl implements ArthasService {
       */
     private String buildTelnetScriptCommand(OperationContext ctx, String command, double readSeconds) {
         return ArthasTelnetCommand.command(ctx.windows, "", DEFAULT_TELNET_PORT, command,
-                Math.max(1, (int) Math.ceil(readSeconds)), "ARTHAS_CONSOLE");
+                Math.max(1, (int) Math.ceil(readSeconds)), CONSOLE_MARKER);
+    }
+
+    /** 去掉内部状态标记，保持既有命令/console 接口的输出契约。 */
+    private String cleanConsoleOutput(String output) {
+        if (output == null) {
+            return null;
+        }
+        return output.replace(CONSOLE_MARKER + " COMPLETED", "")
+                .replace(CONSOLE_MARKER + " INTERRUPTED", "")
+                .replace(CONSOLE_MARKER + " UNCONFIRMED", "")
+                .replace(CONSOLE_MARKER + " FAILED", "")
+                .trim();
     }
 
       /**

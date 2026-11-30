@@ -4,7 +4,9 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * scatter 组网配置项（前缀 {@code scatter.}）。
@@ -327,6 +329,41 @@ public class ScatterProperties {
      * <p>示例：{@code scatter.forward-breaker-cooldown-millis=15000}</p>
      */
     private long forwardBreakerCooldownMillis = 30000;
+
+    /**
+     * 永远不参与转发的路径前缀（命中即本地处理，跳过原因 {@code path-excluded}）。
+     *
+     * <p>示例：{@code scatter.forward-exclude-prefixes: [/actuator, /admin]}</p>
+     */
+    private List<String> forwardExcludePrefixes = new ArrayList<>();
+
+    /**
+     * 业务端点附加元数据：随 {@code registerService} 写入服务表，供路由/金丝雀匹配
+     * （如 {@code version: v2}、{@code zone: bj}）。
+     *
+     * <p>示例：{@code scatter.metadata.version=v2}</p>
+     */
+    private Map<String, String> metadata = new LinkedHashMap<>();
+
+    /**
+     * 元数据路由键：请求携带 {@link #routingHeader} 且该键非空时，只在
+     * {@code metadata[键]==请求头值} 的业务实例中选择（可按版本做金丝雀分流）。
+     *
+     * <p>示例：{@code scatter.routing-metadata-key=version}</p>
+     */
+    private String routingMetadataKey;
+
+    /**
+     * 元数据路由请求头名，缺省 {@code X-Scatter-Route}；请求头值用于匹配
+     * {@link #routingMetadataKey} 对应的元数据值。
+     */
+    private String routingHeader = "X-Scatter-Route";
+
+    /**
+     * 元数据路由未命中时的回退：{@code false}（缺省）= 本地处理并记 {@code route-miss}；
+     * {@code true} = 回退到普通负载均衡。
+     */
+    private boolean routingFallbackNormal = false;
 
     /**
      * 管理面配置（只读状态端点 + 成员事件桥），缺省关闭。

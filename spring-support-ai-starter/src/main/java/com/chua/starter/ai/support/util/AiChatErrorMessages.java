@@ -1,5 +1,8 @@
 package com.chua.starter.ai.support.util;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * 对话错误文案脱敏工具。
  *
@@ -58,6 +61,48 @@ public final class AiChatErrorMessages {
         }
         String id = correlationId == null || correlationId.isBlank() ? "-" : correlationId;
         return "AI 服务内部错误，本轮对话未能完成。请稍后重试；如持续失败，请联系管理员并提供请求编号：" + id;
+    }
+
+    /**
+     * 把「已经变成字符串」的错误文案脱敏（SSE/WS 帧在传输层只有字符串）。
+     *
+     * @param raw           原始错误文案，可为空
+     * @param correlationId 用于报障定位的会话/请求标识，可为空
+     * @return 已脱敏的用户可读文案
+     */
+    public static String toUserMessage(String raw, String correlationId) {
+        String text = raw == null ? "" : raw.trim();
+        for (String marker : INTERNAL_MARKERS) {
+            if (text.contains(marker)) {
+                String id = correlationId == null || correlationId.isBlank() ? "-" : correlationId;
+                return "AI 服务内部错误，本轮对话未能完成。请稍后重试；如持续失败，请联系管理员并提供请求编号：" + id;
+            }
+        }
+        return text;
+    }
+
+    /**
+     * 复制事件并脱敏其中的 {@code error} 字段（传输层最后一道兜底）。
+     *
+     * @param event         原始事件帧，可为空
+     * @param correlationId 用于报障定位的会话/请求标识，可为空
+     * @return 原事件（无需脱敏）或脱敏后的副本
+     */
+    public static Map<String, Object> sanitizeEvent(Map<String, Object> event, String correlationId) {
+        if (event == null || event.isEmpty()) {
+            return event;
+        }
+        Object error = event.get("error");
+        if (!(error instanceof String text) || text.isBlank()) {
+            return event;
+        }
+        String safe = toUserMessage(text, correlationId);
+        if (safe.equals(text)) {
+            return event;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(event);
+        copy.put("error", safe);
+        return copy;
     }
 
     /**

@@ -49,17 +49,35 @@ public class ScatterForwardEngine {
     private final ScatterMetrics metrics;
 
     /**
-     * 构造方法。
+     * 路由与路径排除选项。
+     */
+    private final ScatterRoutingOptions routing;
+
+    /**
+     * 构造方法（关闭元数据路由与路径排除）。
      *
      * @param options 转发容错选项
      * @param metrics 转发统计（可为 {@code null}）
      */
     public ScatterForwardEngine(ScatterForwardOptions options, ScatterMetrics metrics) {
+        this(options, ScatterRoutingOptions.disabled(), metrics);
+    }
+
+    /**
+     * 构造方法。
+     *
+     * @param options 转发容错选项
+     * @param routing 路由与路径排除选项
+     * @param metrics 转发统计（可为 {@code null}）
+     */
+    public ScatterForwardEngine(ScatterForwardOptions options, ScatterRoutingOptions routing,
+                                ScatterMetrics metrics) {
         ScatterForwardOptions effective = options == null ? ScatterForwardOptions.defaults() : options;
         this.timeoutMillis = effective.timeoutMillis();
         this.retries = effective.retries();
         this.breaker = effective.breakerThreshold() <= 0
                 ? null : new ScatterPeerBreaker(effective.breakerThreshold(), effective.breakerCooldownMillis());
+        this.routing = routing == null ? ScatterRoutingOptions.disabled() : routing;
         this.metrics = metrics;
     }
 
@@ -95,21 +113,32 @@ public class ScatterForwardEngine {
             recordSkipped("drained");
             return Outcome.local();
         }
-        long startNanos = System.nanoTime();
-        Discovery selected;
-        try {
-            selected = scatter.discovery().getService(servicePath, balanceStrategy, "http");
-        } catch (Exception e) {
-            log.debug("[Scatter] 选择目标实例失败: {}", e.getMessage());
-            selected = null;
-        }
-        if (selected == null || selfServerId.equals(selected.getServerId())) {
-            // 池内没有其它实例，或选中自己 → 本地放行
-            recordLocal();
+        if (excludedByPath(request.pathAndQuery())) {
+            recordSkipped("path-excluded");
             return Outcome.local();
         }
+        long startNanos = System.nanoTime();
 
-        List<Discovery> candidates = orderCandidates(scatter, servicePath, selfServerId, selected);
+        List<Discovery> candidates;
+        List<Discovery> routed = routedCandidates(scatter, servicePath, selfServerId, request);
+        if (routed != null && !routed.isEmpty()) {
+            candidates = routed;
+        } else if (routed != null && !routing.fallbackNormal()) {
+            // 路由头存在但没有匹配实例：按配置本地处理，避免把流量打错版本
+            recordSkipped("route-miss");
+            return Outcome.local();
+        } else {
+            candidates = normalCandidates(scatter, servicePath, selfServerId, balanceStrategy);
+            if (candidates.isEmpty()) {
+                // 池内没有其它实例，或选中自己 → 本地放行
+                recordLocal();
+                return Outcome.local();
+            }
+        }
+        if (candidates.size() > retries + 1) {
+            candidates = candidates.subList(0, retries + 1);
+        }
+
         int attempts = 0;
         Exception lastError = null;
         for (Discovery target : candidates) {
@@ -144,6 +173,115 @@ public class ScatterForwardEngine {
         }
         recordFailed(elapsedMillis(startNanos));
         return Outcome.failed(lastError);
+    }
+
+    /**
+     * 判断路径是否命中排除前缀。
+     *
+     * @param pathAndQuery 路径与查询串
+     * @return {@code true} 表示永不转发
+     */
+    private boolean excludedByPath(String pathAndQuery) {
+        if (pathAndQuery == null || routing.excludePrefixes().isEmpty()) {
+            return false;
+        }
+        for (String prefix : routing.excludePrefixes()) {
+            if (prefix != null && !prefix.isBlank() && pathAndQuery.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 计算普通负载均衡候选：选中实例在前，按重试名额补足其它 http 实例。
+     *
+     * @param scatter         scatter 聚合入口
+     * @param servicePath     服务分组
+     * @param selfServerId    本节点业务端点 serverId
+     * @param balanceStrategy 负载均衡策略
+     * @return 候选列表；池内无其它实例返回空
+     */
+    private List<Discovery> normalCandidates(Scatter scatter, String servicePath,
+                                             String selfServerId, String balanceStrategy) {
+        Discovery selected;
+        try {
+            selected = scatter.discovery().getService(servicePath, balanceStrategy, "http");
+        } catch (Exception e) {
+            log.debug("[Scatter] 选择目标实例失败: {}", e.getMessage());
+            selected = null;
+        }
+        if (selected == null || selfServerId.equals(selected.getServerId())) {
+            return List.of();
+        }
+        return orderCandidates(scatter, servicePath, selfServerId, selected);
+    }
+
+    /**
+     * 按请求头做元数据路由：命中返回匹配实例（按权重降序）；未启用或请求头缺失返回 {@code null}。
+     *
+     * @param scatter      scatter 聚合入口
+     * @param servicePath  服务分组
+     * @param selfServerId 本节点业务端点 serverId
+     * @param request      请求快照
+     * @return 匹配实例列表（可能为空）；未启用返回 {@code null}
+     */
+    private List<Discovery> routedCandidates(Scatter scatter, String servicePath,
+                                             String selfServerId, Request request) {
+        String metadataKey = routing.metadataKey();
+        if (metadataKey == null) {
+            return null;
+        }
+        String routeValue = firstHeader(request, routing.routeHeader());
+        if (routeValue == null || routeValue.isBlank()) {
+            return null;
+        }
+        List<Discovery> matched = new ArrayList<>();
+        Set<Discovery> all;
+        try {
+            all = scatter.discovery().getServiceAll(servicePath);
+        } catch (Exception e) {
+            all = null;
+        }
+        if (all == null) {
+            return matched;
+        }
+        for (Discovery candidate : all) {
+            if (candidate == null || candidate.getServerId() == null) {
+                continue;
+            }
+            if (!"http".equalsIgnoreCase(candidate.getProtocol())
+                    || selfServerId.equals(candidate.getServerId())) {
+                continue;
+            }
+            Map<String, String> metadata = candidate.getMetadata() == null
+                    ? Map.of() : candidate.getMetadata();
+            if (routeValue.equals(metadata.get(metadataKey))) {
+                matched.add(candidate);
+            }
+        }
+        matched.sort(java.util.Comparator.comparingDouble(Discovery::getWeight).reversed());
+        return matched;
+    }
+
+    /**
+     * 读取请求头首个值（头名大小写不敏感）。
+     *
+     * @param request 请求快照
+     * @param name    头名
+     * @return 头值；缺失返回 {@code null}
+     */
+    private static String firstHeader(Request request, String name) {
+        if (name == null) {
+            return null;
+        }
+        for (Map.Entry<String, List<String>> entry : request.headers().entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)
+                    && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                return entry.getValue().get(0);
+            }
+        }
+        return null;
     }
 
     /**

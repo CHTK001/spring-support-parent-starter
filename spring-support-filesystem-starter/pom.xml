@@ -46,12 +46,6 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-cad-starter</artifactId>
         </dependency>
-        <!-- 压缩与解压（zip / tar 归档上传与预览） -->
-        <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-compress</artifactId>
-        </dependency>
-
         <!-- Web MVC 契约（spring-boot-webmvc，不带 Tomcat）：提供 @RestController 等 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

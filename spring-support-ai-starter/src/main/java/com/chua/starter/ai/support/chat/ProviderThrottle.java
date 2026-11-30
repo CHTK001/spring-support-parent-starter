@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * 缺省或 ≤0 表示不限制，此时 {@link #tryAcquireRpm} 直接放行。</p>
  *
  * <p>时间窗按「供应商」维度共享：同一供应商下的所有 Key 共用一份配额。
- * 拿不到许可时最多等待 {@code waitMillis}，超时返回 {@code null}，由调用方
+ * 拿不到配额时最多等待 {@code waitMillis}，超时返回 {@code false}，由调用方
  * 回「供应商繁忙」而不是无限挂住请求。</p>
  *
  * @author CH
@@ -33,11 +33,11 @@ public final class ProviderThrottle {
     }
 
     /**
-     * 申请一个供应商许可。
+     * 申请一个供应商本分钟配额。
      *
-     * @param providerId     供应商 ID（为空表示不做限流）
-     * @param rpm            每分钟请求数（≤0 不限制）
-     * @param waitMillis     拿不到许可时最多等待多久
+     * @param providerId 供应商 ID（为空表示不做限流）
+     * @param rpm        每分钟请求数（≤0 不限制）
+     * @param waitMillis 拿不到配额时最多等待多久
      * @return 是否在有界时间内取得本分钟配额，无需生命周期租约
      */
     public static boolean tryAcquireRpm(String providerId, int rpm, long waitMillis) {
@@ -45,28 +45,25 @@ public final class ProviderThrottle {
             return true;
         }
         long deadline = System.currentTimeMillis() + Math.max(0L, waitMillis);
-        Deque<Long> stamps = rpm > 0 ? WINDOW.computeIfAbsent(providerId, key -> new ConcurrentLinkedDeque<>()) : null;
+        Deque<Long> stamps = WINDOW.computeIfAbsent(providerId, key -> new ConcurrentLinkedDeque<>());
         while (true) {
             long now = System.currentTimeMillis();
-            if (stamps != null) {
-                synchronized (stamps) {
-                    prune(stamps, now);
-                    if (stamps.size() >= rpm) {
-                        if (now >= deadline) {
-                            return false;
-                        }
-                        try {
-                            Thread.sleep(100L);
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            return false;
-                        }
-                        continue;
-                    }
+            synchronized (stamps) {
+                prune(stamps, now);
+                if (stamps.size() < rpm) {
                     stamps.addLast(now);
+                    return true;
                 }
             }
-            return true;
+            if (now >= deadline) {
+                return false;
+            }
+            try {
+                Thread.sleep(100L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
     }
 

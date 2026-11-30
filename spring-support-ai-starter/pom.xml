@@ -151,11 +151,6 @@
       <groupId>com.chua</groupId>
       <artifactId>utils-support-tika-starter</artifactId>
     </dependency>
-    <!-- 网页正文提取（JSoup）：知识库按网址采集时需要去脚本/样式/导航并还原 HTML 实体 -->
-    <dependency>
-      <groupId>com.chua</groupId>
-      <artifactId>utils-support-crawler-starter</artifactId>
-    </dependency>
     <!-- HTML 解析：按网址采集知识库时提取正文（datasearch 也传递引入，但本模块源码直接使用，按实声明） -->
     <dependency>
       <groupId>org.jsoup</groupId>

@@ -157,7 +157,8 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 ## 数据库统一接口契约（2026-11-30）
 
 - `GET /v1/db`、`POST /v1/db`、`DELETE /v1/db/{db}`、`POST /v1/db/{db}/sql`、`POST /v1/db/{db}/sql/batch`、`GET /v1/db/{db}/schema` 由 `spring-support-datapool-starter` 提供；`{db}` 是数据源服务器内的物理库名，`datasourceId` 是运行时 DataSource Bean 标识，空值使用默认 Bean，不读取数据源台账。
-- `GET /v1/db/sources` 列举当前进程运行时注册的 DataSource Bean。运行时目录契约在 common，实现由 datasource starter 提供，datapool 不直接依赖具体注册表；旧 `/ms/monitor/db` 控制台仍保留台账 ID 语义。
+- `GET /v1/db/_meta/sources` 列举当前进程运行时注册的 DataSource Bean（使用 `_meta` 段避免与名为 `sources` 的物理库冲突）。运行时目录契约在 common，实现由 datasource starter 提供，datapool 不直接依赖具体注册表；旧 `/ms/monitor/db` 控制台仍保留台账 ID 语义。
+- 统一查询接口还包括 `GET /v1/db/{db}`（库信息）、`GET /v1/db/{db}/tables`（表/视图）、`GET /v1/db/{db}/tables/{table}`（DDL/列/索引/外键聚合）、`GET /v1/db/{db}/tables/{table}/data`（分页与筛选），全部复用既有控制台元数据与 `DbFilter`，不另写表结构或数据查询实现。
 - 列表、SQL 与结构查询复用 `DbConsoleController` / `DbSchemaService`，不得在 datasource 模块再复制数据库管理业务；`maintenance` 合同未明确前不实现。
 - 临时数据库账号通过 `properties.username/password` 传递：POST 放请求体，GET/DELETE 优先用 `X-DB-Username` / `X-DB-Password` 请求头，避免口令进入 URL 与代理日志。凭据不落台账、不进共享连接池、不出响应。
 - 当前没有平台用户到数据库账号的授权映射，可见库以本次 JDBC 账号的元数据结果为准；创建/删除要求 `admin`，删除当前连接 catalog/schema 对应库时拒绝。
@@ -175,6 +176,15 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - `SystemRedisKv` 旧端点与 common-system 的 `/v2/cache/**` 重复，已删除；应用自身 Redis 管理不再放进 monitor。
 - monitor 业务模块整体迁入 `spring-api-support-common-parent/spring-api-support-common-monitor-starter`，API 侧 `spring-api-support-monitor-starter` 只做部署装配。
 
+## 供应商并发准入（2026-11-30 定版）
+
+- 并发名额按 `provider_id` 共享，所有权在**客户端边界**：`AccountChannelChatClientService` 的 OAuth 与普通两路装配都经 `AccountChannelConcurrencyService.wrap(...)`；模型、Key、同步/异步/流式/Agent/原生工具调用共用同一份计数。
+- 限流数值只由 `AccountChannelLimits` 解析：`extra.provider_limits.declared` → `extra.limits_manual` → 表单 `max_concurrency` / `requests_per_minute`；`model_concurrency` 不参与供应商级闸门。ai 侧 `ModelClientResolver` 只消费同一实现，不得再写一套解析。
+- 直接调用最多等 2000ms；路由组成员（`ModelClientResolver.buildRouterGroupMember`）`concurrencyWaitMillis(0)` 立即拒绝，交给路由组换成员。`LocalCapacityException` / 取消属于本地容量，不得计入上游冷却、失败计数或 502；外观层访问日志记 429。
+- `AiChatFacadeServiceImpl` 不再持有并发租约，仅保留 RPM 闸门（`ProviderThrottle.tryAcquireRpm`）；流式取消 / 超时经 `ChatCall` 取消客户端并释放 Agent 私有资源。
+- 运行态 `GET /api/providers/concurrency` 与 `/api/providers/{provider_id}/concurrency` 仅管理员可读，返回 `active` / `limit` / `waiting` / `unlimited` / `observedAt` / `scope`；`scope=process` 表示本 JVM 计数，不跨实例聚合。前端模型管理列表与详情按 15s 轮询，失败保留上次读数并标过期，不用 0 覆盖真实值。
+- 生命周期契约在 utils：`ChatCall` 完成 / 失败 / 取消只结算一次，`ConcurrentChatClient` 对五参数流式入口与 `openCall()` 都负责准入与幂等释放；`SwitchingChatClient` 以成员 STOP / onComplete 为终态，返回方法不代表完成。
+
 ## 提交
 
 只提交自己的文件，避开其它会话的在途改动；`_tmp_cleanup/` 不参与构建。
@@ -190,3 +200,8 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - **结果口径**：`ReturnResult` 成功取 `data` 交给客户端，失败抛带业务码的异常 → `isError=true`；不要返回空壳成功信封。`SipServiceManager` 为只读状态新增了 `getControlPort()` / `getProviderCount()` / `getPendingTunnelCount()` / `getProviderServices()`，只读遥测，不允许扩大为启停入口。
 - **验收探针**：`temp/mcp-accept/host`（Spring Boot + Tomcat + 真实 MCP 客户端 + 真实 FRP/SIP 节点）。`probe.host1.McpAcceptHost` 验证鉴权/握手/工具清单/SIP 中继真实状态（9/9）；`probe.tools2.ServerToolsHost` 验证 H2 + MyBatis-Plus 下节点查询/启停与 FRP 规则下推/撤销全链路（13/13）。探针依赖新模块已 `install` 到本地仓；改代码后先 `mvn -o clean install -pl ...` 再跑。
 - **部署**：端点默认关闭，宿主引入 `spring-support-server-mcp-starter` 并配置 `plugin.mcp.enabled=true` 即生效；不要把 MCP 端点与既有业务端口绑定，也不要在 194 上新增常驻 JVM。
+- **194 部署现状（2026-11-30）**：8082 已切到 `spring-support-monitor-starter-4.0.0.51-exec-mcp-legacy-20261130.jar`，启动日志确认 `/mcp`、7 个工具、Bearer 鉴权；回滚锚点 `D:\monitor\monitor.args.bak-mcp-legacy-20261130`（原 jar 未改动）。该宿主是 2026-11-29 构建：服务器业务仍是 `com.chua.starter.monitor.support.*` 且无 SIP，因此部署的是按旧包布局编译的临时变体（`D:\ops\mcp-deploy\spring-support-server-mcp-starter-4.0.0.51-legacy.jar`，**不在仓库**）；仓库正式模块仍面向 `com.chua.starter.server.support.*`，宿主重建后直接替换。**宿主 OAuth 白名单必须放行 `/mcp`**：命令行 `--plugin.oauth.whitelist[i]` 会整体替换宿主 yml 的列表，必须连同 `/ms/**`、`/v2/setting/default`、`/api/apm/*`、`/v2/setting/sso/providers` 一起给出（当前 monitor.args 已含 7 条）；宿主重建时应把 `/mcp` 直接写进其 yml 白名单，不再用命令行覆盖。
+- **部署验证口径**：`POST /mcp` 无令牌必须 401、带 `Authorization: Bearer <token>` 的 initialize 必须 200；再用真实 MCP 客户端跑工具（`temp/mcp-accept/host` 的 `probe.remote.RemoteMcpProbe`，15/15）：节点列表/详情/启停、真实 `FrpClient` 连上 194 端口、规则下推/撤销、停止释放端口、未知节点返回 `isError`。测试节点用 `ms_server_node` 的 `mcp-probe-frp` 行（启用=0），验后删除；194 的 MySQL 账号文件用完立即删除。
+- **边界场景实测（2026-11-30，`probe.remote.EdgeMcpProbe` 59/59）**：协议层——错误令牌/非 Bearer 401、`X-MCP-Token`、小写 bearer、尾斜杠与大小写路径不命中、非法 JSON 400、未知方法 -32601、未知工具 -32602、会话复用 `tools/list`、GET 无会话 400、DELETE 未知会话 404、OPTIONS 200 且不暴露工具数据、不支持的协议版本回落 `2025-11-25`、`notifications/initialized` 202、`ping` 正常、`tools/call` 缺参数返回 `isError`；工具层——中文/注入关键字、`page/size=0` 归一、size 封顶 500、缺参/非整数/超大 id、HTTP 节点与停止态节点被 FRP 工具拒绝、未知客户端/非法类型/端口 0/越界/缺 targetHost、大写 EXPOSE 归一、错误类型撤销、重复撤销、启停幂等、并发启停无异常；数据面——真实 `FrpExpose` + `FrpTunnelPort` 经该节点回环成功（下推规则本身是控制面：客户端需 `onRulePushed` 后自行注册本地服务，MCP 推送只保证规则送达）。
+- **部署后冷启动**：8082 端口刚监听时 MCP 可能尚未完全就绪，SDK 客户端 initialize 会 20s 超时；以 `POST /mcp` 原始 initialize 返回 200 为就绪门，再跑客户端（重试即过）。宿主 GET `/mcp` 的独立 SSE 流头按首个事件才刷新，且中断该流可能使会话失效（SDK provider 行为），客户端不要把它当健康探针。
+- **探针环境坑**：本机 `java-reaper` 会清理不在白名单端口的 java——保护关键字必须出现在**命令行**上（`-Dprobe.kind=mcp-server-probe` 作为真实参数，写进 `@argfile` 无效，命令行只显示 `@argfile`）。raw HTTP 测试要强制 `HttpClient.Version.HTTP_1_1`：h2c 响应带 `Connection` 头会让 JDK HttpClient 抛 `ProtocolException: Prohibited header name 'connection'`；SSE 响应用有界读取（首个事件后主动断开），不要 `BodyHandlers.ofString()` 等 EOF。

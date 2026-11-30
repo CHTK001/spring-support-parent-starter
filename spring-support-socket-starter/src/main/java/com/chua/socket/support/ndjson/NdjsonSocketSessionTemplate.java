@@ -94,34 +94,29 @@ public class NdjsonSocketSessionTemplate implements SocketSessionTemplate {
             clientId = UUID.randomUUID().toString().replace("-", "");
         }
 
-        // 如果已存在连接，先关闭旧连接
-        if (sessions.containsKey(clientId)) {
-            /**
-             * 移除。
-             * @param clientId 客户端标识
-             * @param sessions.get(clientId 会话.获取(客户端标识
-             */
-            remove(clientId, sessions.get(clientId));
-        }
-
+        // 旧连接在 put 时原子替换并关闭，避免 containsKey/get 之间被其它线程改写的竞态。
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(timeout);
         NdjsonSocketSession session = new NdjsonSocketSession(clientId, emitter);
 
         String finalClientId = clientId;
         emitter.onCompletion(() -> {
             log.debug("[NDJSON] 连接完成: clientId={}", finalClientId);
-            sessions.remove(finalClientId);
+            sessions.remove(finalClientId, session);
         });
         emitter.onTimeout(() -> {
             log.debug("[NDJSON] 连接超时: clientId={}", finalClientId);
-            sessions.remove(finalClientId);
+            sessions.remove(finalClientId, session);
         });
         emitter.onError(e -> {
             log.debug("[NDJSON] 连接错误: clientId={}", finalClientId, e);
-            sessions.remove(finalClientId);
+            sessions.remove(finalClientId, session);
         });
 
-        sessions.put(clientId, session);
+        // put 返回被替换的旧会话；只关闭旧实例，迟到回调凭实例条件删除，不会误删新映射。
+        NdjsonSocketSession previous = sessions.put(clientId, session);
+        if (previous != null) {
+            previous.disconnect();
+        }
         log.info("[NDJSON] 新连接创建: clientId={}", clientId);
 
         // 发送连接成功消息（与 SSE 的 connected 事件数据结构一致）
@@ -164,7 +159,10 @@ public class NdjsonSocketSessionTemplate implements SocketSessionTemplate {
      * @return 返回值
      */
     public void remove(String clientId, SocketSession session) {
-        NdjsonSocketSession removed = sessions.remove(clientId);
+        NdjsonSocketSession target = session instanceof NdjsonSocketSession ndjsonSession ? ndjsonSession : null;
+        NdjsonSocketSession removed = target == null
+                ? sessions.remove(clientId)
+                : (sessions.remove(clientId, target) ? target : null);
         if (removed != null) {
             removed.disconnect();
         }
@@ -203,7 +201,7 @@ public class NdjsonSocketSessionTemplate implements SocketSessionTemplate {
      * @return 返回值
      */
     public void broadcast(String event, String msg) {
-        List<String> failedClients = new ArrayList<>();
+        List<Map.Entry<String, NdjsonSocketSession>> failedClients = new ArrayList<>();
 
         for (Map.Entry<String, NdjsonSocketSession> entry : sessions.entrySet()) {
             NdjsonSocketSession session = entry.getValue();
@@ -211,15 +209,15 @@ public class NdjsonSocketSessionTemplate implements SocketSessionTemplate {
                 try {
                     session.send(event, msg);
                 } catch (Exception e) {
-                    failedClients.add(entry.getKey());
+                    failedClients.add(entry);
                 }
             } else {
-                failedClients.add(entry.getKey());
+                failedClients.add(entry);
             }
         }
 
-        // 清理失效连接
-        failedClients.forEach(sessions::remove);
+        // 清理失效连接：按实例条件删除，避免广播期间被同 ID 新会话替换后误删新会话。
+        failedClients.forEach(entry -> sessions.remove(entry.getKey(), entry.getValue()));
 
         log.debug("[NDJSON] 广播消息: event={}, 成功={}, 失败={}",
                 event, sessions.size(), failedClients.size());

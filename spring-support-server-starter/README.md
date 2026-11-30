@@ -72,6 +72,8 @@ flowchart TB
 | SIP 服务管理 | `SipServiceManager`、`SipServerManager`、`SipController` | `/ms/server/sip` |
 | Arthas / Agent 构件投放 | `ArthasService`、`ArthasController`、`AgentArtifactService`、`AgentArtifactController`、`HostAgentController` | `/ms/server/arthas`、`/ms/server/agent`、`/ms/server/host/agent` |
 
+`/ms/server/arthas/**` 全部端点显式要求有效管理员（缺少鉴权实现时拒绝）。`ArthasMethodDiagnosticProvider` 以容器托管 SPI 提供受限方法诊断：只接受精确类名/方法名、1~5 次采样、1~15 秒、有效端口，执行前核对项目 `app.pid` 与端口/提示符 PID；不自动 attach，命令与路径均 Base64 传参。未安装 server 模块时该 SPI 不存在，Logger 侧自动降级。
+
 ## 4. Bean 能力矩阵
 
 装配总入口 `ServerAutoConfiguration`：`@ComponentScan("com.chua.starter.server.support")` + `@MapperScan("com.chua.starter.server.support.mapper")` + `@EnableConfigurationProperties({ServerProperties.class, SerialProperties.class})` + `@EnableTransactionManagement` + `@EnableScheduling`。

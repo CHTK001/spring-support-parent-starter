@@ -9,6 +9,7 @@ import com.chua.common.support.scatter.TcpScatterBuilder;
 import com.chua.common.support.scatter.UdpScatterBuilder;
 import com.chua.starter.common.support.project.Project;
 import com.chua.starter.scatter.support.filter.ScatterForwardOptions;
+import com.chua.starter.scatter.support.filter.ScatterRoutingOptions;
 import com.chua.starter.scatter.support.filter.SelfBalanceFilter;
 import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
@@ -156,6 +157,13 @@ public class ScatterConfiguration {
         // 业务端点另行登记：protocol=http、port=业务端口；serverId 与组网 self 条目（serverId=nodeId）区分开，
         // 否则 updateService 按 serverId 去重会把组网条目覆盖掉。self-balance Filter 只按 http 协议选实例。
         // weight 必须为正：weight 负载均衡在全零权重时（均值 NaN）恒选首个节点，会导致 self-balance 永不转发。
+        Map<String, String> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("context-path", spec.contextPath() == null ? "" : spec.contextPath());
+        metadata.put("node-id", spec.nodeId());
+        metadata.put("self-balance", String.valueOf(properties.isSelfBalance()));
+        if (properties.getMetadata() != null) {
+            metadata.putAll(properties.getMetadata());
+        }
         Discovery business = Discovery.builder()
                 .id(spec.businessServerId())
                 .serverId(spec.businessServerId())
@@ -165,10 +173,7 @@ public class ScatterConfiguration {
                 .port(spec.serverPort())
                 .uriSpec(spec.servicePath())
                 .weight(1.0)
-                .metadata(Map.of(
-                        "context-path", spec.contextPath() == null ? "" : spec.contextPath(),
-                        "node-id", spec.nodeId(),
-                        "self-balance", String.valueOf(properties.isSelfBalance())))
+                .metadata(metadata)
                 .build();
         delegate.discovery().registerService(spec.servicePath(), business);
         log.info("[Scatter] 业务端点已注册: http://{}:{}{} (serverId={})",
@@ -219,7 +224,9 @@ public class ScatterConfiguration {
                 properties.getMaxForwardBodyBytes(), metrics,
                 new ScatterForwardOptions(properties.getForwardTimeoutMillis(),
                         properties.getForwardRetries(), properties.getForwardBreakerThreshold(),
-                        properties.getForwardBreakerCooldownMillis()), state);
+                        properties.getForwardBreakerCooldownMillis()), state,
+                new ScatterRoutingOptions(properties.getRoutingMetadataKey(), properties.getRoutingHeader(),
+                        properties.isRoutingFallbackNormal(), properties.getForwardExcludePrefixes()));
         FilterRegistrationBean<SelfBalanceFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setName("selfBalanceFilter");
         registration.addUrlPatterns("/*");

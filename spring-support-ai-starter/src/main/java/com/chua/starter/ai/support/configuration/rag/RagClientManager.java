@@ -1235,7 +1235,7 @@ public class RagClientManager implements RagClientProvider {
         if (!StringUtils.hasText(modelRef)) {
             return null;
         }
-        String provider = "bge";
+        String provider = "onnx";
         String model = modelRef.trim();
         int separator = model.indexOf(':');
         if (separator > 0) {

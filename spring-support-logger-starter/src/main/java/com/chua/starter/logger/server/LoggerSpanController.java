@@ -33,12 +33,15 @@ public class LoggerSpanController {
         if (provider.isBlank() || provider.length() > 128 || traceId.isBlank() || traceId.length() > 1024) {
             return ReturnResult.ok(new SpanResult(false, "请选择引擎并填写有效的后端 Trace ID", null));
         }
-        for (OtnlEngine engine : engines()) {
-            if (!provider.equalsIgnoreCase(engine.name())) {
-                continue;
-            }
+        List<OtnlEngine> matches = engines().stream()
+                .filter(engine -> provider.equalsIgnoreCase(engine.name())).toList();
+        if (matches.size() > 1) {
+            return ReturnResult.ok(new SpanResult(false, "链路 SPI 名称不唯一，请先卸载重复实现；日志视图仍可使用", null));
+        }
+        for (OtnlEngine engine : matches) {
             try {
-                if (!engine.status().available()) {
+                var status = engine.status();
+                if (status == null || !status.available()) {
                     return ReturnResult.ok(new SpanResult(false, "链路实现未启用或后端不可用；日志视图仍可使用", null));
                 }
                 OtnlTrace trace = engine.trace(traceId.trim());
@@ -60,7 +63,9 @@ public class LoggerSpanController {
                 try {
                     OtnlEngine engine = providers.getExtension(name);
                     // 按名查询未命中可能回落默认实现，必须核对真实名称。
-                    if (engine != null && name.equalsIgnoreCase(engine.name()) && engine.supports(OtnlEngine.CAP_TRACES)) {
+                    String engineName = engine == null ? null : engine.name();
+                    if (engineName != null && name != null && name.equalsIgnoreCase(engineName)
+                            && engine.supports(OtnlEngine.CAP_TRACES)) {
                         result.add(engine);
                     }
                 } catch (Exception | LinkageError e) {
@@ -70,7 +75,7 @@ public class LoggerSpanController {
         } catch (Exception | LinkageError e) {
             log.debug("[Logger] 链路 SPI 不可用: {}", e.getMessage());
         }
-        result.sort(Comparator.comparing(OtnlEngine::name));
+        result.sort(Comparator.comparing(OtnlEngine::name, String.CASE_INSENSITIVE_ORDER));
         return result;
     }
 

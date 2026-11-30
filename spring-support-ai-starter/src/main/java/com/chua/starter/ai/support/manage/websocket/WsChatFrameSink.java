@@ -2,6 +2,7 @@ package com.chua.starter.ai.support.manage.websocket;
 
 import com.chua.common.support.ai.agent.AgentTrace;
 import com.chua.starter.ai.support.stream.ChatFrameSink;
+import com.chua.starter.ai.support.util.AiChatErrorMessages;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.socket.TextMessage;
@@ -60,7 +61,8 @@ public class WsChatFrameSink implements ChatFrameSink {
 
     @Override
     public void sendEvent(Map<String, Object> event) {
-        sendFrame("event", event);
+        // 传输层兜底：内部异常（类名/配置文件名/调用栈）不得原样下发到浏览器
+        sendFrame("event", AiChatErrorMessages.sanitizeEvent(event, chatRequestId));
     }
 
     @Override

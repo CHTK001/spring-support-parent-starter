@@ -122,7 +122,7 @@ public class SelfBalanceFilter implements Filter {
     public SelfBalanceFilter(Scatter scatter, String servicePath, String balanceStrategy,
                              String selfServerId, long maxForwardBodyBytes) {
         this(scatter, servicePath, balanceStrategy, selfServerId, maxForwardBodyBytes,
-                null, ScatterForwardOptions.defaults(), null);
+                null, ScatterForwardOptions.defaults(), null, ScatterRoutingOptions.disabled());
     }
 
     /**
@@ -138,7 +138,7 @@ public class SelfBalanceFilter implements Filter {
     public SelfBalanceFilter(Scatter scatter, String servicePath, String balanceStrategy,
                              String selfServerId, long maxForwardBodyBytes, ScatterMetrics metrics) {
         this(scatter, servicePath, balanceStrategy, selfServerId, maxForwardBodyBytes,
-                metrics, ScatterForwardOptions.defaults(), null);
+                metrics, ScatterForwardOptions.defaults(), null, ScatterRoutingOptions.disabled());
     }
 
     /**
@@ -155,7 +155,8 @@ public class SelfBalanceFilter implements Filter {
     public SelfBalanceFilter(Scatter scatter, String servicePath, String balanceStrategy,
                              String selfServerId, long maxForwardBodyBytes, ScatterMetrics metrics,
                              ScatterForwardOptions options) {
-        this(scatter, servicePath, balanceStrategy, selfServerId, maxForwardBodyBytes, metrics, options, null);
+        this(scatter, servicePath, balanceStrategy, selfServerId, maxForwardBodyBytes, metrics, options,
+                null, ScatterRoutingOptions.disabled());
     }
 
     /**
@@ -169,10 +170,12 @@ public class SelfBalanceFilter implements Filter {
      * @param metrics              转发统计（可为 {@code null}）
      * @param options              转发容错选项
      * @param state                运行期状态（可为 {@code null}）
+     * @param routing              路由与路径排除选项
      */
     public SelfBalanceFilter(Scatter scatter, String servicePath, String balanceStrategy,
                              String selfServerId, long maxForwardBodyBytes, ScatterMetrics metrics,
-                             ScatterForwardOptions options, ScatterRuntimeState state) {
+                             ScatterForwardOptions options, ScatterRuntimeState state,
+                             ScatterRoutingOptions routing) {
         this.scatter = scatter;
         this.servicePath = servicePath;
         this.balanceStrategy = balanceStrategy == null || balanceStrategy.isBlank() ? "weight" : balanceStrategy;
@@ -180,7 +183,7 @@ public class SelfBalanceFilter implements Filter {
         this.maxForwardBodyBytes = maxForwardBodyBytes;
         this.metrics = metrics;
         this.state = state;
-        this.engine = new ScatterForwardEngine(options, metrics);
+        this.engine = new ScatterForwardEngine(options, routing, metrics);
     }
 
     @Override

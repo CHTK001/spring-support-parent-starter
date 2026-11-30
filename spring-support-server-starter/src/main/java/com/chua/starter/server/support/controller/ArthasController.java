@@ -37,12 +37,18 @@ public class ArthasController {
     private final ArthasService arthasService;
     private final ObjectProvider<AuthService> authServices;
 
-    /** 覆盖所有终端管理入口；缺少鉴权实现时不允许绕过。 */
+    /** 覆盖所有终端管理入口；缺少鉴权实现、身份解析异常时一律拒绝。 */
     @ModelAttribute
     public void requireAdmin() {
-        AuthService auth = authServices.getIfUnique();
-        CurrentUser user = auth == null ? null : auth.getCurrentUser();
-        if (user == null || !auth.isAuthenticated() || !user.isAdmin()) {
+        boolean admin;
+        try {
+            AuthService auth = authServices.getIfUnique();
+            CurrentUser user = auth == null ? null : auth.getCurrentUser();
+            admin = user != null && user.isAdmin();
+        } catch (Exception | LinkageError e) {
+            admin = false;
+        }
+        if (!admin) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Arthas 管理仅允许已认证管理员访问");
         }
     }

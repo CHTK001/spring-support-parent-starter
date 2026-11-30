@@ -161,7 +161,7 @@ public class ModelClientResolver {
     /**
      * 解析供应商限流数值：同步落库的官方限制 → 手动限制 → 表单字段，逐维度回退。
      *
-     * <p>取值路径：</p>
+     * <p>取值规则由账号模块的 {@code AccountChannelLimits} 统一维护：</p>
      * <ol>
      *   <li>{@code extra.provider_limits.declared}（「同步」落库、以及文档登记表里核对过的口径）；</li>
      *   <li>{@code extra.limits_manual}（管理员按后台账单手填）；</li>
@@ -171,6 +171,7 @@ public class ModelClientResolver {
      * <p>逐维度回退：同步只拿到频率、没拿到并发时，并发继续往下找，不将就 0。
      * 0 / 负值一律视为「未配置」继续回退；{@code model_concurrency} 是按模型的，
      * 不参与供应商级闸门（这里只取账号级 {@code concurrency}）。</p>
+     * <p>本方法只保留给外观层 RPM 与既有测试；并发准入以账号模块装配的客户端为准。</p>
      *
      * @param extra 供应商扩展配置（可空）
      * @return 限流数值
@@ -516,41 +517,6 @@ public class ModelClientResolver {
     }
 
     /**
-     * 读取 extra 中的整数字段。
-     *
-     * @param extra 扩展配置
-     * @param key   键名
-     * @return 数值；缺失或非法返回 0
-     */
-    private static int extraInt(Map<String, Object> extra, String key) {
-        return (int) extraLong(extra, key);
-    }
-
-    /**
-     * 读取 extra 中的对象字段。
-     *
-     * @param extra 扩展配置
-     * @param key   键名
-     * @return 对象内容；非对象返回空表
-     */
-    private static Map<String, Object> extraMap(Map<String, Object> extra, String key) {
-        if (extra == null) {
-            return Map.of();
-        }
-        Object value = extra.get(key);
-        if (!(value instanceof Map<?, ?> map) || map.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, Object> out = new LinkedHashMap<>(map.size());
-        map.forEach((k, v) -> {
-            if (k != null && v != null) {
-                out.put(String.valueOf(k), v);
-            }
-        });
-        return out;
-    }
-
-    /**
      * 读取 extra 中的字符串清单（数组或逗号/换行分隔）。
      *
      * @param extra 扩展配置
@@ -592,41 +558,6 @@ public class ModelClientResolver {
         if (!trimmed.isEmpty() && !target.contains(trimmed)) {
             target.add(trimmed);
         }
-    }
-
-    /**
-     * 读取 extra 中的长整数值。
-     *
-     * @param extra 扩展配置
-     * @param key   键名
-     * @return 数值；缺失或非数字返回 0
-     */
-    private static long extraLong(Map<String, Object> extra, String key) {
-        String value = extraString(extra, key);
-        if (StringUtils.isBlank(value)) {
-            return 0L;
-        }
-        try {
-            return Long.parseLong(value.trim());
-        } catch (NumberFormatException e) {
-            log.warn("[ModelClientResolver] 渠道配置 {} 不是合法数字: {}", key, value);
-            return 0L;
-        }
-    }
-
-    /**
-     * 读取 extra 中的字符串值。
-     *
-     * @param extra 扩展配置
-     * @param key   键名
-     * @return 字符串值；缺失返回 {@code null}
-     */
-    private static String extraString(Map<String, Object> extra, String key) {
-        if (extra == null) {
-            return null;
-        }
-        Object value = extra.get(key);
-        return value == null ? null : value.toString();
     }
 
     /**

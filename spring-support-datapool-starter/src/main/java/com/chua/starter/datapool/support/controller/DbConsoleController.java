@@ -12,6 +12,7 @@ import com.chua.starter.datapool.support.dbconsole.DbCopyTaskRegistry;
 import com.chua.starter.datapool.support.dbconsole.DbDialectSupport;
 import com.chua.starter.datapool.support.dbconsole.DbErDiagram;
 import com.chua.starter.datapool.support.dbconsole.DbFilter;
+import com.chua.starter.datapool.support.dbconsole.DbInfoVO;
 import com.chua.starter.datapool.support.dbconsole.DbObjectDialect;
 import com.chua.starter.datapool.support.dbconsole.DbProcessKillRequest;
 import com.chua.starter.datapool.support.dbconsole.DbSlowQueryVO;
@@ -1033,6 +1034,49 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     }
 
     /**
+     * 获取运行时 Bean 下指定数据库的基本信息。
+     *
+     * @param beanId     运行时 Bean 标识
+     * @param database   数据库名
+     * @param properties 临时数据库账号
+     * @return 数据库基本信息
+     */
+    public ReturnResult<DbInfoVO> databaseInfo(String beanId, String database,
+                                               DbConnectionProperties properties) {
+        String target = database == null ? "" : database.trim();
+        if (target.isEmpty()) {
+            return ReturnResult.error("数据库名不能为空");
+        }
+        try (java.sql.Connection conn = datasourceService.connection(null, beanId, properties);
+             SchemaScope scope = useSchema(conn, target)) {
+            java.sql.DatabaseMetaData meta = conn.getMetaData();
+            String schema;
+            try {
+                schema = conn.getSchema();
+            } catch (java.sql.SQLFeatureNotSupportedException ignored) {
+                schema = null;
+            }
+            long tables = 0;
+            long views = 0;
+            try (java.sql.ResultSet rs = meta.getTables(conn.getCatalog(), schema, "%",
+                    new String[]{"TABLE", "VIEW"})) {
+                while (rs.next()) {
+                    if ("VIEW".equalsIgnoreCase(rs.getString("TABLE_TYPE"))) {
+                        views++;
+                    } else {
+                        tables++;
+                    }
+                }
+            }
+            return ReturnResult.ok(new DbInfoVO(target, meta.getDatabaseProductName(),
+                    meta.getDatabaseProductVersion(), meta.getDriverName(), conn.getCatalog(),
+                    schema, tables, views));
+        } catch (Exception e) {
+            return ReturnResult.error("获取数据库信息失败: " + e.getMessage());
+        }
+    }
+
+    /**
      * 获取数据库表列表。
      *
      * @param datasourceId 数据源 ID（可空）
@@ -1044,9 +1088,23 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     public ReturnResult<java.util.List<DbTableVO>> getDbTables(
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        return getDbTables(datasourceId, null, database, null);
+    }
+
+    /**
+     * 按运行时 Bean 或台账 ID 获取表/视图列表。
+     *
+     * @param datasourceId 台账 ID
+     * @param beanId       运行时 Bean 标识
+     * @param database     库名
+     * @param properties   临时数据库账号
+     * @return 表列表
+     */
+    public ReturnResult<java.util.List<DbTableVO>> getDbTables(Long datasourceId, String beanId,
+                                                               String database, DbConnectionProperties properties) {
         // InfluxDB：度量 → 表 映射
         InfluxdbManageService influxSvc = influxdbManageServiceProvider.getIfAvailable();
-        if (influxSvc != null && isInfluxdbType(datasourceId)) {
+        if (beanId == null && influxSvc != null && isInfluxdbType(datasourceId)) {
             try {
                 java.util.List<DbTableVO> result = new java.util.ArrayList<>();
                 for (var m : influxSvc.measurements(datasourceId, database)) {
@@ -1057,7 +1115,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                 return ReturnResult.error("获取 InfluxDB 表列表失败: " + e.getMessage());
             }
         }
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId);
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
              SchemaScope scope = useSchema(conn, database)) {
             java.util.List<DbTableVO> tables = new java.util.ArrayList<>();
             try (java.sql.ResultSet rs = conn.getMetaData().getTables(conn.getCatalog(), conn.getSchema(), "%", new String[]{"TABLE", "VIEW"})) {
@@ -1085,9 +1143,25 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String tableName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        return getTableColumns(tableName, datasourceId, null, database, null);
+    }
+
+    /**
+     * 按运行时 Bean 或台账 ID 获取表结构。
+     *
+     * @param tableName    表名
+     * @param datasourceId 台账 ID
+     * @param beanId       运行时 Bean 标识
+     * @param database     库名
+     * @param properties   临时数据库账号
+     * @return 列定义列表
+     */
+    public ReturnResult<java.util.List<DbColumnVO>> getTableColumns(String tableName, Long datasourceId,
+                                                                    String beanId, String database,
+                                                                    DbConnectionProperties properties) {
         // InfluxDB：度量字段 → 列 映射
         InfluxdbManageService influxSvc = influxdbManageServiceProvider.getIfAvailable();
-        if (influxSvc != null && isInfluxdbType(datasourceId)) {
+        if (beanId == null && influxSvc != null && isInfluxdbType(datasourceId)) {
             try {
                 java.util.List<DbColumnVO> result = new java.util.ArrayList<>();
                 int pos = 0;
@@ -1101,7 +1175,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                 return ReturnResult.error("获取 InfluxDB 表结构失败: " + e.getMessage());
             }
         }
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId);
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
              SchemaScope scope = useSchema(conn, database)) {
             String table = safeIdent(tableName, "表名");
             requireTable(conn, table);
@@ -1193,6 +1267,32 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestParam(defaultValue = "true") boolean count,
             @RequestParam(required = false) String where,
             @RequestParam(required = false) String filters) {
+        return getTableData(tableName, page, pageSize, orderBy, orderDir, datasourceId, null,
+                database, count, where, filters, null);
+    }
+
+    /**
+     * 按运行时 Bean 或台账 ID 获取表数据。
+     *
+     * @param tableName    表名
+     * @param page         页码
+     * @param pageSize     每页条数
+     * @param orderBy      排序列
+     * @param orderDir     排序方向
+     * @param datasourceId 台账 ID
+     * @param beanId       运行时 Bean 标识
+     * @param database     库名
+     * @param count        是否统计总数
+     * @param where        自由 WHERE 条件
+     * @param filters      结构化筛选 JSON
+     * @param properties   临时数据库账号
+     * @return 表数据分页结果
+     */
+    public ReturnResult<DbTableDataVO> getTableData(String tableName, int page, int pageSize,
+                                                     String orderBy, String orderDir, Long datasourceId,
+                                                     String beanId, String database, boolean count,
+                                                     String where, String filters,
+                                                     DbConnectionProperties properties) {
         int normalizedPage = Math.max(1, page);
         int normalizedPageSize = Math.min(500, Math.max(1, pageSize));
         long offset = (long) (normalizedPage - 1) * normalizedPageSize;
@@ -1218,7 +1318,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             both.add(compiled.whereSql());
         }
         String whereSql = both.isEmpty() ? "" : " WHERE " + String.join(" AND ", both);
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId);
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
              SchemaScope scope = useSchema(conn, database)) {
             requireTable(conn, table);
             if (column != null) {
@@ -1457,8 +1557,23 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String tableName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        return getTableDdl(tableName, datasourceId, null, database, null);
+    }
+
+    /**
+     * 按运行时 Bean 或台账 ID 获取建表语句。
+     *
+     * @param tableName    表名
+     * @param datasourceId 台账 ID
+     * @param beanId       运行时 Bean 标识
+     * @param database     库名
+     * @param properties   临时数据库账号
+     * @return 建表语句
+     */
+    public ReturnResult<String> getTableDdl(String tableName, Long datasourceId, String beanId,
+                                             String database, DbConnectionProperties properties) {
         String table = safeIdent(tableName, "表名");
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId);
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
              SchemaScope scope = useSchema(conn, database)) {
             requireTable(conn, table);
             DbTableSpec spec = DbTableSpec.showCreateTable(conn, database, table);
@@ -1580,8 +1695,24 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String tableName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        return getForeignKeys(tableName, datasourceId, null, database, null);
+    }
+
+    /**
+     * 按运行时 Bean 或台账 ID 获取外键列表。
+     *
+     * @param tableName    表名
+     * @param datasourceId 台账 ID
+     * @param beanId       运行时 Bean 标识
+     * @param database     库名
+     * @param properties   临时数据库账号
+     * @return 外键列表
+     */
+    public ReturnResult<java.util.List<Map<String, Object>>> getForeignKeys(String tableName, Long datasourceId,
+                                                                           String beanId, String database,
+                                                                           DbConnectionProperties properties) {
         String table = safeIdent(tableName, "表名");
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId);
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
              SchemaScope scope = useSchema(conn, database)) {
             requireTable(conn, table);
             java.util.List<Map<String, Object>> list = new java.util.ArrayList<>();
@@ -3177,9 +3308,25 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String tableName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        return getTableIndexes(tableName, datasourceId, null, database, null);
+    }
+
+    /**
+     * 按运行时 Bean 或台账 ID 获取表索引。
+     *
+     * @param tableName    表名
+     * @param datasourceId 台账 ID
+     * @param beanId       运行时 Bean 标识
+     * @param database     库名
+     * @param properties   临时数据库账号
+     * @return 索引列表
+     */
+    public ReturnResult<java.util.List<Map<String, Object>>> getTableIndexes(String tableName, Long datasourceId,
+                                                                            String beanId, String database,
+                                                                            DbConnectionProperties properties) {
         String t = safeIdent(tableName, "表名");
         return callDb("获取表索引", () -> {
-            try (java.sql.Connection conn = datasourceService.connection(datasourceId);
+            try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
                  SchemaScope scope = useSchema(conn, database)) {
                 requireTable(conn, t);
                 String catalog = conn.getCatalog();

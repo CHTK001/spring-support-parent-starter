@@ -1,6 +1,7 @@
 package com.chua.starter.ai.support.stream;
 
 import com.chua.common.support.ai.agent.AgentTrace;
+import com.chua.starter.ai.support.util.AiChatErrorMessages;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
@@ -54,7 +55,8 @@ public class SseChatFrameSink implements ChatFrameSink {
     @Override
     public void sendEvent(Map<String, Object> event) {
         try {
-            write("data: " + objectMapper.writeValueAsString(event) + "\n\n");
+            // 传输层兜底：内部异常（类名/配置文件名/调用栈）不得原样下发到浏览器
+            write("data: " + objectMapper.writeValueAsString(AiChatErrorMessages.sanitizeEvent(event, null)) + "\n\n");
         } catch (Exception e) {
             log.debug("[ChatStream] 发送事件失败: {}", e.getMessage());
         }

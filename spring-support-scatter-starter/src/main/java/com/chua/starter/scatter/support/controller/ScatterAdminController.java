@@ -146,6 +146,13 @@ public class ScatterAdminController {
      * @param weight 权重
      */
     private void applyWeight(double weight) {
+        Map<String, String> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("context-path", spec.contextPath() == null ? "" : spec.contextPath());
+        metadata.put("node-id", spec.nodeId());
+        metadata.put("self-balance", String.valueOf(properties.isSelfBalance()));
+        if (properties.getMetadata() != null) {
+            metadata.putAll(properties.getMetadata());
+        }
         Discovery business = Discovery.builder()
                 .id(spec.businessServerId())
                 .serverId(spec.businessServerId())
@@ -155,10 +162,7 @@ public class ScatterAdminController {
                 .port(spec.serverPort())
                 .uriSpec(spec.servicePath())
                 .weight(weight)
-                .metadata(Map.of(
-                        "context-path", spec.contextPath() == null ? "" : spec.contextPath(),
-                        "node-id", spec.nodeId(),
-                        "self-balance", String.valueOf(properties.isSelfBalance())))
+                .metadata(metadata)
                 .build();
         scatter.discovery().updateService(spec.servicePath(), business);
     }

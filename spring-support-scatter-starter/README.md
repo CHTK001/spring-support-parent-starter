@@ -148,6 +148,11 @@ sequenceDiagram
 | `scatter.forward-retries` | `int` | `0` | 转发失败后重试其它实例的次数；0 = 不重试（失败直接本地兜底） |
 | `scatter.forward-breaker-threshold` | `int` | `0` | 对端连续失败熔断阈值；≤0 关闭熔断 |
 | `scatter.forward-breaker-cooldown-millis` | `long` | `30000` | 熔断冷却时长（毫秒） |
+| `scatter.forward-exclude-prefixes` | `List<String>` | `[]` | 永不转发的路径前缀（命中即本地处理，记 `path-excluded`） |
+| `scatter.metadata.<key>` | `String` | 无 | 业务端点附加元数据（如 `version: v2`），随服务表登记，供路由匹配 |
+| `scatter.routing-metadata-key` | `String` | 无 | 元数据路由键；非空且请求带路由头时，只在 `metadata[键]==头值` 的实例中选择 |
+| `scatter.routing-header` | `String` | `X-Scatter-Route` | 元数据路由请求头名 |
+| `scatter.routing-fallback-normal` | `boolean` | `false` | 路由未命中时是否回退普通负载均衡（false = 本地处理并记 `route-miss`） |
 
 ### 5.2 逐项详解与示例
 
@@ -396,6 +401,14 @@ scatter:
 - **策略热切换**与**权重调整**只变更本进程内存状态与本地服务表条目，不改配置文件；重启即恢复。
   权重变更经成员同步传播到对端存在一轮发现/同步延迟。
 - 写端点缺省关闭（`scatter.management.write-enabled=false`），开启前先评估生产影响。
+
+### 5.7 元数据路由与路径排除
+
+- `scatter.metadata.<key>: <value>`：随业务端点写入服务表（如 `version: v2`、`zone: bj`），供路由匹配与对端展示。
+- `scatter.routing-metadata-key`：启用元数据路由（如 `version`）；请求携带 `scatter.routing-header`（缺省 `X-Scatter-Route`）时，只在 `metadata[键]==请求头值` 的业务实例中转发，按权重降序尝试。
+- `scatter.routing-fallback-normal`：路由未命中时 `false`（缺省）= 本地处理并记 `route-miss`；`true` = 回退普通负载均衡。
+- `scatter.forward-exclude-prefixes`：永不转发的路径前缀（命中即本地处理，记 `path-excluded`），如 `/actuator`、`/admin`。
+- **限制**：SSE / WebSocket / 异步 / multipart / 超大请求体仍按跳过条件本地处理；当前 HTTP 层为整包响应，**流式转发（SSE/chunked 边收边写）不在本 starter 内实现**（如需支持，需先在 utils HTTP 层提供流式执行能力）。
 
 ## 6. 使用方式
 
