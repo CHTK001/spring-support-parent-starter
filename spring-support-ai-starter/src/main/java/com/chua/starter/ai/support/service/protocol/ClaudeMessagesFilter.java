@@ -24,6 +24,10 @@ public class ClaudeMessagesFilter extends AbstractServiceInstanceFilter {
         super(gateway, instance);
         route("/v1/messages/count_tokens", (req, resp) -> gateway.handleCcCountTokens(instance, req, resp));
         route("/v1/messages", (req, resp) -> gateway.handleCcMessages(instance, req, resp));
+        // Claude Code 的网关模型发现走 /v1/models（anthropic-version 头），
+        // 纯 CC 实例也必须能回答；OpenAI 实例同时注册时由先命中的过滤器处理，行为一致。
+        route("/v1/models", (req, resp) -> gateway.handleOpenAiModels(instance, req, resp));
+        route("/v1/models/**", (req, resp) -> gateway.handleOpenAiModels(instance, req, resp));
     }
 
     /**
