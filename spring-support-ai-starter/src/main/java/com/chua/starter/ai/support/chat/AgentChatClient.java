@@ -233,13 +233,6 @@ public class AgentChatClient implements ChatClient {
         chat(prompt, consumer, onComplete, onError, null);
     }
 
-    /** Start one Agent stream and connect its lifecycle to the caller. */
-    private void chatStream(String prompt, Consumer<ChatResponse> consumer, Runnable onComplete,
-                            Consumer<Throwable> onError, ChatCall call) {
-        new StreamExecution(consumer, onComplete, onError, call)
-                .start(() -> agent.runStream(prompt));
-    }
-
     /**
      * 恢复执行：回传人工确认（human-in-the-loop）决策，订阅 Agent 恢复后的事件流。
      *
@@ -271,113 +264,202 @@ public class AgentChatClient implements ChatClient {
                        String feedback,
                        Consumer<ChatResponse> consumer, Runnable onComplete,
                         Consumer<Throwable> onError) {
-        reactor.core.Disposable.Swap subscription = reactor.core.Disposables.swap();
-        this.currentStream = subscription;
-        consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
-        final StringBuilder fullOutput = new StringBuilder();
-        final com.chua.common.support.ai.AiUsage[] usageHolder =
-                new com.chua.common.support.ai.AiUsage[1];
-        final java.util.concurrent.atomic.AtomicBoolean finished =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
-        reactor.core.Disposable disposable = agent.resumeStream(replyId, decisions, feedback).subscribe(
-                event -> {
-                    try {
-                        if (event == null || event.getType() == null) {
-                            return;
-                        }
-                        switch (event.getType()) {
-                            case REASONING_DELTA: {
-                                String delta = event.getDelta();
-                                if (StringUtils.isNotEmpty(delta)) {
-                                    fullOutput.append(delta);
-                                    consumer.accept(ChatResponse.builder()
-                                            .state(ChatResponse.State.STREAMING)
-                                            .content(delta)
-                                            .build());
-                                }
-                                break;
-                            }
-                            case THINKING_DELTA: {
-                                String delta = event.getDelta();
-                                if (StringUtils.isNotEmpty(delta)) {
-                                    consumer.accept(ChatResponse.builder()
-                                            .state(ChatResponse.State.STREAMING)
-                                            .reasoningContent(delta)
-                                            .build());
-                                }
-                                break;
-                            }
-                            case TRACE: {
-                                if (event.getTrace() != null) {
-                                    consumer.accept(ChatResponse.builder()
-                                            .state(ChatResponse.State.STREAMING)
-                                            .trace(event.getTrace())
-                                            .build());
-                                }
-                                break;
-                            }
-                            case CONFIRMATION_REQUEST: {
-                                consumer.accept(ChatResponse.builder()
-                                        .state(ChatResponse.State.STREAMING)
-                                        .confirmationRequest(
-                                                com.chua.common.support.ai.agent.ConfirmationRequest.builder()
-                                                        .replyId(event.getReplyId())
-                                                        .items(event.getConfirmations())
-                                                        .build())
-                                        .build());
-                                break;
-                            }
-                            case TOOL_START:
-                                // 工具步骤不注入正文；观察者可旁路消费（如待办镜像）
-                                notifyToolObserver(event);
-                                break;
-                            case TOOL_RESULT:
-                                // 工具结果不注入正文
-                                break;
-                            case COMPLETE:
-                                if (event.getUsage() != null) {
-                                    usageHolder[0] = event.getUsage();
-                                }
-                                break;
-                            case ERROR:
-                                if (finished.compareAndSet(false, true)) {
-                                    String emsg = event.getToolOutput();
-                                    Exception err = new IllegalStateException(
-                                            emsg != null ? emsg : "Agent 执行错误");
-                                    consumer.accept(ChatResponse.builder()
-                                            .state(ChatResponse.State.ERROR)
-                                            .errorMessage(err.getMessage())
-                                            .build());
-                                    onError.accept(err);
-                                }
-                                break;
-                            default:
-                                break;
-                        }
-                    } catch (Exception inner) {
-                        log.warn("[AgentChatClient] resume事件转发异常: {}", inner.getMessage());
-                    }
-                },
-                err -> {
-                    if (finished.compareAndSet(false, true)) {
-                        consumer.accept(ChatResponse.builder()
-                                .state(ChatResponse.State.ERROR)
-                                .errorMessage(err.getMessage())
-                                .build());
-                        onError.accept(err);
-                    }
-                },
-                () -> {
-                    if (finished.compareAndSet(false, true)) {
-                        consumer.accept(ChatResponse.builder()
-                                .state(ChatResponse.State.STOP)
-                                .usage(usageHolder[0])
-                                .build());
-                        onComplete.run();
-                    }
+        new StreamExecution(consumer, onComplete, onError, null)
+                .start(() -> agent.resumeStream(replyId, decisions, feedback));
+    }
+
+    /**
+     * 一次流调用独占的生命周期；普通调用和审批恢复共用事件转发与终止处理。
+     */
+    private final class StreamExecution {
+        /** 正文、轨迹与状态的接收方。 */
+        private final Consumer<ChatResponse> consumer;
+        /** 成功结束回调。 */
+        private final Runnable onComplete;
+        /** 失败结束回调。 */
+        private final Consumer<Throwable> onError;
+        /** 可选的外部调用生命周期。 */
+        private final ChatCall call;
+        /** 订阅之前就可取消，避免取消先于真实订阅登记而泄漏。 */
+        private final reactor.core.Disposable.Swap subscription = reactor.core.Disposables.swap();
+        /** 保证取消、成功和失败只能完成一次。 */
+        private final AtomicBoolean finished = new AtomicBoolean();
+        /** 用于 STOP 的完整正文。 */
+        private final StringBuilder output = new StringBuilder();
+        /** 最后一次实际完成事件的用量。 */
+        private com.chua.common.support.ai.AiUsage usage;
+        /** 仅有底层完成事件或待审批事件才可正常结束。 */
+        private boolean completed;
+        /** 审批请求是可恢复的正常暂停。 */
+        private boolean awaitingConfirmation;
+
+        /**
+         * 创建尚未启动的调用。
+         * @param consumer 响应接收方
+         * @param onComplete 完成动作
+         * @param onError 失败动作
+         * @param call 外部取消契约，可为 null
+         */
+        private StreamExecution(Consumer<ChatResponse> consumer, Runnable onComplete,
+                                Consumer<Throwable> onError, ChatCall call) {
+            this.consumer = java.util.Objects.requireNonNull(consumer, "consumer");
+            this.onComplete = java.util.Objects.requireNonNull(onComplete, "onComplete");
+            this.onError = java.util.Objects.requireNonNull(onError, "onError");
+            this.call = call;
+        }
+
+        /**
+         * 登记取消后再创建并订阅底层流，同一客户端不允许并发运行。
+         * @param source 延迟创建的实际 Agent 流
+         */
+        private void start(java.util.function.Supplier<reactor.core.publisher.Flux<AgentStreamEvent>> source) {
+            if (call != null && call.isFinished()) return;
+            if (!currentStream.compareAndSet(null, this)) {
+                fail(new IllegalStateException("同一 Agent 客户端已有执行中的调用"));
+                return;
+            }
+            if (call != null) call.onCancel(this::cancel);
+            if (finished.get()) return;
+            try {
+                if (closed.get()) throw new IllegalStateException("Agent 客户端已关闭");
+                consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
+                if (finished.get()) return;
+                reactor.core.publisher.BaseSubscriber<AgentStreamEvent> subscriber =
+                        new reactor.core.publisher.BaseSubscriber<>() {
+                            @Override
+                            protected void hookOnNext(AgentStreamEvent event) { forward(event); }
+                            @Override
+                            protected void hookOnError(Throwable failure) { fail(failure); }
+                            @Override
+                            protected void hookOnComplete() { complete(); }
+                        };
+                subscription.update(subscriber);
+                if (!finished.get()) {
+                    var events = java.util.Objects.requireNonNull(source.get(), "Agent stream");
+                    if (!finished.get()) events.subscribe(subscriber);
                 }
-        );
-        subscription.update(disposable);
+            } catch (RuntimeException failure) {
+                fail(failure);
+            }
+        }
+
+        /**
+         * 保留实时增量；未支持的结构化问题明确失败，不能作为成功空答案继续编排。
+         * @param event Agent 事件
+         */
+        private void forward(AgentStreamEvent event) {
+            if (finished.get() || event == null || event.getType() == null) return;
+            try {
+                switch (event.getType()) {
+                    case REASONING_DELTA -> {
+                        if (StringUtils.isNotEmpty(event.getDelta())) {
+                            output.append(event.getDelta());
+                            consumer.accept(ChatResponse.builder().state(ChatResponse.State.STREAMING)
+                                    .content(event.getDelta()).build());
+                        }
+                    }
+                    case THINKING_DELTA -> {
+                        if (StringUtils.isNotEmpty(event.getDelta())) {
+                            consumer.accept(ChatResponse.builder().state(ChatResponse.State.STREAMING)
+                                    .reasoningContent(event.getDelta()).build());
+                        }
+                    }
+                    case TRACE -> {
+                        if (event.getTrace() != null) {
+                            consumer.accept(ChatResponse.builder().state(ChatResponse.State.STREAMING)
+                                    .trace(event.getTrace()).build());
+                        }
+                    }
+                    case CONFIRMATION_REQUEST -> {
+                        awaitingConfirmation = true;
+                        consumer.accept(ChatResponse.builder().state(ChatResponse.State.STREAMING)
+                                .confirmationRequest(com.chua.common.support.ai.agent.ConfirmationRequest.builder()
+                                        .replyId(event.getReplyId()).items(event.getConfirmations()).build()).build());
+                    }
+                    case QUESTION_REQUEST -> fail(new IllegalStateException(
+                            "Agent 等待结构化问题回复，当前对话客户端尚不支持该恢复契约"));
+                    case TOOL_START -> notifyToolObserver(event);
+                    case COMPLETE -> {
+                        completed = true;
+                        usage = event.getUsage();
+                    }
+                    case ERROR -> fail(new IllegalStateException(
+                            StringUtils.isBlank(event.getToolOutput()) ? "Agent 执行错误" : event.getToolOutput()));
+                    default -> { }
+                }
+            } catch (RuntimeException failure) {
+                fail(failure);
+            }
+        }
+
+        /** 只有真实完成或审批暂停才发送 STOP，缺失完成事件属于协议失败。 */
+        private void complete() {
+            if (!completed && !awaitingConfirmation) {
+                fail(new IllegalStateException("Agent 流结束但未返回完成事件"));
+                return;
+            }
+            if (!finished.compareAndSet(false, true)) return;
+            currentStream.compareAndSet(this, null);
+            try {
+                consumer.accept(ChatResponse.builder().state(ChatResponse.State.STOP)
+                        .fullContent(output.toString()).usage(usage).build());
+                onComplete.run();
+            } catch (RuntimeException failure) {
+                reportFailure(failure);
+            } finally {
+                subscription.dispose();
+                if (call != null) call.close();
+            }
+        }
+
+        /**
+         * 失败只上报一次，并在回调前关闭本次流；不影响同客户端的新调用。
+         * @param failure 原始失败
+         */
+        private void fail(Throwable failure) {
+            if (!finished.compareAndSet(false, true)) return;
+            stopTransport();
+            reportFailure(failure);
+        }
+
+        /**
+         * 即使响应接收方抛错，失败回调及资源完成动作仍必须执行。
+         * @param failure 原始失败
+         */
+        private void reportFailure(Throwable failure) {
+            try {
+                consumer.accept(ChatResponse.builder().state(ChatResponse.State.ERROR)
+                        .errorMessage(failure.getMessage()).build());
+            } catch (RuntimeException callbackFailure) {
+                if (callbackFailure != failure) failure.addSuppressed(callbackFailure);
+            }
+            try {
+                onError.accept(failure);
+            } catch (RuntimeException callbackFailure) {
+                if (callbackFailure != failure) failure.addSuppressed(callbackFailure);
+                log.warn("[AgentChatClient] 失败回调异常: {}", callbackFailure.getClass().getSimpleName());
+            } finally {
+                if (call != null) call.fail(failure);
+            }
+        }
+
+        /** 取消调用只停止当前执行，不伪造成功回调。 */
+        private void cancel() {
+            if (finished.compareAndSet(false, true)) stopTransport();
+        }
+
+        /** 只让仍持有当前执行槽的调用中断 Agent，旧回调不能中断下一轮。 */
+        private void stopTransport() {
+            subscription.dispose();
+            if (currentStream.get() != this) return;
+            try {
+                agent.interrupt();
+            } catch (RuntimeException failure) {
+                log.warn("[AgentChatClient] 中断 Agent 失败: {}", failure.getClass().getSimpleName());
+            } finally {
+                currentStream.compareAndSet(this, null);
+            }
+        }
     }
 
     @Override
@@ -404,6 +486,12 @@ public class AgentChatClient implements ChatClient {
      * </ol>
      */
     public void interrupt() {
+        StreamExecution execution = currentStream.get();
+        if (execution != null) {
+            if (execution.call != null && !execution.call.isFinished()) execution.call.cancel();
+            else execution.cancel();
+            return;
+        }
         Agent target = this.agent;
         if (target != null) {
             try {
@@ -411,10 +499,6 @@ public class AgentChatClient implements ChatClient {
             } catch (Exception e) {
                 log.warn("[AgentChatClient] 中断 Agent 失败: {}", e.getMessage());
             }
-        }
-        reactor.core.Disposable disposable = this.currentStream;
-        if (disposable != null && !disposable.isDisposed()) {
-            disposable.dispose();
         }
     }
 
@@ -428,6 +512,8 @@ public class AgentChatClient implements ChatClient {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
+        StreamExecution execution = currentStream.get();
+        if (execution != null) interrupt();
         try {
             if (closeAgent) {
                 agent.close();

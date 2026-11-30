@@ -235,6 +235,9 @@ public class ArthasServiceImpl implements ArthasService {
 
     @Override
     public ReturnResult<String> execArthasCommand(Long projectId, String command) {
+        if (command == null || command.isBlank()) {
+            return ReturnResult.error("命令不能为空");
+        }
         MsServerProject project = projectMapper.selectById(projectId);
         if (project == null) {
             return ReturnResult.error("项目不存在");

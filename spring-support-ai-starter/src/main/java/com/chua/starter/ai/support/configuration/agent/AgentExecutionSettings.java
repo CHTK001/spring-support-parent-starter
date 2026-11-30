@@ -154,10 +154,17 @@ public record AgentExecutionSettings(String runtimeProvider, DecisionSettings de
 
     /**
      * 应用与渠道无关的执行配置。
+     *
+     * <p>原生只读运行时（如 Codex / Claude CLI）不能开启宿主的命令工具，其原生沙箱
+     * 已限定为只读；平台默认的 {@code shell_tool=true} 不应因此中断会话。显式关闭
+     * 仍然下发，由实现确认可关闭。</p>
+     *
      * @param agent 运行时
      */
     public void apply(Agent agent) {
-        agent.shellTool(shellTool);
+        if (!shellTool || !agent.supportedFeatures().contains("native-read-only")) {
+            agent.shellTool(shellTool);
+        }
         if (planMaxTask > 0) agent.planMaxTask(planMaxTask);
         if (agent.supportedFeatures().contains("retry")) agent.retryConfig(retry.config());
         if (agent.supportedFeatures().contains("compression")) agent.compressionConfig(compression.config());

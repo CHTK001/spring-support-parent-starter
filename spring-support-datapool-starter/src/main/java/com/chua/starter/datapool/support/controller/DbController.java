@@ -92,7 +92,7 @@ public class DbController {
                 .map(entry -> new DbSourceVO(entry.getKey(), "runtime",
                         entry.getValue() == null ? null : entry.getValue().getClass().getSimpleName(),
                         entry.getKey().equals(current), entry.getKey().equals(defaultSource)))
-                .sorted((left, right) -> left.name().compareToIgnoreCase(right.name()))
+                .sorted((left, right) -> left.id().compareToIgnoreCase(right.id()))
                 .toList();
         return ReturnResult.ok(result);
     }

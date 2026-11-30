@@ -41,6 +41,7 @@ final class ArthasTelnetCommand {
                     if probe.returncode!=0 or owners!={expected}: fail('Arthas port owner does not match project app.pid')
                 except Exception as e: fail('Target verification failed: '+str(e))
             sock=None; pending=bytearray(); output=bytearray(); limit=131072
+            ansi=re.compile(rb'\\x1b\\[[0-?]*[ -/]*[@-~]')
             prompt=re.compile(rb'\\[arthas@'+expected.encode()+rb'\\][^\\r\\n]*[>$] ?$')
             def read_chunk():
                 data=sock.recv(8192)
@@ -69,7 +70,7 @@ final class ArthasTelnetCommand {
                     try: chunk=read_chunk()
                     except socket.timeout: continue
                     sink.extend(chunk[:max(0,limit-len(sink))]); tail.extend(chunk); del tail[:-2048]
-                    if prompt.search(tail): return True
+                    if prompt.search(ansi.sub(b'',tail)): return True
                     if len(sink)>=limit: return False
                 return False
             completed=False; interrupted=False
@@ -90,7 +91,7 @@ final class ArthasTelnetCommand {
                             sock.sendall(b'\\x03'); interrupted=until_prompt(3,bytearray())
                         except Exception: pass
                     sock.close()
-            sys.stdout.write(output.decode('utf-8',errors='replace'))
+            sys.stdout.write(ansi.sub(b'',output).decode('utf-8',errors='replace'))
             print('\\n'+marker+(' COMPLETED' if completed else ' INTERRUPTED' if interrupted else ' UNCONFIRMED'))
             sys.exit(0 if completed or interrupted else 2)
             """;

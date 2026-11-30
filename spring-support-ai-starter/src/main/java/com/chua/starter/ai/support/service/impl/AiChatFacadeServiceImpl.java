@@ -189,6 +189,7 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
 
     @Override
     public AiChatResult callForResult(AiChatRequest request) {
+        if (!acquireRpm(request)) return AiChatResult.failed(request.getModel(), "供应商每分钟请求数已达上限，请稍后重试");
         ChatClient client = resolveChatClient(request);
         if (client == null) {
             recordAccessLog(request, appKeyOf(request), AiUserContext.currentUserId(), 400, null, 0L);
@@ -238,7 +239,7 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                     AiChatErrorMessages.toUserMessage(e, request.getSessionId()));
         } finally {
             // 释放 Agent 运行时私有的 MCP 连接；直连客户端不在此关闭（可能为缓存共享实例）
-            if (configured instanceof AgentChatClient agentClient) {
+            if (NpmMiddlewareChatClient.unwrap(configured) instanceof AgentChatClient agentClient) {
                 agentClient.close();
             }
         }
@@ -401,29 +402,20 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                                       Consumer<com.chua.common.support.ai.agent.ConfirmationRequest> onConfirmation) {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
 
-        // 供应商级限流：并发上限与每分钟请求数在请求线程里取许可，流结束/出错时归还。
-        // 拿不到许可最多等 2s，仍拿不到就回「供应商繁忙」，不把请求无限挂住。
-        final ProviderThrottle.Lease lease = acquireThrottle(request);
-        if (lease == null) {
+        // RPM 保留在编排入口；并发在真实客户端调用时取得，不再持有外观层租约。
+        if (!acquireRpm(request)) {
             // 必须先走 onError：调用方（服务实例端口）只认回调，
             // 只 completeWithError 会让它永远等不到终态，客户端表现为「无响应直到超时」。
             IllegalStateException busy = new IllegalStateException(
-                    "供应商繁忙：并发或每分钟请求数已达上限，请稍后重试");
+                    "供应商每分钟请求数已达上限，请稍后重试");
             notifyError(onError, busy);
             emitter.completeWithError(busy);
             return emitter;
         }
-        // 许可挂在 emitter 的三个终态上：正常完成 / 出错 / 超时都会归还，
-        // 不用在每个回调分支里各写一遍 release（漏一处就会永久占住并发名额）。
-        emitter.onCompletion(lease::release);
-        emitter.onError(error -> lease.release());
-        emitter.onTimeout(lease::release);
-
         ChatClient configured;
         try {
             ChatClient client = resolveChatClient(request);
             if (client == null) {
-                lease.release();
                 String message = "No available ChatClient for model: " + request.getModel();
                 IllegalStateException missing = new IllegalStateException(message);
                 log.warn("[AiChat] 无可用的对话客户端 model={}", request.getModel());
@@ -435,7 +427,6 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                     maybeWrapAgent(configureClient(client, request), request), request,
                     npmPluginHostService, npmPluginProperties);
         } catch (Throwable e) {
-            lease.release();
             // 组装阶段（含 Agent 包装 / SPI 实例化）异常必须显式记录并经错误回调下发，
             // 否则外层 CompletableFuture 会静默吞掉，前端永远停在“工作中”
             log.error("[AiChat] 组装 Agent/客户端失败 model={}", request.getModel(), e);
@@ -453,6 +444,19 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
             }
             return emitter;
         }
+        var lifecycle = new com.chua.common.support.ai.chat.ChatCall(configured, failure -> { });
+        Runnable cleanup = () -> {
+            if (NpmMiddlewareChatClient.unwrap(configured) instanceof AgentChatClient agentClient) agentClient.close();
+        };
+        emitter.onCompletion(() -> { if (!lifecycle.isFinished()) lifecycle.cancel(); cleanup.run(); });
+        emitter.onError(error -> { lifecycle.cancel(); cleanup.run(); });
+        emitter.onTimeout(() -> {
+            if (!lifecycle.isFinished()) {
+                lifecycle.cancel();
+                notifyError(onError, new java.util.concurrent.TimeoutException("对话流已超时"));
+            }
+            cleanup.run();
+        });
         StringBuilder fullResponse = new StringBuilder(256); // 回复长度不可预估
         final com.chua.common.support.ai.AiUsage[] lastUsage = new com.chua.common.support.ai.AiUsage[1];
         final long start = System.currentTimeMillis();
@@ -469,6 +473,7 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
             try {
                 configured.chat(promptOf(request),
                         response -> {
+                            if (lifecycle.isFinished()) return;
                             if (response.getTrace() != null) {
                                 com.chua.common.support.ai.agent.AgentTrace trace = response.getTrace();
                                 // 经回调转发给调用方（控制器），由其下发到前端
@@ -553,6 +558,7 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                             }
                         },
                         () -> {
+                            if (!lifecycle.finish(null)) return;
                             String reply = fullResponse.toString();
                             if (lastUsage[0] != null) {
                                 try {
@@ -582,14 +588,14 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                                 }
                             }
                             // Agent 运行时私有 MCP 连接在流结束后释放
-                            if (configured instanceof AgentChatClient agentClient) {
-                                agentClient.close();
-                            }
+                            cleanup.run();
                             emitter.complete();
                         },
                         error -> {
+                            if (!lifecycle.finish(error)) return;
                             log.error("[AiChat] stream error: model={}", request.getModel(), error);
-                            recordAccessLog(request, usageAppKey, usageUserId, 502, lastUsage[0],
+                            recordAccessLog(request, usageAppKey, usageUserId,
+                                    com.chua.common.support.ai.chat.LocalCapacityException.isLocal(error) ? 429 : 502, lastUsage[0],
                                     System.currentTimeMillis() - start);
                             if (onError != null) {
                                 try {
@@ -599,13 +605,12 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                                 }
                             }
                             // 出错同样释放 Agent 私有连接，避免 stdio 进程泄漏
-                            if (configured instanceof AgentChatClient agentClient) {
-                                agentClient.close();
-                            }
+                            cleanup.run();
                             emitter.completeWithError(error);
-                        }
+                        }, lifecycle
                 );
             } catch (Throwable e) {
+                if (!lifecycle.finish(e)) return;
                 log.error("[AiChat] stream failed: model={}", request.getModel(), e);
                 if (onError != null) {
                     try {
@@ -615,9 +620,7 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
                     }
                 }
                 // 兜底：启动/订阅阶段异常也要释放 Agent 私有连接
-                if (configured instanceof AgentChatClient agentClient) {
-                    agentClient.close();
-                }
+                cleanup.run();
                 emitter.completeWithError(e);
             }
         })));
@@ -626,15 +629,15 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
     }
 
     /**
-     * 取一个供应商级限流许可（并发上限 + 每分钟请求数）。
+     * 取得供应商每分钟配额；并发所有权不在外观层。
      *
      * <p>两项都没配（或配成 0）时返回空许可，几乎零开销；配了才真的排队。
      * 最多等 2 秒，等不到返回 {@code null}，由调用方回「供应商繁忙」。</p>
      *
      * @param request 对话请求
-     * @return 许可；超时返回 {@code null}
+     * @return 是否放行本次请求
      */
-    private ProviderThrottle.Lease acquireThrottle(AiChatRequest request) {
+    private boolean acquireRpm(AiChatRequest request) {
         ModelClientResolver.ThrottleSpec spec = null;
         try {
             spec = modelClientResolver.throttleOf(request.getModel());
@@ -642,9 +645,9 @@ public class AiChatFacadeServiceImpl implements AiChatFacadeService {
             log.debug("[AiChat] 读取供应商限流配置失败: {}", e.getMessage());
         }
         if (spec == null) {
-            return ProviderThrottle.acquire(null, 0, 0, 0L);
+            return true;
         }
-        return ProviderThrottle.acquire(spec.providerId(), spec.concurrency(), spec.rpm(), 2000L);
+        return ProviderThrottle.tryAcquireRpm(spec.providerId(), spec.rpm(), 2000L);
     }
 
     @Override

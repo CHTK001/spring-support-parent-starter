@@ -43,12 +43,14 @@ import com.chua.starter.account.channel.service.AccountChannelCreditCredentialSe
 import com.chua.starter.account.channel.service.AccountChannelCreditProviderService;
 import com.chua.starter.account.channel.service.AccountChannelCreditQueryService;
 import com.chua.starter.account.channel.service.AccountChannelCreditRenewalService;
+import com.chua.starter.account.channel.service.AccountChannelDecisionClientService;
 import com.chua.starter.account.channel.service.AccountChannelCatalogService;
 import com.chua.starter.account.channel.service.AccountChannelCatalogSyncService;
 import com.chua.starter.account.channel.service.AccountChannelSyncService;
 import com.chua.starter.account.channel.service.AccountChannelSyncTaskService;
 import com.chua.starter.account.manage.controller.AccountChannelSyncController;
 import com.chua.starter.account.channel.service.AccountChannelChatClientService;
+import com.chua.starter.account.channel.service.AccountChannelConcurrencyService;
 import com.chua.starter.account.channel.service.AccountChannelHealthService;
 import com.chua.starter.account.channel.service.AccountChannelManagementService;
 import com.chua.starter.account.channel.service.AccountChannelModelManagementService;
@@ -141,6 +143,7 @@ import org.springframework.context.annotation.FilterType;
                         AccountChannelModelView.class,
                         AccountChannelView.class,
                         AccountChannelChatClientService.class,
+                        AccountChannelConcurrencyService.class,
                         AccountChannelManagementService.class,
                         AccountChannelModelManagementService.class,
                         AccountChannelCatalogService.class,
@@ -156,6 +159,7 @@ import org.springframework.context.annotation.FilterType;
                         AccountChannelCreditProviderService.class,
                         AccountChannelCreditQueryService.class,
                         AccountChannelCreditRenewalService.class,
+                        AccountChannelDecisionClientService.class,
                         AccountChannelManagementController.class,
                         AccountChannelModelController.class,
                         AccountChannelConnectionController.class,
