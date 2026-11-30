@@ -1,6 +1,7 @@
 package com.chua.starter.ai.support.configuration.runtime;
 
 import com.chua.common.support.ai.agent.Agent;
+import com.chua.common.support.spi.ServiceProvider;
 import com.chua.deeplearning.support.agent.opencode.OpencodeServerProcess;
 import com.chua.starter.ai.support.service.SysAiGlobalSettingService;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +13,9 @@ import org.springframework.stereotype.Component;
 
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -51,16 +54,6 @@ public class AgentProviderFactory {
      * opencode 不可用时的降级实现。
      */
     public static final String FALLBACK_PROVIDER = "agentscope";
-
-    /**
-     * 已注册的 Agent 实现白名单。
-     *
-     * <p>只收当前应用真实装配的 SPI：{@code agentscope} 与 {@code opencode-server}。
-     * {@code langchain4j} 的 SPI 实现存在，但 spring-support-ai-starter 并未依赖
-     * 对应 starter，部署包里根本没有该实现——把它列进白名单只会让选中的引擎
-     * 在实例化时返回 null，所以这里不登记，界面也不再提供该选项。</p>
-     */
-    private static final Set<String> SUPPORTED_PROVIDERS = Set.of(FALLBACK_PROVIDER, OPENCODE_SERVER_PROVIDER);
 
     /**
      * 历史引擎名到实际运行时 SPI 的映射。
@@ -103,7 +96,62 @@ public class AgentProviderFactory {
             log.warn("[AgentProviderFactory] {} 不可用，已降级为 {}：{}",
                     resolution.requested(), resolution.effective(), resolution.reason());
         }
-        return Agent.create(resolution.effective());
+        return createAvailable(resolution.effective());
+    }
+
+    /**
+     * 创建某条 Agent 独立选择的实现；显式选择不可用时拒绝，避免偷偷换引擎。
+     * @param provider SPI 名；空值继承平台选择
+     * @return 新实例
+     */
+    public Agent createAgent(String provider) {
+        if (provider == null || provider.isBlank()) return createAgent();
+        return createAvailable(effectiveRuntime(provider));
+    }
+
+    /**
+     * 从当前 SPI 视图构建运行时目录，不启动 CLI 或本地服务。
+     * @return 实现身份、实际能力和本机可用性
+     */
+    public List<Map<String, Object>> providers() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String extension : ServiceProvider.of(Agent.class).getExtensions().stream().sorted().toList()) {
+            String provider = extension.toLowerCase(Locale.ROOT);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", provider);
+            row.put("name", provider);
+            Agent agent = null;
+            try {
+                agent = Agent.create(provider);
+                if (agent == null) continue;
+                row.put("available", agent.available());
+                row.put("features", agent.supportedFeatures().stream().sorted().toList());
+                row.put("reason", agent.unavailableReason());
+            } catch (Exception | LinkageError failure) {
+                row.put("available", false);
+                row.put("features", List.of());
+                row.put("reason", "运行时初始化不可用: " + failure.getClass().getSimpleName());
+            } finally {
+                if (agent != null) {
+                    try { agent.close(); }
+                    catch (Exception failure) { log.debug("[AgentProviderFactory] 关闭目录探测实例失败: {}", provider); }
+                }
+            }
+            result.add(row);
+        }
+        return result;
+    }
+
+    /** @param provider 已归一化 SPI @return 可用的新实例 */
+    private Agent createAvailable(String provider) {
+        Agent agent = Agent.create(provider);
+        if (agent == null) throw new IllegalArgumentException("Agent 运行时未安装: " + provider);
+        if (!agent.available()) {
+            String reason = agent.unavailableReason();
+            agent.close();
+            throw new IllegalArgumentException("Agent 运行时不可用: " + provider + (reason == null ? "" : "，" + reason));
+        }
+        return agent;
     }
 
     /**
@@ -242,7 +290,7 @@ public class AgentProviderFactory {
     /**
      * 计算某个「界面/接口选择值」配置的运行时 SPI。
      *
-     * <p>这是唯一的归一化入口：先按白名单校验（空值或未注册值回退默认），再把历史引擎名
+     * <p>这是唯一的归一化入口：空值使用默认，显式值按已安装 SPI 校验，再把历史引擎名
      * 映射到实际 SPI。注意它只做「配置归一」，不含可用性降级——是否真的能实例化由
      * {@link #resolution()} 判断。</p>
      *
@@ -254,7 +302,10 @@ public class AgentProviderFactory {
             return DEFAULT_PROVIDER;
         }
         String runtime = runtimeProvider(selectedProvider.trim().toLowerCase(Locale.ROOT));
-        return SUPPORTED_PROVIDERS.contains(runtime) ? runtime : DEFAULT_PROVIDER;
+        boolean installed = ServiceProvider.of(Agent.class).getExtensions().stream()
+                .anyMatch(extension -> extension.equalsIgnoreCase(runtime));
+        if (!installed) throw new IllegalArgumentException("Agent 运行时未安装: " + runtime);
+        return runtime;
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.chua.starter.datapool.support.dbconsole;
 
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.Map;
 
@@ -19,6 +20,8 @@ import java.util.Map;
  *                     此时 datasourceId / database 被忽略 ——
  *                     事务的库在开启时就定了，中途换库会让
  *                     「已经改过的行」和「要提交的行」落在不同库里。
+ * @param beanId       运行时 DataSource Bean 标识；事务连接已存在时忽略
+ * @param properties   本次连接的临时数据库账号；事务连接已存在时忽略
  * @author CH
  * @since 4.0.0.42
  */
@@ -29,7 +32,9 @@ public record DbSqlExecuteDTO(
         String database,
         Boolean stopOnError,
         Map<String, Object> params,
-        String txId
+        String txId,
+        String beanId,
+        DbConnectionProperties properties
 ) {
     /**
      * 兼容旧调用方：只有三个字段的构造。
@@ -43,7 +48,7 @@ public record DbSqlExecuteDTO(
      * @return 请求对象
      */
     public static DbSqlExecuteDTO of(String sql, Long datasourceId, String database) {
-        return new DbSqlExecuteDTO(sql, datasourceId, database, null, null, null);
+        return new DbSqlExecuteDTO(sql, datasourceId, database, null, null, null, null, null);
     }
 
     /**
@@ -57,7 +62,38 @@ public record DbSqlExecuteDTO(
      */
     public static DbSqlExecuteDTO withParams(String sql, Long datasourceId, String database,
                                              Map<String, Object> params) {
-        return new DbSqlExecuteDTO(sql, datasourceId, database, null, params, null);
+        return new DbSqlExecuteDTO(sql, datasourceId, database, null, params, null, null, null);
+    }
+
+    /**
+     * 兼容既有六字段构造。
+     *
+     * @param sql          待执行 SQL
+     * @param datasourceId 数据源 ID
+     * @param database     目标库
+     * @param stopOnError  批量执行遇错是否停止
+     * @param params       占位符取值
+     * @param txId         事务 ID
+     */
+    public DbSqlExecuteDTO(String sql, Long datasourceId, String database, Boolean stopOnError,
+                           Map<String, Object> params, String txId) {
+        this(sql, datasourceId, database, stopOnError, params, txId, null, null);
+    }
+
+    /**
+     * 兼容已有七字段请求。
+     *
+     * @param sql          待执行 SQL
+     * @param datasourceId 数据源 ID
+     * @param database     目标库
+     * @param stopOnError  批量执行遇错是否停止
+     * @param params       占位符取值
+     * @param txId         事务 ID
+     * @param properties   临时数据库账号
+     */
+    public DbSqlExecuteDTO(String sql, Long datasourceId, String database, Boolean stopOnError,
+                           Map<String, Object> params, String txId, DbConnectionProperties properties) {
+        this(sql, datasourceId, database, stopOnError, params, txId, null, properties);
     }
 
     /**

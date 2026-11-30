@@ -59,11 +59,6 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- 工具：ReturnResult / SqlName / ExpireValue -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-common-starter</artifactId>
-        </dependency>
         <!-- Redis 管理：共享值对象与 Jedis 客户端由 utils-redis 提供，datapool 直接声明 -->
         <dependency>
             <groupId>com.chua</groupId>

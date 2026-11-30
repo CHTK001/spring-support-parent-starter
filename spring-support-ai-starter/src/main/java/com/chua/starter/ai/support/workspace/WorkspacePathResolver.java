@@ -106,6 +106,29 @@ public class WorkspacePathResolver {
     }
 
     /**
+     * 托管 Agent 的稳定工作目录，独立于启动恢复线程的登录上下文。
+     * @param agentId 已持久化的 Agent 标识
+     * @return 受基路径约束的独立目录
+     */
+    public Path managedAgentWorkspace(String agentId) {
+        if (agentId == null || !agentId.matches("[A-Za-z0-9_-]+")) {
+            throw new ApiException(ApiErrorCode.INVALID_PARAM, "Agent 标识无效");
+        }
+        Path base = workspaceBase();
+        Path target = base.resolve(".agents").resolve(agentId).normalize();
+        try {
+            PathContainment.requireUnaliased(base, target);
+            Files.createDirectories(target);
+            PathContainment.requireUnaliased(base, target);
+            return target;
+        } catch (SecurityException failure) {
+            throw new ApiException(ApiErrorCode.FORBIDDEN, "Agent 工作目录越界");
+        } catch (IOException failure) {
+            throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "创建 Agent 工作目录失败");
+        }
+    }
+
+    /**
      * 解析当前登录账号的终端会话存储目录。
      *
      * @return 终端会话存储目录绝对路径

@@ -4,6 +4,7 @@ import com.chua.starter.ai.support.manage.common.ApiErrorCode;
 import com.chua.starter.ai.support.manage.common.ApiException;
 import com.chua.starter.ai.support.manage.common.ApiResult;
 import com.chua.starter.ai.support.configuration.agent.AgentRuntimeProfile;
+import com.chua.starter.ai.support.configuration.runtime.AgentProviderFactory;
 import com.chua.starter.ai.support.registry.AgentManager;
 import com.chua.starter.ai.support.registry.AgentRegistry;
 import com.chua.starter.ai.support.service.SysAiAgentService;
@@ -64,6 +65,15 @@ public class ApiAgentRuntimeController {
      * Agent 注册表：按名称解析已注册的运行时 Agent
      */
     private final AgentRegistry agentRegistry;
+
+    /** 动态运行时目录。 */
+    private final AgentProviderFactory providerFactory;
+
+    /** @return 当前安装的 Agent 引擎及能力 */
+    @GetMapping("/providers")
+    public ApiResult<List<Map<String, Object>>> providers() {
+        return ApiResult.ok(providerFactory.providers());
+    }
 
     /**
      * 列出当前全部托管的运行时 Agent。
@@ -175,6 +185,13 @@ public class ApiAgentRuntimeController {
         view.put("maxToolIterations", profile.maxToolIterations());
         view.put("maxTotalTokens", Long.toString(profile.maxTotalTokens()));
         view.put("requiresAgent", profile.requiresAgent());
+        view.put("runtimeProvider", profile.execution().runtimeProvider());
+        view.put("decision", profile.execution().decision().view());
+        view.put("mode", profile.execution().mode() == null ? null : profile.execution().mode().name());
+        view.put("shellTool", profile.execution().shellTool());
+        view.put("planMaxTask", profile.execution().planMaxTask());
+        view.put("retry", profile.execution().retry().view());
+        view.put("compression", profile.execution().compression().view());
         return view;
     }
 

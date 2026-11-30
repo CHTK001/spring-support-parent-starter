@@ -89,6 +89,23 @@ class AgentApprovalServiceTest {
         assertEquals(terminal, service.find("race").status());
     }
 
+    /** 停止会话只关闭本人的 PENDING 单据，终态与其他用户不受影响。 */
+    @Test
+    void stopCancelsOwnPendingApprovalsOnly() {
+        insert("pending-a", "PENDING", System.currentTimeMillis() + 60_000);
+        insert("pending-b", "PENDING", System.currentTimeMillis() + 60_000);
+        insert("approved", "APPROVED", System.currentTimeMillis() + 60_000);
+
+        assertEquals(2, service.cancelPendingForSession("session", "owner", "会话已停止"));
+        assertEquals("REJECTED", service.find("pending-a").status());
+        assertEquals("REJECTED", service.find("pending-b").status());
+        assertEquals("会话已停止", service.find("pending-a").decisionReason());
+        assertEquals("APPROVED", service.find("approved").status());
+
+        assertEquals(0, service.cancelPendingForSession("session", "other-user", "会话已停止"));
+        assertEquals(0, service.cancelPendingForSession("", "owner", "会话已停止"));
+    }
+
     /** 聊天恢复入口同样不能绕过归属与时效。 */
     @Test
     void resumeRejectsExpiredAndOtherOwner() {

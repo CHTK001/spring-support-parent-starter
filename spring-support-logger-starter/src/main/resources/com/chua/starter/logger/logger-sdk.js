@@ -378,6 +378,144 @@
     catch (e) { return String(url || '').split('?')[0].slice(0, 512); }
   }
 
+  var TRACE_BODY_LIMIT = 2048;
+  var TRACE_BODY_TIMEOUT_MS = 1200;
+
+  /** 仅保留可读文本并限制长度；文件、Blob、二进制请求体不进入 trace。 */
+  function traceBody(value) {
+    if (typeof value !== 'string') {
+      try {
+        if (typeof global.URLSearchParams === 'function' && value instanceof global.URLSearchParams) {
+          value = value.toString();
+        } else {
+          return '';
+        }
+      } catch (e) { return ''; }
+    }
+    return value.length > TRACE_BODY_LIMIT ? value.slice(0, TRACE_BODY_LIMIT) + '...(截断)' : value;
+  }
+
+  function isTextContentType(contentType) {
+    return /(?:^text\/|json|xml|javascript|x-www-form-urlencoded)/i.test(String(contentType || ''));
+  }
+
+  /** 有界读取文本流；失败、超时或取消只丢弃采集数据。 */
+  function readLimitedTextBody(stream, signal) {
+    try {
+      if (!stream || typeof stream.getReader !== 'function') return Promise.resolve('');
+      var reader = stream.getReader();
+      var chunks = [];
+      var total = 0;
+      var settled = false;
+      var timerId;
+      var onAbort;
+      var decode = function () {
+        var bytes = new Uint8Array(total);
+        var offset = 0;
+        for (var i = 0; i < chunks.length; i++) {
+          bytes.set(chunks[i], offset);
+          offset += chunks[i].length;
+        }
+        try {
+          return typeof global.TextDecoder === 'function'
+            ? new global.TextDecoder('utf-8').decode(bytes)
+            : String.fromCharCode.apply(null, Array.prototype.slice.call(bytes));
+        } catch (e) { return ''; }
+      };
+      return new Promise(function (resolve) {
+        var cancelReader = function () {
+          try { Promise.resolve(reader.cancel()).catch(function () { /* 忽略 */ }); } catch (e) { /* 忽略 */ }
+        };
+        var finish = function (value, cancel) {
+          if (settled) return;
+          settled = true;
+          if (typeof global.clearTimeout === 'function') global.clearTimeout(timerId);
+          if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+            signal.removeEventListener('abort', onAbort);
+          }
+          if (cancel) cancelReader();
+          resolve(value || '');
+        };
+        onAbort = function () { finish('', true); };
+        timerId = global.setTimeout(function () { finish('', true); }, TRACE_BODY_TIMEOUT_MS);
+        if (signal && typeof signal.addEventListener === 'function') {
+          signal.addEventListener('abort', onAbort, { once: true });
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
+        }
+        var read = function () {
+          if (settled) return;
+          try {
+            reader.read().then(function (result) {
+              if (settled) return;
+              if (result.done) {
+                finish(decode(), false);
+                return;
+              }
+              var chunk = result.value instanceof Uint8Array ? result.value : new Uint8Array(result.value);
+              var remaining = TRACE_BODY_LIMIT - total;
+              var accepted = chunk.subarray(0, Math.max(0, remaining));
+              if (accepted.length) {
+                chunks.push(accepted);
+                total += accepted.length;
+              }
+              if (chunk.length > accepted.length || total >= TRACE_BODY_LIMIT) {
+                finish(decode() + '...(截断)', true);
+                return;
+              }
+              read();
+            }, function () { finish('', false); });
+          } catch (e) {
+            finish('', false);
+          }
+        };
+        read();
+      });
+    } catch (e) {
+      return Promise.resolve('');
+    }
+  }
+
+  /** 只读 Request.clone() 的有限文本字节，不消费原请求体。 */
+  function captureFetchRequestBody(input, init, signal) {
+    try {
+      if (init && Object.prototype.hasOwnProperty.call(init, 'body') && init.body !== undefined) {
+        return Promise.resolve(traceBody(init.body));
+      }
+      if (!input || typeof input.clone !== 'function') return Promise.resolve('');
+      var contentType = input.headers && typeof input.headers.get === 'function'
+        ? input.headers.get('content-type') : '';
+      if (contentType && !isTextContentType(contentType)) return Promise.resolve('');
+      var clone = input.clone();
+      return readLimitedTextBody(clone.body, signal).catch(function () { return ''; });
+    } catch (e) {
+      return Promise.resolve('');
+    }
+  }
+
+  /** 只读 Response.clone() 的有限字节，不消费原响应流，也不等待它影响业务调用方。 */
+  function captureFetchResponseBody(response, signal) {
+    try {
+      if (!response || !response.headers || !isTextContentType(response.headers.get('content-type'))) {
+        return Promise.resolve('');
+      }
+      var clone = response.clone();
+      return readLimitedTextBody(clone.body, signal).catch(function () { return ''; });
+    } catch (e) {
+      return Promise.resolve('');
+    }
+  }
+
+  function captureXhrResponseBody(xhr) {
+    try {
+      if (xhr.responseType === '' || xhr.responseType === 'text') return traceBody(xhr.responseText);
+      if (xhr.responseType === 'json' && xhr.response != null) return traceBody(JSON.stringify(xhr.response));
+    } catch (e) { /* 忽略不可读响应 */ }
+    return '';
+  }
+
   function postJson(url, body, rawFetch, signal) {
     if (localBlockedUntil > Date.now()) return Promise.reject(new Error('logger locally paused'));
     if (signal && signal.aborted) return Promise.reject(abortError());
@@ -533,7 +671,7 @@
     });
   }
 
-  function beginRequestTrace(method, url, rawFetch, state, signal) {
+  function beginRequestTrace(method, url, requestBody, rawFetch, state, signal) {
     if (!config.trace || state.cancelled || (signal && signal.aborted) || localBlockedUntil > Date.now()) {
       return Promise.resolve(null);
     }
@@ -542,14 +680,19 @@
         if (!registered || !registered.traceId || state.cancelled || (signal && signal.aborted)
             || localBlockedUntil > Date.now()) return null;
         var traceId = String(registered.traceId);
-        return protocolCall(endpointFor('/trace/report'), {
-          traceId: traceId,
-          phase: 'request',
-          method: method,
-          path: safePath(url),
-          durationMs: 0
-        }, rawFetch, signal).then(function () {
-          return state.cancelled || (signal && signal.aborted) || localBlockedUntil > Date.now() ? null : traceId;
+        return Promise.resolve(requestBody).then(function (body) {
+          if (state.cancelled || (signal && signal.aborted) || localBlockedUntil > Date.now()) return null;
+          return protocolCall(endpointFor('/trace/report'), {
+            traceId: traceId,
+            phase: 'request',
+            method: method,
+            path: safePath(url),
+            durationMs: 0,
+            requestBody: body,
+            responseBody: ''
+          }, rawFetch, signal).then(function () {
+            return state.cancelled || (signal && signal.aborted) || localBlockedUntil > Date.now() ? null : traceId;
+          });
         });
       }).catch(function (error) {
         var status = Number(error && (error.status || (error.response && error.response.status)));
@@ -558,8 +701,8 @@
       });
   }
 
-  function reportResponse(traceId, method, url, status, durationMs, rawFetch, state, signal) {
-    if (!traceId || (state && state.cancelled) || localBlockedUntil > Date.now()) return;
+  function reportResponse(traceId, method, url, status, durationMs, requestBody, responseBody, rawFetch, state, signal) {
+    if (!traceId || (state && state.cancelled) || (signal && signal.aborted) || localBlockedUntil > Date.now()) return;
     try {
       Promise.resolve(protocolCall(endpointFor('/trace/report'), {
         traceId: traceId,
@@ -567,7 +710,9 @@
         method: method,
         path: safePath(url),
         status: status,
-        durationMs: Math.max(0, durationMs)
+        durationMs: Math.max(0, durationMs),
+        requestBody: requestBody,
+        responseBody: responseBody
       }, rawFetch, signal)).catch(function (error) {
         markBlocked(error && (error.status || (error.response && error.response.status)));
         /* 追踪失败不影响业务 */
@@ -602,10 +747,15 @@
           return direct;
         }
 
-         if (signal && signal.aborted) return originalFetch.apply(self, args);
-         var state = { cancelled: false };
+          if (signal && signal.aborted) return originalFetch.apply(self, args);
+          var state = { cancelled: false };
+          var requestBody = '';
+          var requestBodyPromise = captureFetchRequestBody(input, init, signal).then(function (body) {
+            requestBody = body;
+            return body;
+          }, function () { return ''; });
           var tracePromise = Promise.resolve().then(function () {
-            return beginRequestTrace(method, url, originalFetch, state, signal);
+             return beginRequestTrace(method, url, requestBodyPromise, originalFetch, state, signal);
           }).catch(function () {
             return null;
           });
@@ -635,13 +785,17 @@
                signal.removeEventListener('abort', onBusinessAbort);
              }
            };
-            Promise.resolve(business).then(function (response) {
-             finishBusiness();
-             reportResponse(traceId, method, url, response && response.status,
-               Date.now() - startedAt, originalFetch, state, signal);
-           }, function () {
+             Promise.resolve(business).then(function (response) {
               finishBusiness();
-              reportResponse(traceId, method, url, 0, Date.now() - startedAt, originalFetch, state, signal);
+              var responseDuration = Date.now() - startedAt;
+              captureFetchResponseBody(response, signal).then(function (responseBody) {
+                reportResponse(traceId, method, url, response && response.status,
+                  responseDuration, requestBody, responseBody, originalFetch, state, signal);
+              });
+            }, function () {
+              finishBusiness();
+              reportResponse(traceId, method, url, 0, Date.now() - startedAt,
+                requestBody, '', originalFetch, state, signal);
             }).catch(function () {
               finishBusiness();
               /* 分离的观测链只做尽力而为；不得产生 unhandledrejection。 */
@@ -806,8 +960,9 @@
             try {
               if (!measured && xhr.__loggerStarted && traceId && !state.cancelled) {
              measured = true;
-              reportResponse(traceId, method, url, xhr.status || 0, Date.now() - startedAt,
-                 global.fetch, state, traceController && traceController.signal);
+               reportResponse(traceId, method, url, xhr.status || 0, Date.now() - startedAt,
+                  traceBody(body), captureXhrResponseBody(xhr), global.fetch, state,
+                  traceController && traceController.signal);
             }
              } catch (e) { /* 响应采集失败不影响业务 loadend */ }
              finally {
@@ -841,7 +996,7 @@
             }
           };
            Promise.resolve().then(function () {
-             return beginRequestTrace(method, url, global.fetch, state,
+              return beginRequestTrace(method, url, traceBody(body), global.fetch, state,
                traceController && traceController.signal);
             }).then(startBusiness, function () {
               startBusiness(null);

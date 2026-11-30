@@ -2,10 +2,16 @@ package com.chua.starter.server.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.starter.server.support.service.ArthasService;
+import com.chua.starter.common.support.oauth.AuthService;
+import com.chua.starter.common.support.oauth.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -29,6 +35,17 @@ import java.util.Map;
 public class ArthasController {
 
     private final ArthasService arthasService;
+    private final ObjectProvider<AuthService> authServices;
+
+    /** 覆盖所有终端管理入口；缺少鉴权实现时不允许绕过。 */
+    @ModelAttribute
+    public void requireAdmin() {
+        AuthService auth = authServices.getIfUnique();
+        CurrentUser user = auth == null ? null : auth.getCurrentUser();
+        if (user == null || !auth.isAuthenticated() || !user.isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Arthas 管理仅允许已认证管理员访问");
+        }
+    }
 
     @Operation(summary = "列出发布下所有 Java 项目的 Arthas 状态")
     @GetMapping("/projects")

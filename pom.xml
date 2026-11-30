@@ -136,6 +136,8 @@
         <module>spring-support-datapool-starter</module>
         <module>spring-support-server-starter</module>
         <module>spring-support-server-job-starter</module>         <!-- 发布排期的调度引擎适配 -->
+        <module>spring-support-mcp-starter</module>              <!-- MCP 服务端通用传输：streamable-HTTP 端点与工具契约 -->
+        <module>spring-support-server-mcp-starter</module>       <!-- 服务器资产的 MCP 工具：服务节点 / FRP / SIP -->
         <module>spring-support-control-starter</module>          <!-- WebRTC 远程控制：信令/桌面采集/键鼠注入 -->
         <!-- CDP 调试模块：headless Chromium + /ms/cdp REST + /ws/cdp WebSocket + 实时页面反向代理，
              独立成模块，宿主引入依赖即可使用；monitor-starter 作为聚合方依赖它 -->
@@ -196,16 +198,10 @@
         <resilience4j.version>2.4.0</resilience4j.version>  <!-- Resilience4j熔断降级框架版本（与 api 仓对齐） -->
         <p6spy.version>3.9.1</p6spy.version>                <!-- P6Spy SQL监控版本 -->
         <easy-captcha.version>1.6.2</easy-captcha.version>  <!-- 验证码生成器版本 -->
-        <!--
-          Jackson版本。
-          原值 2.19.4，注释写「与 Spring Boot 3.5.9 兼容」，但本仓已统一升级到
-          Spring Boot 4.1.0，该钉值成为 Boot 3 时代的遗留。
-          Jackson 附属模块（datatype / module / dataformat）必须与 jackson-databind
-          保持同 minor，否则会出现 databind 2.21.4 配 datatype 2.19.4 的错配，
-          错配在编译期完全不可见，只在运行期抛 NoSuchMethodError / SerializationException。
-          utils reactor 已统一到 2.21.4（= Boot 4.1.0 BOM 托管值），此处对齐。
-        -->
+        <!-- Jackson 2 全家族由同一 BOM 管理，避免 databind 与 core、datatype 跨 minor 混用。
+             Boot 4 的 Jackson 2 BOM 使用 jackson-2-bom.version，Jackson 3 的 BOM 独立管理。 -->
         <jackson.version>2.22.3</jackson.version>
+        <jackson.annotations.version>2.22</jackson.annotations.version>
         <calcite.version>1.42.0</calcite.version>
         <druid.version>1.2.28</druid.version>
         <loki4j.version>2.1.0</loki4j.version>
@@ -780,6 +776,18 @@
                 <artifactId>spring-support-server-job-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- MCP 服务端通用传输：进程内 streamable-HTTP 端点与工具注册契约 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-mcp-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 服务器资产 MCP 工具：只贡献服务节点 / FRP / SIP 的工具定义 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-server-mcp-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <!-- AI深度学习模块 -->
             <dependency>
                 <groupId>com.chua</groupId>
@@ -949,17 +957,37 @@
                 <artifactId>utils-support-webrtc-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
-            <!-- Jackson模块版本管理 -->
+            <!-- Jackson annotations：与 databind 保持同一 minor，避免运行期二进制不兼容。 -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-annotations</artifactId>
+                <version>${jackson.annotations.version}</version>
+            </dependency>
+            <!-- Jackson core：与 databind 保持同一版本。 -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-core</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+            <!-- Jackson databind：ObjectMapper 与树模型核心实现。 -->
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>
                 <artifactId>jackson-databind</artifactId>
                 <version>${jackson.version}</version>
             </dependency>
+            <!-- JSR-310 时间模块：与 databind 保持同一版本。 -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.datatype</groupId>
+                <artifactId>jackson-datatype-jsr310</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+            <!-- Jackson XML：XML 报文编解码模块。 -->
             <dependency>
                 <groupId>com.fasterxml.jackson.dataformat</groupId>
                 <artifactId>jackson-dataformat-xml</artifactId>
                 <version>${jackson.version}</version>
             </dependency>
+            <!-- Jackson JDK 8 datatype：Optional 与其他 JDK 8 数据类型支持。 -->
             <dependency>
                 <groupId>com.fasterxml.jackson.datatype</groupId>
                 <artifactId>jackson-datatype-jdk8</artifactId>

@@ -129,6 +129,36 @@ Spring 精确路径优先，五个专用控制器不会被通用控制器抢占�
 > 不显式配置代理：simple-http 未设 `proxy` 时走 JVM 的 `-Dhttps.proxyHost/-Dhttps.proxyPort` 并遵守
 > `http.nonProxyHosts`；显式塞 `proxy` 会绕过 `nonProxyHosts`，把内网地址也推给代理。
 
+### 5.4 Microsoft 应用注册与启用
+
+Microsoft 复用通用回调控制器与现有绑定、解绑、一次性换票流程，平台标识为 `microsoft`，
+绑定关系类型为 `MICROSOFT`。未绑定身份首次登录返回 `bindToken`，核验本地账号后完成绑定和登录；
+当前没有 Microsoft 自动注册开关。
+
+1. 在 [Microsoft Entra 应用注册](https://entra.microsoft.com/)中新建应用。当前配置链使用
+   `common` 租户端点；同时面向工作/学校账号与个人 Microsoft 账号时，支持的账号类型选择
+   “任何组织目录中的账号和个人 Microsoft 账号”。当前设置入口未提供单租户 `tenantId` 配置。
+2. 在“身份验证”中添加 **Web** 平台并登记后端回调
+   `https://<实际后端域名>/v2/third/login/microsoft/callback`。授权码由后端用密钥兑换，使用 Web 配置。
+   绑定和登录均可使用该 callback，服务端按 state 中的 `thirdType` 分流，无需额外登记 binder。
+3. 添加 Microsoft Graph 的 **委托权限 `User.Read`**。工厂保留 JustAuth 1.16.7 的默认范围
+   `profile email openid offline_access` 并补齐 `User.Read`；回调换票走同一工厂。
+   用户信息读取使用 `https://graph.microsoft.com/v1.0/me`，身份键取 Graph `id`，不按邮箱合并账号。
+4. 新建客户端密码，把“应用程序（客户端）ID”和密码的 **Value** 分别写入
+   `microsoft/clientId`、`microsoft/clientSecret`；`microsoft/redirectUri` 与登记值保持一致。
+   最后通过设置接口开启 `sso/Microsoft=true`，登录页和个人中心按服务端可用来源显示微软入口。
+
+回调采用 HTTPS；本地开发可按微软规则登记 `http://localhost:<端口>/v2/third/login/microsoft/callback`，
+浏览器所在机器必须能把该地址路由到后端。194 上的远程后端不能直接使用本机 localhost 地址。
+`http://172.16.9.194:18170/...` 不能作为微软 Web 回调；初始化的旧
+`http://127.0.0.1:18170/system/api/...` 也不能直接用于当前直连后端，需在启用前替换为实际登记地址。
+如果通过网关暴露路径，登记网关的公开 HTTPS 地址并确保它转发到上述后端原生路径。
+前端回跳 origin 另需命中 `allowed-system-callback-hosts`，它与微软登记的后端回调是两项配置。
+
+规则依据：[回调地址限制](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)、
+[Graph 获取当前用户与最小权限](https://learn.microsoft.com/en-us/graph/api/user-get?view=graph-rest-1.0)。
+以上为源码接入与配置说明；真实应用注册、授权、绑定和登录仍需真实链路验收。
+
 ## 6. SPI：`SsoLoginBridge`（宿主实现）
 
 | 方法 | 宿主职责 |
@@ -161,6 +191,7 @@ Spring 精确路径优先，五个专用控制器不会被通用控制器抢占�
 | GitHub | PASS | PASS | PASS | PASS | PASS（自动注册） | 2026-11-27 全链路跑通，含 §6.4 连接超时补丁之后复跑首登 |
 | Gitee | PASS | PASS | PASS | PASS | PASS（`bindToken` 绑定页路径） | 2026-11-27 上午全链路跑通；**补丁后浏览器级回归待复跑**（Gitee 会话过期，需重新登录 ACP 账号） |
 | Google | PASS | PASS | PASS | PASS | PASS（自动注册开/关双模式） | 2026-11-28 Chrome 真实授权全链路；quick tunnel 公网回调；自动注册测试账号与孤立绑定行已精确清理，详见报告 §13 |
+| Microsoft | 未实测 | 未实测 | 未实测 | 未实测 | 未实测（源码走 `bindToken`） | 已有通用回调与配置项，本次补齐 Graph scope 和个人中心图标；未配置真实应用、未进行真实授权 |
 
 Google 本轮使用 Cloudflare quick tunnel 作为公网 https 回调载体，隧道地址重启后会变化，必须同步更新 Google 控制台与 `google/redirectUri`。`sso/GoogleAutoRegister` 验收后已还原为 `false`。
 

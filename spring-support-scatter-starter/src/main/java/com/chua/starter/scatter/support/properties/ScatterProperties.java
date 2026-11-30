@@ -289,4 +289,73 @@ public class ScatterProperties {
      * <p>示例：{@code scatter.filter-order=-100}</p>
      */
     private int filterOrder = 0;
+
+    /**
+     * 控制面共享令牌（HMAC 鉴权）；非空时对组网帧签名/验签，令牌不一致的节点互相拒绝。
+     *
+     * <p>缺省空：不启用鉴权。同一 group 的所有节点必须配置相同令牌。</p>
+     *
+     * <p>示例：{@code scatter.auth-token=change-me}</p>
+     */
+    private String authToken;
+
+    /**
+     * 转发连接/读取超时（毫秒）；&le;0 用 utils HTTP 缺省（30 秒）。
+     *
+     * <p>示例：{@code scatter.forward-timeout-millis=5000}</p>
+     */
+    private long forwardTimeoutMillis = 0;
+
+    /**
+     * 转发失败后的最大重试次数：依次尝试服务池内其它 HTTP 实例；{@code 0} = 不重试
+     * （保持原语义：失败直接本地兜底）。
+     *
+     * <p>示例：{@code scatter.forward-retries=2}</p>
+     */
+    private int forwardRetries = 0;
+
+    /**
+     * 转发熔断阈值：某实例连续失败达到该次数后临时移出候选；&le;0 关闭熔断。
+     *
+     * <p>示例：{@code scatter.forward-breaker-threshold=3}</p>
+     */
+    private int forwardBreakerThreshold = 0;
+
+    /**
+     * 熔断冷却时长（毫秒）：冷却结束后允许一次探测，成功即恢复；缺省 {@code 30000}。
+     *
+     * <p>示例：{@code scatter.forward-breaker-cooldown-millis=15000}</p>
+     */
+    private long forwardBreakerCooldownMillis = 30000;
+
+    /**
+     * 管理面配置（只读状态端点 + 成员事件桥），缺省关闭。
+     *
+     * <p>示例：{@code scatter.management.enabled=true}</p>
+     */
+    private Management management = new Management();
+
+    /**
+     * 管理面配置：只读端点与成员事件桥的开关。
+     *
+     * <p>{@code enabled=true} 时在 Servlet Web 宿主上暴露
+     * {@code GET /scatter/status}、{@code /scatter/members}、{@code /scatter/pool}
+     * 三个只读端点，并订阅成员变更事件；缺省 {@code false}，零装配、零副作用。</p>
+     */
+    @Data
+    public static class Management {
+
+        /**
+         * 是否启用只读管理端点与成员事件桥，缺省 {@code false}。
+         */
+        private boolean enabled = false;
+
+        /**
+         * 是否启用写操作端点（排空/恢复、策略热切换、权重调整），缺省 {@code false}。
+         *
+         * <p>仅当 {@code enabled=true} 且 {@code write-enabled=true} 时注册写端点；
+         * 写操作只作用于本进程实例。</p>
+         */
+        private boolean writeEnabled = false;
+    }
 }

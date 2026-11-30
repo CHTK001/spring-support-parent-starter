@@ -1,5 +1,6 @@
 package com.chua.starter.ai.support.manage.websocket;
 
+import com.chua.starter.ai.support.service.ChatStopService;
 import com.chua.starter.ai.support.stream.ChatStreamOrchestrator;
 import com.chua.starter.ai.support.stream.ChatStreamRegistry;
 import com.chua.starter.ai.support.stream.PreparedChat;
@@ -51,6 +52,11 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
      * 注册表
      */
     private final ChatStreamRegistry registry;
+
+    /**
+     * 停止业务：结束活跃轮次并关闭待审批单
+     */
+    private final ChatStopService chatStopService;
 
     /**
      * JSON 工具
@@ -129,7 +135,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         String chatSessionId = data.path("sessionId").asText("");
         UserResume resume = (UserResume) session.getAttributes().get(AiUserContext.RESUME_ATTRIBUTE);
         String actor = resume == null ? null : resume.getUserId();
-        registry.requestStop(chatSessionId, actor);
+        chatStopService.stop(chatSessionId, actor);
     }
 
     @Override
@@ -140,7 +146,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             String actor = resume == null ? null : resume.getUserId();
             for (String chatSessionId : chats) {
                 try {
-                    registry.requestStop(chatSessionId, actor);
+                    chatStopService.stop(chatSessionId, actor);
                 } catch (Exception e) {
                     log.debug("[ai-ws] 请求停止失败，已忽略: {}", e.getMessage());
                 }

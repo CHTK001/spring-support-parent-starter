@@ -1,6 +1,7 @@
 package com.chua.starter.account.manage.controller;
 
 import com.chua.starter.account.channel.service.AccountChannelCatalogService;
+import com.chua.starter.account.channel.service.AccountChannelConcurrencyService;
 import com.chua.starter.account.channel.service.AccountChannelPlatformAccess;
 import com.chua.starter.account.common.ApiResult;
 import com.chua.starter.common.support.annotations.Permission;
@@ -29,6 +30,22 @@ public class AccountChannelCatalogController {
 
     /** 渠道目录业务。 */
     private final AccountChannelCatalogService accountChannelCatalogService;
+    /** Runtime provider budgets owned by account. */
+    private final AccountChannelConcurrencyService accountChannelConcurrencyService;
+
+    /** @return administrator-only process-local provider runtime state */
+    @Permission("admin")
+    @GetMapping("/providers/concurrency")
+    public ApiResult<List<AccountChannelConcurrencyService.Status>> concurrency() {
+        return ApiResult.ok(accountChannelConcurrencyService.statuses());
+    }
+
+    /** @param providerId provider @return administrator-only process-local provider runtime state */
+    @Permission("admin")
+    @GetMapping("/providers/{provider_id}/concurrency")
+    public ApiResult<AccountChannelConcurrencyService.Status> concurrency(@PathVariable("provider_id") String providerId) {
+        return ApiResult.ok(accountChannelConcurrencyService.status(providerId));
+    }
 
     /**
      * 获取渠道凭据明文。

@@ -469,7 +469,7 @@ public class ArthasServiceImpl implements ArthasService {
     }
 
       /**
-       * 构建通过 SSH 执行 Python telnet 脚本的命令。 将 Python 脚本写入临时文件，然后执行。
+       * 构建通过 SSH 内存执行的 Python telnet 命令；共用限时读取与中断逻辑，不写共享临时文件。
        * @param command 字符串
        * @param ctx 参数
        * @param readSeconds 双精度数

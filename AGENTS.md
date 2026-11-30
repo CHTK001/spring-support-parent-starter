@@ -23,6 +23,7 @@
 - `spring-support-ai-starter` 只是 `FreeChatClient` 的消费方：路由、探针、指标（`sys_ai_provider_metric`）、路由组、ONNX、协议探测属于 ai。
 - 硬指标必须为 0：ai 引 `account.channel.mapper` / ai 写 `sys_account_channel*` / account 引 `com.chua.starter.ai.*`。
 - 方向唯一 `account ← ai`，通过 `ChannelCatalogChangedEvent` 单向通知。
+- **决策渠道（JEV / System one）归 account 供给**：渠道可用性、决策协议（`decision_protocol`）、模型（`decision_model`）、超时（`decision_timeout_millis`）与凭据由 `AccountChannelDecisionClientService` 统一读取并创建 `DecisionsClient`；ai 的 `DecisionClientRegistry` 只做委托，不得再自行拼装 `DecisionsSetting` 或读取渠道表。通用裁决与决策工具（`DecisionsAgentRiskAdjudicator` / `DecisionsAgentTool` / `AgentDecisionConfig`）留在 utils common；Agent 运行时不支持决策能力时 `decisionConfig(...)` 必须显式拒绝启用，不得静默忽略。
 - 免登录生成类渠道（`image-*` / `video-*` / `model3d-*`）的能力由 common-starter 的 `KeylessMediaChannel` 契约声明。免登录生成模型（出图 flux / turbo、视频 doubao-video / qwen-video 等）由 account 模块启动时物化进 `sys_account_channel_model`（`KeylessGenerateModelMaterializer`，挂 `free-channel` 聚合渠道行下，capabilities 按渠道声明的任务类型标注）；生成目录（`/v2/ai/generate/models`）以库行为唯一来源，管理员在模型管理里启停即生效。ai 侧不得为它们补库或写渠道表；`GenerateClientResolver` 仅对「库里还没有行」的旧库保留 `free-channel` 兜底（出图 / 视频同口径），已有行的模型停用即拒。
 
 ## 发现服务优先（2026-11-28 定版）
@@ -50,6 +51,7 @@
 - **直接 `import com.chua.starter.common.*` 就直声明 `spring-support-common-starter`，哪怕它已由业务模块传递带入**（2026-11-29 定版，`mail-starter` 同口径）：底层依赖一旦被上游模块收回，靠传递的模块立刻编译失败。出现该包前缀的 import 就说明漏声明，必须补而不是靠「上游已带入」解释。
 - **例外：`com.chua.starter.common.support.*` 子包寄宿在 `spring-support-logger-starter`**（`ServiceInfoContributor`、`ModuleLog` 等约 44 个类，见 `../规则.md` §8.2）。只 import `...common.support.*` 的模块直声明 logger-starter 即可，不必补 common-starter——2026-11-30 实证：`sync-starter` 只引这两个类，删掉 common-starter 后它的 runtime classpath 确无 common（`dependency:build-classpath` 只有 logger + utils-common），`clean compile` 仍 EXIT=0，启动侧由 logger 供类。
 - **本仓 `mvn dependency:analyze` 不可用**（ASM 读不了 Java 25 产物，`Unsupported class file major version 69`，候选模块全部 EXIT=1），不得拿它当证据。判定「依赖是否真被用」走三层：① 源码 `import <真实包名>.`；② 源码里 `<真实包名>.` 字面量（反射 / `Class.forName` / SPI 索引 / 配置字符串）；③ `target\classes` 的 `.class` 与 `META-INF` 资源里搜 slash 形式前缀（`com/chua/x/`）。三层全 0 才可删，且必须配 `clean compile`。**包名必须查 jar 内真实前缀，不能按 artifactId 猜**（`utils-support-datasync-starter` 的真实包是 `com.chua.starter.datasync`，按 `com.chua.datasync` 扫只会得到假 0）；同理「jar 不在本模块 runtime classpath」也要先看是否已被等价 aggregate starter 替换（`spring-boot-starter-web` → `spring-boot-webmvc`）再判删除。脚本 `temp/slim-audit/{cp-check,audit3,audit3b,control}.ps1`，阳性对照（`control.ps1`）必跑，否则全 0 无法区分「确实没用」与「脚本没读到文件」。
+- **`provided` 载体型依赖不能按「jar 自身包名」判未用（2026-11-30 定版，六仓 161 条核查，净删 6 条）**：`spring-support-swagger-starter` jar 内只有 21 个 `com.chua.*` 类，真正的注解 `io.swagger.v3.oas.annotations.*` 由它 `provided` 传递；按自身包名扫模块源码恒 0，删掉即编译失败。同类载体：`druid-spring-boot-4-starter`（类在 `druid`）、`spring-boot-starter-actuator`（`org.springframework.boot.actuate.*`）、`spring-boot-starter-webflux`（`WebClient`）、`spring-support-mybatis-starter`（`com.baomidou.*` / `org.apache.ibatis.*`）、`spring-boot-webmvc`（`org.springframework.web.servlet.*`）。判据 = **按它传递进来的 API 包**扫，而不是按 artifactId 自身的包。实测净删 6 条（tea / apm 的 datasource-starter / device+payment 的 `spring-webmvc` / device 零注解的 swagger / native-sysinformer-java8 的 lombok），6 模块 clean compile 全绿；`utils-support-multipart-starter` 的 `jakarta.servlet-api` 源码零 `jakarta.servlet` 字样仍不可删——`getItemIterator(ctx)` 的重载解析需要 `HttpServletRequest` 类文件，删后 javac 报「无法访问 HttpServletRequest」。报告 `D:\ch\验收报告\provided依赖零引用核查与精简.md`。
 - **Spring 框架契约与 `slf4j-api` 除外**：`spring-beans` / `spring-context` / `spring-boot-autoconfigure` / `slf4j-api` 经父链获得（`slf4j-api` 全仓只由根 POM 管理，约 90 个 starter 零直声明；`spring-boot-autoconfigure` 仅约 10 个模块直声明），`dependency:analyze` 会把它们列进 `Used undeclared`，属既有口径，不新增直声明。父 POM `<dependencies>` 里的 `lombok`（provided）与 `jakarta.servlet-api`（provided）会出现在每个模块的 `Unused declared` 中，属继承项，不按零引用删。
 - **删除依赖同步删除注释**：`<dependencies>` 内不得留下孤立说明，交付前 `ORPHAN=0`。
 - **版本单源**：内部 starter 与 utils 制品都在根 POM `dependencyManagement` 托管，子模块不写 inline 版本；带 classifier 的制品同步托管 classifier。**三方制品同样单源**：`redisson` / `okhttp` 等第三方版本一律进根 POM 属性 + `dependencyManagement`，子模块只写 GAV。
@@ -134,6 +136,7 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - **DefaultAlipayClient 构造期校验密钥格式**：哑字符串触发「创建支付宝客户端失败」。探针现场 `KeyPairGenerator` 生成 RSA 密钥对（PKCS8/X.509 Base64）填 `private-key`/`alipay-public-key`——这是合法生成的测试密钥，不是 mock。
 - **真实产品缺陷（待修复）**：`AliyunAlipayProperties.keepAliveDuration` 默认 300000ms，超出支付宝 SDK `AbstractAlipayClient.setKeepAliveDuration` 的 60s 上限（`AlipayApiException: 连接超时时间不能超过60s`）——`plugin.aliyun.alipay.enabled=true` 且不显式调低该值时 `alipayClient` Bean 必然创建失败。修法：默认值 ≤60000 或 factory 内钳制。
 - PS 5.1 驱动探针：`Start-Process` 后 `$proc.ExitCode` 常为空（只判 EXITED/TIMEOUT）；`*>`/`2>&1` 重定向 native 进程输出写成 UTF-16LE（读日志先验 BOM，或用 `-RedirectStandardOutput` 参数）；javac 编译探针必须带依赖 classpath（`classes;<模块>.jar`）。
+- **scatter 探针与鉴权注入口径（2026-11-30 实证）**：`ScatterBuilder` 没有 fluent `authToken(...)`；控制面 HMAC 鉴权要 `new ScatterSetting()` 设 `setAuthToken` 后 `new TcpScatterBuilder(setting)` / `new UdpScatterBuilder(setting)` 注入（jar 已含字段与构造器，无需改 utils）。双节点真实探针若注册的业务端点端口未监听，心跳会按 `fail-remove-count` 把 http 条目剔除——探针把 `heartbeatInterval` 调到 60000 再断言。转发故障转移用真实 JDK `HttpServer`（存活端口）+ 死端口组合验证（`ScatterForwardEngine` 已与 Servlet 解耦），熔断用 `ScatterPeerBreaker` 状态机直测，不 mock。
 
 - **本地仓上游制品陈旧会伪装成编译错误（2026-11-27 实证）**：`mvn -pl <模块>` 不带 `-am` 时上游依赖取 `D:\maven-repo` 里的 jar；该 jar 比上游源码旧，下游就报「找不到符号」——实例：`eduai` 报 `PaperAiService.QuestionDraft`（嵌套类）/ `generateQuestionDrafts(...)` / `MarkingOutcome.isUnavailable()` 缺失，真因是 `spring-support-ai-starter` 制品停在 11-21，而这三个符号是之后才入源码的。判定：① 报错符号所在文件 `git status` 干净且在 HEAD；② 比对制品 mtime 与上游提交时间；③ 用类字节核对符号（嵌套类条目名是 `PaperAiService$QuestionDraft.class`；`isUnavailable` 由 `@lombok.Data` 生成，在 `PaperAiService$MarkingOutcome.class` 里，主类里搜不到）。修法：先 `mvn -o install -DskipTests -pl <上游模块>` 再装下游；**不要改下游源码去迁就旧 jar**。
 
@@ -151,6 +154,14 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - **datapool 不声明这三个实现**，按需引入或 OSGi 后装；因此 8082 宿主上 ZK/Mongo/SkyWalking 页面默认提示未开放属预期，要开就装对应 starter。
 - **`spring-support-datasource-starter` 的文件库引擎适配（`H2EngineAutoConfiguration` / `SqliteEngine*Endpoint`）依赖 `utils-support-h2-starter` / `utils-support-sqlite-starter`，必须声明为 `provided`**（与 druid/hikari/seata 同口径）：`compile` 会把 H2/SQLite 传递给所有消费方，违反「生产模块不携带 H2、SQLite」。
 
+## 数据库统一接口契约（2026-11-30）
+
+- `GET /v1/db`、`POST /v1/db`、`DELETE /v1/db/{db}`、`POST /v1/db/{db}/sql`、`POST /v1/db/{db}/sql/batch`、`GET /v1/db/{db}/schema` 由 `spring-support-datapool-starter` 提供；`{db}` 是数据源服务器内的物理库名，`datasourceId` 是运行时 DataSource Bean 标识，空值使用默认 Bean，不读取数据源台账。
+- `GET /v1/db/sources` 列举当前进程运行时注册的 DataSource Bean。运行时目录契约在 common，实现由 datasource starter 提供，datapool 不直接依赖具体注册表；旧 `/ms/monitor/db` 控制台仍保留台账 ID 语义。
+- 列表、SQL 与结构查询复用 `DbConsoleController` / `DbSchemaService`，不得在 datasource 模块再复制数据库管理业务；`maintenance` 合同未明确前不实现。
+- 临时数据库账号通过 `properties.username/password` 传递：POST 放请求体，GET/DELETE 优先用 `X-DB-Username` / `X-DB-Password` 请求头，避免口令进入 URL 与代理日志。凭据不落台账、不进共享连接池、不出响应。
+- 当前没有平台用户到数据库账号的授权映射，可见库以本次 JDBC 账号的元数据结果为准；创建/删除要求 `admin`，删除当前连接 catalog/schema 对应库时拒绝。
+
 ## datasearch 业务归属与冗余判定（2026-11-28）
 
 - **`spring-support-datasearch-starter` 保留，不冗余**：它提供 `/v2/weather`、`/v2/holiday`、`/v2/exchange-rate`、`/v2/ip`、`/v2/location`、`/v2/typhoon` 六组公共数据接口，以及 `CreditQueryProvider` SPI 和对应 provider；account 等模块有 116 处对其 credit 契约/模型的真实引用，删除会直接破坏余额试查能力。
@@ -167,3 +178,15 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 ## 提交
 
 只提交自己的文件，避开其它会话的在途改动；`_tmp_cleanup/` 不参与构建。
+
+## MCP 服务端模块（2026-11-30 定版）
+
+- **两个模块，职责分离**：`spring-support-mcp-starter` 只做通用传输与工具契约（进程内 streamable-HTTP 端点、`McpToolContributor` / `McpToolDefinition` / `McpToolArguments` / `McpSchemas`、结果序列化与错误转换）；`spring-support-server-mcp-starter` 只贡献服务器资产工具定义，业务一律经 `ServerManageService` 与 `SipServiceManager`，不得触达 `ServerNodeRegistry`、mapper 或表。
+- **不另起进程、不含容器**：传输实现是 SDK 的 `HttpServletStreamableServerTransportProvider`（本身是 `HttpServlet`），用 `ServletRegistrationBean` 挂到宿主容器；库模块因此只声明 `spring-boot-autoconfigure`（会带入 `spring-boot` 的 `ServletRegistrationBean`）与 MCP SDK，不声明 `spring-boot-starter-web`。
+- **默认关闭**：`plugin.mcp.enabled` 默认 false，开启后端点默认 `/mcp`；`plugin.mcp.auth-token` 非空时要求 `Authorization: Bearer <token>` 或 `X-MCP-Token`，校验失败返回 401（`ServerTransportSecurityException`），令牌比较用 `MessageDigest.isEqual`。
+- **JSON 映射器必须显式构造**：`new JacksonMcpJsonMapper(JsonMapper.shared())`。SDK 默认走 `ServiceLoader` 找 `McpJsonMapperSupplier`，在 fat jar 嵌套 jar 结构下枚举不到，端点会直接启动失败。
+- **自动配置条件坑**：`@ConditionalOnBean` 在自动配置解析期读不到用户 `@Bean` 方法定义（会把已存在的业务服务误判为缺失），因此业务服务一律用 `ObjectProvider` 延迟到收集工具清单时再判断，缺失则贡献空列表；不要改回 `@ConditionalOnBean`。
+- **工具清单**（8 个）：`server_node_list` / `server_node_detail` / `server_node_start` / `server_node_stop` / `frp_rule_list` / `frp_rule_push` / `frp_rule_revoke` / `sip_service_status`。查询类标 `readOnlyHint`，撤销标 `destructiveHint`；工具名全局唯一，重名在构建 `McpSyncServer` 时直接抛异常。
+- **结果口径**：`ReturnResult` 成功取 `data` 交给客户端，失败抛带业务码的异常 → `isError=true`；不要返回空壳成功信封。`SipServiceManager` 为只读状态新增了 `getControlPort()` / `getProviderCount()` / `getPendingTunnelCount()` / `getProviderServices()`，只读遥测，不允许扩大为启停入口。
+- **验收探针**：`temp/mcp-accept/host`（Spring Boot + Tomcat + 真实 MCP 客户端 + 真实 FRP/SIP 节点）。`probe.host1.McpAcceptHost` 验证鉴权/握手/工具清单/SIP 中继真实状态（9/9）；`probe.tools2.ServerToolsHost` 验证 H2 + MyBatis-Plus 下节点查询/启停与 FRP 规则下推/撤销全链路（13/13）。探针依赖新模块已 `install` 到本地仓；改代码后先 `mvn -o clean install -pl ...` 再跑。
+- **部署**：端点默认关闭，宿主引入 `spring-support-server-mcp-starter` 并配置 `plugin.mcp.enabled=true` 即生效；不要把 MCP 端点与既有业务端口绑定，也不要在 194 上新增常驻 JVM。

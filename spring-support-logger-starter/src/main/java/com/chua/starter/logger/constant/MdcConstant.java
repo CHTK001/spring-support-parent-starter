@@ -21,6 +21,15 @@ public class MdcConstant {
      */
     public static final String TRACE_ID = "traceId";
 
+    /** SkyWalking trace id；与 Logger 自有 traceId 分开存放。 */
+    public static final String SKYWALKING_TRACE_ID = "skywalkingTraceId";
+
+    /** SkyWalking segment id。 */
+    public static final String SKYWALKING_SEGMENT_ID = "skywalkingSegmentId";
+
+    /** SkyWalking span id。 */
+    public static final String SKYWALKING_SPAN_ID = "skywalkingSpanId";
+
     /**
      * 用户标识
      */

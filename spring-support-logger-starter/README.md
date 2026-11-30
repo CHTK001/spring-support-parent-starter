@@ -12,8 +12,10 @@
 
 ## 能力概览
 
+Logger 数据路径及与 SkyWalking 的边界、关联字段见[架构图](架构图.md)。SkyWalking Java Agent 与 Logger 请求标识分别保留；本模块不以 OAP 查询适配器替代 Agent 插桩。
+
 - **采集客户端**（client / both）
-  - slf4j 绑定自动探测：按 classpath 注入 Logback 或 Log4j2 Appender（`frameworks=auto|logback|log4j2|none`）。
+  - slf4j 绑定自动探测：按 classpath 注入 Logback 或 Log4j2 Appender（`frameworks=auto|logback|log4j2|none`）；Logback 同时覆盖关闭 additivity 的 logger 及其父级截断点。
   - 有界内存队列（`queue-capacity`）：队列满时丢弃新事件并计数，**绝不阻塞业务线程**。
   - 批量推送线程（`batch-size` / `flush-interval-ms`）：攒满条数或超时即整批发送；停机前排空队列尽量不丢尾批。
   - 防递归保护：本模块自身（`com.chua.starter.logger.`）与同步通道（`com.chua.common.support.network.sync`）的日志不进采集队列。
@@ -35,8 +37,22 @@
   - `GET /stream`：SSE 实时日志流（事件名 `log` / `heartbeat` / `open`，订阅过滤条件与 `/events` 同口径）。
 - **浏览器 SDK**（`/v2/logger/sdk.js`）：采集 console、window 异常、网络失败（HTTP ≥ 400 或连接失败）、资源加载错误；仅对同源业务请求按 `register → request report → business request → response report` 独立建立 trace 并通过 `x-trace-id` 关联，避免跨源自定义头触发 CORS 预检；跨源请求仍可采集普通网络日志。支持采样率、忽略规则与 `beforeSend` 钩子；自动附带 `mdc.page` 与 `mdc.sessionId`。SDK 生命周期与普通日志上报均须认证身份具备对应应用的 `logger:app:<应用名>:write` 权限（管理员可跨应用）。
 - **MDC 链路追踪**（随包能力）：`MdcHandlerFilter` 注册于过滤链最前（Header `x-trace-id`），`MdcTaskDecorator` / `MdcWrap` 覆盖异步线程池与 WebSocket，Reactor 场景经 `Hooks.enableAutomaticContextPropagation()` 自动传播；另提供 RestTemplate / HttpClient traceId 拦截器。
+  - Logger `traceId` 与 SkyWalking trace/segment/span 是独立字段。若同时引入 `utils-support-skywalking-starter`，它会经可选 SPI 反射读取宿主已有的 SkyWalking Agent toolkit；Appender 入队前固定日志事件的 MDC 快照。异步事件只使用其生产时的 MDC，不读取队列消费者上下文；缺少 Agent、toolkit 或活动 span 时不影响 Logger 采集。配置 OAP 查询连接本身不会安装 Agent。
 - **服务信息**（随包能力，`plugin.service-info`）：`GET /service-info` 端点 + 启动横幅，可选基础认证（用户名 / 密码 / IP 白名单）。
 - **SPI 扩展**：`META-INF/extensions` 注册 `DefaultConsole`（watchlog 控制台）。
+
+## 可选真实 Span 与方法诊断 SPI
+
+- Logger 只消费 utils 的 `OtnlEngine`，不声明 SkyWalking、OpenTelemetry、APM 或 server 实现依赖。`GET /v2/logger/trace/providers` 在每次请求时枚举当前已安装、声明支持 `traces` 的引擎，不发起 OAP 探活；没有实现时返回空列表。
+- `GET /v2/logger/trace/spans?provider=<实现名>&traceId=<后端TraceID>` 只调用明确选择的实现；未安装、卸载、关闭或后端不可用均返回可解释的降级结果，不阻断 `/events`、`/traces` 和 SSE。连接、认证、超时沿用实现自身的配置，不在 Logger 内再设一套 OAP 地址。
+- 控制台「后端 Span」按需加载，实现名从接口获取。Logger `traceId` 与日志保存的 `skywalkingTraceId`、`skywalkingSegmentId`、`skywalkingSpanId` 分开显示，不把浏览器请求 ID 当成 OAP Trace ID。关联日志必须同时匹配后端 trace、segment、span 三个标识。
+- Span 层级使用 `segmentId + parentSpanId`，跨段/跨线程使用 `refs`（含父 trace/segment/span 和引用类型）。父 Span ID 为 `0` 是合法值。多父引用保留在详情，父节点不在结果中时保留为根，不按时间猜测连边。`OtnlSpan` 保留旧 17 参数构造器，旧引擎无需补传引用。
+- `MethodDiagnosticProvider` 是 utils 公共的容器托管诊断 SPI；server 模块提供 Arthas 实现，Logger 通过 `ObjectProvider` 延迟取用，没有实现也能启动。`GET /v2/logger/trace/diagnostics` 只向有效管理员返回实现名；`POST` 指定 `provider` 与结构化请求，不能提交任意命令或 OGNL。
+- Arthas 方法诊断需要管理员明确指定项目 ID、精确类名、方法名、Telnet 端口；不根据日志应用/实例名猜项目，不自动 attach。服务端限制为 1~5 次、1~15 秒、128 KiB 输出，同一主机串行；拒绝通配符、表达式与 JDK 类。远端需 Python 3、项目目录下有效 `app.pid`，且端口所属 PID 必须与该文件一致，否则拒绝执行。
+- 到期或输出超限后发送 Ctrl+C，并检查是否返回终端提示符；没有确认就明确报告未确认，不把关闭网络连接当作停止成功。既有 `/ms/server/arthas/**` 管理入口也显式要求有效管理员，缺少鉴权实现时拒绝访问。
+- Span 与诊断面板独立管理超时、取消和过期结果；取消页面请求只停止本地等待，不能据此保证远端工作已结束，Arthas 的期限由远端脚本独立控制。日志事件共享请求由自身 90 秒期限管理，单个消费者离开不取消其他消费者共用的请求。
+
+上述是源码契约，不代表已验证 Agent/OAP 采样、远端 Python/Arthas 中断或浏览器运行态。本次仅做离线编译及静态、类型、语法、编码、依赖检查，不启动、探测服务或运行测试。
 
 ## 引入方式
 

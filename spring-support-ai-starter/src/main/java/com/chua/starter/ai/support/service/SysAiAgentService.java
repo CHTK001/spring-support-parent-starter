@@ -1,6 +1,7 @@
 package com.chua.starter.ai.support.service;
 
 import com.chua.starter.ai.support.manage.store.SysAiAgent;
+import com.chua.common.support.ai.agent.Agent;
 
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,15 @@ public interface SysAiAgentService {
      * @return 当前记录，不存在时返回 null
      */
     SysAiAgent findAgentByName(String name);
+
+    /**
+     * 为当前会话装配托管 Agent 的独立子实例；资源由返回的关闭动作释放。
+     * @param name 已配置主 Agent 名称
+     * @param runtime 本轮独立主实例
+     * @param workspace 当前账号会话工作目录
+     * @return 子实例关闭动作
+     */
+    AutoCloseable configureSessionSubAgents(String name, Agent runtime, String workspace);
 
     /**
      * 查询全部主 Agent（含子 Agent）。
@@ -109,7 +119,7 @@ public interface SysAiAgentService {
     Map<String, Object> getOrchestration(String agentId);
 
     /**
-     * 按编排图拓扑顺序串行执行子 Agent（上一个输出作为下一个输入），汇总返回。
+     * 按所选模式执行：流水线依图排序、扇出并行、其它模式交给真实 Agent 运行时。
      *
      * @param agentId 主 Agent 标识
      * @param input   初始输入
@@ -121,7 +131,7 @@ public interface SysAiAgentService {
      * 直接调用单个子 Agent（角色子代理手动调用路径）。
      *
      * <p>与 {@link #runOrchestration} 的区别：不做拓扑编排，只执行指定的
-     * 子 Agent 一次（用其配置的模型与系统提示词），返回其输出。供会话侧
+     * 子 Agent 一次（使用其独立引擎、模型、提示词和执行配置），返回其输出。供会话侧
      * {@code POST /v2/sessions/{id}/sub-agents/invoke} 使用。</p>
      *
      * @param subAgentId 子 Agent 标识（必须是有主 Agent 的子 Agent 且已启用）

@@ -236,7 +236,8 @@ public class LoggerController {
         String app = requireApp(identity, request.getHeader("x-logger-app"));
         traceRegistry.report(identity.userId(), app,
                 text(body, "traceId"), text(body, "phase"), text(body, "method"), text(body, "path"),
-                integer(body, "status"), longValue(body, "durationMs"));
+                integer(body, "status"), longValue(body, "durationMs"),
+                text(body, "requestBody"), text(body, "responseBody"));
         return ReturnResult.ok(null);
     }
 

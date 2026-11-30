@@ -14,5 +14,10 @@
       <groupId>com.chua</groupId>
       <artifactId>spring-support-common-starter</artifactId>
     </dependency>
+    <!-- 只读管理端点（@RestController / ReturnResult 序列化）用的 MVC 注解与 Jackson：不带 Tomcat，容器由宿主提供 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc</artifactId>
+    </dependency>
   </dependencies>
 </project>

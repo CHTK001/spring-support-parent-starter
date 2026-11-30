@@ -41,12 +41,6 @@
       <groupId>org.jetbrains.pty4j</groupId>
       <artifactId>pty4j</artifactId>
     </dependency>
-    <!-- 底层工具：解压 SPI（ExtractorFactory/Extractor）、网络客户端（ClientResponse/HttpClientFactory）等
-         原由传递依赖间接引入，此处显式声明，避免传递路径变化导致编译断裂 -->
-    <dependency>
-      <groupId>com.chua</groupId>
-      <artifactId>utils-support-common-starter</artifactId>
-    </dependency>
     <!-- OpenAI 兼容协议 ChatClient（OpenAI/SiliconFlow/SenseTime/GitHub/Gitee） -->
     <dependency>
       <groupId>com.chua</groupId>

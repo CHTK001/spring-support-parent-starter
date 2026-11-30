@@ -91,7 +91,9 @@ public class AccountChannelCreditProviderService {
     public String findLoginUrl(SysAccountChannel entity, Map<String, Object> extra) {
         String explicit = str(extra, "credit_login_url");
         if (explicit != null) {
-            return explicit;
+            // 只配登录页、没配任何截获钩子且候选链里也没有可登录 SPI 时，登录打开后
+            // 必然截获不到令牌：不把它当作可用入口，避免页面出现点了必失败的「登录」
+            return hasCaptureHook(extra) || loginSpiFor(entity, extra) != null ? explicit : null;
         }
         for (String kind : candidateKinds(entity, extra)) {
             CreditQueryProvider provider = CreditQueries.find(kind);
@@ -100,6 +102,21 @@ public class AccountChannelCreditProviderService {
             }
         }
         return null;
+    }
+
+    /**
+     * 是否显式配置了令牌截获钩子（响应地址特征 / Cookie / localStorage 任一）。
+     *
+     * <p>与登录执行服务 {@code LoginHooks.hasCaptureHook()} 同口径：只有登录页而没有
+     * 截获钩子时无法从门户会话里读到令牌。</p>
+     *
+     * @param extra 供应商扩展配置
+     * @return 配了至少一个截获钩子为 true
+     */
+    private boolean hasCaptureHook(Map<String, Object> extra) {
+        return str(extra, "credit_capture_pattern") != null
+                || str(extra, "credit_cookie_name") != null
+                || str(extra, "credit_storage_key") != null;
     }
 
     /**
@@ -260,6 +277,11 @@ public class AccountChannelCreditProviderService {
         // 只对 platform=sub2api 的行有意义，放通用探测之前
         if (isSub2ApiProvider(entity)) {
             kinds.add("sub2api");
+        }
+        // 已转成内置 new-api 平台的行：直接按站点额度口径查，不再依赖 /api/status
+        // 指纹是否可达（自建网关可能关闭或改写了指纹端点，但 /api/usage/token 仍可用）
+        if (isNewApiProvider(entity)) {
+            kinds.add("new-api");
         }
         // MiniMax 平台余额接口：用「账号登录」截获的会话令牌查 Coding Plan 配额，
         // 只对 MiniMax 官方站点有意义，放通用探测之前（kind 用 minimax-platform，避开 account 旧渠道体系已占用的 minimax）
@@ -574,6 +596,11 @@ public class AccountChannelCreditProviderService {
                 || str(extra, "credit_url") != null;
         if (!remote) {
             return "none";
+        }
+        // 已登记为内置 new-api / one-api 平台：按站点额度口径查询，不能走「官方站点未收录」
+        // 分支（自建网关的域名通常不在登记表 hosts 里，但这里统一按中转口径放行）
+        if (isNewApiProvider(entity)) {
+            return "relay";
         }
         // Agnes / DeepSeek / SenseNova / 书生 / sub2api / MiniMax 有专属平台实现（官方平台接口 + 账号登录取令牌）：
         // 即使登记表把它们当官方站点，也不算「未收录」，照常查询；
@@ -931,6 +958,23 @@ public class AccountChannelCreditProviderService {
         String platform = entity.getPlatform() == null
                 ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
         return "sub2api".equals(platform) || "sub-api".equals(platform);
+    }
+
+    /**
+     * 是否已登记为内置 new-api / one-api 平台。
+     *
+     * <p>这类平台没有统一官方域名，只能按供应商行登记的平台名识别；识别后直接使用
+     * 站点额度余额实现，不再依赖 {@code /api/status} 指纹探测（自建网关可能关闭或
+     * 改写指纹端点，但 {@code /api/usage/token} 仍可能可用）。</p>
+     *
+     * @param entity 供应商
+     * @return 内置 new-api / one-api 平台为 true
+     */
+    public static boolean isNewApiProvider(SysAccountChannel entity) {
+        String platform = entity.getPlatform() == null
+                ? "" : entity.getPlatform().trim().toLowerCase(Locale.ROOT);
+        return "newapi".equals(platform) || "new-api".equals(platform)
+                || "oneapi".equals(platform) || "one-api".equals(platform);
     }
 
     /**

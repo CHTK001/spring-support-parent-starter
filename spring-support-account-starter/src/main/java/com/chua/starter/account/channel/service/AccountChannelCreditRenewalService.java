@@ -82,11 +82,13 @@ public class AccountChannelCreditRenewalService {
      */
     public CreditRenewReport renewProviderCreditToken(SysAccountChannel entity) {
         Map<String, Object> extra = entity.getExtra() == null ? new HashMap<>(4) : entity.getExtra();
-        if (!ProviderCreditLoginService.KIND.equals(str(extra, "credit_kind"))) {
-            return CreditRenewReport.skipped(entity.getProviderId(), "非账密登录口径，无需续期");
-        }
+        // 判定依据是「候选链里有没有可登录实现」，不是 extra.credit_kind：
+        // 后者只是历史显式口径，保存供应商时会被清除（账密登录是令牌来源，不是查询实现）
         CreditQueryProvider spi = creditProviderService.loginSpiFor(entity, extra);
-        if (spi == null || !spi.supportsTokenRenewal()) {
+        if (spi == null) {
+            return CreditRenewReport.skipped(entity.getProviderId(), "该供应商不支持账号密码登录");
+        }
+        if (!spi.supportsTokenRenewal()) {
             return CreditRenewReport.skipped(entity.getProviderId(), "该供应商不支持静默续期");
         }
         List<String> keys = ProviderCreditLoginService.splitCreditKeys(str(extra, "credit_key"));

@@ -14,6 +14,7 @@ import com.chua.common.support.task.backup.DatabaseRestoreResult;
 import com.chua.common.support.task.backup.RestoreEvent;
 import com.chua.common.support.task.backup.RestoreListener;
 import com.chua.common.support.task.backup.RestorePreflight;
+import com.chua.common.support.utils.PathContainment;
 import com.chua.starter.datapool.support.entity.MsBackupHistory;
 import com.chua.starter.datapool.support.mapper.MsBackupHistoryMapper;
 import com.chua.starter.datapool.support.model.DataSourceVO;
@@ -274,17 +275,48 @@ public class DatabaseBackupService {
             try {
                 filterDb = extractDbName(resolveConnection(datasourceId)[0]);
             } catch (Exception e) {
-                log.debug("[database-backup] 按数据源 {} 过滤历史时解析库名失败: {}", datasourceId, e.getMessage());
+                throw new IllegalArgumentException("无法解析目标数据源的历史范围", e);
+            }
+            if (filterDb == null || filterDb.isBlank()) {
+                throw new IllegalArgumentException("目标数据源没有可用于过滤历史的库名");
             }
         }
         var query = Wrappers.<MsBackupHistory>lambdaQuery();
         if (filterDb != null && !filterDb.isBlank()) {
             query.eq(MsBackupHistory::getDbName, filterDb);
         }
-        return backupHistoryMapper.selectList(query
+        List<MsBackupHistory> rows = backupHistoryMapper.selectList(query
                 .orderByDesc(MsBackupHistory::getCreateTime)
                 .orderByDesc(MsBackupHistory::getId)
                 .last("LIMIT " + capped));
+        for (MsBackupHistory row : rows) {
+            if (row.getBackupPath() == null) {
+                continue;
+            }
+            try {
+                Path original = resolveBackupPath(row.getBackupPath(), false);
+                if (!Files.exists(original, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    Path archive = resolveBackupPath(
+                            Paths.get("archive").resolve(original.getFileName() + ".zip").toString(), false);
+                    if (Files.isRegularFile(archive, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        row.setBackupPath(archive.toAbsolutePath().normalize().toString());
+                        row.setManifestPath(null);
+                    }
+                } else {
+                    row.setBackupPath(original.toString());
+                    if (row.getManifestPath() != null) {
+                        Path manifest = resolveBackupPath(row.getManifestPath(), false);
+                        row.setManifestPath(Files.isRegularFile(manifest,
+                                java.nio.file.LinkOption.NOFOLLOW_LINKS) ? manifest.toString() : null);
+                    }
+                }
+            } catch (RuntimeException e) {
+                // 历史表可能保留旧路径；越界或链接重定向的路径不能回传给前端。
+                row.setBackupPath(null);
+                row.setManifestPath(null);
+            }
+        }
+        return rows;
     }
 
     // ==================== 备份 ====================
@@ -459,7 +491,7 @@ public class DatabaseBackupService {
                     .jdbcUrl(conn[0])
                     .username(conn[1])
                     .password(conn[2])
-                    .scriptFile(Paths.get(params.scriptFile()))
+                    .scriptFile(resolveRestoreScript(params.scriptFile()))
                     .dropBeforeCreate(params.dropBeforeCreate())
                     .continueOnError(params.continueOnError())
                     .skipEmptyCheck(params.skipEmptyCheck())
@@ -550,18 +582,27 @@ public class DatabaseBackupService {
      * @return 预检结果
      */
     public RestorePreflight.PreflightResult preflight(PreflightParams params) {
-        String[] conn = resolveConnection(params.datasourceId());
-        DatabaseRestoreConfig config = DatabaseRestoreConfig.builder()
-                .jdbcUrl(conn[0])
-                .username(conn[1])
-                .password(conn[2])
-                .scriptFile(Paths.get(params.scriptFile()))
-                .dryRun(params.dryRun())
-                .verifyChecksum(params.verifyChecksum())
-                .build();
-        return params.dryRun()
-                ? backupManager.dryRunRestore(config)
-                : backupManager.preflightRestore(config);
+        checkEnabled();
+        Path scriptFile = resolveRestoreScript(params.scriptFile());
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("已有备份/恢复/预检任务在执行中，请等待完成后再试");
+        }
+        try {
+            String[] conn = resolveConnection(params.datasourceId());
+            DatabaseRestoreConfig config = DatabaseRestoreConfig.builder()
+                    .jdbcUrl(conn[0])
+                    .username(conn[1])
+                    .password(conn[2])
+                    .scriptFile(scriptFile)
+                    .dryRun(params.dryRun())
+                    .verifyChecksum(params.verifyChecksum())
+                    .build();
+            return params.dryRun()
+                    ? backupManager.dryRunRestore(config)
+                    : backupManager.preflightRestore(config);
+        } finally {
+            running.set(false);
+        }
     }
 
     /**
@@ -571,17 +612,7 @@ public class DatabaseBackupService {
      * @return 校验结果
      */
     public BackupVerifier.VerificationResult verify(String target) {
-        Path path = Paths.get(target);
-        if (!path.isAbsolute()) {
-            Path root = backupDir().toAbsolutePath().normalize();
-            path = root.resolve(target).normalize();
-            if (!path.startsWith(root) || path.equals(root)) {
-                throw new IllegalArgumentException("校验目标必须在备份目录内: " + target);
-            }
-        }
-        if (!Files.exists(path)) {
-            throw new IllegalArgumentException("备份不存在: " + target);
-        }
+        Path path = resolveBackupPath(target, true);
         return backupManager.verifyBackup(path);
     }
 
@@ -592,29 +623,33 @@ public class DatabaseBackupService {
      * @return 删除的文件数
      */
     public int deleteBackup(String target) {
-        Path root = backupDir().toAbsolutePath().normalize();
-        Path path = root.resolve(target).normalize();
-        if (!path.startsWith(root) || path.equals(root)) {
-            throw new IllegalArgumentException("删除目标必须在备份目录内: " + target);
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("已有备份/恢复/预检任务在执行中，不能删除产物");
         }
-        if (!Files.exists(path)) {
-            throw new IllegalArgumentException("备份不存在: " + target);
+        try {
+            Path root = backupDir().toAbsolutePath().normalize();
+            Path path = resolveBackupPath(target, true);
+            int removed = deleteAllowed(path);
+            cleanupEmptyDirs(root, path);
+            return removed;
+        } finally {
+            running.set(false);
         }
-        int removed = deleteAllowed(path);
-        cleanupEmptyDirs(root, path);
-        return removed;
     }
 
     private int deleteAllowed(Path path) {
-        if (Files.isRegularFile(path)) {
+        PathContainment.requireUnaliased(backupDir(), path);
+        if (Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return isDeletableBackupFile(path) && deleteQuietly(path) ? 1 : 0;
         }
         int removed = 0;
         for (Path child : listChildren(path)) {
-            if (isDeletableBackupFile(child) || child.getFileName().toString().startsWith("database-")) {
-                removed += deleteTree(child);
-            } else if (Files.isDirectory(child)) {
+            if (Files.isDirectory(child, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 removed += deleteAllowed(child);
+            } else if (Files.isRegularFile(child, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && isDeletableBackupFile(child)) {
+                com.chua.common.support.utils.PathContainment.requireUnaliased(backupDir(), child);
+                removed += deleteQuietly(child) ? 1 : 0;
             }
         }
         if (removed > 0 && listChildren(path).isEmpty()) {
@@ -648,7 +683,9 @@ public class DatabaseBackupService {
 
     private static boolean isDeletableBackupFile(Path path) {
         String name = path.getFileName().toString();
-        return name.startsWith("database-") || BackupManifest.MANIFEST_FILE_NAME.equals(name);
+        return ((name.startsWith("database-") || name.equals("database.sql")) && name.endsWith(".sql"))
+                || (name.startsWith("database-") && name.endsWith(".zip"))
+                || BackupManifest.MANIFEST_FILE_NAME.equals(name);
     }
 
     private List<Path> listChildren(Path dir) {
@@ -675,6 +712,57 @@ public class DatabaseBackupService {
         if (!properties.isEnabled()) {
             throw new IllegalStateException("备份中心未启用（plugin.monitor.database-backup.enabled=false）");
         }
+    }
+
+    /**
+     * 统一校验备份中心的文件边界，根目录自身不作为操作目标。
+     *
+     * @param target 绝对路径或相对备份根目录的路径
+     * @param requireExists 是否要求目标存在
+     * @return 通过真实路径与词法路径校验的绝对路径
+     */
+    private Path resolveBackupPath(String target, boolean requireExists) {
+        if (target == null || target.isBlank()) {
+            throw new IllegalArgumentException("备份路径不能为空");
+        }
+        Path root = backupDir().toAbsolutePath().normalize();
+        Path requested = Paths.get(target);
+        Path candidate = requested;
+        if (!requested.isAbsolute()) {
+            Path workingDirectoryPath = requested.toAbsolutePath().normalize();
+            candidate = workingDirectoryPath.startsWith(root) ? workingDirectoryPath : root.resolve(requested);
+        }
+        Path path;
+        try {
+            path = PathContainment.requireUnaliased(root, candidate);
+        } catch (SecurityException e) {
+            throw new IllegalArgumentException("备份路径必须位于备份目录内: " + target, e);
+        }
+        if (path.equals(root)) {
+            throw new IllegalArgumentException("备份路径不能指向备份根目录: " + target);
+        }
+        if (requireExists && !Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException("备份不存在: " + target);
+        }
+        return path;
+    }
+
+    /**
+     * 恢复与预检共用来源校验，只接受备份根目录内的 SQL 或 ZIP 文件。
+     *
+     * @param target 备份来源路径
+     * @return 已校验的脚本或归档路径
+     */
+    private Path resolveRestoreScript(String target) {
+        Path path = resolveBackupPath(target, true);
+        if (!Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException("恢复来源必须是 SQL 脚本或 ZIP 归档文件: " + target);
+        }
+        String name = path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        if (!name.endsWith(".sql") && !name.endsWith(".zip")) {
+            throw new IllegalArgumentException("恢复来源必须是 .sql 或 .zip 文件: " + target);
+        }
+        return path;
     }
 
     private void publishSubmitted(String type, Long datasourceId) {
@@ -716,6 +804,7 @@ public class DatabaseBackupService {
         Path dir = (configured == null || configured.isBlank())
                 ? Paths.get(System.getProperty("user.home"), "monitor-backup", "database")
                 : Paths.get(configured);
+        dir = dir.toAbsolutePath().normalize();
         try {
             Files.createDirectories(dir);
         } catch (IOException e) {

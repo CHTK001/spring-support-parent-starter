@@ -2,7 +2,14 @@ package com.chua.starter.sso.support;
 
 import me.zhyd.oauth.cache.AuthStateCache;
 import me.zhyd.oauth.config.AuthConfig;
+import me.zhyd.oauth.enums.scope.AuthMicrosoftScope;
 import me.zhyd.oauth.request.*;
+import me.zhyd.oauth.utils.AuthScopeUtils;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * just认证 认证请求 工厂
@@ -79,7 +86,7 @@ public final class AuthRequestFactory {
             case "weibo" -> new AuthWeiboRequest(authConfig, authStateCache);
             case "baidu" -> new AuthBaiduRequest(authConfig, authStateCache);
             case "google" -> new AuthGoogleRequest(authConfig, authStateCache);
-            case "microsoft" -> new AuthMicrosoftRequest(authConfig, authStateCache);
+            case "microsoft" -> createMicrosoftRequest(authConfig, authStateCache);
             case "taobao" -> new AuthTaobaoRequest(authConfig, authStateCache);
             case "douyin" -> new AuthDouyinRequest(authConfig, authStateCache);
             case "feishu" -> new AuthFeishuRequest(authConfig, authStateCache);
@@ -88,6 +95,25 @@ public final class AuthRequestFactory {
                     : new AuthOidcRequest(issuerUri, scope, authConfig, authStateCache);
             default -> null;
         };
+    }
+
+    /**
+     * 创建微软请求，在 SDK 默认身份范围上补齐 Graph /me 所需的委托权限。
+     *
+     * <p>授权入口与回调换票均经此工厂，避免两段请求的 scope 不一致。
+     * 显式传入的范围保留，并复制后补齐，不修改调用方持有的集合。</p>
+     *
+     * @param authConfig 认证配置
+     * @param authStateCache 认证状态缓存
+     * @return 微软认证请求
+     */
+    private static AuthRequest createMicrosoftRequest(AuthConfig authConfig, AuthStateCache authStateCache) {
+        List<String> configuredScopes = authConfig.getScopes();
+        Set<String> scopes = new LinkedHashSet<>(configuredScopes == null || configuredScopes.isEmpty()
+                ? AuthScopeUtils.getDefaultScopes(AuthMicrosoftScope.values()) : configuredScopes);
+        scopes.add(AuthMicrosoftScope.USER_READ.getScope());
+        authConfig.setScopes(new ArrayList<>(scopes));
+        return new AuthMicrosoftRequest(authConfig, authStateCache);
     }
 
 }

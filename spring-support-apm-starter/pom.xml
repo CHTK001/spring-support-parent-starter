@@ -18,12 +18,6 @@
             <groupId>com.chua</groupId>
             <artifactId>spring-support-common-starter</artifactId>
         </dependency>
-        <!-- 操作日志仅在宿主提供 DataSource 时装配，持久化编译契约不向 standalone 强制打包 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-datasource-starter</artifactId>
-            <scope>provided</scope>
-        </dependency>
         <!-- APM 操作日志持久层：实体、Mapper 与分页；库模块 provided -->
         <dependency>
             <groupId>com.chua</groupId>

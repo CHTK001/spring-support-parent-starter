@@ -4,6 +4,7 @@ import com.chua.common.support.ai.agent.AgentTrace;
 import com.chua.starter.ai.support.configuration.client.GlobalSettingReader;
 import com.chua.starter.ai.support.manage.service.PlatformAccessKeyService;
 import com.chua.starter.ai.support.service.AiSessionEventBroadcaster;
+import com.chua.starter.ai.support.service.ChatStopService;
 import com.chua.starter.ai.support.stream.ChatFrameSink;
 import com.chua.starter.ai.support.stream.ChatStreamOrchestrator;
 import com.chua.starter.ai.support.stream.ChatStreamRegistry;
@@ -50,6 +51,12 @@ public class ChatStreamController {
 
     private final ChatStreamOrchestrator orchestrator;
     private final ChatStreamRegistry registry;
+
+    /**
+     * 停止业务：结束活跃轮次并关闭该会话的待审批单
+     */
+    private final ChatStopService chatStopService;
+
     private final ObjectMapper objectMapper;
 
     /**
@@ -347,15 +354,15 @@ public class ChatStreamController {
     }
 
     /**
-     * 停止指定会话的流式输出。
+     * 停止指定会话的流式输出，并关闭等待中的审批单。
      *
      * @param sessionId 会话ID，不允许为 null
-     * @return 结果
+     * @return 结果（含本次关闭的审批单数）
      */
     @PostMapping("/stream/{sessionId}/stop")
     public Map<String, Object> stop(@PathVariable String sessionId) {
-        registry.requestStop(sessionId, AiUserContext.currentUserId());
-        return Map.of("success", true);
+        int cancelledApprovals = chatStopService.stop(sessionId, AiUserContext.currentUserId());
+        return Map.of("success", true, "cancelledApprovals", cancelledApprovals);
     }
 
     /**

@@ -4,6 +4,7 @@ import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.starter.datapool.support.model.DataSourceTestVO;
 import com.chua.starter.datapool.support.model.DataSourceVO;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.chua.starter.datapool.support.model.dto.DataSourceDTO;
 
 import java.sql.Connection;
@@ -142,6 +143,29 @@ public interface DatasourceService {
     Connection connection(Long datasourceId) throws Exception;
 
     /**
+     * 借出本次操作独占的 JDBC 连接，并允许临时覆盖数据库账号。
+     *
+     * <p>临时账号只用于本次建连，不写台账、不进入按数据源 ID 共享的连接池。</p>
+     *
+     * @param datasourceId 数据源 ID，null/0 表示应用默认主数据源
+     * @param properties   临时数据库账号；为空时沿用已配置账号
+     * @return 连接租约，close 时归还原池或释放底层连接
+     * @throws Exception 数据源不存在、类型不受支持或连接失败
+     */
+    Connection connection(Long datasourceId, DbConnectionProperties properties) throws Exception;
+
+    /**
+     * 按运行时数据源名或台账 ID 借出连接。
+     *
+     * @param datasourceId 台账 ID，datasource 为空时生效
+     * @param datasource   运行时 DataSource Bean 名，非空时优先
+     * @param properties   临时数据库账号
+     * @return 连接租约
+     * @throws Exception 建连失败或目标不存在
+     */
+    Connection connection(Long datasourceId, String datasource, DbConnectionProperties properties) throws Exception;
+
+    /**
      * 取得一条生命周期由调用方独占管理的 JDBC 连接。
      *
      * <p>台账 JDBC 每次建立独立连接；应用主库从容器已有的 DataSource 借出连接，
@@ -153,6 +177,27 @@ public interface DatasourceService {
      * @throws Exception 数据源不存在、类型不受支持或连接失败
      */
     Connection newConnection(Long datasourceId) throws Exception;
+
+    /**
+     * 取得独立 JDBC 连接，并允许临时覆盖数据库账号。
+     *
+     * @param datasourceId 数据源 ID，null/0 表示应用默认主数据源
+     * @param properties   临时数据库账号；为空时沿用已配置账号
+     * @return 新连接，调用方负责关闭
+     * @throws Exception 数据源不存在、类型不受支持或连接失败
+     */
+    Connection newConnection(Long datasourceId, DbConnectionProperties properties) throws Exception;
+
+    /**
+     * 按运行时数据源名或台账 ID 取得独立连接。
+     *
+     * @param datasourceId 台账 ID，datasource 为空时生效
+     * @param datasource   运行时 DataSource Bean 名，非空时优先
+     * @param properties   临时数据库账号
+     * @return 新连接
+     * @throws Exception 建连失败或目标不存在
+     */
+    Connection newConnection(Long datasourceId, String datasource, DbConnectionProperties properties) throws Exception;
 
     /**
      * 解析 JDBC 连接三元组（URL / 账号 / 明文口令 / 驱动类名）。

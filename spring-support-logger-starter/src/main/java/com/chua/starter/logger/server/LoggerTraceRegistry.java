@@ -61,7 +61,8 @@ public class LoggerTraceRegistry {
     }
 
     public void report(String userId, String app, String traceId, String phase,
-                       String method, String path, Integer status, Long durationMs) {
+                       String method, String path, Integer status, Long durationMs,
+                       String requestBody, String responseBody) {
         long now = System.currentTimeMillis();
         if (traceId == null || traceId.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "traceId 不能为空");
@@ -101,7 +102,9 @@ public class LoggerTraceRegistry {
                             "method", safe(method, 16),
                             "path", safe(path, 512),
                             "status", status == null ? "" : String.valueOf(status),
-                            "durationMs", durationMs == null ? "" : String.valueOf(Math.max(0L, durationMs))));
+                            "durationMs", durationMs == null ? "" : String.valueOf(Math.max(0L, durationMs)),
+                            "requestBody", safe(requestBody, 2048),
+                            "responseBody", safe(responseBody, 2048)));
             tx.append(row);
             tx.updateTracePhases(traceId, trace.phases() | phaseBit);
             return row;

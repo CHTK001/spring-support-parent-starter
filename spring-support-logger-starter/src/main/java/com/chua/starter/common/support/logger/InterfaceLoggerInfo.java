@@ -9,7 +9,7 @@ import org.springframework.web.util.ContentCachingRequestWrapper;
 
 import java.io.IOException;
 import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -21,6 +21,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @EqualsAndHashCode(callSuper = true)
 public class InterfaceLoggerInfo extends ApplicationEvent {
+
+    private static final int BODY_SNAPSHOT_LIMIT = 64 * 1024;
 
     /**
      * 日志
@@ -66,22 +68,21 @@ public class InterfaceLoggerInfo extends ApplicationEvent {
         this.ip = RequestUtils.getIpAddress(request);
         this.queryParams = request.getQueryString();
         if (request instanceof CustomHttpServletRequestWrapper wrapper) {
-            String header = wrapper.getHeader("Content-Type");
             try {
-                if (header != null && (header.contains("application/json") || header.contains("text/"))) {
-                } else {
-                    this.body = wrapper.getInputStream().readAllBytes();
-                }
+                this.body = wrapper.getInputStream().readNBytes(BODY_SNAPSHOT_LIMIT);
             } catch (IOException e) {
                 LOG.log(System.Logger.Level.DEBUG, "[logger] 读取请求体失败，已忽略: " + e.getMessage(), e);
             }
         } else if (request instanceof ContentCachingRequestWrapper wrapper) {
-            String header = wrapper.getHeader("Content-Type");
-            if (header != null && (header.contains("application/json") || header.contains("text/"))) {
-            } else {
-                this.body = wrapper.getContentAsByteArray();
-            }
+            this.body = copyBody(wrapper.getContentAsByteArray());
         }
+    }
+
+    private byte[] copyBody(byte[] value) {
+        if (value == null || value.length == 0) {
+            return new byte[0];
+        }
+        return Arrays.copyOf(value, Math.min(value.length, BODY_SNAPSHOT_LIMIT));
     }
 
     /**
@@ -171,7 +172,7 @@ public class InterfaceLoggerInfo extends ApplicationEvent {
      * @return body
      */
     public byte[] getBody() {
-        return body;
+        return Arrays.copyOf(body, body.length);
     }
 
     /**
@@ -180,7 +181,7 @@ public class InterfaceLoggerInfo extends ApplicationEvent {
      * @param body 主体
      */
     public void setBody(byte[] body) {
-        this.body = body;
+        this.body = copyBody(body);
     }
 
 }

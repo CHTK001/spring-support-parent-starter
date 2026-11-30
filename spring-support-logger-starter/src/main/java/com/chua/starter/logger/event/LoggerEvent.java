@@ -61,6 +61,15 @@ public class LoggerEvent implements Serializable {
      */
     private String traceId;
 
+    /** SkyWalking trace identifier, distinct from the Logger request traceId. */
+    private String skywalkingTraceId;
+
+    /** SkyWalking segment identifier when the agent context is available. */
+    private String skywalkingSegmentId;
+
+    /** SkyWalking span identifier when the agent context is available. */
+    private String skywalkingSpanId;
+
     /**
      * 格式化后的消息
      */

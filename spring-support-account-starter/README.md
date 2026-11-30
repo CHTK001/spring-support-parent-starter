@@ -91,6 +91,36 @@ sequenceDiagram
 
 建表脚本集中在 `src/main/resources/db/init/V8.0__init_all_account.sql`（16 张表，`CREATE TABLE IF NOT EXISTS` 幂等）与 `V8.0__initdata_all_account.sql`（种子数据），由宿主的 FlywayLike 机制按版本执行；`ChannelConnectionSchemaMigrator` 启动后为 `sys_account_channel_connection` 幂等补列与联合索引。
 
+### 3.1 凭据管理：AppKey（AK/SK）与密钥库
+
+本模块的 REST 信封是 `{ success, data }`（没有 `code` 字段），脚本 / 前端按 `success` 判断成败。
+
+**外部访问密钥 AppKey（`sys_account_app_key`）**
+
+- 入口：`/api/accounts/app-keys`（`GET` 列表 / `POST` 新增 / `PUT /{appKeyId}` 更新 / `POST /{appKeyId}/rotate` 轮换 / `DELETE /{appKeyId}` 逻辑删除）。
+- 新增返回 `data.appKey`（`ak_` 前缀）与一次性 `data.plainSecret`（`sk_` 前缀），`data.secret` 恒为 `null`；列表、更新、轮换响应都不回显 Secret，只有新增与轮换的 `plainSecret` 是明文。
+- `PUT` 只更新名称 / 状态 / 过期时间 / IP 白名单 / 备注，不接受 Secret；轮换才会替换 Secret。
+- 归属：`owner` 为空表示部署级共享（所有人可见可改），否则只对 `owner` 本人可见可改；未登录创建的密钥按部署级处理。
+- 校验语义在 `SysAccountAppKeyService#authenticate(appKey, secret, remoteIp)`：状态必须为 1、未过期、IP 命中白名单（支持 `*` 与 `192.168.*` 前缀）、Secret 用常量时间比较。
+- **当前接入边界（2026-11-30 验收确认）**：`authenticate()` 尚无端点或拦截器消费，管理能力完整但 AppKey 还不能用于任何对外 API 的鉴权；接入消费方前不要把它当作已生效的外部访问凭证。
+- 生产安全：`account.security.secret-key` 未配置时 Secret 明文落库（启动 WARN），配置后以 `enc:` 密文存储；该密钥一经使用不可随意更换（需重加密存量）。
+
+**密钥库（`sys_account_secret`，AccessKeyId / AccessKeySecret）**
+
+- 入口：`/api/accounts/secrets`（`GET` / `GET /{secretId}` / `POST` / `PUT /{secretId}` / `DELETE /{secretId}`）。
+- `accessKey` 是可检索标识，明文返回；`secret` 只写不读：列表与详情返回 `secret=null` + `hasSecret`。
+- 更新时 `secret` 留空或含 `****` 表示保留原值，只有非空新值才覆盖（`AccountSecretCodec#isMasked`）。
+- 归属规则与 AppKey 相同（`owner` 空 = 部署级共享）；账号、邮箱、短信等通过 `secretId` 引用，换密钥后引用方一起生效。
+- 加密同 `account.security.secret-key`：配置后 `enc:` 密文，未配置明文。
+
+**2026-11-30 真实验收（monitor 8082 / monitordb）**
+
+- AppKey：创建（`ak_`/`sk_` 前缀、`secret=null`）→ 列表（不回显）→ 轮换（新 `sk_` 且与旧值不同）→ 更新（名称/状态/白名单生效）→ 删除（列表消失）全部通过。
+- 密钥库：创建（`accessKey` 明文、`secret=null`、`hasSecret=true`）→ 列表 → 更新（`secret` 留空后 `hasSecret` 保持）→ 删除（列表消失）全部通过。
+- 落库核对：该部署未配置 `account.security`，`sys_account_app_key_secret` 前缀为 `sk_`、`sys_account_secret_secret` 前缀为 `SK-`，均无 `enc:` —— 与启动告警一致，属部署未开加密，不是代码缺陷。
+- UI（8848 账号资产 → AppKey 分段）：新增 → 一次性 Secret 弹窗（`sk_`，仅显示一次）→ 关闭后列表与详情显示 `ak_`、名称、归属，实测通过；删除确认框未单独取证（删除由接口验收覆盖）。
+- 验收脚本：`temp/aksk-accept/accept.ps1`（本机临时目录，不入库）；测试行已按产品逻辑删除（逻辑删除，API 列表不再返回），临时 AppKey 已从库中彻底清理。
+
 ## 4. Bean 能力矩阵
 
 本模块**没有类级 `@ConditionalOnProperty` 总开关**：3 个自动配置类登记在 `AutoConfiguration.imports`，引入即装配。装配手段 = `@ComponentScan` 类白名单 + `@MapperScan` + 少量 `@Bean`。

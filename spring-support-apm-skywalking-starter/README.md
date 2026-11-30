@@ -1,6 +1,6 @@
 # spring-support-apm-skywalking-starter
 
-Apache SkyWalking 的 APM 扩展模块：把 utils 层 `utils-support-skywalking-starter` 的 `SkywalkingOtnlEngine`（OAP GraphQL 数据面）适配成 `spring-support-apm-starter` 的 `ApmProvider` SPI（名 `skywalking`，`order=0`），并把 `plugin.apm.skywalking.*` 配置桥接进进程级 `SkywalkingSettings`。在 spring-support 体系中，它是 APM「查询侧」的 SkyWalking 实现：统一 REST 接口、路由与探测全部由基础模块 `spring-support-apm-starter` 提供，本模块只做「适配 + 配置桥接」——不声明任何 Controller/Servlet，也不含 HTTP 客户端逻辑。
+Apache SkyWalking 的 APM 扩展模块：把 utils 层 `utils-support-skywalking-starter` 的 `SkywalkingOtnlEngine`（OAP GraphQL 数据面）适配成 `spring-support-apm-starter` 的 `ApmProvider` SPI（名 `skywalking`，`order=0`），并把 `plugin.apm.skywalking.*` 配置桥接进进程级 `SkywalkingSettings`。在 spring-support 体系中，它是 APM「查询侧」的 SkyWalking 实现：统一 REST 接口、路由与探测全部由基础模块 `spring-support-apm-starter` 提供，本模块只做「适配 + 配置桥接」——不声明任何 Controller/Servlet，也不含 HTTP 客户端逻辑。Logger 的 Agent 上下文读取是 utils 扩展中的独立可选 SPI，不由本模块装配或代替 Agent 插桩。
 
 ## 1. 架构图
 

@@ -5,12 +5,11 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.AppenderBase;
 import com.chua.starter.logger.constant.MdcConstant;
+import com.chua.starter.logger.context.SkywalkingTraceContext;
 import com.chua.starter.logger.event.LoggerEvent;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
-import com.chua.common.support.utils.CollectionUtils;
 
 /**
  * Logback 桥接 Appender：把 {@link ILoggingEvent} 转成 {@link LoggerEvent} 交给采集器。
@@ -34,22 +33,25 @@ public class LogbackBridgeAppender extends AppenderBase<ILoggingEvent> {
     @Override
     protected void append(ILoggingEvent eventObject) {
         try {
-            Map<String, String> mdc = eventObject.getMDCPropertyMap();
+            Map<String, String> mdc = SkywalkingTraceContext.snapshotForEvent(eventObject.getMDCPropertyMap());
             LoggerEvent event = new LoggerEvent()
                     .setTs(eventObject.getTimeStamp())
                     .setLevel(eventObject.getLevel() == null ? "INFO" : eventObject.getLevel().toString())
                     .setThread(eventObject.getThreadName())
                     .setLogger(eventObject.getLoggerName())
                     .setMessage(eventObject.getFormattedMessage())
-                    .setMdc(CollectionUtils.isEmpty(mdc) ? null : new LinkedHashMap<>(mdc))
-                    .setTraceId(mdc == null ? null : mdc.get(MdcConstant.TRACE_ID));
+                    .setMdc(mdc)
+                    .setTraceId(mdc == null ? null : mdc.get(MdcConstant.TRACE_ID))
+                    .setSkywalkingTraceId(mdc == null ? null : mdc.get(MdcConstant.SKYWALKING_TRACE_ID))
+                    .setSkywalkingSegmentId(mdc == null ? null : mdc.get(MdcConstant.SKYWALKING_SEGMENT_ID))
+                    .setSkywalkingSpanId(mdc == null ? null : mdc.get(MdcConstant.SKYWALKING_SPAN_ID));
             IThrowableProxy proxy = eventObject.getThrowableProxy();
             if (proxy != null) {
                 String stacktrace = ThrowableProxyUtil.asString(proxy);
                 event.setStacktrace(StackTraces.truncate(stacktrace));
             }
             sink.accept(event);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             // 桥接失败不影响业务日志
         }
     }

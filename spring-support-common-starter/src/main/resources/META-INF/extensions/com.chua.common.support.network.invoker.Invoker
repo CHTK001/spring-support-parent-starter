@@ -1,0 +1,2 @@
+com.chua.starter.common.support.http.HttpClientInvoker
+com.chua.starter.common.support.http.soap.SoapInvoker

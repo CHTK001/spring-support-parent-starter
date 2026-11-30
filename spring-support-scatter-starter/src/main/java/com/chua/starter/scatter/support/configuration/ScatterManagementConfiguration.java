@@ -1,0 +1,78 @@
+package com.chua.starter.scatter.support.configuration;
+
+import com.chua.common.support.scatter.Scatter;
+import com.chua.starter.scatter.support.controller.ScatterAdminController;
+import com.chua.starter.scatter.support.controller.ScatterManagementController;
+import com.chua.starter.scatter.support.event.ScatterMemberEventBridge;
+import com.chua.starter.scatter.support.metrics.ScatterMetrics;
+import com.chua.starter.scatter.support.properties.ScatterProperties;
+import com.chua.starter.scatter.support.runtime.ScatterRuntimeState;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * scatter 管理面装配：只读状态端点 + 成员变更事件桥。
+ *
+ * <p>条件：{@code scatter.enabled=true}（由外层 {@link ScatterConfiguration} 门控）
+ * 且 {@code scatter.management.enabled=true}，同时宿主为 Servlet Web 应用。
+ * 缺省不装配——不注册任何 Controller、不订阅任何事件，对宿主零影响。</p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(prefix = "scatter.management", name = "enabled", havingValue = "true")
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+public class ScatterManagementConfiguration {
+
+    /**
+     * 只读管理端点：{@code GET /scatter/status|members|pool}。
+     *
+     * @param scatter    scatter 聚合入口
+     * @param spec       节点规格
+     * @param properties scatter 配置
+     * @param metrics    self-balance 转发统计
+     * @return 管理端点控制器
+     */
+    @Bean
+    public ScatterManagementController scatterManagementController(Scatter scatter,
+                                                                   ScatterConfiguration.ScatterNodeSpec spec,
+                                                                   ScatterProperties properties,
+                                                                   ScatterMetrics metrics,
+                                                                   ScatterRuntimeState state) {
+        return new ScatterManagementController(scatter, spec, properties, metrics, state);
+    }
+
+    /**
+     * 运行期控制端点（排空/恢复、策略热切换、权重调整）：仅 {@code scatter.management.write-enabled=true} 时装配。
+     *
+     * @param scatter    scatter 聚合入口
+     * @param spec       节点规格
+     * @param properties scatter 配置
+     * @param state      运行期状态
+     * @return 写操作端点控制器
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "scatter.management", name = "write-enabled", havingValue = "true")
+    public ScatterAdminController scatterAdminController(Scatter scatter,
+                                                         ScatterConfiguration.ScatterNodeSpec spec,
+                                                         ScatterProperties properties,
+                                                         ScatterRuntimeState state) {
+        return new ScatterAdminController(scatter, spec, properties, state);
+    }
+
+    /**
+     * 成员变更事件桥：把 utils 层回调转成 Spring 事件（发现实现不支持订阅时只记日志）。
+     *
+     * @param scatter   scatter 聚合入口
+     * @param publisher Spring 事件发布器
+     * @return 事件桥
+     */
+    @Bean
+    public ScatterMemberEventBridge scatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher) {
+        return new ScatterMemberEventBridge(scatter, publisher);
+    }
+}

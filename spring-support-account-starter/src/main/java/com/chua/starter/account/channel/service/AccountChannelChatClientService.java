@@ -43,6 +43,8 @@ public class AccountChannelChatClientService {
     private final AccountChannelConnectionService connections;
     /** 已持久化的连接健康。 */
     private final AccountChannelHealthService health;
+    /** Provider-wide admission shared across every model and credential. */
+    private final AccountChannelConcurrencyService concurrency;
 
     /**
      * 创建独立客户端，所有凭据处理留在账号模块。
@@ -60,7 +62,7 @@ public class AccountChannelChatClientService {
         String extension = platform == null ? ChatClient.OPENAI_EXTENSION : platform.trim();
         if (extension.toLowerCase(Locale.ROOT).startsWith("chat-")) extension = extension.substring(5);
         if ("oauth".equalsIgnoreCase(channel.getAuthScheme())) {
-            return oauthClient(channel, model, ownerScope);
+            return concurrency.wrap(channel, oauthClient(channel, model, ownerScope));
         }
         CooldownPolicy policy = new CooldownPolicy(number(extra, "rate_limit_base_ms"), number(extra, "rate_limit_max_ms"),
                 text(extra, "rate_limit_backoff") == null ? null : Backoff.of(text(extra, "rate_limit_backoff")));
@@ -101,8 +103,8 @@ public class AccountChannelChatClientService {
                 if (client == null) throw new IllegalStateException("渠道客户端不可用: " + extension);
                 clients.put(key == null ? "" : key, client.model(model).extraBody(map(extra.get("extra_body"))));
             }
-            return MultiKeyChatClient.multiKey(providerId, model, MultiKeyChatClient.Strategy.of(text(extra, "load_strategy")),
-                    !"false".equalsIgnoreCase(text(extra, "auto_switch_on_rate_limit")), clients);
+            return concurrency.wrap(channel, MultiKeyChatClient.multiKey(providerId, model, MultiKeyChatClient.Strategy.of(text(extra, "load_strategy")),
+                    !"false".equalsIgnoreCase(text(extra, "auto_switch_on_rate_limit")), clients));
         } catch (RuntimeException failure) {
             clients.values().forEach(ChatClient::close);
             throw failure;

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+    <artifactId>spring-support-server-mcp-starter</artifactId>
+    <description>服务器资产的 MCP 工具：服务节点查询与启停、FRP 规则管理、SIP 服务状态，业务仍归 server</description>
+    <dependencies>
+        <!-- 服务节点 / FRP / SIP 业务契约：工具只调用它的查询与命令接口 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-server-starter</artifactId>
+        </dependency>
+        <!-- MCP 工具契约与传输：本模块只贡献工具定义 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-mcp-starter</artifactId>
+        </dependency>
+        <!-- 自动配置内核：条件装配与属性绑定 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+    </dependencies>
+</project>

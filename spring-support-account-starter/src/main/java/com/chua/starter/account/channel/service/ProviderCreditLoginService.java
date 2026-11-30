@@ -479,6 +479,9 @@ public class ProviderCreditLoginService {
             }
             String joined = String.join("\n", keys);
             patch.put("credit_key", joined);
+            // 记录「该行确实用过账密登录」：续期巡检据此判断候选，不再依赖会被
+            // 保存时清除的 extra.credit_kind（账密登录是令牌来源，不是查询实现）
+            patch.put("credit_login_used", true);
             accountChannelService.updateExtra(providerId, patch);
             log.info("[credit-login] 供应商 {} 令牌 {} 已追加为余额密钥（当前共 {} 条）",
                     providerId, mask(token), keys.size());

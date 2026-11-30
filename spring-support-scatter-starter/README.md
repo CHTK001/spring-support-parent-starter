@@ -94,6 +94,9 @@ sequenceDiagram
 | 防循环转发 | `X-Scatter-Forwarded` 请求头 | 携带该头的请求（来自对端节点转发）本地直接处理，不再二次选路 |
 | 转发失败兜底 | `SelfBalanceFilter#forward` 返回 `false` | 转发异常且响应未提交 → 本地放行 `chain.doFilter` |
 | 自动选端口 | `ScatterConfiguration#findFreePort` | `scatter.port`≤0 时预占一个空闲端口（自动发现要求端口固定） |
+| 只读管理端点 | `ScatterManagementController` | `scatter.management.enabled=true` 时 `GET /scatter/status` / `/scatter/members` / `/scatter/pool` |
+| 转发统计 | `ScatterMetrics` | self-balance 四态计数与跳过原因分类、转发时延 p95/平均（`/scatter/status` 的 forward 段） |
+| 成员事件 | `ScatterMemberEventBridge` → `ScatterMemberEvent` | `scatter.management.enabled=true` 时订阅 utils 成员变更并发布 Spring 事件 |
 
 ## 4. Bean 能力矩阵
 
@@ -104,6 +107,9 @@ sequenceDiagram
 | `scatterNodeSpec` | `ScatterNodeSpec`（record：nodeId / host / announceHost / port / servicePath / group / contextPath / serverPort / businessServerId） | `scatter.enabled=true` | 可以（普通 `@Bean` 覆盖规则） | 需要复用同一套节点口径时注入 |
 | `scatter` | `Scatter`（实际类型 `ManagedScatter`） | `scatter.enabled=true`；`destroyMethod=close` | 可以 | 业务注入：`discovery()` 查询/登记成员、`getPort()` 拿组网端口 |
 | `selfBalanceFilter` | `FilterRegistrationBean<SelfBalanceFilter>` | `scatter.enabled=true` 且 `scatter.self-balance=true`（缺省 `true`，`matchIfMissing=true`） | 可以 | 自动注册到 `/*`，顺序 `scatter.filter-order` |
+| `scatterMetrics` | `ScatterMetrics` | `scatter.enabled=true` | 可以 | self-balance 转发统计（`/scatter/status` 的 forward 段） |
+| `scatterManagementController` | `ScatterManagementController` | `scatter.enabled=true` 且 `scatter.management.enabled=true` 且 Servlet Web 宿主 | 可以 | 只读管理端点 |
+| `scatterMemberEventBridge` | `ScatterMemberEventBridge` | 同上 | 可以 | 成员变更转 Spring 事件 |
 
 ## 5. 完整配置（含逐项示例）
 
@@ -135,6 +141,13 @@ sequenceDiagram
 | `scatter.balance-strategy` | `String` | `weight` | 负载均衡策略：`weight` / `random` / `round`；也可指向自定义 `LoadBalance` SPI 名 |
 | `scatter.max-forward-body-bytes` | `long` | `10485760`（10MB） | 转发请求体大小上限（字节），超限放弃转发、本地放行；≤0 不限制 |
 | `scatter.filter-order` | `int` | `0` | self-balance Filter 注册顺序（值越小越靠前） |
+| `scatter.management.enabled` | `boolean` | `false` | 只读管理端点（`GET /scatter/status|members|pool`）与成员事件桥开关；需 Servlet Web 宿主 |
+| `scatter.management.write-enabled` | `boolean` | `false` | 写操作端点（排空/恢复、策略热切换、权重调整）开关；需先 `management.enabled=true` |
+| `scatter.auth-token` | `String` | 无 | 控制面 HMAC 鉴权令牌；同组节点必须一致，空 = 不启用 |
+| `scatter.forward-timeout-millis` | `long` | `0` | 转发连接/读取超时（毫秒）；≤0 用 utils 缺省（30 秒） |
+| `scatter.forward-retries` | `int` | `0` | 转发失败后重试其它实例的次数；0 = 不重试（失败直接本地兜底） |
+| `scatter.forward-breaker-threshold` | `int` | `0` | 对端连续失败熔断阈值；≤0 关闭熔断 |
+| `scatter.forward-breaker-cooldown-millis` | `long` | `30000` | 熔断冷却时长（毫秒） |
 
 ### 5.2 逐项详解与示例
 
@@ -341,6 +354,48 @@ scatter:
 - 多网卡 / NAT 给 `scatter.announce-host` 配对端真实可达的地址；
 - 心跳与发现周期默认 30s；进程被杀后最迟约 `heartbeat-interval × fail-remove-count`（默认 90s）被摘除，要求更快摘除就调小两者；
 - `persistence-enabled` 保持 `false`（Spring 宿主无状态重启），除非明确要跳过重启后的发现等待。
+
+### 5.5 管理面（只读，缺省关闭）
+
+`scatter.management.enabled=true`（且宿主为 Servlet Web 应用）时新增三个只读端点与成员事件桥：
+
+| 端点 | 返回 |
+|---|---|
+| `GET /scatter/status` | 节点口径（nodeId / 组网端口 / 业务端口 / group / 策略）+ 观测快照（成员数、发现轮次、同步/心跳/帧计数、模式）+ self-balance 转发统计（本地/转发/失败/跳过分类、p95/平均时延） |
+| `GET /scatter/members` | 成员快照（serverId / host / port / protocol / weight / seed / self / 心跳失败数 / lastSeen） |
+| `GET /scatter/pool` | 本服务分组下登记的全部实例（tcp/udp 控制面条目与 http 业务条目并存） |
+
+- 响应统一为 `ReturnResult`；读取异常时端点降级为空数据，不抛 500。
+- 成员变更同时以 Spring 事件 `ScatterMemberEvent` 发布（ADD / UPDATE / REMOVE / ONLINE / OFFLINE），宿主可订阅做推送或审计。
+- 数据是本宿主 JVM 视角；不跨宿主聚合，也不提供写操作。
+- 缺省 `false`：不注册端点、不订阅事件，对宿主零影响。
+
+`scatter.management.write-enabled=true` 时额外提供写端点（只作用于本进程实例，重启后回到配置值）：
+
+| 端点 | 作用 |
+|---|---|
+| `POST /scatter/admin/drain` | 排空：暂停本节点对外转发，业务权重降为 0 |
+| `POST /scatter/admin/undrain` | 解除排空：恢复转发并恢复进入排空前的权重 |
+| `PUT /scatter/admin/strategy?value=weight|random|round` | 运行期切换负载均衡策略；空值恢复配置值 |
+| `PUT /scatter/admin/weight?value=0.5` | 运行期调整业务权重（0~100，超出按边界截断） |
+| `GET /scatter/admin/state` | 当前运行期状态（drained / 策略覆盖 / 当前权重） |
+
+### 5.6 控制面鉴权与转发容错
+
+- `scatter.auth-token`：非空即启用组网帧 HMAC 鉴权（utils `ScatterFrameAuth` 实现）；同 group 全部节点必须一致，令牌不一致的帧被丢弃并计入 `authFailFrames`（`/scatter/status` 可见）。
+- `scatter.forward-retries`：首个目标失败后按服务池顺序重试其它 http 实例；`0` 保持原语义（失败直接本地兜底）。
+- `scatter.forward-timeout-millis`：转发连接/读取超时；`≤0` 用 utils 缺省 30 秒。
+- `scatter.forward-breaker-threshold` / `forward-breaker-cooldown-millis`：对端连续失败达到阈值后临时移出候选，冷却后放行一次探测；失败计数按 serverId 隔离。
+- 统计口径：`/scatter/status` 的 forward 段含 `local / forwarded / failed / retried / skipped`、跳过原因分类（含熔断 `circuit-open`）与 p95/平均时延。
+
+**运行期控制语义（写端点）**：
+
+- **排空**只影响本进程：本节点收到请求后一律本地处理、不再对外转发，同时把业务端点权重降到 0；
+  使用 `weight` 策略的对端会降低选中本节点的概率，`random` / `round` 策略仍可能转发过来。
+  需要彻底停止接收流量时应配合停机或 LEAVE。
+- **策略热切换**与**权重调整**只变更本进程内存状态与本地服务表条目，不改配置文件；重启即恢复。
+  权重变更经成员同步传播到对端存在一轮发现/同步延迟。
+- 写端点缺省关闭（`scatter.management.write-enabled=false`），开启前先评估生产影响。
 
 ## 6. 使用方式
 

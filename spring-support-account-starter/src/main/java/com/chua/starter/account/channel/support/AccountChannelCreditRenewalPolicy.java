@@ -27,20 +27,32 @@ public final class AccountChannelCreditRenewalPolicy {
     }
 
     /**
-     * 是否为「可参与续期」的供应商：账密登录口径 + 渠道级续期开关未显式关闭。
+     * 是否为「可参与续期」的供应商：用过账密登录或显式配置了登录钩子 + 渠道级续期开关未显式关闭。
      *
-     * <p>渠道级开关 {@code credit_renew_enabled} 缺省视为开启；是否真正可续期
-     * 还要看执行服务的 SPI 能力声明，不支持的候选由执行服务返回 skipped。</p>
+     * <p>账密登录是令牌来源，不是查询实现：保存供应商时会清除 {@code extra.credit_kind}，
+     * 因此不能再要求 {@code credit_kind=account-login}。登录成功时服务端会写入
+     * {@code extra.credit_login_used=true}；显式配置登录页或截获钩子的供应商同样视为候选。
+     * 是否真正可续期还要看执行服务的 SPI 能力声明，不支持的候选由执行服务返回 skipped。</p>
      *
      * @param extra 供应商扩展配置
      * @return 是否参与续期巡检
      */
     public static boolean isRenewalCandidate(Map<String, Object> extra) {
-        if (extra == null || !ProviderCreditLoginService.KIND.equals(str(extra, "credit_kind"))) {
+        if (extra == null) {
             return false;
         }
         Object enabled = extra.get("credit_renew_enabled");
-        return enabled == null || Boolean.parseBoolean(String.valueOf(enabled));
+        if (enabled != null && !Boolean.parseBoolean(String.valueOf(enabled))) {
+            return false;
+        }
+        if (ProviderCreditLoginService.KIND.equals(str(extra, "credit_kind"))
+                || Boolean.parseBoolean(String.valueOf(extra.get("credit_login_used")))) {
+            return true;
+        }
+        return str(extra, "credit_login_url") != null
+                || str(extra, "credit_capture_pattern") != null
+                || str(extra, "credit_cookie_name") != null
+                || str(extra, "credit_storage_key") != null;
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.chua.starter.ai.support.npm;
 
 import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatCall;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.ChatClientType;
 import com.chua.common.support.ai.chat.ChatMessage;
@@ -107,6 +108,13 @@ public class NpmMiddlewareChatClient implements ChatClient {
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer,
                      Runnable onComplete, Consumer<Throwable> onError) {
+        chat(prompt, consumer, onComplete, onError, null);
+    }
+
+    @Override
+    public void chat(String prompt, Consumer<ChatResponse> consumer,
+                     Runnable onComplete, Consumer<Throwable> onError, ChatCall call) {
+        if (call != null && call.isFinished()) return;
         String streamId = "npm-" + UUID.randomUUID();
         boolean active;
         try {
@@ -116,11 +124,14 @@ public class NpmMiddlewareChatClient implements ChatClient {
             active = false;
         }
         if (!active) {
-            delegate.chat(prompt, consumer, onComplete, onError);
+            delegate.chat(prompt, consumer, onComplete, onError, call);
             return;
         }
+        var ended = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable end = () -> { if (ended.compareAndSet(false, true)) hostService.endQuietly(streamId); };
+        if (call != null) call.onCancel(end);
         StreamState state = new StreamState();
-        delegate.chat(prompt, raw -> {
+        try { delegate.chat(prompt, raw -> {
             try {
                 dispatch(raw, streamId, state, consumer);
             } catch (Exception e) {
@@ -128,16 +139,37 @@ public class NpmMiddlewareChatClient implements ChatClient {
                 consumer.accept(raw);
             }
         }, () -> {
-            hostService.endQuietly(streamId);
+            end.run();
             if (onComplete != null) {
                 onComplete.run();
             }
         }, t -> {
-            hostService.endQuietly(streamId);
+            end.run();
             if (onError != null) {
                 onError.accept(t);
             }
-        });
+        }, call); } catch (RuntimeException | Error failure) {
+            end.run();
+            throw failure;
+        }
+    }
+
+    /** @param client possibly decorated client @return original client, for its native lifecycle capabilities */
+    public static ChatClient unwrap(ChatClient client) {
+        while (client instanceof NpmMiddlewareChatClient middleware) client = middleware.delegate;
+        return client;
+    }
+
+    @Override
+    public ChatCall openCall() { return delegate.openCall(); }
+
+    @Override
+    public void cancel() { delegate.cancel(); }
+
+    @Override
+    public ChatClient concurrencyWaitMillis(long waitMillis) {
+        delegate.concurrencyWaitMillis(waitMillis);
+        return this;
     }
 
     /**

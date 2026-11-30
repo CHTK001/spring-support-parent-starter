@@ -39,6 +39,7 @@ import com.chua.common.support.utils.CollectionUtils;
  * @param planning          是否允许规划能力
  * @param maxToolIterations 工具调用循环轮数上限，0 表示沿用运行时默认（不接管）
  * @param maxTotalTokens    Agent 累计 Token 预算上限，0 表示不设预算
+ * @param execution         独立引擎、决策、重试及压缩配置
  * @author CH
  * @since 4.0.0.71
  */
@@ -51,7 +52,27 @@ public record AgentRuntimeProfile(
         boolean memory,
         boolean planning,
         int maxToolIterations,
-        long maxTotalTokens) {
+        long maxTotalTokens,
+        AgentExecutionSettings execution) {
+
+    /**
+     * 兼容未配置独立执行策略的历史调用。
+     * @param agentName 名称
+     * @param mcp MCP 模式
+     * @param mcpServers 服务器
+     * @param subAgent 委派模式
+     * @param defaultSkills 技能
+     * @param memory 记忆
+     * @param planning 规划
+     * @param maxToolIterations 轮数
+     * @param maxTotalTokens 预算
+     */
+    public AgentRuntimeProfile(String agentName, CapabilitySwitch mcp, List<String> mcpServers,
+                               CapabilitySwitch subAgent, List<String> defaultSkills, boolean memory,
+                               boolean planning, int maxToolIterations, long maxTotalTokens) {
+        this(agentName, mcp, mcpServers, subAgent, defaultSkills, memory, planning,
+                maxToolIterations, maxTotalTokens, AgentExecutionSettings.DEFAULT);
+    }
 
     /**
      * 未配置任何基线时的档案：与引入本档案之前的会话行为完全一致。
@@ -69,6 +90,7 @@ public record AgentRuntimeProfile(
         subAgent = subAgent == null ? CapabilitySwitch.INHERIT : subAgent;
         mcpServers = mcpServers == null ? null : List.copyOf(mcpServers);
         defaultSkills = defaultSkills == null ? null : List.copyOf(defaultSkills);
+        execution = execution == null ? AgentExecutionSettings.DEFAULT : execution;
         if (maxToolIterations < 0 || maxTotalTokens < 0L) {
             throw new IllegalArgumentException("执行边界必须为非负整数");
         }
@@ -82,7 +104,7 @@ public record AgentRuntimeProfile(
      */
     public AgentRuntimeProfile withAgentName(String newAgentName) {
         return new AgentRuntimeProfile(newAgentName, mcp, mcpServers, subAgent, defaultSkills,
-                memory, planning, maxToolIterations, maxTotalTokens);
+                memory, planning, maxToolIterations, maxTotalTokens, execution);
     }
 
     /**
@@ -168,7 +190,10 @@ public record AgentRuntimeProfile(
                 || subAgent == CapabilitySwitch.ON
                 || planning
                  || (CollectionUtils.isNotEmpty(defaultSkills)));
-        return agentName != null || !memory || capability || maxToolIterations > 0 || maxTotalTokens > 0L;
+        return agentName != null || !memory || capability || maxToolIterations > 0 || maxTotalTokens > 0L
+                || execution.runtimeProvider() != null || execution.decision().config().enabled()
+                || execution.compression().enabled() || execution.retry().maxRetries() > 0
+                || !execution.shellTool() || execution.planMaxTask() > 0 || execution.mode() != null;
     }
 
     /**
@@ -190,7 +215,7 @@ public record AgentRuntimeProfile(
                 managedBoolean(strategy.get("planning"), "planning", false),
                 iterations(strategy),
                 strategy.get("max_total_tokens") != null ? number(strategy, "max_total_tokens", 0L)
-                        : number(strategy, "max_tokens", 0L));
+                        : number(strategy, "max_tokens", 0L), AgentExecutionSettings.from(strategy));
     }
 
     /**

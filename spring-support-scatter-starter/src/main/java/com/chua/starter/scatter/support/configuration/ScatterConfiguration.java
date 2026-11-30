@@ -4,14 +4,21 @@ import com.chua.common.support.network.discovery.Discovery;
 import com.chua.common.support.scatter.Scatter;
 import com.chua.common.support.scatter.ScatterBuilder;
 import com.chua.common.support.scatter.ScatterServiceDiscovery;
+import com.chua.common.support.scatter.ScatterSetting;
+import com.chua.common.support.scatter.TcpScatterBuilder;
+import com.chua.common.support.scatter.UdpScatterBuilder;
 import com.chua.starter.common.support.project.Project;
+import com.chua.starter.scatter.support.filter.ScatterForwardOptions;
 import com.chua.starter.scatter.support.filter.SelfBalanceFilter;
+import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
+import com.chua.starter.scatter.support.runtime.ScatterRuntimeState;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 
 import java.io.IOException;
@@ -41,6 +48,7 @@ import com.chua.common.support.utils.CollectionUtils;
 @Slf4j
 @EnableConfigurationProperties(ScatterProperties.class)
 @ConditionalOnProperty(prefix = "scatter", name = "enabled", havingValue = "true")
+@Import(ScatterManagementConfiguration.class)
 public class ScatterConfiguration {
 
     /**
@@ -103,8 +111,12 @@ public class ScatterConfiguration {
      */
     @Bean(destroyMethod = "close")
     public Scatter scatter(ScatterNodeSpec spec, ScatterProperties properties) throws Exception {
+        ScatterSetting scatterSetting = new ScatterSetting();
+        if (notBlank(properties.getAuthToken())) {
+            scatterSetting.setAuthToken(properties.getAuthToken());
+        }
         ScatterBuilder<?> builder = "udp".equalsIgnoreCase(properties.getProtocol())
-                ? ScatterBuilder.udp() : ScatterBuilder.tcp();
+                ? new UdpScatterBuilder(scatterSetting) : new TcpScatterBuilder(scatterSetting);
         builder.nodeId(spec.nodeId());
         builder.groupId(spec.group());
         builder.host(spec.host());
@@ -166,19 +178,48 @@ public class ScatterConfiguration {
     }
 
     /**
+     * self-balance 转发统计（本节点视角）：本地 / 转发 / 失败 / 跳过分类与转发时延。
+     *
+     * <p>与 {@code GET /scatter/status} 的管理端点共用同一份统计；Filter 未启用时也保持空统计。</p>
+     *
+     * @return 转发统计
+     */
+    @Bean
+    public ScatterMetrics scatterMetrics() {
+        return new ScatterMetrics();
+    }
+
+    /**
+     * 运行期可变状态：排空开关、策略覆盖、业务权重。
+     *
+     * @return 运行期状态
+     */
+    @Bean
+    public ScatterRuntimeState scatterRuntimeState() {
+        return new ScatterRuntimeState();
+    }
+
+    /**
      * 注册 self-balance Filter（{@code scatter.self-balance} 缺省开启）。
      *
      * @param scatter    scatter 聚合入口
      * @param spec       节点规格
      * @param properties scatter 配置
+     * @param metrics    转发统计
      * @return Filter 注册器
      */
     @Bean
     @ConditionalOnProperty(prefix = "scatter", name = "self-balance", havingValue = "true", matchIfMissing = true)
     public FilterRegistrationBean<SelfBalanceFilter> selfBalanceFilter(Scatter scatter, ScatterNodeSpec spec,
-                                                                       ScatterProperties properties) {
+                                                                       ScatterProperties properties,
+                                                                       ScatterMetrics metrics,
+                                                                       ScatterRuntimeState state) {
         SelfBalanceFilter filter = new SelfBalanceFilter(scatter, spec.servicePath(),
-                properties.getBalanceStrategy(), spec.businessServerId(), properties.getMaxForwardBodyBytes());
+                properties.getBalanceStrategy(), spec.businessServerId(),
+                properties.getMaxForwardBodyBytes(), metrics,
+                new ScatterForwardOptions(properties.getForwardTimeoutMillis(),
+                        properties.getForwardRetries(), properties.getForwardBreakerThreshold(),
+                        properties.getForwardBreakerCooldownMillis()), state);
         FilterRegistrationBean<SelfBalanceFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setName("selfBalanceFilter");
         registration.addUrlPatterns("/*");

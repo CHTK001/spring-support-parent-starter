@@ -238,6 +238,8 @@ public interface AiReidService {
      * @param faceMatches 其中走人脸识别的数量（脸清晰）
      * @param reidMatches 其中走重识别的数量（脸模糊/远处）
      * @param invalidCount 其中判为「不合规」的数量（低于 ReID 阈值，不落库、不出结果行）
+     * @param persistedCount 本次成功写入底库的观测数量
+     * @param persistenceFailures 本次满足分流条件但未能写入底库的数量
      * @param faces       逐张脸的检测框与归属轨迹（供前端在图上叠框）
      */
     record ObserveResult(String cameraId,
@@ -249,6 +251,8 @@ public interface AiReidService {
                           int faceMatches,
                           int reidMatches,
                           int invalidCount,
+                          int persistedCount,
+                          int persistenceFailures,
                           List<FaceBox> faces) {
 
         /**
@@ -276,7 +280,19 @@ public interface AiReidService {
         public ObserveResult(String cameraId, String sourceId, int faceCount,
                              List<String> trackIds, int matched, int newTracks,
                              List<FaceBox> faces) {
-            this(cameraId, sourceId, faceCount, trackIds, matched, newTracks, 0, 0, 0, faces);
+            this(cameraId, sourceId, faceCount, trackIds, matched, newTracks,
+                    0, 0, 0, 0, 0, faces);
+        }
+
+        /**
+         * 兼容旧构造（含分流统计，不含持久化统计）。
+         */
+        public ObserveResult(String cameraId, String sourceId, int faceCount,
+                             List<String> trackIds, int matched, int newTracks,
+                             int faceMatches, int reidMatches, int invalidCount,
+                             List<FaceBox> faces) {
+            this(cameraId, sourceId, faceCount, trackIds, matched, newTracks,
+                    faceMatches, reidMatches, invalidCount, 0, 0, faces);
         }
     }
 
