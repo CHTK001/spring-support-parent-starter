@@ -60,6 +60,15 @@ public class FileCollabStore {
     private static final int MAX_HISTORY = 50;
 
     /**
+     * 快照备份出口（由 {@link FileCollabPersistence} 装配）。
+     *
+     * <p>历史列表只保留最近 {@link #MAX_HISTORY} 条，更早的版本会被淘汰；
+     * 备份出口把每一份落库快照按内容寻址写到磁盘，历史列表淘汰后仍可回退。
+     * 保存主链路只做一次非阻塞入队，磁盘 IO 由备份线程异步完成。</p>
+     */
+    private volatile BackupSink backupSink;
+
+    /**
      * 显式创建的协同目录（空目录也必须能存在）。
      *
      * <p>协同目录此前是「从文档 path 聚合出来的虚拟层级」：没有文档的目录
@@ -168,7 +177,7 @@ public class FileCollabStore {
      * @param id        协同文档号
      * @param version   变更后的版本号
      * @param updatedAt 变更时间戳
-     * @param kind      变更类型：snapshot（保存内容）/ access（改权限）/ rename / create / delete
+     * @param kind      变更类型：snapshot（保存内容）/ restore（版本回退）/ access（改权限）/ rename / create / delete
      */
     public record CollabChange(String id, long version, long updatedAt, String kind) {
     }
@@ -181,6 +190,104 @@ public class FileCollabStore {
      * @param updatedAt 保存时间戳
      */
     public record SnapshotEntry(long version, String snapshot, long updatedAt) {
+    }
+
+    /**
+     * 快照备份出口（内容寻址、异步落盘）。
+     *
+     * <p>只由 {@link FileCollabPersistence} 实现并装配：store 在每次保存成功后
+     * 调用 {@link #enqueue} 入队，在历史版本被淘汰后经 {@link #read} 回读。</p>
+     */
+    public interface BackupSink {
+
+        /**
+         * 把一份快照交给备份队列（实现必须非阻塞，队列满时丢弃本次备份）。
+         *
+         * @param id        协同文档号
+         * @param version   快照版本
+         * @param snapshot  快照内容
+         * @param updatedAt 保存时间戳
+         */
+        void enqueue(String id, long version, String snapshot, long updatedAt);
+
+        /**
+         * 按版本回读备份快照。
+         *
+         * @param id      协同文档号
+         * @param version 版本号
+         * @return 备份条目；不存在返回 null
+         */
+        SnapshotEntry read(String id, long version);
+
+        /**
+         * 彻底删除文档时清掉它的备份目录（异步，失败只告警）。
+         *
+         * @param id 协同文档号
+         */
+        void delete(String id);
+    }
+
+    /**
+     * 装配快照备份出口（由持久化器在构造时调用）。
+     *
+     * @param sink 备份出口
+     */
+    public void setBackupSink(BackupSink sink) {
+        this.backupSink = sink;
+    }
+
+    /**
+     * 按版本回读备份快照（历史列表淘汰后的回退来源）。
+     *
+     * @param id      协同文档号
+     * @param version 版本号
+     * @return 备份条目；未装配备份或不存在返回 null
+     */
+    public SnapshotEntry readBackup(String id, long version) {
+        BackupSink sink = backupSink;
+        if (sink == null) {
+            return null;
+        }
+        try {
+            return sink.read(id, version);
+        } catch (Exception e) {
+            MODULE_LOG.warn("协同快照备份回读失败（忽略）: id={} v={} ({})", id, version, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 把一次已落库的快照交给备份出口（非阻塞；失败不影响保存结果）。
+     *
+     * @param c 已写入的文档
+     */
+    private void backup(FileCollab c) {
+        BackupSink sink = backupSink;
+        if (sink == null || c == null || c.snapshot() == null || c.snapshot().isEmpty()) {
+            return;
+        }
+        try {
+            sink.enqueue(c.id(), c.version(), c.snapshot(), c.updatedAt());
+        } catch (Exception e) {
+            MODULE_LOG.warn("协同快照备份入队失败（忽略，不影响保存）: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 彻底删除文档时清掉它的备份（异步；失败只告警，不影响删除结果）。
+     *
+     * @param id 协同文档号
+     */
+    private void deleteBackups(String id) {
+        BackupSink sink = backupSink;
+        if (sink == null || id == null || id.isBlank()) {
+            return;
+        }
+        try {
+            sink.delete(id);
+        } catch (Exception e) {
+            MODULE_LOG.warn("协同快照备份清理失败（忽略，不影响删除）: {}", e.getMessage());
+        }
     }
 
     /**
@@ -243,9 +350,11 @@ public class FileCollabStore {
             return "excel";
         }
         String lower = fileName.toLowerCase();
-        if (lower.endsWith(".doc") || lower.endsWith(".docx")
-                || lower.endsWith(".txt") || lower.endsWith(".md")
-                || lower.endsWith(".rtf")) {
+        if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".markdown")
+                || lower.endsWith(".log")) {
+            return "text";
+        }
+        if (lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".rtf")) {
             return "word";
         }
         return "excel";
@@ -506,6 +615,7 @@ public class FileCollabStore {
         archived.remove(id);
         trashed.remove(id);
         if (removed) {
+            deleteBackups(id);
             markDirty();
             publish(new CollabChange(id, -1, System.currentTimeMillis(), "delete"));
         }
@@ -618,6 +728,40 @@ public class FileCollabStore {
         }
         markDirty();
         publish(new CollabChange(id, written[0].version(), written[0].updatedAt(), "snapshot"));
+        // 内容寻址备份：只入队，历史列表被裁剪后仍能回退到任意已备份版本
+        backup(written[0]);
+        return written[0];
+    }
+
+    /**
+     * 版本回退：把一份历史（或备份）快照写成当前版本 +1 的新快照。
+     *
+     * <p>与 {@link #saveSnapshot} 的区别：回退没有「客户端手里的版本」可做乐观锁，
+     * 目标版本由操作者选定，因此直接在当前版本上递增；仍然走 {@code compute}
+     * 与并发保存串行，并把回退前的内容压入历史 —— 回退本身也可再被回退。</p>
+     *
+     * @param id       协同文档号
+     * @param snapshot 要恢复的快照内容
+     * @return 更新后的文档；文档不存在返回 null
+     */
+    public FileCollab restoreVersion(String id, String snapshot) {
+        long now = System.currentTimeMillis();
+        FileCollab[] written = new FileCollab[1];
+        collabs.compute(id, (key, current) -> {
+            if (current == null) {
+                return null;
+            }
+            pushHistory(current);
+            FileCollab next = current.withSnapshot(snapshot, current.version() + 1, now);
+            written[0] = next;
+            return next;
+        });
+        if (written[0] == null) {
+            return null;
+        }
+        markDirty();
+        publish(new CollabChange(id, written[0].version(), written[0].updatedAt(), "restore"));
+        backup(written[0]);
         return written[0];
     }
 

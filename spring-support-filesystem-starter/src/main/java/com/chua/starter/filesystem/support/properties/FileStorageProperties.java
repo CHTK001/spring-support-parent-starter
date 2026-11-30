@@ -221,6 +221,9 @@ public class FileStorageProperties {
      *       persist-path: data/file-collab/collab-store.json      # 快照落盘文件（缺省回落此值）
      *       persist-seconds: 30                                   # 落盘间隔秒（默认 30，≤0 按 30）
      *       hub-path: data/file-collab/hub                        # 实时操作日志目录（空串=纯内存）
+     *       backup-path: data/file-collab/backups                 # 内容寻址备份目录（缺省同级 backups/）
+     *       backup-enable: true                                   # 是否启用快照备份
+     *       backup-queue-size: 64                                 # 备份队列容量（有界，满则丢弃）
      * }</pre>
      */
     @Data
@@ -289,6 +292,52 @@ public class FileStorageProperties {
          * }</pre>
          */
         private String hubPath;
+
+        /**
+         * 内容寻址备份目录（相对进程工作目录）。
+         *
+         * <p>默认值：无（null/空串时取落盘文件同级的 {@code backups/}，
+         * 即 {@code data/file-collab/backups}）。每次保存写成
+         * {@code <sha256(id) 前16位>/<sha256(内容) 前32位>.snap}，同内容只存一份。</p>
+         *
+         * <pre>{@code
+         * plugin:
+         *   filesystem:
+         *     collab:
+         *       backup-path: data/file-collab/backups
+         * }</pre>
+         */
+        private String backupPath;
+
+        /**
+         * 是否启用快照备份。
+         *
+         * <p>默认值：{@code true}。关掉后历史列表之外的版本无法回退
+         * （备份只影响回退能力，不影响当前内容与整库落盘）。</p>
+         *
+         * <pre>{@code
+         * plugin:
+         *   filesystem:
+         *     collab:
+         *       backup-enable: true
+         * }</pre>
+         */
+        private boolean backupEnable = true;
+
+        /**
+         * 备份队列容量。
+         *
+         * <p>默认值：{@code 64}。保存主链路只入队、不等待写盘；队列满时丢弃
+         * 本次备份（不阻塞编辑）。队列占用的是快照字符串引用，不宜开得过大。</p>
+         *
+         * <pre>{@code
+         * plugin:
+         *   filesystem:
+         *     collab:
+         *       backup-queue-size: 64
+         * }</pre>
+         */
+        private int backupQueueSize = 64;
     }
 
     // ==================== 功能开关 ====================

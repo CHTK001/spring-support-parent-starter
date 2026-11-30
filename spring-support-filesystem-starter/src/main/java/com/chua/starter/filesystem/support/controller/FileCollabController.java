@@ -283,6 +283,68 @@ public class FileCollabController {
     }
 
     /**
+     * 保存协同快照（二进制上传）。
+     *
+     * <p>office-engine 产出的就是真实 xlsx/docx 字节：前端把 {@code arrayBuffer}
+     * 直接作为请求体上传，服务端补 {@code ooxml1:<base64>} 前缀后落库。相比前端
+     * 先 Base64 再按文本上传，少一次约 33% 的报文膨胀，也避免整份文档在 JS 侧
+     * 多驻留一份大字符串。</p>
+     *
+     * <p>纯文本文档不走这里（{@code ooxml1:} 会被当成 Office 文件解析），仍用
+     * {@link #saveSnapshot} 的文本接口。</p>
+     *
+     * @param id              协同文档号
+     * @param userId          当前用户标识（写权限校验）
+     * @param expectedVersion 期望的当前版本
+     * @param hubSeq          保存内容对应的协同序列号（&gt;0 时同时登记 hub 快照）
+     * @param hubCtx          快照点的上下文批次（JSON 数组，可为空）
+     * @param request         HTTP 请求（读原始 body 为文件字节）
+     * @return 更新后的文档；版本冲突返回错误提示
+     */
+    @Operation(summary = "保存协同快照（二进制上传）")
+    @PutMapping("/{id}/snapshot/raw")
+    public ReturnResult<Map<String, Object>> saveSnapshotRaw(
+            @PathVariable("id") String id,
+            @RequestParam(value = "userId", required = false, defaultValue = "") String userId,
+            @RequestParam(value = "expectedVersion", required = false, defaultValue = "0") long expectedVersion,
+            @RequestParam(value = "hubSeq", required = false, defaultValue = "0") long hubSeq,
+            @RequestParam(value = "hubCtx", required = false, defaultValue = "") String hubCtx,
+            jakarta.servlet.http.HttpServletRequest request) {
+        FileCollabStore.FileCollab exist = collabStore.get(id);
+        if (exist == null) {
+            return ReturnResult.illegal("协同文档不存在");
+        }
+        if (!FileCollabStore.canWrite(exist, userId)) {
+            return ReturnResult.illegal("没有该协同文档的编辑权限，请联系创建者授权");
+        }
+        if ("text".equalsIgnoreCase(exist.type())) {
+            return ReturnResult.illegal("纯文本文档请使用文本快照接口");
+        }
+        byte[] bytes;
+        try (java.io.InputStream in = request.getInputStream()) {
+            bytes = in.readAllBytes();
+        } catch (java.io.IOException e) {
+            return ReturnResult.illegal("读取快照内容失败");
+        }
+        if (bytes.length == 0) {
+            return ReturnResult.illegal("快照内容为空");
+        }
+        String body = OOXML_SNAPSHOT_PREFIX + java.util.Base64.getEncoder().encodeToString(bytes);
+        FileCollabStore.FileCollab updated = collabStore.saveSnapshot(id, body, expectedVersion);
+        if (updated == null) {
+            FileCollabStore.FileCollab current = collabStore.get(id);
+            if (current == null) {
+                return ReturnResult.illegal("协同文档不存在");
+            }
+            return ReturnResult.error("版本冲突：本地快照已过期，请刷新后重试（当前版本 " + current.version() + "）");
+        }
+        if (hubSeq > 0) {
+            collabHub.registerSnapshot(id, hubSeq, collabHub.parseContext(hubCtx));
+        }
+        return ReturnResult.ok(toSummaryMap(updated, userId));
+    }
+
+    /**
      * 更新可见性与授权用户（仅创建者可改）。
      *
      * <p>与终端共享一致：被授权用户能编辑内容，但不能反向改授权名单，
@@ -584,9 +646,55 @@ public class FileCollabController {
             @PathVariable("version") long version) {
         FileCollabStore.SnapshotEntry entry = collabStore.versionAt(id, version);
         if (entry == null) {
-            return ReturnResult.illegal("版本不存在");
+            // 历史列表只保留最近 MAX_HISTORY 条：更早版本从内容寻址备份回读
+            entry = collabStore.readBackup(id, version);
+        }
+        if (entry == null) {
+            return ReturnResult.illegal("版本不存在或已超出保留范围");
         }
         return ReturnResult.ok(toHistoryMap(entry));
+    }
+
+    /**
+     * 回退协同文档到指定版本（写成新版本，不删除任何历史）。
+     *
+     * <p>与 {@code POST /{id}/restore}（回收桶恢复）语义不同：这里是版本回退。
+     * 源版本先查内存历史，超出 {@code FileCollabStore.MAX_HISTORY} 时回落
+     * 内容寻址备份；回退本身也是一次普通保存，会推送 SSE 并进入历史，
+     * 因此可以被再次回退。</p>
+     *
+     * @param id      协同文档号
+     * @param version 要回退到的版本号
+     * @param userId  操作者用户标识（写权限校验）
+     * @return 回退后的文档（版本号为当前版本 +1）
+     */
+    @Operation(summary = "回退协同文档到指定版本")
+    @PostMapping("/{id}/versions/{version}/restore")
+    public ReturnResult<Map<String, Object>> restoreVersion(
+            @PathVariable("id") String id,
+            @PathVariable("version") long version,
+            @RequestParam(value = "userId", required = false, defaultValue = "") String userId) {
+        FileCollabStore.FileCollab exist = collabStore.get(id);
+        if (exist == null) {
+            return ReturnResult.illegal("协同文档不存在");
+        }
+        if (!FileCollabStore.canWrite(exist, userId)) {
+            return ReturnResult.illegal("没有该协同文档的编辑权限，请联系创建者授权");
+        }
+        FileCollabStore.SnapshotEntry entry = collabStore.versionAt(id, version);
+        if (entry == null) {
+            entry = collabStore.readBackup(id, version);
+        }
+        if (entry == null) {
+            return ReturnResult.illegal("版本不存在或已超出保留范围");
+        }
+        FileCollabStore.FileCollab updated = collabStore.restoreVersion(id, entry.snapshot());
+        if (updated == null) {
+            return ReturnResult.illegal("协同文档不存在");
+        }
+        MODULE_LOG.info("协同文档回退: id={} from=v{} to=v{} user={}",
+                id, version, updated.version(), userId);
+        return ReturnResult.ok(toSummaryMap(updated, userId));
     }
 
     /**

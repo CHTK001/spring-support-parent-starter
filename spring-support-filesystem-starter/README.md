@@ -70,7 +70,7 @@ flowchart TB
 | 私有桶 OAuth 鉴权 | `FileStorageServerAssembler`（反射装配 oauth 过滤器） | 令牌 `x-oauth-token` → Bearer → 查询参数 → Cookie |
 | 本机目录浏览 / 服务器配置下发 | `FileDirController` / `FileServerConfigController` | `GET /v2/file/dir/list`（`dir-list=true` 才开放）/ `GET /v2/file/server-config` |
 | 文件资产浏览与读写 | `FileAssetService` / `FileAssetController` | `/ms/monitor/file-assets/**`（URL 保持不变） |
-| 协同文档（快照 + 版本 + SSE） | `FileCollabStore` / `FileCollabHub` / `FileCollabPersistence` / `FileCollabController` | `/v2/file/collab/**` |
+| 协同文档（快照 + 版本 + 内容寻址备份 + 回退 + SSE） | `FileCollabStore` / `FileCollabHub` / `FileCollabPersistence` / `FileCollabController` | `/v2/file/collab/**` |
 | 图片滤镜 / 远程读取 / 三方 URL 预览 SPI | `FileStorageImageFilterProvider` / `FileStorageRemoteReader` / `FileStorageUrlPreviewProvider` | `storage-server.image-filter` / `open-remote-file` / `third-url-preview` |
 | 服务信息登记 | `fileSystemServiceInfoContributor` | 控制台模块能力页 |
 
@@ -89,7 +89,7 @@ flowchart TB
 | `uploadTaskManager` | `UploadTaskManager` | 模块开启；`destroyMethod="shutdown"` | 否 | 分片任务调度与合并 |
 | `uploadTaskController` | `UploadTaskController` | 模块开启 + `@ConditionalOnMissingBean` | 可 | 分片上传 HTTP 入口 |
 | `fileCollabStore` | `FileCollabStore` | 同上 | 可 | 协同文档快照/版本 |
-| `fileCollabPersistence` | `FileCollabPersistence` | 同上；创建即启动定时落盘 | 可 | 协同文档抗重启落盘 |
+| `fileCollabPersistence` | `FileCollabPersistence` | 同上；创建即启动定时落盘与备份线程 | 可 | 协同文档抗重启落盘 + 内容寻址备份 |
 | `fileCollabHub` | `FileCollabHub` | 同上 | 可 | 实时协同操作日志 |
 | `fileCollabController` | `FileCollabController` | 同上 | 可 | 协同文档 HTTP 入口 |
 | `fileServerManager` | `FileServerManager` | 模块开启；创建即 `startAll()`（按历史 `servers` 列表，默认空） | 否 | 旧形态独立服务启动 |
@@ -135,7 +135,7 @@ flowchart TB
 
 `operation`（`FileOperationConfig`，均可空，不配置则不做对应处理）：`size`（如 `800x600`）、`format`（`jpg`/`png`/`webp`）、`quality`（1-100）、`crop`（`100,100,200,200`）、`rotate`（0-360）、`flip`（`horizontal`/`vertical`）、`grayscale`、`blur`、`sharpen`、`auto-orient`、`watermark-text`、`watermark-image`、`force-download`、`pdf-page`、`pdf-page-size`、`pdf-orientation`。
 
-`collab`（`CollabPersistConfig`）：`persist-enable`（`boolean`，`true`，关闭则协同文档重启即丢）、`persist-path`（`String`，默认 `data/file-collab/collab-store.json`，快照落盘文件，相对工作目录）、`persist-seconds`（`long`，`30`，落盘间隔秒，只刷有改动的整库）、`hub-path`（`String`，默认 `data/file-collab/hub`，实时操作日志目录；空串表示纯内存）。
+`collab`（`CollabPersistConfig`）：`persist-enable`（`boolean`，`true`，关闭则协同文档重启即丢）、`persist-path`（`String`，默认 `data/file-collab/collab-store.json`，快照落盘文件，相对工作目录）、`persist-seconds`（`long`，`30`，落盘间隔秒，只刷有改动的整库）、`hub-path`（`String`，默认 `data/file-collab/hub`，实时操作日志目录；空串表示纯内存）、`backup-enable`（`boolean`，`true`，关闭后历史列表之外的版本无法回退）、`backup-path`（`String`，默认落盘文件同级的 `backups/`，内容寻址备份目录）、`backup-queue-size`（`int`，`64`，有界备份队列，满则丢弃本次备份、不阻塞保存）。
 
 `servers`（`ServerConfig`，旧形态）：`name`（`default`）、`enable`（`true`）、`type`（`jdk`）、`host`（`0.0.0.0`）、`port`（`9000`）、`ssl`（`false`）、`provider-names`、`context-path`（`/`）、`max-request-size`（10MB）、`max-connections`（`512`）、`worker-threads`（`8`）等。`storages`（`LegacyStorageConfig`，已弃用）：`name`、`type`（`minio`）、`endpoint`、`access-key-id`、`access-key-secret`、`bucket`、`region`、`default-storage`（`false`）、`base-path`。
 
@@ -292,7 +292,17 @@ plugin:
       persist-seconds: 30        # 落盘间隔秒，只刷有改动的整库
       persist-path: data/file-collab/collab-store.json
       hub-path: data/file-collab/hub   # 空串表示纯内存
+      backup-enable: true        # 关闭后历史列表之外的版本无法回退
+      backup-path: data/file-collab/backups
+      backup-queue-size: 64      # 有界队列，满则丢弃本次备份、不阻塞保存
 ```
+
+**协同文档快照与备份**：
+
+- 保存快照：`PUT /v2/file/collab/{id}/snapshot`（文本）或 `PUT /v2/file/collab/{id}/snapshot/raw`（`application/octet-stream`，服务端补 `ooxml1:<base64>`，避免前端 Base64 的 33% 报文膨胀）；
+- 读取历史：`GET /v2/file/collab/{id}/history` / `GET /v2/file/collab/{id}/history/{version}`（内存历史超过 50 条时自动回落备份）；
+- 版本回退：`POST /v2/file/collab/{id}/versions/{version}/restore`（写成新版本，不删除历史，可再次回退）；
+- 备份格式：`backups/<sha256(id) 前16位>/<sha256(内容) 前32位>.snap` + `index.json`，同内容只存一份；保留最近 20 个版本 ∪ 最近 30 天每日一份；彻底删除文档时一并清理备份目录。
 
 ## 6. 使用方式
 
@@ -377,6 +387,9 @@ plugin:
       persist-seconds: 30
       persist-path: data/file-collab/collab-store.json
       hub-path: data/file-collab/hub
+      backup-enable: true
+      backup-path: data/file-collab/backups
+      backup-queue-size: 64
 ```
 
 **生产注意事项**：
@@ -439,4 +452,4 @@ plugin:
 
 **Q3：Spring Boot 4 兼容性？** 本模块随父 pom 基于 Boot 4.1.2 构建，自动配置只走 `META-INF/spring/...AutoConfiguration.imports`（Boot 4 已不读 `spring.factories` 的自动配置项），Jakarta/Servlet 命名空间；Boot 4.x 可直接依赖，Boot 2.x/3.x 不保证兼容。
 
-**Q4：上传非图片被拒 / 跨域预检失败 / 任务重启丢失？** 默认白名单仅图片，放开需配 `upload.allowed-extensions` 并自评回显（存储型 XSS）风险；预检失败通常是前端新增自定义头未加进 `storage-server.cors.allowed-headers`；上传任务保存在内存（`UploadTaskManager` 的 `ConcurrentHashMap`），重启即清空，协同文档靠 `collab.persist-seconds` 定时刷盘，最多丢一个间隔的改动。
+**Q4：上传非图片被拒 / 跨域预检失败 / 任务重启丢失？** 默认白名单仅图片，放开需配 `upload.allowed-extensions` 并自评回显（存储型 XSS）风险；预检失败通常是前端新增自定义头未加进 `storage-server.cors.allowed-headers`；上传任务保存在内存（`UploadTaskManager` 的 `ConcurrentHashMap`），重启即清空，协同文档靠 `collab.persist-seconds` 定时刷盘，最多丢一个间隔的改动；历史版本另由 `collab.backup-*` 异步做内容寻址备份，关闭备份只影响回退能力。

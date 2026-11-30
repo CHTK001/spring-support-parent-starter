@@ -239,9 +239,12 @@ public class FileSystemAutoConfiguration {
         java.nio.file.Path file = configured == null || configured.isBlank()
                 ? java.nio.file.Paths.get("data", "file-collab", "collab-store.json")
                 : java.nio.file.Paths.get(configured);
+        java.nio.file.Path backupRoot = cfg.getBackupPath() == null || cfg.getBackupPath().isBlank()
+                ? null : java.nio.file.Paths.get(cfg.getBackupPath());
         com.chua.starter.filesystem.support.collab.FileCollabPersistence persistence =
                 new com.chua.starter.filesystem.support.collab.FileCollabPersistence(
-                        fileCollabStore, file, cfg.getPersistSeconds(), cfg.isPersistEnable());
+                        fileCollabStore, file, cfg.getPersistSeconds(), cfg.isPersistEnable(),
+                        backupRoot, cfg.getBackupQueueSize(), cfg.isBackupEnable());
         persistence.start();
         return persistence;
     }
