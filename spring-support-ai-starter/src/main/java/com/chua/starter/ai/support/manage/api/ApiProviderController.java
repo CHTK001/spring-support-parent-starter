@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.manage.api;
 
 import com.chua.starter.common.support.api.annotations.ApiReturnFormatIgnore;
@@ -875,6 +874,7 @@ public class ApiProviderController {
      * @param providerId 供应商标识（已保存的行）
      * @param baseUrl    上游地址（未保存的新行用）
      * @param platform   平台标识（未保存的新行用）
+     * @param proxy      代理地址（未保存的新行用；自建网关的指纹探测也要走同一代理）
      * @return 固定的查询口径（主类型 + 回落链 + 登录可用性）
      */
     @Permission("admin")
@@ -882,7 +882,8 @@ public class ApiProviderController {
     public ApiResult<CreditKindSpec> providerCreditKinds(
             @RequestParam(value = "provider_id", required = false) String providerId,
             @RequestParam(value = "base_url", required = false) String baseUrl,
-            @RequestParam(value = "platform", required = false) String platform) {
+            @RequestParam(value = "platform", required = false) String platform,
+            @RequestParam(value = "proxy", required = false) String proxy) {
         SysAccountChannel entity;
         Map<String, Object> extra;
         if (providerId != null && !providerId.isBlank()) {
@@ -892,6 +893,7 @@ public class ApiProviderController {
             entity = new SysAccountChannel();
             entity.setPlatform(platform == null ? null : platform.trim());
             entity.setBaseUrl(baseUrl == null ? null : baseUrl.trim());
+            entity.setProxy(proxy == null || proxy.isBlank() ? null : proxy.trim());
             extra = new HashMap<>(4);
         }
         List<String> chain = new ArrayList<>(candidateKinds(entity, extra));
@@ -1846,13 +1848,14 @@ public class ApiProviderController {
         String level = creditLevel(entity, extra);
         // 「账号密码登录」：令牌来自页面「登录」按钮（弹出内嵌浏览器窗口，用户手动登录）。
         // 试查不弹窗——没令牌时直接提示先登录，拿到回填的令牌后密钥框自然有值
-        boolean accountLogin = ProviderCreditLoginService.KIND.equals(str(extra, "credit_kind"));
+        String loginUrl = findLoginUrl(entity, extra);
+        boolean accountLogin = loginUrl != null;
         CreditPanelPayload blocked = null;
         if (baseUrl.isBlank() && str(extra, "credit_url") == null) {
-            blocked = new CreditPanelPayload("test", baseUrl, kind, candidates, level, null,
+            blocked = new CreditPanelPayload("test", baseUrl, kind, candidates, level, loginUrl,
                     false, null, null, List.of(), null, null, null, "请先填写上游地址再测试");
         } else if (keys.isEmpty()) {
-            blocked = new CreditPanelPayload("test", baseUrl, kind, candidates, level, null,
+            blocked = new CreditPanelPayload("test", baseUrl, kind, candidates, level, loginUrl,
                     false, null, null, List.of(), null, null, null,
                     accountLogin
                             ? "账密登录：请先点击「登录」按钮完成上游门户登录（令牌会自动回填为余额密钥），再测试查询。"
@@ -1886,7 +1889,8 @@ public class ApiProviderController {
         }
         boolean anyOk = rows.stream().anyMatch(CreditReading::ok);
         CreditPanelPayload payload = new CreditPanelPayload("test", baseUrl, kind, candidates, level,
-                null, anyOk, currency, creditTotal(anyRemain ? sumRemain : null, sumUsed), rows, false, null, null, null);
+                loginUrl, anyOk, currency, creditTotal(anyRemain ? sumRemain : null, sumUsed), rows,
+                false, null, null, null);
         return ApiResult.ok(payload);
     }
 
@@ -2069,10 +2073,10 @@ public class ApiProviderController {
      * 余额令牌续期状态（可观测端点）：调度器运行快照 + 逐供应商的令牌到期 / 续期
      * 留痕，让「谁快到期、谁续期失败」在页面上可确认，而不是只进日志。
      *
-     * <p>只回令牌的到期时间与状态，不回令牌明文 / 掩码。行仅含账密登录口径的
-     * 供应商；多账号下 {@code key_count} 为余额密钥条数，{@code expire_at} 取
-     * 最早到期的一条（JWT 才有，非 JWT 该列为 null，按保活周期巡检，见调度器
-     * {@link CreditTokenRenewScheduler#isDue}）。</p>
+     * <p>只回令牌的到期时间与状态，不回令牌明文 / 掩码。行仅含用过账密登录或
+     * 显式配置登录钩子的供应商（与续期巡检同一资格判定）；多账号下 {@code key_count}
+     * 为余额密钥条数，{@code expire_at} 取最早到期的一条（JWT 才有，非 JWT 该列为 null，
+     * 按保活周期巡检）。</p>
      *
      * @return 调度器快照（任务未装配时字段为 null）+ 供应商行
      */
@@ -2110,7 +2114,9 @@ public class ApiProviderController {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (SysAccountChannel channel : accountChannelService.listEnabled()) {
             Map<String, Object> extra = channel.getExtra();
-            if (extra == null || !ProviderCreditLoginService.KIND.equals(str(extra, "credit_kind"))) {
+            // 与续期巡检同口径：用过账密登录 / 显式登录钩子即列出，不再要求 credit_kind
+            if (!com.chua.starter.account.channel.support.AccountChannelCreditRenewalPolicy
+                    .isRenewalCandidate(extra)) {
                 continue;
             }
             List<String> keys = ProviderCreditLoginService.splitCreditKeys(str(extra, "credit_key"));

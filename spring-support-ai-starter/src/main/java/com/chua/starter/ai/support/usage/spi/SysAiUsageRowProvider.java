@@ -32,7 +32,7 @@ public class SysAiUsageRowProvider implements UsageRowProvider {
     /**
      * 查询 SQL（sys_ai_usage 表结构，仅 total_tokens 非空的记录，按调用时间倒序）
      */
-    // [P3C 1.4 豁免] 编译期常量字符串，全部为代码内字面量，无外部输入
+    // 编译期常量字符串，全部为代码内字面量，无外部输入
     private static final String QUERY_SQL =
             "SELECT sys_ai_usage_provider, sys_ai_usage_model," +
             "       sys_ai_usage_prompt_tokens, sys_ai_usage_completion_tokens," +

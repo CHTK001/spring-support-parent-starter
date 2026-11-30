@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 日志/SQL 字符串字面量场景，豁免。
 package com.chua.starter.datasource.runtime.partition;
 
 import com.chua.common.support.lang.datasource.dialect.Dialect;
@@ -235,7 +234,7 @@ public class DsPartitionAutoCreateService {
     private void executeCreateDdl(String sourceTable, String targetTable, boolean h2) {
         PartitionRoutingService.validateTableName(sourceTable, "源表");
         PartitionRoutingService.validateTableName(targetTable, "目标表");
-        // [P3C 1.4 豁免] 拼接值均经 SqlName.checkSimple 白名单校验，非外部可注入输入
+        // 拼接值均经 SqlName.checkSimple 白名单校验，非外部可注入输入
         String ddl = h2
                 ? "CREATE TABLE IF NOT EXISTS " + targetTable + " AS SELECT * FROM " + sourceTable + " WHERE 1 = 0"
                 : "CREATE TABLE IF NOT EXISTS " + targetTable + " LIKE " + sourceTable;

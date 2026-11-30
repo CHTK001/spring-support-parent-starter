@@ -67,7 +67,6 @@ public class RagProperties {
      *
      * <p>默认 {@code 1536}；YAML：{@code plugin.ai.rag.embedding-dimensions}。</p>
      */
-    // [P3C A20 豁免]
     private int embeddingDimensions = 1536;
 
     /**
@@ -75,7 +74,6 @@ public class RagProperties {
      *
      * <p>默认 {@code 1000}；YAML：{@code plugin.ai.rag.chunk-size}。</p>
      */
-    // [P3C A20 豁免]
     private int chunkSize = 1000;
 
     /**
@@ -83,7 +81,6 @@ public class RagProperties {
      *
      * <p>默认 {@code 200}；YAML：{@code plugin.ai.rag.chunk-overlap}。</p>
      */
-    // [P3C A20 豁免]
     private int chunkOverlap = 200;
 
     /**

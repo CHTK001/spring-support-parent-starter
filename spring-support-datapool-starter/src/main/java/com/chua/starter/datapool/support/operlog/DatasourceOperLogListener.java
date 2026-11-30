@@ -64,7 +64,7 @@ public class DatasourceOperLogListener {
     private static final Pattern QUERY_ID = Pattern.compile("[?&]datasourceId=(\\d+)");
 
     /**
-     * [P3C 修复] 查询参数正则编译缓存：参数名运行期才确定，按拼好的正则文本缓存复用。
+     * 查询参数正则编译缓存：参数名运行期才确定，按拼好的正则文本缓存复用。
      */
     private static final Map<String, Pattern> QUERY_PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -330,7 +330,7 @@ public class DatasourceOperLogListener {
         if (url == null) {
             return null;
         }
-        // [P3C 修复] 相同参数名的正则复用缓存中的预编译 Pattern
+        // 相同参数名的正则复用缓存中的预编译 Pattern
         Matcher m = QUERY_PATTERN_CACHE
                 .computeIfAbsent("[?&]" + Pattern.quote(key) + "=([^&#]*)", Pattern::compile)
                 .matcher(url);

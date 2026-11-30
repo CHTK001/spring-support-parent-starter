@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.common.support.strategy.template;
 
 import lombok.extern.slf4j.Slf4j;
@@ -23,9 +22,7 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class IdempotentTemplate {
 
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private static final ScheduledExecutorService CLEANER = new ScheduledThreadPoolExecutor(1, r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread t = new Thread(r, "idempotent-cleaner");
         t.setDaemon(true);
         return t;

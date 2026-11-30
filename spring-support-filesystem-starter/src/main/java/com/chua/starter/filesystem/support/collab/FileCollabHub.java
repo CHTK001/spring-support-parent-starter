@@ -1,4 +1,4 @@
-// [P3C C1 豁免] C1: 内部创建单线程调度线程池与 Thread，见第 128-133 行。
+// C1: 内部创建单线程调度线程池与 Thread，见第 128-133 行。
 package com.chua.starter.filesystem.support.collab;
 
 import com.chua.common.support.utils.DigestUtils;
@@ -125,7 +125,7 @@ public class FileCollabHub {
      * 的 N 批只写一次；快照、空闲、关停仍走同步写，保证不丢关键状态。</p>
      */
     private final java.util.concurrent.ScheduledExecutorService flusher =
-            new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> { // [P3C C1 修复] 显式线程池替代 Executors 包装
+            new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> { // 显式线程池替代 Executors 包装
                 Thread thread = new Thread(runnable, "file-collab-hub-flush");
                 thread.setDaemon(true);
                 return thread;
@@ -1000,7 +1000,6 @@ public class FileCollabHub {
                 return flusher.schedule(() -> {
                     pendingFlush.remove(id);
                     persist(room, false);
-                // [P3C A20 豁免]
                 }, 300L, java.util.concurrent.TimeUnit.MILLISECONDS);
             } catch (java.util.concurrent.RejectedExecutionException e) {
                 // 已关停：直接同步写一次，别把改动留在内存里

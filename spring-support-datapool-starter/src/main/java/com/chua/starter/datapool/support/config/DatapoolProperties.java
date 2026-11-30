@@ -70,7 +70,6 @@ public class DatapoolProperties {
      *     connection-ttl-minutes: 10
      * </pre>
      */
-    // [P3C A20 豁免]
     private long connectionTtlMinutes = 10L;
 
     /**
@@ -104,7 +103,6 @@ public class DatapoolProperties {
      *     probe-timeout-ms: 5000
      * </pre>
      */
-    // [P3C A20 豁免]
     private int probeTimeoutMs = 5000;
 
     /**
@@ -127,7 +125,6 @@ public class DatapoolProperties {
      *     connect-timeout-seconds: 30
      * </pre>
      */
-    // [P3C A20 豁免]
     private int connectTimeoutSeconds = 30;
 
     /**
@@ -152,7 +149,6 @@ public class DatapoolProperties {
      *     query-timeout-seconds: 60
      * </pre>
      */
-    // [P3C A20 豁免]
     private int queryTimeoutSeconds = 60;
 
     /**
@@ -193,7 +189,6 @@ public class DatapoolProperties {
      *     driver-jar-max-bytes: 67108864
      * </pre>
      */
-    // [P3C A20 豁免]
     private long driverJarMaxBytes = 64L * 1024 * 1024;
 
     /**
@@ -232,7 +227,6 @@ public class DatapoolProperties {
      *     file-db-max-bytes: 67108864
      * </pre>
      */
-    // [P3C A20 豁免]
     private long fileDbMaxBytes = 64L * 1024 * 1024;
 
     /**

@@ -1,5 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.collect.engine;
 
 import com.chua.common.support.reflection.ReflectUtils;
@@ -332,10 +330,8 @@ public class CollectEngine {
         int threads = dsl.threadCount() == null || dsl.threadCount() <= 0
                 ? properties.getDefaultThreadCount() : dsl.threadCount();
         int size = Math.max(1, Math.min(threads, 64));
-// [P3C C1 豁免] 场景化创建线程，需文档化
         return new ThreadPoolExecutor(size, size, 0L, TimeUnit.MILLISECONDS,
                 new LinkedBlockingQueue<>(), runnable -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             Thread thread = new Thread(runnable);
             thread.setName("collect-" + context.getTaskNo() + "-" + thread.threadId());
             thread.setDaemon(true);
@@ -575,7 +571,6 @@ public class CollectEngine {
             return;
         }
         String policy = node.param(PARAM_NODE_TIMEOUT_POLICY);
-// [P3C C1 豁免] 场景化创建线程，需文档化
         FutureTask<Void> future = new FutureTask<>(() -> {
             executor.execute(node, context, scope);
             return null;

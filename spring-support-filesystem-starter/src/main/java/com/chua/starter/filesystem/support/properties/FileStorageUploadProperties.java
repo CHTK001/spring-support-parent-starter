@@ -52,7 +52,6 @@ public class FileStorageUploadProperties {
      *       max-size-mb: 10
      * }</pre>
      */
-    // [P3C A20 豁免]
     private long maxSizeMb = 10;
 
     /**
@@ -83,7 +82,6 @@ public class FileStorageUploadProperties {
      *       chunk-size: 5242880
      * }</pre>
      */
-    // [P3C A20 豁免]
     private long chunkSize = 5 * 1024 * 1024;
 
     /**
@@ -131,7 +129,6 @@ public class FileStorageUploadProperties {
      *       retention-days: 30
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int retentionDays = 30;
 
     /**
@@ -188,6 +185,5 @@ public class FileStorageUploadProperties {
      *       cleanup-interval-ms: 86400000
      * }</pre>
      */
-    // [P3C A20 豁免]
     private long cleanupIntervalMs = 24 * 60 * 60 * 1000L;
 }

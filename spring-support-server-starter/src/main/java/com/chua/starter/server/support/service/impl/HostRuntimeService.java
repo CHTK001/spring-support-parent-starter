@@ -274,7 +274,6 @@ public class HostRuntimeService {
             @RequestParam(required = false) Long hostId) {
         return Mono.fromCallable(() -> {
             HostChannel ch = channelOf(hostId);
-            // [P3C A20 豁免]
             int want = pageSize != null && pageSize > 0 ? pageSize : Math.max(limit, 500);
             boolean filtered = keyword != null && !keyword.isBlank();
             List<ProcessRowVO> processes = new ArrayList<>(ch.provider().processes(ch.host(), 1, filtered ? KEYWORD_SCAN : want));
@@ -468,7 +467,6 @@ public class HostRuntimeService {
             @RequestParam(required = false) Long hostId) {
         return Mono.fromCallable(() -> {
             HostChannel ch = channelOf(hostId);
-            // [P3C A20 豁免]
             int want = pageSize != null && pageSize > 0 ? pageSize : 5000;
             boolean filtered = keyword != null && !keyword.isBlank();
             List<ServiceRowVO> services = new ArrayList<>(ch.provider().services(ch.host(), 1, filtered ? KEYWORD_SCAN : want));

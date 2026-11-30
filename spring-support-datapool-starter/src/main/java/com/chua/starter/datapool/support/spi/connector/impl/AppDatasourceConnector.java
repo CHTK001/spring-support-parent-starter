@@ -1,10 +1,10 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.spi.connector.impl;
 
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.model.DataSourceVO;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.chua.starter.datapool.support.spi.connector.DatasourceConnector;
 import com.chua.starter.datapool.support.support.DatasourceProbeSupport;
 import lombok.extern.slf4j.Slf4j;
@@ -64,10 +64,26 @@ public class AppDatasourceConnector implements DatasourceConnector {
     }
 
     @Override
+    public Connection connection(Long datasourceId, MsDatasource row,
+                                 DbConnectionProperties properties) throws Exception {
+        if (properties == null || !properties.hasUsername()) {
+            return connection(datasourceId, row);
+        }
+        return requireDataSource().getConnection(properties.username(),
+                properties.password() == null ? "" : properties.password());
+    }
+
+    @Override
     public Connection newConnection(Long datasourceId, MsDatasource row) throws Exception {
         // 主库由容器连接池管理，建连与归还都是它的事：这里再开一条「不经池」的连接
         // 会绕开池的容量与健康检查，正是重复实现要避免的事，故与复用路径同源。
         return requireDataSource().getConnection();
+    }
+
+    @Override
+    public Connection newConnection(Long datasourceId, MsDatasource row,
+                                    DbConnectionProperties properties) throws Exception {
+        return connection(datasourceId, row, properties);
     }
 
     /**

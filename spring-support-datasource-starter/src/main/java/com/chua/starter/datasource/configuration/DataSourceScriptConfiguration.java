@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datasource.configuration;
 
 import com.chua.common.support.lang.process.ProgressBar;
@@ -1256,7 +1255,7 @@ public class DataSourceScriptConfiguration {
                 return;
             }
 
-            // [P3C 1.4 豁免] 拼接值为代码内常量/已校验，无外部输入：safeTableName 经 SqlName.check、columnPrefix 经 SqlName.checkSimple 白名单校验，值用 ? 绑定
+            // 拼接值为代码内常量/已校验，无外部输入：safeTableName 经 SqlName.check、columnPrefix 经 SqlName.checkSimple 白名单校验，值用 ? 绑定
             int updated = jdbc.update(
                     String.format("UPDATE %s SET %sscript_type = ?, %sdescription = ?, %schecksum = ?, %ssuccess = ?, %sexecuted_on = CURREN" +
                         "T_TIMESTAMP WHERE %sscript_name = ? AND %sversion = ?",
@@ -1526,7 +1525,7 @@ public class DataSourceScriptConfiguration {
                         log.warn("跳过不符合 SQL 标识符白名单的业务表: {}", tableName);
                         continue;
                     }
-                    // [P3C 1.4 豁免] 拼接值为代码内常量/已校验，无外部输入：safeTableName 经 SqlName.checkSimple 白名单校验
+                    // 拼接值为代码内常量/已校验，无外部输入：safeTableName 经 SqlName.checkSimple 白名单校验
                     try (var statement = connection.createStatement();
                          var rows = statement.executeQuery("SELECT 1 FROM " + safeTableName + " LIMIT 1")) {
                         if (rows.next()) {

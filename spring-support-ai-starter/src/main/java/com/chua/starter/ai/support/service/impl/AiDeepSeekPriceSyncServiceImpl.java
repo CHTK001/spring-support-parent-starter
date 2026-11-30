@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -72,7 +71,7 @@ public class AiDeepSeekPriceSyncServiceImpl implements AiDeepSeekPriceSyncServic
     private static final String PRICING_CACHE = "aiPricing";
 
     /**
-     * 「N元」金额提取正则（[P3C 修复] 类级预编译，避免方法体内重复编译）
+     * 「N元」金额提取正则（ 类级预编译，避免方法体内重复编译）
      */
     private static final Pattern PRICE_YUAN_PATTERN = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)\\s*元");
 

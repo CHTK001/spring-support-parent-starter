@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.filesystem.support.server;
 
 import com.chua.common.support.network.http.HttpMethod;
@@ -407,7 +406,7 @@ public class FileStorageServerFilter implements ServerFilter, ReactiveServerFilt
     private static final byte[] EMPTY_BYTES = new byte[0];
 
     /**
-     * [P3C C1 修复] JSON 字段提取正则缓存：正则含入参 key（Pattern.quote 生成），无法静态写死，
+     * JSON 字段提取正则缓存：正则含入参 key（Pattern.quote 生成），无法静态写死，
      * 按正则串缓存避免同一表达式反复 Pattern.compile
      */
     private static final ConcurrentHashMap<String, Pattern> JSON_PATTERN_CACHE = new ConcurrentHashMap<>();
@@ -6279,7 +6278,7 @@ var search=document.getElementById('search');
     }
 
     /**
-     * [P3C C1 修复] 取缓存的 JSON 提取正则，未命中时编译一次
+     * 取缓存的 JSON 提取正则，未命中时编译一次
      *
      * @param regex 正则表达式
      * @return 已编译 Pattern

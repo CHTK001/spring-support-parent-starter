@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/分页上限等非业务魔法值场景，豁免。
 package com.chua.starter.collect.store;
 
 import com.chua.starter.collect.entity.CollectRecord;

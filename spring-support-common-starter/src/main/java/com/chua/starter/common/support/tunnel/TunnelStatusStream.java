@@ -60,14 +60,11 @@ public class TunnelStatusStream implements AutoCloseable {
      */
     public TunnelStatusStream(Supplier<List<TunnelView>> snapshotSupplier, long intervalMillis) {
         this.snapshotSupplier = snapshotSupplier;
-// [P3C C1 豁免] 场景化创建线程，需文档化
         this.scheduler = new ScheduledThreadPoolExecutor(1, runnable -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             Thread thread = new Thread(runnable, "tunnel-status-sse");
             thread.setDaemon(true);
             return thread;
         });
-        // [P3C A20 豁免]
         this.scheduler.scheduleWithFixedDelay(this::broadcast, 0, Math.max(500L, intervalMillis),
                 TimeUnit.MILLISECONDS);
     }

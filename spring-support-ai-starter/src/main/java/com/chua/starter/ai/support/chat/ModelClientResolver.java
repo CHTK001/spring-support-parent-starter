@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.chat;
 
 import com.chua.common.support.ai.chat.ChatClient;
@@ -177,29 +176,8 @@ public class ModelClientResolver {
      * @return 限流数值
      */
     static ThrottleLimits resolveThrottleLimits(Map<String, Object> extra) {
-        return new ThrottleLimits(
-                firstPositiveLimit(extra, "concurrency", "max_concurrency"),
-                firstPositiveLimit(extra, "requests_per_minute", "requests_per_minute"));
-    }
-
-    /**
-     * 按优先级取一个限流维度。
-     *
-     * @param extra    供应商扩展配置
-     * @param limitKey 限制口径里的键名（同步报告 / 手动配置共用）
-     * @param formKey  供应商表单里的原键名
-     * @return 第一个大于 0 的值；都没配上返回 0（不限制）
-     */
-    private static int firstPositiveLimit(Map<String, Object> extra, String limitKey, String formKey) {
-        int synced = extraInt(extraMap(extraMap(extra, "provider_limits"), "declared"), limitKey);
-        if (synced > 0) {
-            return synced;
-        }
-        int manual = extraInt(extraMap(extra, "limits_manual"), limitKey);
-        if (manual > 0) {
-            return manual;
-        }
-        return extraInt(extra, formKey);
+        var limits = com.chua.starter.account.channel.support.AccountChannelLimits.resolve(extra);
+        return new ThrottleLimits(limits.concurrency(), limits.rpm());
     }
 
     /**
@@ -466,7 +444,8 @@ public class ModelClientResolver {
             return null;
         }
         // 成员内部同样按 Key 统一封装：单 Key 也记冷却，多 Key 在成员内部轮换
-        return buildKeyed(memberProvider, member.model(), ownerScopeOf(memberProvider));
+        ChatClient client = buildKeyed(memberProvider, member.model(), ownerScopeOf(memberProvider));
+        return client == null ? null : client.concurrencyWaitMillis(0);
     }
 
     /**

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含 SQL 字符串字面量、状态词表等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.service;
 
 import com.chua.common.support.ai.agent.ConfirmationDecision;
@@ -199,6 +198,41 @@ public class AgentApprovalService {
         publishApprovalEvent(AiSessionEventBroadcaster.TYPE_AGENT_APPROVAL_RESOLVED, after, extra);
         log.info("[AgentApproval] 审批单已决议 approvalId={} -> {} by={}", approvalId, target, decidedBy);
         return new ApprovalResolveResult(after, true);
+    }
+
+    /**
+     * 关闭某会话下全部待审批单（会话被停止/关闭时调用）。
+     *
+     * <p>停止执行后，等待中的审批已经没有可恢复的轮次；若继续保留 PENDING，审批卡会
+     * 一直挂到 TTL，用户还可能对已停止的会话「批准」并触发一次意外恢复。这里逐条
+     * 走 {@link #resolve} 的 CAS 与事件广播，把仍为 PENDING 的单据置为 REJECTED，
+     * 让所有标签页的审批卡同步消失；已决议/已过期的单据不受影响。</p>
+     *
+     * @param sessionUid 前端会话标识（与审批单 session_uid 一致）
+     * @param decidedBy  操作人（同时作为归属校验）
+     * @param reason     关闭原因，写入 decision_reason
+     * @return 本次真正落定的单据数
+     */
+    public int cancelPendingForSession(String sessionUid, String decidedBy, String reason) {
+        if (sessionUid == null || sessionUid.isBlank() || decidedBy == null || decidedBy.isBlank()) {
+            return 0;
+        }
+        List<String> pendingIds = jdbcTemplate.query(
+                "SELECT sys_ai_approval_id FROM " + TABLE
+                        + " WHERE session_uid = ? AND sys_user_id = ? AND status = ?",
+                (rs, rowNum) -> rs.getString(1), sessionUid, decidedBy, AgentApprovalRecord.STATUS_PENDING);
+        int cancelled = 0;
+        for (String approvalId : pendingIds) {
+            try {
+                ApprovalResolveResult result = resolve(approvalId, false, decidedBy, reason);
+                if (result.transitioned()) {
+                    cancelled++;
+                }
+            } catch (Exception e) {
+                log.warn("[AgentApproval] 停止会话时关闭审批单失败 approvalId={}: {}", approvalId, e.getMessage());
+            }
+        }
+        return cancelled;
     }
 
     /**

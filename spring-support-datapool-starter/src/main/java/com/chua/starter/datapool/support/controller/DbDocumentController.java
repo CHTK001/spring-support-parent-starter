@@ -1,15 +1,12 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.controller;
 
-import com.chua.common.support.lang.document.DocumentConfig;
 import com.chua.common.support.lang.document.DocumentData;
 import com.chua.common.support.lang.document.DocumentExportConfig;
 import com.chua.common.support.lang.document.DocumentParser;
 import com.chua.common.support.lang.document.DocumentProvider;
 import com.chua.common.support.lang.document.DocumentTemplateType;
 import com.chua.common.support.lang.document.TableData;
-import com.chua.starter.datapool.support.service.DatasourceService;
-import com.chua.starter.datapool.support.support.JdbcDialectSupport;
+import com.chua.starter.datapool.support.service.DbSchemaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -26,8 +23,6 @@ import java.io.File;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.sql.Connection;
-import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -49,7 +44,7 @@ import com.chua.common.support.utils.ArrayUtils;
  * {@link DocumentProvider} SPI（markdown / html / word / pdf 四种实现）。
  * 这里只做三件胶水活：</p>
  * <ol>
- *   <li>通过 {@link DatasourceService#newConnection(Long)} 取得连接交给 parser；
+ *   <li>通过 {@link DbSchemaService} 取得连接并交给 parser；
  *       应用主库直接复用容器已有的 DataSource，不复制部署凭据；</li>
  *   <li>把 parser 返回的 {@link DocumentData} 交给 {@link DocumentProvider} 落盘；</li>
  *   <li>把落盘文件读回字节流，按格式给正确的 Content-Type 与文件名。</li>
@@ -83,7 +78,7 @@ public class DbDocumentController {
     private static final List<String> CANDIDATE_TEMPLATES =
             Arrays.stream(DocumentTemplateType.values()).map(Enum::name).toList();
 
-    private final DatasourceService datasourceService;
+    private final DbSchemaService dbSchemaService;
 
     /**
      * 当前实例真正装了的导出格式。
@@ -148,7 +143,7 @@ public class DbDocumentController {
             return text(501, "当前实例未装配数据库文档采集器（utils-support-datasource-starter）");
         }
 
-        DocumentData data = parseDocument(parser, datasourceId, database);
+        DocumentData data = dbSchemaService.schema(datasourceId, database, null);
 
         List<TableData> picked = filterTables(data.getTables(), tables);
         if (picked.isEmpty()) {
@@ -233,7 +228,7 @@ public class DbDocumentController {
             return text(501, "当前实例未装配数据库文档采集器");
         }
 
-        DocumentData data = parseDocument(parser, datasourceId, database);
+        DocumentData data = dbSchemaService.schema(datasourceId, database, null);
 
         List<TableData> picked = filterTables(data.getTables(), tables);
         if (picked.isEmpty()) {
@@ -609,40 +604,6 @@ public class DbDocumentController {
         return all.stream()
                 .filter(t -> t.getTableName() != null && wanted.contains(t.getTableName().toLowerCase(Locale.ROOT)))
                 .collect(Collectors.toList());
-    }
-
-    /**
-     * 通过数据源 SPI 获取连接，按元数据范围采集结构，用后关闭或归还原池。
-     *
-     * @param parser 数据库文档解析器
-     * @param datasourceId 数据源 ID，null/0 表示应用主库
-     * @param database 目标库名，可为空
-     * @return 文档结构
-     * @throws Exception 建连或结构采集失败
-     */
-    private DocumentData parseDocument(DocumentParser parser, Long datasourceId, String database) throws Exception {
-        try (Connection connection = datasourceService.newConnection(datasourceId)) {
-            Map<String, Object> options = new LinkedHashMap<>();
-            options.put("connection", connection);
-            String target = database == null ? null : database.trim();
-            if (JdbcDialectSupport.isMysqlFamily(connection)) {
-                if (target != null && !target.isBlank()) {
-                    options.put("catalog", target);
-                }
-            } else {
-                if (target == null || target.isBlank()) {
-                    try {
-                        target = connection.getSchema();
-                    } catch (SQLFeatureNotSupportedException ignored) {
-                        // 驱动未提供当前 schema 时沿用 catalog 范围。
-                    }
-                }
-                if (target != null && !target.isBlank()) {
-                    options.put("schemas", target);
-                }
-            }
-            return parser.parse(DocumentConfig.builder().type("database").options(options).build());
-        }
     }
 
     /**

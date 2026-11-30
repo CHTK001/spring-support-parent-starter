@@ -144,7 +144,6 @@ public class TunnelProperties {
      *     sse-interval: 1500ms
      * </pre>
      */
-    // [P3C A20 豁免]
     private Duration sseInterval = Duration.ofMillis(1500L);
 
     /**

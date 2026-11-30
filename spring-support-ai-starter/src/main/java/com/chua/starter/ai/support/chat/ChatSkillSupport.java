@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.chat;
 
 import com.chua.common.support.ai.agent.Agent;
@@ -143,10 +142,21 @@ public class ChatSkillSupport {
     /**
      * 为独立 Agent 装配已安装技能，会话与托管实例共用此入口。
      *
+     * <p>只按实现声明的能力装配：支持平台技能的实现走 {@link Agent#skill}，原生
+     * opencode 走声明式技能目录；既不支持平台技能、也不是原生目录的实现（如只读
+     * CLI）在未显式选择技能时跳过，显式选择时拒绝，避免把不支持的能力静默吞掉。</p>
+     *
      * @param agent 新建的独立实例
      * @param names null 继承已启用目录，空集合明确禁用；支持名称或来源限定 ID
      */
     public void configureAgent(Agent agent, Collection<String> names) {
+        boolean platformSkills = agent.supportedFeatures().contains("skills");
+        if (!(agent instanceof OpencodeServerAgent) && !platformSkills) {
+            if (names != null && !names.isEmpty()) {
+                throw new IllegalArgumentException("所选 Agent 运行时不支持平台技能");
+            }
+            return;
+        }
         Set<String> selected = new LinkedHashSet<>();
         for (InstalledSkill skill : skills()) {
             if (!skill.enabled() || (names != null && !names.contains(skill.name())

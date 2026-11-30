@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含 HTTP 端点、MIME、协议字段名等非业务魔法值场景，豁免。
 package com.chua.starter.account.spi.impl;
 
 import com.chua.common.support.ai.generation.Model3DGenerationResult;

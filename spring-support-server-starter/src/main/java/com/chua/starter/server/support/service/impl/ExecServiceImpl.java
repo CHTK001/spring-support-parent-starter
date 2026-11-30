@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -768,8 +767,7 @@ public class ExecServiceImpl implements ExecService {
     /**
      * 创建带命名线程的固定线程池
      * <p>
-     * P3C 要求禁用 执行器 工厂方法：此处以显式 thread游泳池执行器
-     * 构造，队列有界，拒绝策略为调用方执行。
+     * 显式构造，队列有界，拒绝策略为调用方执行。
      * </p>
      *
      * @param size 线程数
@@ -778,7 +776,7 @@ public class ExecServiceImpl implements ExecService {
     private ExecutorService newPool(int size) {
         AtomicInteger counter = new AtomicInteger();
         ThreadFactory factory = runnable -> {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
             Thread thread = new Thread(runnable, "server-exec-" + counter.incrementAndGet());
             thread.setDaemon(true);
             return thread;

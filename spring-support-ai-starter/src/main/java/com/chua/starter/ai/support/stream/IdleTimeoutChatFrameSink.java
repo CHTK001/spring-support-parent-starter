@@ -52,9 +52,7 @@ public final class IdleTimeoutChatFrameSink implements ChatFrameSink {
      * 这是一个纯计时任务，若被业务任务挤占，超时就会失准；而它自身几乎不耗 CPU。</p>
      */
     private static final ScheduledExecutorService WATCHDOG =
-// [P3C C1 豁免] 场景化创建线程，需文档化
             new ScheduledThreadPoolExecutor(1, r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
                 Thread t = new Thread(r, "chat-stream-idle-watchdog");
                 t.setDaemon(true);
                 return t;
@@ -126,7 +124,6 @@ public final class IdleTimeoutChatFrameSink implements ChatFrameSink {
         if (timeoutMillis <= 0 || delegate == null) {
             return;
         }
-        // [P3C A20 豁免]
         long tickMillis = Math.min(CHECK_INTERVAL_SECONDS * 1000L, Math.max(timeoutMillis / 4L, 1000L));
         watchdog = WATCHDOG.scheduleWithFixedDelay(this::check, tickMillis, tickMillis, TimeUnit.MILLISECONDS);
     }
@@ -156,7 +153,6 @@ public final class IdleTimeoutChatFrameSink implements ChatFrameSink {
             }
             long minutes = timeoutMillis / 60_000L;
             log.warn("[ChatStream] 会话超时收口 sessionId={} 无输出 {}s（阈值 {} 分钟）",
-                    // [P3C A20 豁免]
                     sessionId, idle / 1000L, minutes);
             Map<String, Object> event = new LinkedHashMap<>(4);
             event.put("type", EVENT_STREAM_TIMEOUT);

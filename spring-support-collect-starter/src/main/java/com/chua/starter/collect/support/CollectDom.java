@@ -96,7 +96,7 @@ public final class CollectDom {
             Pattern.compile("[（(]?[一二三四五六七八九十百0-9]+[）)]?$");
 
     /**
-     * [P3C 修复] 正则编译缓存：运行期正则按文本缓存，避免每次调用重复编译。
+     * 正则编译缓存：运行期正则按文本缓存，避免每次调用重复编译。
      */
     private static final Map<String, Pattern> PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -855,7 +855,6 @@ public final class CollectDom {
                 || raw.charAt(start) == '\u3000' || raw.charAt(start) == '\u00a0')) {
             start++;
         }
-        // [P3C A20 豁免]
         int limit = Math.min(raw.length(), start + 16);
         for (int end = limit; end > start; end--) {
             if (head.equals(matchHead(raw.substring(start, end)))) {
@@ -1003,7 +1002,7 @@ public final class CollectDom {
      */
     private static Pattern compile(String pattern) {
         try {
-            // [P3C 修复] 相同正则文本复用缓存中的预编译 Pattern
+            // 相同正则文本复用缓存中的预编译 Pattern
             return PATTERN_CACHE.computeIfAbsent(pattern, Pattern::compile);
         } catch (PatternSyntaxException ex) {
             throw new IllegalArgumentException("正则写法错误: " + ex.getMessage(), ex);

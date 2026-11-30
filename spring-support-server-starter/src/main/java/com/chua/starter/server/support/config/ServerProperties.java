@@ -69,7 +69,6 @@ public class ServerProperties {
      * 空闲扫描按该值直接比较，会话会被立即判定超时回收，请保持正整数。
      * YAML 示例：{@code plugin.server.support.session-idle-minutes: 30}</p>
      */
-    // [P3C A20 豁免]
     private int sessionIdleMinutes = 30;
 
     /**
@@ -78,7 +77,6 @@ public class ServerProperties {
      * {@code min(exec-concurrency, 主机数)} 创建，0 或负数会导致线程池创建失败，请保持正整数。
      * YAML 示例：{@code plugin.server.support.exec-concurrency: 16}</p>
      */
-    // [P3C A20 豁免]
     private int execConcurrency = 16;
 
     /**
@@ -104,7 +102,6 @@ public class ServerProperties {
          * <p>默认值：{@code 23}（配置项缺省时回落到该初始值；无 ≤0 兜底，请配置 1~65535 的有效端口）。
          * YAML 示例：{@code plugin.server.support.telnet.port: 23}</p>
          */
-        // [P3C A20 豁免]
         private int port = 23;
 
         /**
@@ -112,7 +109,6 @@ public class ServerProperties {
          * <p>默认值：{@code 8000}（配置项缺省时回落到该初始值；无 ≤0 兜底，请配置正整数）。
          * YAML 示例：{@code plugin.server.support.telnet.timeout: 8000}</p>
          */
-        // [P3C A20 豁免]
         private int timeout = 8000;
     }
 
@@ -138,7 +134,6 @@ public class ServerProperties {
          * 配置表键 {@code guacd.port} 优先，缺失时才回落到本字段；无 ≤0 兜底，请配置 1~65535 的有效端口。
          * YAML 示例：{@code plugin.server.support.guacd.port: 4822}</p>
          */
-        // [P3C A20 豁免]
         private int port = 4822;
 
         /**

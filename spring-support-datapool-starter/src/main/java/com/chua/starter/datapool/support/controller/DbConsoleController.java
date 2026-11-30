@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
@@ -44,6 +43,7 @@ import com.chua.starter.datapool.support.dbconsole.DbTableCopyService;
 import com.chua.starter.datapool.support.service.DbSchemaSnapshotService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.chua.starter.datapool.support.config.DatapoolProperties;
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.chua.starter.datapool.support.service.DatasourceService;
 import com.chua.starter.datapool.support.service.InfluxdbManageService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -98,7 +98,7 @@ import com.chua.common.support.utils.StringUtils;
 @Slf4j
 public class DbConsoleController {
 
-    // [P3C 修复] 以下正则原在方法体内重复编译，统一提升为类级预编译常量
+    // 以下正则原在方法体内重复编译，统一提升为类级预编译常量
     /** SQL 错误识别：列缺少默认值 */
     private static final Pattern MYSQL_NO_DEFAULT_FIELD =
             Pattern.compile("Field '([^']+)' doesn't have a default value", Pattern.CASE_INSENSITIVE);
@@ -953,6 +953,31 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @Operation(summary = "获取数据库列表")
     @GetMapping("databases")
     public ReturnResult<java.util.List<String>> getDbDatabases(@RequestParam(required = false) Long datasourceId) {
+        return listDatabases(datasourceId, null, null);
+    }
+
+    /**
+     * 按本次连接的数据库账号列举可见库。
+     *
+     * @param datasourceId 数据源 ID
+     * @param properties   临时数据库账号
+     * @return 可见数据库名列表
+     */
+    public ReturnResult<java.util.List<String>> listDatabases(Long datasourceId,
+                                                              DbConnectionProperties properties) {
+        return listDatabases(datasourceId, null, properties);
+    }
+
+    /**
+     * 按运行时数据源名或台账 ID 列举可见库。
+     *
+     * @param datasourceId 台账 ID
+     * @param datasource   运行时数据源名
+     * @param properties   临时数据库账号
+     * @return 可见数据库名列表
+     */
+    public ReturnResult<java.util.List<String>> listDatabases(Long datasourceId, String datasource,
+                                                              DbConnectionProperties properties) {
         // InfluxDB 没有 JDBC 连接：Bucket → 数据库 映射
         InfluxdbManageService influxSvc = influxdbManageServiceProvider.getIfAvailable();
         if (influxSvc != null && isInfluxdbType(datasourceId)) {
@@ -965,7 +990,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                 return ReturnResult.error("获取 InfluxDB 数据库列表失败: " + e.getMessage());
             }
         }
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId)) {
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, datasource, properties)) {
             java.util.List<String> catalogs = new java.util.ArrayList<>();
             java.util.List<String> schemas = new java.util.ArrayList<>();
             java.util.Set<String> seenCatalogs = new java.util.HashSet<>();
@@ -2194,7 +2219,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
         // 若在 USE 之前创建 Statement，USE 会被它覆盖 —— 实测 `database=sync_src` 的查询
         // 跑在 jdbc_acc 上（返回 jdbc_acc 的表数），而同样带 database 参数的 /db/tables
         // 因为没有提前建 Statement，切库是正确的。两者行为不一致正是这个顺序问题。
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId);
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, request.beanId(), request.properties());
              SchemaScope scope = useSchema(conn, request.database());
              java.sql.Statement stmt = conn.createStatement()) {
             return ReturnResult.ok(runOneStatement(stmt, bound));
@@ -2361,7 +2386,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                 return ReturnResult.error(describeSqlError(e.getMessage()));
             }
         }
-        try (java.sql.Connection conn = datasourceService.connection(request.datasourceId());
+        try (java.sql.Connection conn = datasourceService.connection(request.datasourceId(), request.beanId(), request.properties());
              SchemaScope scope = useSchema(conn, request.database());
              java.sql.Statement stmt = conn.createStatement()) {
             DbSqlBatchVO early = runStatementList(statements, request.params(), stopOnError, results, stmt);
@@ -2618,7 +2643,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                 || SYSTEM_SCHEMAS.contains(name.toUpperCase())) {
             return ReturnResult.error("数据库名只能由字母、数字和下划线组成，且不能以数字开头");
         }
-        try (java.sql.Connection conn = datasourceService.connection(request.datasourceId())) {
+        try (java.sql.Connection conn = datasourceService.connection(request.datasourceId(), request.beanId(), request.properties())) {
             DbDialectSupport.createDatabase(
                     conn, name, request.charset(), request.collation());
             return ReturnResult.ok(true);
@@ -2640,16 +2665,65 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     public ReturnResult<Boolean> dropDatabase(
             @RequestParam(required = false) Long datasourceId,
             @RequestParam String name) {
+        return dropDatabase(datasourceId, null, name, null);
+    }
+
+    /**
+     * 删除数据库，并拒绝删除当前连接实际挂载的库。
+     *
+     * @param datasourceId 数据源 ID
+     * @param name         数据库名
+     * @param properties   临时数据库账号
+     * @return 删除结果
+     */
+    public ReturnResult<Boolean> dropDatabase(Long datasourceId, String name,
+                                               DbConnectionProperties properties) {
+        return dropDatabase(datasourceId, null, name, properties);
+    }
+
+    /**
+     * 按运行时数据源名或台账 ID 删除数据库。
+     *
+     * @param datasourceId 台账 ID
+     * @param datasource   运行时数据源名
+     * @param name         数据库名
+     * @param properties   临时数据库账号
+     * @return 删除结果
+     */
+    public ReturnResult<Boolean> dropDatabase(Long datasourceId, String datasource, String name,
+                                               DbConnectionProperties properties) {
         String database = name == null ? "" : name.trim();
         if (!DbDialectSupport.isSafeIdentifier(database)
                 || SYSTEM_SCHEMAS.contains(database.toUpperCase())) {
             return ReturnResult.error("数据库名只能由字母、数字和下划线组成，且不能以数字开头");
         }
-        try (java.sql.Connection conn = datasourceService.connection(datasourceId)) {
+        try (java.sql.Connection conn = datasourceService.connection(datasourceId, datasource, properties)) {
+            if (isMountedDatabase(conn, database)) {
+                return ReturnResult.error("数据库已挂载，不能删除: " + database);
+            }
             DbDialectSupport.dropDatabase(conn, database);
             return ReturnResult.ok(true);
         } catch (Exception e) {
             return ReturnResult.error("删除数据库失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 判断目标库是否就是当前连接使用的 catalog/schema。
+     *
+     * @param conn     当前连接
+     * @param database 目标库名
+     * @return true=已挂载
+     * @throws java.sql.SQLException 读取连接上下文失败
+     */
+    private static boolean isMountedDatabase(java.sql.Connection conn, String database) throws java.sql.SQLException {
+        if (database.equalsIgnoreCase(conn.getCatalog())) {
+            return true;
+        }
+        try {
+            return database.equalsIgnoreCase(conn.getSchema());
+        } catch (java.sql.SQLFeatureNotSupportedException ignored) {
+            return false;
         }
     }
 
@@ -3804,7 +3878,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                     case JSON -> "JSON";
                     case XML -> "XML";
                     case SQL -> "SQL 脚本";
-                    // [P3C 修复] 兜底：出现未覆盖的枚举取值时快速失败，不改变既有 case 行为
+                    // 兜底：出现未覆盖的枚举取值时快速失败，不改变既有 case 行为
                     default -> throw new IllegalStateException("未预期的取值: " + f);
                 }))
                 .toList();
@@ -3814,7 +3888,7 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                     case STRUCTURE -> "仅结构";
                     case DATA -> "仅数据";
                     case ALL -> "结构 + 数据";
-                    // [P3C 修复] 兜底：出现未覆盖的枚举取值时快速失败，不改变既有 case 行为
+                    // 兜底：出现未覆盖的枚举取值时快速失败，不改变既有 case 行为
                     default -> throw new IllegalStateException("未预期的取值: " + s);
                 }))
                 .toList();

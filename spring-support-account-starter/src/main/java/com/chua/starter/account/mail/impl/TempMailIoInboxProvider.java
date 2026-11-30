@@ -153,7 +153,6 @@ public class TempMailIoInboxProvider implements AccountInboxProvider {
         message.setSentAt(parseTime(node.path("created_at").asText(null)));
         // 列表接口直接带正文，摘要截前 120 字，避免整页正文进列表
         String preview = StringUtils.defaultString(node.path("body_text").asText(null), "");
-        // [P3C A20 豁免]
         message.setPreview(preview.length() > 120 ? preview.substring(0, 120) : preview);
         message.setUnread(true);
         List<String> attachments = new ArrayList<>();

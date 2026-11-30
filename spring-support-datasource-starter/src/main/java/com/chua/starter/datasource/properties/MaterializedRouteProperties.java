@@ -51,7 +51,6 @@ public class MaterializedRouteProperties {
      * 默认值: 1000
      * 示例: plugin.datasource.materialized.default-threshold=1000
      */
-    // [P3C A20 豁免]
     private long defaultThreshold = 1000L;
 
     /**

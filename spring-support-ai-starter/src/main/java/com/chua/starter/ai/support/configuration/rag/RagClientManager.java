@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.configuration.rag;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -12,6 +11,8 @@ import com.chua.common.support.ai.chat.MemoryChatClient;
 import com.chua.common.support.ai.chat.aggregate.AggregateChatClient;
 import com.chua.common.support.ai.chat.aggregate.AggregateChatClientSetting;
 import com.chua.common.support.ai.embedding.EmbeddingClient;
+import com.chua.common.support.ai.rerank.RerankClient;
+import com.chua.common.support.ai.rerank.RerankClientSetting;
 import com.chua.deeplearning.support.engine.ModelRegistry;
 import com.chua.common.support.ai.embedding.EmbeddingClientSetting;
 import com.chua.common.support.ai.embedding.MemoryEmbeddingClient;
@@ -701,6 +702,10 @@ public class RagClientManager implements RagClientProvider {
         int embeddingDimensions = settingReader.getInt(GROUP, "rag_embedding_dimensions",
                 DEFAULT_EMBEDDING_DIMENSIONS);
 
+        // 可选重排：留空表示不重排；模型引用支持 provider:model（如 bge:bge-reranker-v2-m3）
+        String rerankModelRef = settingReader.getStr(GROUP, "rag_rerank_model_name");
+        int rerankTopN = settingReader.getInt(GROUP, "rag_rerank_top_n", 0);
+
         // 按用户解析模型：不在建库时固定一个全局模型，改为「每次生成时解析当前用户」，
         // 让「设置中心 → 默认模型」里用户自己的 RAG LLM / 默认模型真正生效。
         ChatClient chatClient = new UserRagChatClient(userId);
@@ -718,6 +723,7 @@ public class RagClientManager implements RagClientProvider {
             return null;
         }
         TextSplitter splitter = createTextSplitter(ragSplitter, chunkSize, chunkOverlap);
+        RerankClient rerankClient = createRerankClient(rerankModelRef);
         RagClientSetting setting = RagClientSetting.builder()
                 .topK(topK)
                 .similarityThreshold(similarityThreshold)
@@ -728,6 +734,8 @@ public class RagClientManager implements RagClientProvider {
                 .vectorStorage(vectorStorage)
                 .systemPrompt(ragSystemPrompt)
                 .textExtractor(resolveTextExtractor())
+                .rerankClient(rerankClient)
+                .rerankTopN(rerankTopN)
                 .build();
 
         RagClient client = createClient(setting);
@@ -1212,6 +1220,46 @@ public class RagClientManager implements RagClientProvider {
             log.warn("[RagClientManager] 按模型 {} 反查引擎失败: {}", bareModel, e.getMessage());
         }
         return null;
+    }
+
+    /**
+     * 创建可选重排客户端。
+     *
+     * <p>模型引用支持两种写法：裸模型名（默认引擎 bge）或 {@code provider:model}。
+     * 留空或构建失败返回 null（RAG 管线自动跳过重排，不影响问答主链路）。</p>
+     *
+     * @param modelRef 模型引用
+     * @return 重排客户端；未配置或失败时为 null
+     */
+    private RerankClient createRerankClient(String modelRef) {
+        if (!StringUtils.hasText(modelRef)) {
+            return null;
+        }
+        String provider = "bge";
+        String model = modelRef.trim();
+        int separator = model.indexOf(':');
+        if (separator > 0) {
+            provider = model.substring(0, separator).trim();
+            model = model.substring(separator + 1).trim();
+        }
+        if (!StringUtils.hasText(model)) {
+            log.warn("[RagClientManager] 重排模型引用缺少模型名: {}", modelRef);
+            return null;
+        }
+        try {
+            RerankClient client = RerankClient.create(RerankClientSetting.builder()
+                    .provider(provider)
+                    .model(model)
+                    .build());
+            if (client == null) {
+                log.warn("[RagClientManager] 重排引擎 {} 未注册，跳过重排（已注册见 /v2/rag 状态）", provider);
+            }
+            return client;
+        } catch (Exception e) {
+            log.warn("[RagClientManager] 重排客户端构建失败（provider={}, model={}），跳过重排: {}",
+                    provider, model, e.getMessage());
+            return null;
+        }
     }
 
     /**

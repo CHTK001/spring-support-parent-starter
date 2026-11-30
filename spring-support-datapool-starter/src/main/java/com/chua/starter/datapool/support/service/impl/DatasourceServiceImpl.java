@@ -1,9 +1,9 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.starter.common.support.datasource.DataSourceCatalog;
 import com.chua.starter.datapool.support.config.DatapoolProperties;
 import com.chua.starter.datapool.support.constants.DatapoolConstants;
 import com.chua.starter.datapool.support.entity.MsDatasource;
@@ -11,6 +11,7 @@ import com.chua.starter.datapool.support.mapper.MsDatasourceMapper;
 import com.chua.starter.datapool.support.model.DataSourceTestVO;
 import com.chua.starter.datapool.support.model.DataSourceVO;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.chua.starter.datapool.support.model.dto.DataSourceDTO;
 import com.chua.starter.datapool.support.service.DatasourceMetricService;
 import com.chua.starter.datapool.support.service.DatasourceOperLogService;
@@ -28,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
+import javax.sql.DataSource;
 import java.sql.Connection;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -65,6 +67,11 @@ public class DatasourceServiceImpl implements DatasourceService {
      * 本类不再持有任何建连细节（原先这里是四处 {@code if} 分支）。</p>
      */
     private final DatasourceConnectorRegistry connectorRegistry;
+
+    /**
+     * 运行时数据源目录；未装配数据源模块时仅支持台账与主库。
+     */
+    private final ObjectProvider<DataSourceCatalog> dataSourceCatalogProvider;
 
     /**
      * 数据源中心配置
@@ -539,9 +546,69 @@ public class DatasourceServiceImpl implements DatasourceService {
     }
 
     @Override
+    public Connection connection(Long datasourceId, DbConnectionProperties properties) throws Exception {
+        MsDatasource row = rowOf(datasourceId);
+        return connectorRegistry.resolve(datasourceId, row).connection(datasourceId, row, properties);
+    }
+
+    @Override
+    public Connection connection(Long datasourceId, String datasource,
+                                 DbConnectionProperties properties) throws Exception {
+        if (datasource != null && !datasource.isBlank()) {
+            if (datasourceId != null && datasourceId != 0) {
+                throw new IllegalArgumentException("datasourceId 与 datasource 不能同时指定");
+            }
+            return runtimeConnection(datasource.trim(), properties);
+        }
+        return connection(datasourceId, properties);
+    }
+
+    @Override
     public Connection newConnection(Long datasourceId) throws Exception {
         MsDatasource row = rowOf(datasourceId);
         return connectorRegistry.resolve(datasourceId, row).newConnection(datasourceId, row);
+    }
+
+    @Override
+    public Connection newConnection(Long datasourceId, DbConnectionProperties properties) throws Exception {
+        MsDatasource row = rowOf(datasourceId);
+        return connectorRegistry.resolve(datasourceId, row).newConnection(datasourceId, row, properties);
+    }
+
+    @Override
+    public Connection newConnection(Long datasourceId, String datasource,
+                                    DbConnectionProperties properties) throws Exception {
+        if (datasource != null && !datasource.isBlank()) {
+            if (datasourceId != null && datasourceId != 0) {
+                throw new IllegalArgumentException("datasourceId 与 datasource 不能同时指定");
+            }
+            return runtimeConnection(datasource.trim(), properties);
+        }
+        return newConnection(datasourceId, properties);
+    }
+
+    /**
+     * 从运行时目录获取数据源并建立独占连接。
+     *
+     * @param name       运行时数据源名
+     * @param properties 临时数据库账号
+     * @return 连接
+     * @throws Exception 建连失败
+     */
+    private Connection runtimeConnection(String name, DbConnectionProperties properties) throws Exception {
+        DataSourceCatalog catalog = dataSourceCatalogProvider.getIfAvailable();
+        if (catalog == null) {
+            throw new IllegalStateException("当前应用未装配运行时数据源目录");
+        }
+        DataSource dataSource = catalog.getDataSource(name);
+        if (dataSource == null) {
+            throw new IllegalStateException("运行时数据源不存在: " + name);
+        }
+        if (properties != null && properties.hasUsername()) {
+            return dataSource.getConnection(properties.username(),
+                    properties.password() == null ? "" : properties.password());
+        }
+        return dataSource.getConnection();
     }
 
     @Override

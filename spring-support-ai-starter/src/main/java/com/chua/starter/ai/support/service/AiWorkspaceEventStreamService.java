@@ -107,9 +107,7 @@ public class AiWorkspaceEventStreamService {
      */
     @PostConstruct
     public void start() {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         scheduler = new ScheduledThreadPoolExecutor(1, r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             Thread thread = new Thread(r, "ai-workspace-event-watch");
             thread.setDaemon(true);
             return thread;

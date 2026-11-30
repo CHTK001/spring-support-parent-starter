@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.controller.settings;
 
 import com.chua.starter.ai.support.entity.SysAiRole;
@@ -53,7 +52,7 @@ public class CharacterCatalogController {
 
     private static final Pattern FRONTMATTER_PATTERN = Pattern.compile("(?s)^---\\s*\\n(.*?)\\n---\\s*\\n(.*)");
     private static final Pattern KEY_VALUE_PATTERN = Pattern.compile("^(\\w+):\\s*(.+)$");
-    // [P3C 修复] 内联列表项拆分正则：原在方法体内每次调用重复编译，提升为类级常量
+    // 内联列表项拆分正则：原在方法体内每次调用重复编译，提升为类级常量
     private static final Pattern INLINE_LIST_ITEM_PATTERN = Pattern.compile("\"([^\"]*)\"|'([^']*)'|([^,\"'\\[\\]]+)");
 
     /**

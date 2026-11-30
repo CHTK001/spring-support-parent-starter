@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A31: 含 SQL 语句字面量，属规范允许的数据库访问场景。
+// A31: 含 SQL 语句字面量，属规范允许的数据库访问场景。
 package com.chua.starter.filesystem.support.task;
 
 import jakarta.annotation.PostConstruct;

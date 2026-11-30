@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.service.impl;
 
 import com.chua.common.support.utils.StringUtils;
@@ -194,6 +193,8 @@ public class AiReidServiceImpl implements AiReidService {
         int faceHits = 0;
         int reidHits = 0;
         int invalidFaces = 0;
+        int persistedObservations = 0;
+        int persistenceFailures = 0;
         List<String> trackIds = new ArrayList<>();
         List<FaceBox> faces = new ArrayList<>();
         for (FaceReidPipeline.FaceObservation observation : result.observations()) {
@@ -238,28 +239,33 @@ public class AiReidServiceImpl implements AiReidService {
                 reidHits++;
             }
             if (trackId == null) {
+                persistenceFailures++;
                 continue;
             }
             if (!trackIds.contains(trackId)) {
                 trackIds.add(trackId);
             }
-            // 观测**不落底库**：重识别库与人脸库同口径，只有「登记入库」才写行（两条向量）。
-            // 若这里也写，底库会混入大量一次性的画面观测，用户无法区分「我导入的人」
-            // 与「监控偶然拍到的人」。观测结果只回给本次请求（画面叠框 + 命中统计）。
+            if (persistObservation(account, resolvedGroup, trackId, resolvedCamera,
+                    resolvedSource, imageData, observation, decision, lat, lng)) {
+                persistedObservations++;
+            } else {
+                persistenceFailures++;
+            }
         }
-        log.info("[Reid] 账号 '{}' 分组 '{}' 摄像头 '{}' 观测到 {} 张脸（命中 {} / 新建 {}；清晰走识别 {} / 模糊走重识别 {} / 不合规 {}）",
+        log.info("[Reid] 账号 '{}' 分组 '{}' 摄像头 '{}' 观测到 {} 张脸（命中 {} / 新建 {}；清晰走识别 {} / 模糊走重识别 {} / 不合规 {}；入库 {} / 失败 {}）",
                 account, resolvedGroup, resolvedCamera, result.observations().size(),
-                matched, created, faceHits, reidHits, invalidFaces);
+                matched, created, faceHits, reidHits, invalidFaces,
+                persistedObservations, persistenceFailures);
         return new ObserveResult(resolvedCamera, resolvedSource,
                 result.observations().size(), trackIds, matched, created, faceHits, reidHits,
-                invalidFaces, faces);
+                invalidFaces, persistedObservations, persistenceFailures, faces);
     }
 
     /**
      * 把一次人脸观测写入重识别底库。
      *
-     * <p>失败只记 WARN 不抛：观测本身已经成功（归并结果已返回给调用方），
-     * 落库失败不应让用户看到"观测失败"——但必须留日志，否则轨迹缺段无从排查。</p>
+     * <p>观测结果与底库写入是两个可观察结果：本方法返回 {@code false} 时，
+     * 调用方会在响应中报告持久化失败，避免页面显示「观测并入库」却刷新不到记录。</p>
      *
      * <p><b>一条记录两个特征值。</b>观测和登记入库是同一个底库：同一次观测同时写入
      * 人脸特征（{@code reid-face} 索引，回答「这是谁」）与 ReID 特征
@@ -277,10 +283,15 @@ public class AiReidServiceImpl implements AiReidService {
      * @param lat         纬度
      * @param lng         经度
      */
-    private void persistObservation(String account, String group, String trackId, String cameraId,
-                                    String sourceId, byte[] imageData,
-                                    FaceReidPipeline.FaceObservation observation, String matchType,
-                                    BigDecimal lat, BigDecimal lng) {
+    private boolean persistObservation(String account, String group, String trackId, String cameraId,
+                                       String sourceId, byte[] imageData,
+                                       FaceReidPipeline.FaceObservation observation, String matchType,
+                                       BigDecimal lat, BigDecimal lng) {
+        if (StringUtils.isBlank(trackId) || observation == null || observation.box() == null
+                || imageData == null || imageData.length == 0
+                || MatchType.INVALID.name().equals(matchType)) {
+            return false;
+        }
         try {
             String vectorId = "reid-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
             Map<String, Object> meta = new LinkedHashMap<>();
@@ -305,24 +316,56 @@ public class AiReidServiceImpl implements AiReidService {
             byte[] face = ImageCropUtils.crop(imageData, observation.box());
             float[] reidFeature = extractWith(clientManager.currentFeatureExtractor(), face);
             float[] faceFeature = extractWith(clientManager.currentFaceFeatureExtractor(), face);
+            VectorStorage reidStorage = reidStores.currentVectorStorage(group);
+            VectorStorage faceStorage = reidStores.currentFaceVectorStorage(group);
+            if (face == null || face.length == 0
+                    || !validFeature(reidFeature, reidStorage)
+                    || !validFeature(faceFeature, faceStorage)) {
+                log.warn("[Reid] 观测入库跳过：裁剪或双特征无效: user={}, group={}, track={}, face={}, reidDim={}, faceDim={}",
+                        account, group, trackId, face == null ? 0 : face.length,
+                        reidFeature == null ? 0 : reidFeature.length,
+                        faceFeature == null ? 0 : faceFeature.length);
+                return false;
+            }
             boolean ok = library.insertDual(account, vectorId, vectorId, trackId, cameraId,
                     cameraId + "@" + sourceId, meta, base64Of(face), lat, lng,
-                    reidStores.currentVectorStorage(group), reidFeature,
-                    reidStores.currentFaceVectorStorage(group), faceFeature, matchType);
+                    reidStorage, reidFeature, faceStorage, faceFeature, matchType);
             if (!ok) {
                 log.warn("[Reid] 观测落库失败（观测结果仍有效）: user={}, group={}, track={}",
                         account, group, trackId);
-                return;
+                return false;
             }
             // 向量已进库 → 两套快照都记上，供进程重启后重建索引。
             // 不在这里重复写向量库：写入与「失败则回滚 DB 行」的原子性由上面的 insertDual 保证，
             // 这里只补快照这一半（否则重启后快照为空，reload 会把向量索引清空 —— 历史观测全搜不到）。
             reidStores.remember(group, vectorId, reidFeature);
             reidStores.rememberFace(group, vectorId, faceFeature);
+            return true;
         } catch (Exception ex) {
             log.warn("[Reid] 观测落库异常（观测结果仍有效）: user={}, track={} -> {}",
                     account, trackId, ex.getMessage());
+            return false;
         }
+    }
+
+    /**
+     * 验证特征与对应索引的维度及数值契约，避免只写元数据或写入不可检索向量。
+     *
+     * @param feature 特征向量
+     * @param storage 对应索引
+     * @return 特征有效且与索引维度一致时返回 {@code true}
+     */
+    private static boolean validFeature(float[] feature, VectorStorage storage) {
+        if (storage == null || feature == null || feature.length == 0
+                || feature.length != storage.dimension()) {
+            return false;
+        }
+        for (float value : feature) {
+            if (!Float.isFinite(value)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

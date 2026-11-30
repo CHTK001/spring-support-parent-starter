@@ -403,7 +403,6 @@ public class ModelMetricsSnapshotService {
         List<SysAccountChannel> providers = channelService.listAll();
         // 一次取全部模型行再按供应商分组。原来逐供应商查询是 N+1 次往返，
         // 数据库跨网络（远端隧道）时每次往返秒级，一次列表请求就被拖到分钟级。
-        // [P3C A20 豁免]
         Map<String, List<SysAccountChannelModel>> rowsByProvider = new HashMap<>(16);
         for (SysAccountChannelModel row : channelModelService.listAll()) {
             rowsByProvider.computeIfAbsent(row.getProviderId(), k -> new ArrayList<>()).add(row);

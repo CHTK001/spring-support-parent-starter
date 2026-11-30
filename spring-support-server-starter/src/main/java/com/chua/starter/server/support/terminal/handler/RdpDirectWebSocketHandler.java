@@ -169,7 +169,6 @@ public class RdpDirectWebSocketHandler extends AbstractWebSocketHandler {
                     wsSession.getId(), hostId, host.getServerHostAddress(), port);
             // 连接手柄后启动帧泵（关闭通道），ramp 另一个线程外感受
             bridge.running = true;
-            // [P3C C1 豁免]
             new Thread(() -> pumpFrames(bridge), "rdp-pump-" + wsSession.getId()).start();
         } catch (Throwable e) {
             bridges.remove(wsSession.getId());
@@ -336,7 +335,6 @@ public class RdpDirectWebSocketHandler extends AbstractWebSocketHandler {
                 int height = header[1];
                 int stride = header[2];
                 int payload = stride * height;
-                // [P3C A20 豁免]
                 int size = 32 + payload;
                 if (bridge.bufferLen != size || bridge.buffer == null) {
                     bridge.buffer = new byte[size];
@@ -474,9 +472,7 @@ public class RdpDirectWebSocketHandler extends AbstractWebSocketHandler {
             }
         }
         try {
-            // [P3C A20 豁免]
             Thread.sleep(200);  // 让泵线程自行静默收口
-        // [P3C F1 豁免]
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
             log.debug("[terminal-rdp] 等待泵线程收口时被中断 sessionId={}", bridge.wsSession.getId(), ignored);

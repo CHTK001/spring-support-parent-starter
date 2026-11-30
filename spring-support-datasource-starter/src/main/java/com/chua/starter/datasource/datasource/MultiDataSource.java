@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datasource.datasource;
 
 import com.chua.datasource.support.partition.PartitionAwareTableFactory;
@@ -64,9 +63,9 @@ public class MultiDataSource implements DataSource {
     private final Map<SchemaPlus, SchemaPlus> cache = new ConcurrentHashMap<>(); // 缓存
 
     /**
-     * [P3C E1 豁免] JDBC DataSource 日志写接口契约字段，驱动将 SQL 日志写入该 writer
+     * JDBC DataSource 日志写接口契约字段，驱动将 SQL 日志写入该 writer
     */
-    private PrintWriter printWriter = new PrintWriter(System.out); // [P3C E1 豁免]
+    private PrintWriter printWriter = new PrintWriter(System.out);
 
     final Properties info = new Properties(); // 信息
     /**
@@ -110,7 +109,7 @@ public class MultiDataSource implements DataSource {
         }
 
         GenericObjectPool<Connection> pool1 = THREAD_LOCAL.get();
-        // [P3C 并发修复] 归还后立即回收 ThreadLocal，防止线程池复用线程时残留池引用；
+        // 归还后立即回收 ThreadLocal，防止线程池复用线程时残留池引用；
         // 调用方（DynamicDataSource）为「一借一还」模式，remove 不影响后续借还。
         THREAD_LOCAL.remove();
         if (null == pool1) {

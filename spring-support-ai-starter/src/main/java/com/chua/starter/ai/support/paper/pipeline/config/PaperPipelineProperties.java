@@ -64,7 +64,6 @@ public class PaperPipelineProperties {
          *
          * <p>默认 {@code 90}；Java 配置：{@code props.getMarking().setCallTimeout(120)}。</p>
          */
-        // [P3C A20 豁免]
         private int callTimeout = 90;
 
         /**
@@ -128,7 +127,6 @@ public class PaperPipelineProperties {
          *
          * <p>默认 {@code 1000}；Java 配置：{@code props.getAi().getRetry().setBackoffMillis(2000L)}。</p>
          */
-        // [P3C A20 豁免]
         private long backoffMillis = 1000L;
 
         /**
@@ -143,7 +141,6 @@ public class PaperPipelineProperties {
          *
          * <p>默认 {@code 20000}；Java 配置：{@code props.getAi().getRetry().setMaxBackoffMillis(30000L)}。</p>
          */
-        // [P3C A20 豁免]
         private long maxBackoffMillis = 20000L;
 
         /**
@@ -179,7 +176,6 @@ public class PaperPipelineProperties {
          *
          * <p>默认 {@code 5000}；Java 配置：{@code props.getAlert().setTimeoutMillis(10000)}。</p>
          */
-        // [P3C A20 豁免]
         private int timeoutMillis = 5000;
     }
 }

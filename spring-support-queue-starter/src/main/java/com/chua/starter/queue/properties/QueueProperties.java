@@ -350,7 +350,6 @@ public class QueueProperties {
          *       connection-timeout: 30
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int connectionTimeout = 30;
 
         /**
@@ -364,7 +363,6 @@ public class QueueProperties {
          *       keep-alive-interval: 60
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int keepAliveInterval = 60;
 
         // Lombok 注解处理器未运行时的手动 getter 方法
@@ -565,7 +563,6 @@ public class QueueProperties {
          *       auto-commit-interval-ms: 5000
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int autoCommitIntervalMs = 5000;
 
         /**
@@ -722,7 +719,6 @@ public class QueueProperties {
          *       port: 5672
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int port = 5672;
 
         /**
@@ -775,7 +771,6 @@ public class QueueProperties {
          *       connection-timeout: 60000
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int connectionTimeout = 60000;
 
         // Lombok 注解处理器未运行时的手动 getter/setter 方法
@@ -971,7 +966,6 @@ public class QueueProperties {
          *       connection-timeout: 5000
          * }</pre>
          */
-        // [P3C A20 豁免]
         private long connectionTimeout = 5000;
 
         /**
@@ -985,7 +979,6 @@ public class QueueProperties {
          *       reconnect-wait: 2000
          * }</pre>
          */
-        // [P3C A20 豁免]
         private long reconnectWait = 2000;
 
         /**
@@ -999,7 +992,6 @@ public class QueueProperties {
          *       max-reconnects: 60
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int maxReconnects = 60;
 
         // ==================== 手动 Getter/Setter ====================
@@ -1206,7 +1198,6 @@ public class QueueProperties {
          *       send-msg-timeout: 3000
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int sendMsgTimeout = 3000;
 
         /**
@@ -1220,7 +1211,6 @@ public class QueueProperties {
          *       max-message-size: 4194304
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int maxMessageSize = 4194304;
 
         // Lombok 注解处理器未运行时的手动 getter/setter 方法

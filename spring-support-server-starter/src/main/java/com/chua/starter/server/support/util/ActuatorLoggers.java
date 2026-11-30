@@ -45,7 +45,7 @@ public final class ActuatorLoggers {
             Pattern.compile("\"((?:[^\"\\\\]|\\\\.)+)\"\\s*:\\s*\\{([^{}]*)\\}");
 
     /**
-     * 级别字段匹配模式缓存：按字段名缓存编译结果，避免重复 Pattern.compile [P3C]
+     * 级别字段匹配模式缓存：按字段名缓存编译结果，避免重复 Pattern.compile
      */
     private static final Map<String, Pattern> LEVEL_PATTERN_CACHE = new ConcurrentHashMap<>();
 

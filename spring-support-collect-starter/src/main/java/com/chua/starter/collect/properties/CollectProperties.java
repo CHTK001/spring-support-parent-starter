@@ -103,7 +103,6 @@ public class CollectProperties {
      * <p>默认 {@code 30000}。节点超时参数留空或 ≤0 时回落到本值。
      * YAML：{@code plugin.collect.request-timeout-ms: 30000}。</p>
      */
-    // [P3C A20 豁免]
     private int requestTimeoutMs = 30000;
 
     /**
@@ -143,7 +142,6 @@ public class CollectProperties {
      *
      * <p>YAML：{@code plugin.collect.task-timeout-ms: 1800000}。</p>
      */
-    // [P3C A20 豁免]
     private long taskTimeoutMs = 1800000L;
 
     /**
@@ -151,7 +149,6 @@ public class CollectProperties {
      *
      * <p>默认 {@code 100000}。YAML：{@code plugin.collect.max-record-per-task: 100000}。</p>
      */
-    // [P3C A20 豁免]
     private int maxRecordPerTask = 100000;
 
     /**
@@ -160,7 +157,6 @@ public class CollectProperties {
      * <p>默认 {@code 500}；执行侧按 {@code Math.max(32, 配置值)} 生效，配置过小时按 32 兜底。
      * YAML：{@code plugin.collect.preview-length: 500}。</p>
      */
-    // [P3C A20 豁免]
     private int previewLength = 500;
 
     /**
@@ -173,7 +169,6 @@ public class CollectProperties {
      *
      * <p>YAML：{@code plugin.collect.node-output-limit: 2000}。</p>
      */
-    // [P3C A20 豁免]
     private int nodeOutputLimit = 2000;
 
     /**
@@ -186,7 +181,6 @@ public class CollectProperties {
      *
      * <p>YAML：{@code plugin.collect.exists-batch-size: 500}。</p>
      */
-    // [P3C A20 豁免]
     private int existsBatchSize = 500;
 
     /**
@@ -372,7 +366,6 @@ public class CollectProperties {
          *
          * <p>默认 {@code 180000}。YAML：{@code plugin.collect.ai.timeout-ms: 180000}。</p>
          */
-        // [P3C A20 豁免]
         private int timeoutMs = 180000;
     }
 
@@ -404,7 +397,6 @@ public class CollectProperties {
          *
          * <p>默认 {@code 120000}。YAML：{@code plugin.collect.agent.timeout-ms: 120000}。</p>
          */
-        // [P3C A20 豁免]
         private long timeoutMs = 120000L;
 
         /**

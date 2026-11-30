@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.common.support.network.client;
 
 import com.chua.common.support.network.client.ClientRequest;
@@ -166,7 +165,7 @@ public class WebClientHttpClientExecutor implements HttpClientExecutor {
             case PATCH -> HttpMethod.PATCH;
             case HEAD -> HttpMethod.HEAD;
             case OPTIONS -> HttpMethod.OPTIONS;
-            // [P3C 修复] 兜底：出现未覆盖的枚举取值时快速失败，保持既有 case 行为不变
+            // 兜底：出现未覆盖的枚举取值时快速失败，保持既有 case 行为不变
             default -> throw new IllegalStateException("未预期的取值: " + method);
         };
     }

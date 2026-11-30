@@ -71,7 +71,6 @@ public class ConfigCenterProperties {
      *     connect-timeout: 5000
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int connectTimeout = 5000;
 
     /**
@@ -87,7 +86,6 @@ public class ConfigCenterProperties {
      *     read-timeout: 5000
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int readTimeout = 5000;
 
     /**
@@ -263,7 +261,6 @@ public class ConfigCenterProperties {
          *       refresh-delay-ms: 100
          * }</pre>
          */
-        // [P3C A20 豁免]
         private long refreshDelayMs = 100;
 
         /**

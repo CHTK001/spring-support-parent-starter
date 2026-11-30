@@ -1,5 +1,3 @@
-// [P3C CO-循环 豁免]
-
 package com.chua.starter.datapool.support.service.impl;
 
 import com.chua.common.support.lang.json.Json;

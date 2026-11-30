@@ -86,7 +86,6 @@ public class TelnetWebSocketHandler extends AbstractWebSocketHandler {
     @Override
     public void afterConnectionEstablished(WebSocketSession wsSession) throws Exception {
         wsSession.setTextMessageSizeLimit(MAX_TEXT_BUFFER);
-        // [P3C A20 豁免]
         wsSession.setBinaryMessageSizeLimit(8 * 1024 * 1024);
 
         Map<String, String> params = WebSocketSessions.parseQuery(wsSession);
@@ -324,7 +323,6 @@ public class TelnetWebSocketHandler extends AbstractWebSocketHandler {
          * 启动 TCP→WS 泵
          */
         private void start() {
-        // [P3C C1 豁免]
         pump = new Thread(this::pumpTcp, "telnet-" + address);
             pump.setDaemon(true);
             pump.start();

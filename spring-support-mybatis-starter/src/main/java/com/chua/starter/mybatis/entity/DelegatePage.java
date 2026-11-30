@@ -14,7 +14,6 @@ public class DelegatePage<T>{
      * 每页显示条数，默认 10
      */
     @ColumnIgnore
-    // [P3C A20 豁免]
     protected long pageSize = 10;
 
     /**

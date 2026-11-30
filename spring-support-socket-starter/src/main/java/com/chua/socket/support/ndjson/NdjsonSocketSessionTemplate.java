@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.socket.support.ndjson;
 
 import com.chua.socket.support.session.SocketSession;
@@ -311,9 +310,7 @@ public class NdjsonSocketSessionTemplate implements SocketSessionTemplate {
      */
     public void start() {
         if (heartbeatExecutor == null || heartbeatExecutor.isShutdown()) {
-            // [P3C C1 豁免]
             heartbeatExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
-                // [P3C C1 豁免]
                 Thread thread = new Thread(r, "ndjson-heartbeat");
                 thread.setDaemon(true);
                 return thread;

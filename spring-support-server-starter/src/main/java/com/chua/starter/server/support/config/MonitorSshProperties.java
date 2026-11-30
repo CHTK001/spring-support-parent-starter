@@ -43,7 +43,6 @@ public class MonitorSshProperties {
      *       connect-timeout-seconds: 15
      * </pre>
      */
-    // [P3C A20 豁免]
     private int connectTimeoutSeconds = 15;
 
     /**
@@ -60,7 +59,6 @@ public class MonitorSshProperties {
      *       session-timeout-seconds: 30
      * </pre>
      */
-    // [P3C A20 豁免]
     private int sessionTimeoutSeconds = 30;
 
     /**
@@ -77,6 +75,5 @@ public class MonitorSshProperties {
      *       exec-timeout-seconds: 60
      * </pre>
      */
-    // [P3C A20 豁免]
     private int execTimeoutSeconds = 60;
 }

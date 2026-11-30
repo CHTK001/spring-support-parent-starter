@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.logger.store;
 
 import com.chua.starter.logger.event.LoggerEvent;
@@ -206,6 +205,7 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
             m.put("errorCount", 0L);
             m.put("firstTs", Long.MAX_VALUE);
             m.put("lastTs", 0L);
+            m.put("requestDurationMs", null);
             m.put("apps", new LinkedHashSet<String>());
             m.put("instances", new LinkedHashSet<String>());
             return m;
@@ -216,6 +216,17 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
         }
         row.put("firstTs", Math.min((Long) row.get("firstTs"), e.getTs()));
         row.put("lastTs", Math.max((Long) row.get("lastTs"), e.getTs()));
+        Map<String, String> mdc = e.getMdc();
+        if (mdc != null && "response".equals(mdc.get("phase"))) {
+            try {
+                long durationMs = Long.parseLong(mdc.getOrDefault("durationMs", ""));
+                if (durationMs >= 0L) {
+                    row.put("requestDurationMs", durationMs);
+                }
+            } catch (NumberFormatException ignored) {
+                // 兼容旧版或非浏览器阶段事件：继续用事件时间范围作为摘要耗时。
+            }
+        }
         ((Set<String>) row.get("apps")).add(String.valueOf(e.getApp()));
         ((Set<String>) row.get("instances")).add(String.valueOf(e.getInstance()));
     }
@@ -229,7 +240,10 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
         for (Map<String, Object> row : result) {
             long firstTs = (Long) row.get("firstTs");
             long lastTs = (Long) row.get("lastTs");
-            row.put("durationMs", Math.max(0L, lastTs - firstTs));
+            Long requestDurationMs = (Long) row.get("requestDurationMs");
+            row.put("durationMs", requestDurationMs == null
+                    ? Math.max(0L, lastTs - firstTs) : requestDurationMs);
+            row.remove("requestDurationMs");
             ((Set<String>) row.get("apps")).remove("null");
             ((Set<String>) row.get("instances")).remove("null");
         }

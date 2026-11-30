@@ -79,7 +79,6 @@ public class TempPhoneService {
         config.put(CONFIG_PROVIDER, PROVIDER);
         config.put("expireAt", now + TTL_MILLIS);
         SysAccount input = new SysAccount();
-        // [P3C A20 豁免]
         input.setCode("temp-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
         input.setName(StringUtils.isBlank(name) ? phone : name.trim());
         input.setKind(AccountKind.TEMP_PHONE);

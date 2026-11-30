@@ -1,6 +1,3 @@
-// [P3C EX-异常 豁免]
-
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.service.impl;
 
 import com.chua.common.support.lang.code.ReturnResult;
@@ -250,7 +247,7 @@ public class WorkbenchServiceImpl implements WorkbenchService {
                         try {
                             streamHandleRef[0].close();
                         } catch (Exception ignored) {
-                            // 忽略：关闭失败（客户端已断开，连接由 cleanup 统一释放）[P3C F1 修复]
+                            // 忽略：关闭失败（客户端已断开，连接由 cleanup 统一释放）
                         }
                     }
                 });
@@ -261,7 +258,7 @@ public class WorkbenchServiceImpl implements WorkbenchService {
                     try {
                         streamHandle.close();
                     } catch (Exception ignored) {
-                        // 忽略：关闭失败（流已关闭或客户端已断开，不影响清理流程）[P3C F1 修复]
+                        // 忽略：关闭失败（流已关闭或客户端已断开，不影响清理流程）
                     }
                     if (handleRef[0] != null) {
                         connectionManager.release(hostId);
@@ -279,7 +276,7 @@ public class WorkbenchServiceImpl implements WorkbenchService {
                 try {
                     emitter.send(SseEmitter.event().name("error").data("日志流启动失败: " + e.getMessage(), MediaType.TEXT_PLAIN));
                 } catch (Exception ignored) {
-                    // 忽略：发送失败（客户端已断开，无法推送错误事件）[P3C F1 修复]
+                    // 忽略：发送失败（客户端已断开，无法推送错误事件）
                 }
                 emitter.complete();
                 if (handleRef[0] != null) {
@@ -381,7 +378,7 @@ public class WorkbenchServiceImpl implements WorkbenchService {
                             try {
                                 emitter.send(SseEmitter.event().name("closed").data("Session closed", MediaType.TEXT_PLAIN));
                             } catch (Exception ignored) {
-                                // 忽略：发送失败（客户端已断开，无法推送关闭事件）[P3C F1 修复]
+                                // 忽略：发送失败（客户端已断开，无法推送关闭事件）
                             }
                             emitter.complete();
                             if (handleRef[0] != null) {
@@ -412,7 +409,7 @@ public class WorkbenchServiceImpl implements WorkbenchService {
                 try {
                     emitter.send(SseEmitter.event().name("error").data("进入容器失败: " + e.getMessage(), MediaType.TEXT_PLAIN));
                 } catch (Exception ignored) {
-                    // 忽略：发送失败（客户端已断开，无法推送错误事件）[P3C F1 修复]
+                    // 忽略：发送失败（客户端已断开，无法推送错误事件）
                 }
                 emitter.complete();
                 if (handleRef[0] != null) {

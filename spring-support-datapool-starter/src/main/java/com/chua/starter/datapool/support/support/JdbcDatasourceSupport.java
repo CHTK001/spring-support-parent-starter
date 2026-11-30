@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.support;
 
 import com.chua.common.support.concurrent.pool.ConnectionPool;
@@ -7,6 +6,7 @@ import com.chua.common.support.concurrent.pool.ObjectPoolConfig;
 import com.chua.starter.datapool.support.config.DatapoolProperties;
 import com.chua.starter.datapool.support.constants.DatapoolConstants;
 import com.chua.starter.datapool.support.entity.MsDatasource;
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.chua.starter.datapool.support.service.DatasourceTunnelService;
 import com.chua.starter.datapool.support.service.JdbcDriverJarService;
 import lombok.RequiredArgsConstructor;
@@ -119,9 +119,27 @@ public class JdbcDatasourceSupport {
      * @throws Exception 建连失败
      */
     public Connection newConnection(MsDatasource row) throws Exception {
+        return newConnection(row, null);
+    }
+
+    /**
+     * 新建独立连接，并应用本次请求的临时数据库账号。
+     *
+     * <p>临时账号不进入按数据源 ID 共享的连接池，避免不同账号互相复用连接。</p>
+     *
+     * @param row       台账记录
+     * @param properties 临时数据库账号
+     * @return 新建连接
+     * @throws Exception 建连失败
+     */
+    public Connection newConnection(MsDatasource row, DbConnectionProperties properties) throws Exception {
         String url = resolveJdbcUrl(row);
         url = applyTunnel(row, url);
         Properties props = buildJdbcProps(row, url);
+        if (properties != null && properties.hasUsername()) {
+            props.setProperty("user", properties.username());
+            props.setProperty("password", properties.password() == null ? "" : properties.password());
+        }
         java.io.File driverJar = driverJarOf(row);
         Connection fresh = driverJar == null
                 ? DriverManager.getConnection(url, props)

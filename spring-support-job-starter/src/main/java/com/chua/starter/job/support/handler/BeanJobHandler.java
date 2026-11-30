@@ -70,7 +70,7 @@ public class BeanJobHandler implements JobHandler {
         this.method = method;
         this.initMethod = initMethod;
         this.destroyMethod = destroyMethod;
-        // [P3C 1.10] ReflectUtils.invoke 内部使用 privateLookupIn，无需 setAccessible
+        // ReflectUtils.invoke 内部使用 privateLookupIn，无需 setAccessible
     }
 
     @Override

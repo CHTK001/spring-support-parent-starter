@@ -1,5 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/事件名/JSON 字段等非业务魔法值场景，豁免。
-// [P3C C1 豁免] C1: 使用命名守护线程+专用线程池（非自行 new Thread 阻塞拓扑），实际符合 P3C 推荐实践，扫描器按标记豁免。
 package com.chua.starter.server.support.service;
 
 import com.chua.common.support.lang.code.ReturnResult;
@@ -88,7 +86,7 @@ public class HostSummarySseService {
     /**
      * 首推线程：单线程串行采集，避免同时订阅多台主机时把采集通道打满
      */
-    private final ExecutorService pushExecutor = new ThreadPoolExecutor(1, 1, 0L, // [P3C C1 修复] 显式线程池替代 Executors 包装
+    private final ExecutorService pushExecutor = new ThreadPoolExecutor(1, 1, 0L, // 显式线程池替代 Executors 包装
             TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(1024), runnable -> {
         Thread thread = new Thread(runnable, "host-summary-sse-push");
         thread.setDaemon(true);

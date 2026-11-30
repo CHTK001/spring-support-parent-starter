@@ -230,7 +230,6 @@ public class TaskDistributionProperties {
          *       port: 19390
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int port = 19390;
 
         /**
@@ -300,7 +299,6 @@ public class TaskDistributionProperties {
          *       timeout-ms: 30000
          * }</pre>
          */
-        // [P3C A20 豁免]
         private long timeoutMs = 30000;
 
         /**

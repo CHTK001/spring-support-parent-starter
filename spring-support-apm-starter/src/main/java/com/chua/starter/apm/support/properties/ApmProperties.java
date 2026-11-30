@@ -137,7 +137,6 @@ public class ApmProperties {
      *     port: 12801
      * </pre>
      */
-    // [P3C A20 豁免]
     private int port = 12801;
 
     /**

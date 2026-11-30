@@ -84,7 +84,6 @@ public class CdpProperties {
      *     port: 9222
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int port = 9222;
 
     /**
@@ -183,7 +182,6 @@ public class CdpProperties {
      *     viewport-width: 1280
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int viewportWidth = 1280;
 
     /**
@@ -200,7 +198,6 @@ public class CdpProperties {
      *     viewport-height: 900
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int viewportHeight = 900;
 
     /**
@@ -217,7 +214,6 @@ public class CdpProperties {
      *     launch-timeout: 120s
      * }</pre>
      */
-    // [P3C A20 豁免]
     private Duration launchTimeout = Duration.ofSeconds(120);
 
     /**
@@ -238,7 +234,6 @@ public class CdpProperties {
      *     command-timeout: 30s
      * }</pre>
      */
-    // [P3C A20 豁免]
     private Duration commandTimeout = Duration.ofSeconds(30);
 
     /**
@@ -254,7 +249,6 @@ public class CdpProperties {
      *     screenshot-timeout: 60s
      * }</pre>
      */
-    // [P3C A20 豁免]
     private Duration screenshotTimeout = Duration.ofSeconds(60);
 
     /**
@@ -393,7 +387,6 @@ public class CdpProperties {
          *       port: 9223
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int port = 9223;
 
         /**
@@ -460,7 +453,6 @@ public class CdpProperties {
          *       max-sessions: 8
          * }</pre>
          */
-        // [P3C A20 豁免]
         private int maxSessions = 8;
 
         /**

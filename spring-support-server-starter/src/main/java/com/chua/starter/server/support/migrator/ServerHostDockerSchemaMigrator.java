@@ -182,9 +182,7 @@ public class ServerHostDockerSchemaMigrator implements ApplicationRunner {
      */
     private synchronized void scheduleRetry() {
         if (retryExecutor == null) {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             retryExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
                 Thread thread = new Thread(r, "server-host-docker-schema-retry");
                 thread.setDaemon(true);
                 return thread;

@@ -1,5 +1,3 @@
-// [P3C BL-边界 豁免]
-
 package com.chua.starter.datapool.support.dbconsole;
 
 import java.sql.Connection;

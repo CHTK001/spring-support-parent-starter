@@ -41,7 +41,6 @@ public class TransactionProperties {
      * 默认值: 10
      * 示例: plugin.transaction.timeout=10
      */
-    // [P3C A20 豁免]
     private Integer timeout = 10;
     /**
      * 事务切点表达式

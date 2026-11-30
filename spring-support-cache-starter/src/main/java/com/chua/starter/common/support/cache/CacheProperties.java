@@ -205,7 +205,6 @@ public class CacheProperties {
      *     null-value-ttl: 60
      * </pre>
      */
-    // [P3C A20 豁免]
     private long nullValueTtl = 60;
 
     /**
@@ -253,7 +252,6 @@ public class CacheProperties {
          *       initial-capacity: 256
          * </pre>
          */
-        // [P3C A20 豁免]
         private int initialCapacity = 256;
 
         /**
@@ -278,7 +276,6 @@ public class CacheProperties {
          *       expire-after-write: 300
          * </pre>
          */
-        // [P3C A20 豁免]
         private long expireAfterWrite = 300;
 
         /**
@@ -361,7 +358,6 @@ public class CacheProperties {
          *       ttl: 600
          * </pre>
          */
-        // [P3C A20 豁免]
         private long ttl = 600;
 
         /**

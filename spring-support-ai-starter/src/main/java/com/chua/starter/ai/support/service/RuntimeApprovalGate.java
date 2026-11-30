@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/风险等级词表等字符串字面量场景，豁免。
 package com.chua.starter.ai.support.service;
 
 import com.chua.common.support.ai.agent.AgentApprovalGate;

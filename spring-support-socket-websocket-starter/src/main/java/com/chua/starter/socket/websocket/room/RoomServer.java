@@ -109,7 +109,6 @@ public class RoomServer extends AbstractServer {
             serverSocket.setReceiveBufferSize(Math.max(setting.getBufferSize(), MIN_BUFFER_SIZE));
             serverSocket.bind(new InetSocketAddress(setting.getHost(), setting.getPort()),
                     setting.resolveBacklog(DEFAULT_BACKLOG));
-// [P3C C1 豁免] 场景化创建线程，需文档化
             executor = Executors.newVirtualThreadPerTaskExecutor();
             executor.submit(this::acceptLoop);
             log.info("Room WebSocketServer started on {}:{} (maxPeers={}, virtualThreads=true)",
@@ -267,7 +266,6 @@ public class RoomServer extends AbstractServer {
     private boolean performHandshake(Connection connection) throws IOException {
         InputStream in = connection.socket.getInputStream();
         ByteArrayOutputStream requestBuffer = new ByteArrayOutputStream();
-        // [P3C A20 豁免]
         byte[] buffer = new byte[4096];
         String request = null;
         while (request == null) {

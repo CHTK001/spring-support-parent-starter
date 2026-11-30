@@ -45,7 +45,7 @@ public final class PricingPageSource {
     private static final Pattern NAMED_GROUP = Pattern.compile("\\(\\?<([a-zA-Z][a-zA-Z0-9]*)>");
 
     /**
-     * [P3C 修复] 正则编译缓存：配置正则按文本缓存（以 (?s) 内嵌开关等价 DOTALL），避免重复编译。
+     * 正则编译缓存：配置正则按文本缓存（以 (?s) 内嵌开关等价 DOTALL），避免重复编译。
      */
     private static final Map<String, Pattern> PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -300,7 +300,7 @@ public final class PricingPageSource {
         if (blank(config.getPattern())) {
             throw new IllegalArgumentException("named-regex 未配置 pattern");
         }
-        // [P3C 修复] 走缓存复用预编译 Pattern；前缀 (?s) 与原 Pattern.DOTALL 行为一致
+        // 走缓存复用预编译 Pattern；前缀 (?s) 与原 Pattern.DOTALL 行为一致
         Pattern pattern = PATTERN_CACHE.computeIfAbsent("(?s)" + config.getPattern(), Pattern::compile);
         Set<String> groups = new LinkedHashSet<>();
         Matcher names = NAMED_GROUP.matcher(config.getPattern());

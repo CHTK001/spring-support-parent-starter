@@ -25,13 +25,11 @@ public class AcmeProperties {
     /**
      * 到期前多少天触发续签
     */
-    // [P3C A20 豁免]
     private int renewDaysBefore = 30;
 
     /**
      * 证书申请/重新验证异步任务超时时间（分钟）：任务超过该时限仍未结束时，
      * 仍停留在「待申请/验证中」的证书会被兜底标记为失败，防止证书状态永远不推进
     */
-    // [P3C A20 豁免]
     private int applyTimeoutMinutes = 15;
 }

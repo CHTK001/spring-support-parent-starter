@@ -80,7 +80,6 @@ public class NoticeProperties {
          * SMTP 端口。
          * <p>YAML：{@code plugin.notice.email.smtp-port}，默认 {@code 25}。</p>
          */
-        // [P3C A20 豁免]
         private int smtpPort = 25;
     }
 }

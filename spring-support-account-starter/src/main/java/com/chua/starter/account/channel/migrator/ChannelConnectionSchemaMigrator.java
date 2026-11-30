@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.account.channel.migrator;
 
 import com.chua.common.support.lang.datasource.dialect.SqlName;
@@ -199,9 +198,7 @@ public class ChannelConnectionSchemaMigrator implements ApplicationRunner {
      */
     private synchronized void scheduleRetry() {
         if (retryExecutor == null) {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             retryExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
                 Thread thread = new Thread(r, "channel-conn-schema-retry");
                 thread.setDaemon(true);
                 return thread;

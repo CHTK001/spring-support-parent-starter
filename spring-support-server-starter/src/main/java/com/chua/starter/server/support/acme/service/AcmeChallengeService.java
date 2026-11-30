@@ -28,7 +28,6 @@ public class AcmeChallengeService {
     /**
      * 定时清理过期的验证信息
      */
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private final ScheduledExecutorService cleaner = Executors.newSingleThreadScheduledExecutor();
 
     /**
@@ -86,7 +85,6 @@ public class AcmeChallengeService {
      */
     private void cleanExpired() {
         long now = System.currentTimeMillis();
-        // [P3C A20 豁免]
         long expireTime = EXPIRE_MINUTES * 60 * 1000;
         challengeCache.entrySet().removeIf(entry -> {
             boolean expired = now - entry.getValue().createTime > expireTime;

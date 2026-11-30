@@ -81,7 +81,7 @@ public class JobLeaderLoop {
         if (!running.compareAndSet(false, true)) {
             return;
         }
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         workerThread = new Thread(this::loop, "job-leader-loop");
         workerThread.setDaemon(true);
         workerThread.start();
@@ -105,7 +105,6 @@ public class JobLeaderLoop {
      * 主循环, sleep 对齐秒级周期。
      */
     private void loop() {
-        // [P3C A20 豁免]
         long intervalMs = Math.max(properties.getCluster().getScanIntervalMs(), 100L);
         long preReadMs = properties.getCluster().getPreReadMs();
         log.info("[job] Leader 循环已启动 nodeId={} interval={}ms preRead={}ms",

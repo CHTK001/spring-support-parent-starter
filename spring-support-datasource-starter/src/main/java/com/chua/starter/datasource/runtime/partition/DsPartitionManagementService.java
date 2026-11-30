@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 日志/SQL 字符串字面量场景，豁免。
 package com.chua.starter.datasource.runtime.partition;
 
 import com.chua.datasource.support.partition.PartitionRoutingService;
@@ -157,7 +156,7 @@ public class DsPartitionManagementService {
      * 回退：扫描 information_schema 中 {@code %_part_%} 表名模式，前缀按「模式名 + _part」推定。
      */
     private List<Map<String, Object>> loadFromSystemTables() {
-        // [P3C 1.4 豁免] 拼接值为代码内常量，无外部输入：整句为固定字面量
+        // 拼接值为代码内常量，无外部输入：整句为固定字面量
         String sql = "SELECT DISTINCT SUBSTRING_INDEX(TABLE_NAME, '_part', 1) AS source_table_pattern "
                 + "FROM information_schema.tables "
                 + "WHERE TABLE_SCHEMA = (SELECT DATABASE()) "
@@ -197,7 +196,7 @@ public class DsPartitionManagementService {
         if (tableNames.isEmpty()) {
             return Set.of();
         }
-        // [P3C 1.4 豁免] 拼接值为代码内常量/已校验：SQL 骨架为固定字面量，表名经 ? 绑定
+        // 拼接值为代码内常量/已校验：SQL 骨架为固定字面量，表名经 ? 绑定
         String placeholders = String.join(", ", java.util.Collections.nCopies(tableNames.size(), "?"));
         String sql = "SELECT TABLE_NAME FROM information_schema.tables "
                 + "WHERE TABLE_SCHEMA = (SELECT DATABASE()) AND TABLE_NAME IN (" + placeholders + ")";

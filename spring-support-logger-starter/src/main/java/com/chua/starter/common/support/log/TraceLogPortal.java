@@ -97,7 +97,7 @@ public final class TraceLogPortal {
         sink = (output == null) ? (block -> {
         }) : output;
         enabled = true;
-        sweeper = new ScheduledThreadPoolExecutor(1, daemonFactory()); // [P3C C1 修复] 显式线程池替代 Executors 包装
+        sweeper = new ScheduledThreadPoolExecutor(1, daemonFactory()); // 显式线程池替代 Executors 包装
         long interval = Math.max(100L, config.sweepIntervalMillis);
         // 注意：scheduleWithFixedDelay 的任务一旦抛异常就不会再被调度，sweep() 内部必须自吞异常
         sweeper.scheduleWithFixedDelay(TraceLogPortal::sweep, interval, interval, TimeUnit.MILLISECONDS);

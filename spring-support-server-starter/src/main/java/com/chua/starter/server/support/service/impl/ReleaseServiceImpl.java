@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -128,7 +127,7 @@ public class ReleaseServiceImpl implements ReleaseService {
 
     /**
      * 平台环境变量行匹配模式缓存：各平台 envPattern() 返回固定正则串，
-     * 按正则串缓存编译结果，避免每次解析脚本都重复 Pattern.compile [P3C]
+     * 按正则串缓存编译结果，避免每次解析脚本都重复 Pattern.compile
      */
     private static final Map<String, Pattern> ENV_PATTERN_CACHE = new ConcurrentHashMap<>();
       /**
@@ -4711,7 +4710,6 @@ public class ReleaseServiceImpl implements ReleaseService {
                 + "if ($c -is [byte[]]) { $c=[Text.Encoding]::UTF8.GetString($c) }; "
                 + "return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$c)) } "
                 + "catch { $m=$null; if ($_.ErrorDetails) { $m=$_.ErrorDetails.Message }; "
-                // [P3C DF-代码格式 豁免]
                 + "if (-not $m -and $_.Exception.Response -ne $null) { try { $s=$_.Exception.Response.GetResponseStream(); $rd=New-Object IO.StreamReader($s); $m=$rd.ReadToEnd() } catch { } }; "
                 + "if ($m) { return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$m)) }; return '' } }\n"
                 + "Write-Output ('DOCS=' + (__code '" + docs + "'))\n"

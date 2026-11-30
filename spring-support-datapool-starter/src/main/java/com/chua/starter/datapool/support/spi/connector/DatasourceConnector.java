@@ -1,10 +1,10 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.spi.connector;
 
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.model.DataSourceVO;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.chua.starter.datapool.support.support.DatasourceProbeSupport;
 
 import java.sql.Connection;
@@ -72,6 +72,26 @@ public interface DatasourceConnector {
     Connection connection(Long datasourceId, MsDatasource row) throws Exception;
 
     /**
+     * 取连接并应用临时数据库账号。
+     *
+     * <p>默认只允许没有账号覆盖的实现复用原连接路径；需要支持临时账号的
+     * 应用主库与 JDBC 台账实现必须显式覆写。</p>
+     *
+     * @param datasourceId 数据源 ID
+     * @param row          台账记录
+     * @param properties   临时数据库账号
+     * @return 连接
+     * @throws Exception 建连失败或不支持账号覆盖
+     */
+    default Connection connection(Long datasourceId, MsDatasource row,
+                                  DbConnectionProperties properties) throws Exception {
+        if (properties == null || !properties.hasUsername()) {
+            return connection(datasourceId, row);
+        }
+        throw new IllegalArgumentException("该数据源不支持临时数据库账号");
+    }
+
+    /**
      * 取一条独占管理生命周期的连接（主库仍从容器连接池借出）。
      *
      * @param datasourceId 数据源 ID；应用主库为 null 或 {@code 0}
@@ -80,6 +100,23 @@ public interface DatasourceConnector {
      * @throws Exception 建连失败
      */
     Connection newConnection(Long datasourceId, MsDatasource row) throws Exception;
+
+    /**
+     * 取独立连接并应用临时数据库账号。
+     *
+     * @param datasourceId 数据源 ID
+     * @param row          台账记录
+     * @param properties   临时数据库账号
+     * @return 新连接
+     * @throws Exception 建连失败或不支持账号覆盖
+     */
+    default Connection newConnection(Long datasourceId, MsDatasource row,
+                                     DbConnectionProperties properties) throws Exception {
+        if (properties == null || !properties.hasUsername()) {
+            return newConnection(datasourceId, row);
+        }
+        throw new IllegalArgumentException("该数据源不支持临时数据库账号");
+    }
 
     /**
      * 探活并测量两个延迟。

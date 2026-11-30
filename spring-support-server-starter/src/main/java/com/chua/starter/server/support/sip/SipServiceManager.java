@@ -1,5 +1,3 @@
-// [P3C EX-异常 豁免]
-
 package com.chua.starter.server.support.sip;
 
 import org.slf4j.Logger;
@@ -9,6 +7,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -59,11 +58,13 @@ public class SipServiceManager {
     */
     private final AtomicInteger channelIdGen = new AtomicInteger(0);
     /**
+     * 当前监听的控制端口（未运行时为 0）
+     */
+    private volatile int controlPort;
+    /**
      * 工作线程池（全部为守护线程）
     */
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread t = new Thread(r, "sip-worker");
         t.setDaemon(true);
         return t;
@@ -83,9 +84,10 @@ public class SipServiceManager {
         }
         controlSocket = new ServerSocket(port);
         running.set(true);
+        controlPort = port;
         log.info("[SIP] 中继服务已启动，端口: {}", port);
 
-    // [P3C C1 豁免] I/O 阻塞循环（aio/nio/ssh/ftp/终端），不适合交给通用执行器
+    // I/O 阻塞循环（aio/nio/ssh/ftp/终端），不适合交给通用执行器
     acceptThread = new Thread(() -> {
             while (running.get() && !controlSocket.isClosed()) {
                 try {
@@ -112,10 +114,11 @@ public class SipServiceManager {
                 controlSocket.close();
             }
         } catch (IOException ignored) {
-            // 忽略：停止时关闭控制端口失败（服务正在退出，无需处理）[P3C F1 修复]
+            // 忽略：停止时关闭控制端口失败（服务正在退出，无需处理）
         }
         providers.clear();
         pendingTunnels.clear();
+        controlPort = 0;
         log.info("[SIP] 中继服务已停止");
     }
 
@@ -126,6 +129,44 @@ public class SipServiceManager {
      */
     public boolean isRunning() {
         return running.get();
+    }
+
+    /**
+     * 当前监听的控制端口
+     *
+     * @return 端口；未运行时为 0
+     */
+    public int getControlPort() {
+        return controlPort;
+    }
+
+    /**
+     * 已注册 Provider 数量
+     *
+     * @return Provider 数量
+     */
+    public int getProviderCount() {
+        return providers.size();
+    }
+
+    /**
+     * 等待桥接的隧道数量
+     *
+     * @return 隧道数量
+     */
+    public int getPendingTunnelCount() {
+        return pendingTunnels.size();
+    }
+
+    /**
+     * 已注册 Provider 的服务声明快照
+     *
+     * @return Provider 标识到服务列表（形如 rdp:3389,ssh:22）的映射
+     */
+    public Map<String, String> getProviderServices() {
+        Map<String, String> snapshot = new LinkedHashMap<>();
+        providers.forEach((providerId, info) -> snapshot.put(providerId, info.services));
+        return snapshot;
     }
 
     /**
@@ -249,7 +290,6 @@ public class SipServiceManager {
      * @throws IOException 读写异常
      */
     private void copy(java.io.InputStream in, java.io.OutputStream out) throws IOException {
-        // [P3C A20 豁免]
         byte[] buf = new byte[8192];
         int n;
         while ((n = in.read(buf)) != -1) {

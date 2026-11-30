@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.common.support.http;
 
 import java.net.URI;
@@ -6,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -183,20 +183,60 @@ public final class ChannelHttp {
      * @return 原始响应（状态码、响应头、响应体）
      */
     public static HttpResponse<String> getRaw(String url, Map<String, String> headers) {
+        return send("GET", url, null, headers, DEFAULT_TIMEOUT);
+    }
+
+    /**
+     * 执行一次 POST 请求并原样返回响应（不跟随重定向、非 2xx 不抛异常）。
+     *
+     * <p>供 SOAP 这类「错误也是协议内正常响应」的调用使用：SOAP Fault 走
+     * {@code HTTP 500 + Fault 信封}，若按 {@link #execute} 的语义直接抛错，
+     * 调用方就拿不到 {@code faultcode} / {@code faultstring}，只能看到一句
+     * 「上游返回非 2xx」。</p>
+     *
+     * <p>调用方传入的 {@code Content-Type} 不会被重复追加：{@code Map} 的键唯一，
+     * 且本方法不预置任何默认 {@code Content-Type}。</p>
+     *
+     * @param url     目标地址
+     * @param body    请求体，可为 null（表示无 body）
+     * @param headers 附加请求头（可为 null）
+     * @param timeout 单次请求超时，null 取 {@link #DEFAULT_TIMEOUT}
+     * @return 原始响应（状态码、响应头、响应体）
+     * @since 4.0.0.56
+     */
+    public static HttpResponse<String> postRaw(String url, String body, Map<String, String> headers, Duration timeout) {
+        return send("POST", url, body, headers, timeout);
+    }
+
+    /**
+     * 按任意 HTTP 方法发送请求并原样返回响应（不跟随重定向、非 2xx 不抛异常）。
+     *
+     * <p>GET / POST 的既有入口（{@link #getRaw}、{@link #postRaw}）都收敛到本方法：
+     * 方法、超时、头与体的构造只有这一份。PUT / PATCH / DELETE 等直接调用本方法，
+     * 不要另建请求构造逻辑。</p>
+     *
+     * @param method   HTTP 方法，空白时按 GET
+     * @param url      目标地址
+     * @param body     请求体，null 表示无 body
+     * @param headers  附加请求头（可为 null）
+     * @param timeout  单次请求超时，null 取 {@link #DEFAULT_TIMEOUT}
+     * @return 原始响应（状态码、响应头、响应体）
+     * @throws ChannelHttpException 网络失败或请求被中断
+     * @since 4.0.0.56
+     */
+    public static HttpResponse<String> send(String method, String url, String body,
+                                            Map<String, String> headers, Duration timeout) {
+        String resolvedMethod = method == null || method.isBlank()
+                ? "GET"
+                : method.trim().toUpperCase(Locale.ROOT);
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(DEFAULT_TIMEOUT)
-                .GET();
+                .timeout(timeout == null ? DEFAULT_TIMEOUT : timeout)
+                .method(resolvedMethod, body == null
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body));
         applyHeaders(builder, headers);
-        try {
-            return NO_REDIRECT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-        } catch (java.io.IOException e) {
-            throw new ChannelHttpException(CODE_UPSTREAM_ERROR, 0,
-                    "渠道 HTTP 请求失败: GET " + url + " (" + e.getMessage() + ")", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ChannelHttpException(CODE_INTERNAL_ERROR, 0, "渠道 HTTP 请求被中断: GET " + url, e);
-        }
+        return sendRaw(builder.build(), resolvedMethod + " " + url);
     }
 
     /**
@@ -273,6 +313,29 @@ public final class ChannelHttp {
                 builder.header(k, v);
             }
         });
+    }
+
+    /**
+     * 原样发送请求：不跟随重定向，非 2xx 也照常返回，只有网络/中断错误才抛异常。
+     *
+     * <p>与 {@link #execute} 的分工：{@code execute} 把「非 2xx」当成失败，
+     * 适合普通 REST 上游；本方法把状态码交给调用方判断，适合 SOAP Fault
+     * 这类「HTTP 500 里装着可解析的业务错误」的协议。</p>
+     *
+     * @param request 已构造好的请求
+     * @param label   日志/异常信息里的请求标识，形如 {@code POST https://...}
+     * @return 原始响应（状态码、响应头、响应体）
+     */
+    private static HttpResponse<String> sendRaw(HttpRequest request, String label) {
+        try {
+            return NO_REDIRECT.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (java.io.IOException e) {
+            throw new ChannelHttpException(CODE_UPSTREAM_ERROR, 0,
+                    "渠道 HTTP 请求失败: " + label + " (" + e.getMessage() + ")", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ChannelHttpException(CODE_INTERNAL_ERROR, 0, "渠道 HTTP 请求被中断: " + label, e);
+        }
     }
 
     /**

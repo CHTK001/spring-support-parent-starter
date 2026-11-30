@@ -85,7 +85,6 @@ public abstract class HostOperations {
             if (!processAlive(pid)) {
                 return HostActionVO.ok("进程 " + pid + suffix + " 已关闭" + detail(result));
             }
-            // [P3C A20 豁免]
             sleepQuietly(800L);
         }
         String detail = detail(result);
@@ -113,7 +112,6 @@ public abstract class HostOperations {
             if ("MISSING".equals(last) || "UNKNOWN".equals(last)) {
                 break;
             }
-            // [P3C A20 豁免]
             sleepQuietly(1000L);
         }
         return HostActionVO.fail("服务 " + name + " " + action.getDesc() + "未生效，当前状态 " + last + detail(result));

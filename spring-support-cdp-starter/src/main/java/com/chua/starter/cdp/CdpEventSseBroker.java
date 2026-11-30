@@ -1,4 +1,4 @@
-// [P3C C1 豁免] 场景化创建单线程心跳调度器，需文档化
+// 场景化创建单线程心跳调度器，需文档化
 package com.chua.starter.cdp;
 
 import com.chua.common.support.lang.json.Json;
@@ -59,7 +59,7 @@ public class CdpEventSseBroker {
     private final AtomicBoolean subscribed = new AtomicBoolean(false);
 
     /** 心跳调度器（守护线程，随应用退出） */
-    private final ScheduledExecutorService scheduler = new ScheduledThreadPoolExecutor(1, r -> { // [P3C C1 修复] 显式线程池替代 Executors 包装
+    private final ScheduledExecutorService scheduler = new ScheduledThreadPoolExecutor(1, r -> { // 显式线程池替代 Executors 包装
         Thread t = new Thread(r, "cdp-sse-heartbeat");
         t.setDaemon(true);
         return t;

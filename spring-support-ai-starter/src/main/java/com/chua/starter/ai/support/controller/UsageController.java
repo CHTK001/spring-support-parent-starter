@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -438,9 +437,7 @@ public class UsageController {
       /**
        * 异步执行器
        */
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private final java.util.concurrent.ExecutorService taskExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread t = new Thread(r, "usage-task-executor");
         t.setDaemon(true);
         return t;
@@ -456,7 +453,7 @@ public class UsageController {
     @PostMapping("/trigger")
     public ReturnResult<String> trigger() {
         UsageAggregationTask task = applicationContext.getBean(UsageAggregationTask.class);
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         new Thread(() -> {
             try {
                 task.run();

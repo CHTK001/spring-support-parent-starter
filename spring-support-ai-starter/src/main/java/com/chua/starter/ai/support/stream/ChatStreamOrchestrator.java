@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.stream;
 
 import com.chua.starter.ai.support.chat.ChatMemorySupport;
@@ -25,6 +24,7 @@ import com.chua.starter.ai.support.configuration.client.EffectiveChatModelResolv
 import com.chua.starter.account.channel.service.AccountChannelModelService;
 import com.chua.starter.account.channel.store.SysAccountChannel;
 import com.chua.starter.account.channel.store.SysAccountChannelModel;
+import com.chua.starter.ai.support.util.AiChatErrorMessages;
 import com.chua.starter.ai.support.util.AiUserContext;
 import com.chua.starter.common.support.log.MdcWrap;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -818,6 +818,9 @@ public class ChatStreamOrchestrator {
                     },
                     error -> {
                         String msg = error != null && error.getMessage() != null ? error.getMessage() : "未知错误";
+                        // 原始 message 只进服务端日志；下发给前端/落库的错误文案必须脱敏，
+                        // 避免把 McpManager/opencode.json 等内部实现细节暴露给最终用户。
+                        String userMsg = AiChatErrorMessages.toUserMessage(error, p.chatRequestId());
                         log.error("[ChatStream] 流式失败 sessionId={} attempt={}", sid, attempt, error);
                         // 重试口径：只在本轮尚无任何输出、未超时、未取消、且还有次数时重试。
                         // 已经流出过正文/思考/工具结果时重试会把两段回复拼在一起，
@@ -833,7 +836,7 @@ public class ChatStreamOrchestrator {
                                 retryEvent.put("attempt", next);
                                 retryEvent.put("maxAttempts", policy.maxRetries());
                                 retryEvent.put("delayMs", delay);
-                                retryEvent.put("error", msg);
+                                retryEvent.put("error", userMsg);
                                 sink.sendEvent(retryEvent);
                             } catch (Exception sendEx) {
                                 log.debug("[ai-stream] 下发重试帧失败，已忽略: {}", sendEx.getMessage());
@@ -843,7 +846,7 @@ public class ChatStreamOrchestrator {
                                             () -> attemptStream(p, sink, policy, ctx, next)));
                             return;
                         }
-                        finishWithError(p, sink, ctx, msg);
+                        finishWithError(p, sink, ctx, userMsg);
                     },
                     thinking -> {
                         if (thinking != null && !thinking.isEmpty()) {

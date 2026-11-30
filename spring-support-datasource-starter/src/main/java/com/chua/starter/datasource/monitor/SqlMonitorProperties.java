@@ -66,7 +66,6 @@ public class SqlMonitorProperties {
      * 默认值: 1000
      * 示例: plugin.datasource.monitor.slow-sql-threshold-ms=1000
      */
-    // [P3C A20 豁免]
     private long slowSqlThresholdMs = 1000L;
 
     /**
@@ -74,7 +73,6 @@ public class SqlMonitorProperties {
      * 默认值: 2000
      * 示例: plugin.datasource.monitor.max-sql-length=2000
      */
-    // [P3C A20 豁免]
     private int maxSqlLength = 2000;
 
     /**
@@ -98,7 +96,6 @@ public class SqlMonitorProperties {
      * 默认值: 1000
      * 示例: plugin.datasource.monitor.max-tracked-data-sources=1000
      */
-    // [P3C A20 豁免]
     private int maxTrackedDataSources = 1000;
 
     /**

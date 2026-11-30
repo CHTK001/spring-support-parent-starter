@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -171,6 +170,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * 任务 ID 到已排定定时的映射
        */
     private final Map<Long, ScheduledFuture<?>> scheduledTasks = new ConcurrentHashMap<>();
+
+    /** 当前调度注册的身份；取消或重排后，旧定时器和目录监听的迟到回调立即失效。 */
+    private final Map<Long, Object> scheduleRegistrations = new ConcurrentHashMap<>();
 
       /**
        * 正在执行的任务标记，避免手动执行与定时触发叠加跑同一任务
@@ -382,7 +384,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        */
     @PreDestroy
     public void destroyScheduler() {
-        scheduledTasks.keySet().forEach(this::cancelSchedule);
+        new ArrayList<>(scheduleRegistrations.keySet()).forEach(this::cancelSchedule);
           // 目录源的监听不在 scheduledTasks 里（没有 cron 也可能监听），单独收一遍
         new ArrayList<>(dirWatchers.keySet()).forEach(this::stopWatch);
         if (scheduler != null) {
@@ -431,7 +433,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
 
     @Override
     public ReturnResult<MsSyncTask> update(Long id, SyncTaskDTO request) {
+        AtomicBoolean running = null;
         try {
+            running = lockTask(id);
             MsSyncTask task = requireTask(id);
             applyRequest(task, request);
             taskMapper.updateById(task);
@@ -442,12 +446,16 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         } catch (Exception e) {
             log.error("[sync-task] 修改同步任务失败, id={}", id, e);
             return ReturnResult.error("修改同步任务失败: " + e.getMessage());
+        } finally {
+            unlockTask(running);
         }
     }
 
     @Override
     public ReturnResult<Boolean> delete(Long id) {
+        AtomicBoolean running = null;
         try {
+            running = lockTask(id);
             requireTask(id);
             cancelSchedule(id);
             taskMapper.deleteById(id);
@@ -458,12 +466,16 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         } catch (Exception e) {
             log.error("[sync-task] 删除同步任务失败, id={}", id, e);
             return ReturnResult.error("删除同步任务失败: " + e.getMessage());
+        } finally {
+            unlockTask(running);
         }
     }
 
     @Override
     public ReturnResult<Boolean> setEnabled(Long id, boolean enabled) {
+        AtomicBoolean running = null;
         try {
+            running = lockTask(id);
             MsSyncTask task = requireTask(id);
             var update = new LambdaUpdateWrapper<MsSyncTask>()
                     .eq(MsSyncTask::getId, id)
@@ -477,14 +489,15 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         } catch (Exception e) {
             log.error("[sync-task] 切换启用状态失败, id={}", id, e);
             return ReturnResult.error("切换同步任务状态失败: " + e.getMessage());
+        } finally {
+            unlockTask(running);
         }
     }
 
     @Override
     public ReturnResult<SyncTaskRunVO> runOnce(Long id) {
         try {
-            MsSyncTask task = requireTask(id);
-            return ReturnResult.ok(execute(task, SyncTaskRunLogVO.TRIGGER_MANUAL));
+            return ReturnResult.ok(execute(id, SyncTaskRunLogVO.TRIGGER_MANUAL));
         } catch (IllegalArgumentException | IllegalStateException e) {
             return ReturnResult.error(e.getMessage());
         } catch (Exception e) {
@@ -1102,24 +1115,29 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * <p>全过程同步写入调试日志缓冲（begin → 逐步 info/error → end），
        * 进行中的日志可被 {@link #runLogs(Long)} 轮询到，用于前端实时排障。</p>
        *
-       * @param task    任务
+       * @param taskId 任务 ID
        * @param trigger 触发方式（见 {@link SyncTaskRunLogVO} 的 TRIGGER_* 常量）
        * @return 执行结果
        */
-    private SyncTaskRunVO execute(MsSyncTask task, String trigger) {
-        Long taskId = task.getId();
-        AtomicBoolean running = runningTasks.computeIfAbsent(taskId, key -> new AtomicBoolean(false));
-        if (!running.compareAndSet(false, true)) {
-            throw new IllegalStateException("任务正在执行中，请等本次结束");
+    private SyncTaskRunVO execute(Long taskId, String trigger) {
+        AtomicBoolean running = lockTask(taskId);
+        try {
+            // 必须在取得运行保护后读取，避免执行使用更新/禁用前的旧任务快照。
+            return executeClaimed(requireTask(taskId), trigger);
+        } finally {
+            unlockTask(running);
         }
+    }
+
+    private SyncTaskRunVO executeClaimed(MsSyncTask task, String trigger) {
+        Long taskId = task.getId();
         LocalDateTime runTime = LocalDateTime.now();
         long startNanos = System.nanoTime();
         long readCount = 0L;
-          // 初始化为 null：finally 里要发完成通知，Error 等未被 catch 的路径下 result 仍为 null（通知跳过）
+        // 异常退出也要生成失败结果，运行保护覆盖全部收尾与回写。
         SyncTaskRunVO result = null;
-        String logStatus = SyncTaskRunVO.STATUS_FAILED;
-        runLogBuffer.begin(taskId, trigger);
         try {
+            runLogBuffer.begin(taskId, trigger);
               // 缺配置在这里拦成一句人话（存量行可能没有路径/数据源），走统一失败路径而不是 NPE
             validateTaskForRun(task);
             SyncSourceType sourceType = SyncSourceType.from(task.getSyncTaskSourceType());
@@ -1201,21 +1219,26 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                                       + String.join("；", targetMessages), runTime);
                 }
             }
-            logStatus = result.status();
         } catch (Exception e) {
             String message = rootMessage(e);
+            result = SyncTaskRunVO.failed(readCount, costMs(startNanos), message, runTime);
             log.error("[sync-task] 任务执行失败, id={}, message={}", taskId, message, e);
             runLogBuffer.error(taskId, "执行失败：" + message, e);
-            result = SyncTaskRunVO.failed(readCount, costMs(startNanos), message, runTime);
         } finally {
-            running.set(false);
-              // 完成通知（成功/失败都发）必须在 end() 之前：end 之后写日志会被静默丢弃
-            if (result != null) {
-                sendDoneHook(task, trigger, result);
+            if (result == null) {
+                result = SyncTaskRunVO.failed(readCount, costMs(startNanos), "任务异常中断，请查看服务日志", runTime);
             }
-            runLogBuffer.end(taskId, logStatus, costMs(startNanos));
+            try {
+                // 完成通知（成功/失败都发）必须在 end() 之前：end 之后写日志会被静默丢弃
+                sendDoneHook(task, trigger, result);
+            } finally {
+                try {
+                    runLogBuffer.end(taskId, result.status(), costMs(startNanos));
+                } finally {
+                    persistRunResult(taskId, result);
+                }
+            }
         }
-        persistRunResult(taskId, result);
         return result;
     }
 
@@ -1829,7 +1852,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         if (mode == SyncWriteMode.REPLACE) {
             return "REPLACE INTO " + quotedTable + " (" + columns + ") VALUES (" + holders + ")";
         }
-        // [P3C 1.4 豁免] 拼接值为代码内常量/已校验，无外部输入：quotedTable/列名均经 SyncJdbcSupport.quoteTable/quoteColumn 白名单校验，值用 ? 绑定
+        // 拼接值为代码内常量/已校验，无外部输入：quotedTable/列名均经 SyncJdbcSupport.quoteTable/quoteColumn 白名单校验，值用 ? 绑定
         String insert = "INSERT INTO " + quotedTable + " (" + columns + ") VALUES (" + holders + ")";
         if (mode != SyncWriteMode.UPSERT) {
             return insert;
@@ -3246,15 +3269,23 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        */
     private void schedule(MsSyncTask task) {
         Long id = task.getId();
+        if (id == null) {
+            return;
+        }
         cancelSchedule(id);
-        if (id == null || scheduler == null) {
+        if (scheduler == null) {
             return;
         }
         boolean enabled = task.getSyncTaskEnabled() != null && task.getSyncTaskEnabled() == 1;
+        if (!enabled) {
+            return;
+        }
+        Object registration = new Object();
+        scheduleRegistrations.put(id, registration);
         String cron = task.getSyncTaskCron();
-        if (enabled && cron != null && !cron.isBlank()) {
+        if (cron != null && !cron.isBlank()) {
             try {
-                ScheduledFuture<?> future = scheduler.schedule(() -> triggerScheduled(id), new CronTrigger(cron.trim()));
+                ScheduledFuture<?> future = scheduler.schedule(() -> triggerScheduled(id, registration), new CronTrigger(cron.trim()));
                 if (future != null) {
                     scheduledTasks.put(id, future);
                     log.info("[sync-task] 任务 {} 已排定定时: {}", id, cron);
@@ -3264,7 +3295,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             }
         }
           // 目录源：启用后挂目录监听，实现新文件实时录入（可与 cron 共存：cron 负责补扫，监听负责实时）
-        watchDir(task);
+        watchDir(task, registration);
     }
 
       /**
@@ -3272,9 +3303,10 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        *
        * <p>只有「目录源 + 已启用」才监听；其余情况先卸载，保证改任务后不会残留旧目录的监听。</p>
        *
-       * @param task 任务
-       */
-    private void watchDir(MsSyncTask task) {
+        * @param task 任务
+        * @param registration 当前调度注册身份
+        */
+    private void watchDir(MsSyncTask task, Object registration) {
         Long id = task.getId();
         stopWatch(id);
         if (id == null || SyncSourceType.from(task.getSyncTaskSourceType()) != SyncSourceType.DIR) {
@@ -3289,7 +3321,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             return;
         }
         try {
-            SyncDirWatcher watcher = new SyncDirWatcher(dir, optionsOf(task), file -> ingestFile(id, file));
+            SyncDirWatcher watcher = new SyncDirWatcher(dir, optionsOf(task), file -> ingestFile(id, file, registration));
             watcher.start();
             dirWatchers.put(id, watcher);
         } catch (Exception e) {
@@ -3315,13 +3347,12 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * <p>与整目录执行共用同一套「表头 → 映射 → 写入 → 处理完动作」，只是范围缩到单文件；
        * 走 runningTasks 同一把锁，避免与 cron 补扫同时写同一张表。</p>
        *
-       * @param taskId 任务 ID
-       * @param file   已落定的文件
-       */
-    private void ingestFile(Long taskId, Path file) {
-        MsSyncTask task = taskMapper.selectById(taskId);
-        if (task == null) {
-            stopWatch(taskId);
+        * @param taskId 任务 ID
+        * @param file   已落定的文件
+        * @param registration 创建监听器时的调度注册身份
+        */
+    private void ingestFile(Long taskId, Path file, Object registration) {
+        if (scheduleRegistrations.get(taskId) != registration) {
             return;
         }
         AtomicBoolean running = runningTasks.computeIfAbsent(taskId, key -> new AtomicBoolean(false));
@@ -3330,13 +3361,42 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             log.info("[sync-task] 任务 {} 正在执行，跳过一次实时录入: {}", taskId, file.getFileName());
             return;
         }
+        try {
+            if (scheduleRegistrations.get(taskId) != registration) {
+                return;
+            }
+            // 重新读取受保护状态，旧目录 watcher 的迟到回调不能处理已改配或已禁用的任务。
+            MsSyncTask task = taskMapper.selectById(taskId);
+            if (task == null) {
+                cancelSchedule(taskId);
+                return;
+            }
+            if (task.getSyncTaskEnabled() == null || task.getSyncTaskEnabled() != 1
+                    || SyncSourceType.from(task.getSyncTaskSourceType()) != SyncSourceType.DIR) {
+                return;
+            }
+            Path currentDir = Path.of(task.getSyncTaskSourcePath()).toAbsolutePath().normalize();
+            Path candidate = file.toAbsolutePath().normalize();
+            if (!candidate.startsWith(currentDir)) {
+                return;
+            }
+            ingestFileClaimed(task, file);
+        } catch (Exception e) {
+            log.warn("[sync-task] 实时录入入口失败, id={}, file={}, message={}", taskId, file, rootMessage(e));
+        } finally {
+            running.set(false);
+        }
+    }
+
+    private void ingestFileClaimed(MsSyncTask task, Path file) {
+        Long taskId = task.getId();
         LocalDateTime runTime = LocalDateTime.now();
         long startNanos = System.nanoTime();
         SyncTaskRunVO result = null;
-        String logStatus = SyncTaskRunVO.STATUS_FAILED;
-        runLogBuffer.begin(taskId, SyncTaskRunLogVO.TRIGGER_REALTIME);
-        runLogBuffer.info(taskId, "实时录入 " + file.getFileName());
         try {
+            runLogBuffer.begin(taskId, SyncTaskRunLogVO.TRIGGER_REALTIME);
+            validateTaskForRun(task);
+            runLogBuffer.info(taskId, "实时录入 " + file.getFileName());
             SyncSourceOptions options = optionsOf(task);
             List<SyncColumnVO> sourceColumns = headersOf(file, options);
             runLogBuffer.info(taskId, "文件表头（" + sourceColumns.size() + " 列）：" + describeColumns(sourceColumns));
@@ -3370,7 +3430,6 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                 result = new SyncTaskRunVO(SyncTaskRunVO.STATUS_FAILED, readTotal, writeTotal,
                         costMs(startNanos), "部分目标写入失败（见运行日志）", runTime);
             }
-            logStatus = result.status();
             runLogBuffer.info(taskId, "实时录入完成：读 " + readTotal + " 行 / 写 " + writeTotal
                       + " 行，处理完动作 " + (allOk ? options.afterProcess() : "跳过（有目标失败）"));
             log.info("[sync-task] 实时录入完成, id={}, file={}, read={}, write={}, allOk={}",
@@ -3380,14 +3439,20 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             runLogBuffer.error(taskId, "实时录入失败：" + rootMessage(e), e);
             log.warn("[sync-task] 实时录入失败, id={}, file={}, message={}", taskId, file, rootMessage(e));
         } finally {
-            running.set(false);
-              // 与 execute 同口径：完成通知在 end() 之前发，成功/失败都发
-            if (result != null) {
-                sendDoneHook(task, SyncTaskRunLogVO.TRIGGER_REALTIME, result);
+            if (result == null) {
+                result = SyncTaskRunVO.failed(0L, costMs(startNanos), "实时录入异常中断，请查看服务日志", runTime);
             }
-            runLogBuffer.end(taskId, logStatus, costMs(startNanos));
+            try {
+                // 与 execute 同口径：完成通知在 end() 之前发，成功/失败都发
+                sendDoneHook(task, SyncTaskRunLogVO.TRIGGER_REALTIME, result);
+            } finally {
+                try {
+                    runLogBuffer.end(taskId, result.status(), costMs(startNanos));
+                } finally {
+                    persistRunResult(taskId, result);
+                }
+            }
         }
-        persistRunResult(taskId, result);
     }
 
       /**
@@ -3396,18 +3461,52 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * <p>必须自己吞掉所有异常：定时任务抛出异常会被 Spring 从调度中移除，
        * 之后这个任务就再也不会被触发，且界面上看不出原因。</p>
        *
-       * @param taskId 任务 ID
-       */
-    private void triggerScheduled(Long taskId) {
+        * @param taskId 任务 ID
+        * @param registration 创建定时器时的调度注册身份
+        */
+    private void triggerScheduled(Long taskId, Object registration) {
+        if (scheduleRegistrations.get(taskId) != registration) {
+            return;
+        }
+        AtomicBoolean running = null;
         try {
+            running = lockTask(taskId);
+            if (scheduleRegistrations.get(taskId) != registration) {
+                return;
+            }
             MsSyncTask task = taskMapper.selectById(taskId);
-            if (task == null) {
+            if (task == null || task.getSyncTaskEnabled() == null || task.getSyncTaskEnabled() != 1) {
                 cancelSchedule(taskId);
                 return;
             }
-            execute(task, SyncTaskRunLogVO.TRIGGER_SCHEDULED);
+            executeClaimed(task, SyncTaskRunLogVO.TRIGGER_SCHEDULED);
         } catch (Exception e) {
             log.error("[sync-task] 定时执行异常, id={}", taskId, e);
+        } finally {
+            unlockTask(running);
+        }
+    }
+
+    /**
+     * 取得任务运行保护；执行与配置变更共用同一标记。
+     *
+     * @param taskId 任务 ID
+     * @return 已置位的运行标记
+     */
+    private AtomicBoolean lockTask(Long taskId) {
+        if (taskId == null) {
+            throw new IllegalArgumentException("任务 ID 不能为空");
+        }
+        AtomicBoolean running = runningTasks.computeIfAbsent(taskId, key -> new AtomicBoolean(false));
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("任务正在执行或变更中，请等本次操作结束");
+        }
+        return running;
+    }
+
+    private void unlockTask(AtomicBoolean running) {
+        if (running != null) {
+            running.set(false);
         }
     }
 
@@ -3417,6 +3516,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * @param taskId 任务 ID
        */
     private void cancelSchedule(Long taskId) {
+        scheduleRegistrations.remove(taskId);
         ScheduledFuture<?> future = scheduledTasks.remove(taskId);
         if (future != null) {
             future.cancel(false);

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -72,10 +71,8 @@ public class TavernChatController {
      * <p>主回复与触发了随机发言的成员在这条 SSE 里并行流式输出，
      * 不能让线程池线程阻止 JVM 退出。</p>
      */
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private static final ExecutorService TAVERN_CHAT_POOL = MdcWrap.decorate(new ThreadPoolExecutor(0,
             Integer.MAX_VALUE, 60L, TimeUnit.SECONDS, new SynchronousQueue<>(), r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread t = new Thread(r, "tavern-chat-reply");
         t.setDaemon(true);
         return t;

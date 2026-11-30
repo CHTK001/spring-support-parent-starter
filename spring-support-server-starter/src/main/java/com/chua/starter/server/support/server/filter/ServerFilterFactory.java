@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.server.filter;
 
 import com.chua.common.support.network.server.ServerSetting;
@@ -359,11 +358,11 @@ public class ServerFilterFactory {
    // 按 setter 名称动态定位方法；需将"方法不存在/调用失败"抛成带参数上下文的异常，
    // ReflectUtils 入口在失败时静默返回 null 会丢失该语义，故保留原生反射（见同行豁免标记）
                 if (SETTING_BOOLEAN_KEYS.contains(key)) {
-                    Method method = storageSetting.getClass().getMethod(setter, boolean.class); // [P3C 1.10 豁免] 动态 setter 定位需保留失败即抛语义，ReflectUtils 静默降级不适用
+                    Method method = storageSetting.getClass().getMethod(setter, boolean.class); // 动态 setter 定位需保留失败即抛语义，ReflectUtils 静默降级不适用
                     method.invoke(storageSetting, parseBoolean(value));
                 } else if (SETTING_STRING_KEYS.contains(key)) {
                     validateEnumParam(key, value, storageSetting);
-                    Method method = storageSetting.getClass().getMethod(setter, String.class); // [P3C 1.10 豁免] 动态 setter 定位需保留失败即抛语义，ReflectUtils 静默降级不适用
+                    Method method = storageSetting.getClass().getMethod(setter, String.class); // 动态 setter 定位需保留失败即抛语义，ReflectUtils 静默降级不适用
                     method.invoke(storageSetting, value);
                 } else {
                     log.warn("[ServerFilterFactory] file-storage 忽略未知参数: {}={}", key, value);
@@ -395,7 +394,7 @@ public class ServerFilterFactory {
         }
         Class<?> enumClass;
         try {
-              // [P3C 1.10 豁免] 需按 setting 实例的运行时类定位其嵌套枚举，ReflectUtils 无对应入口
+              // 需按 setting 实例的运行时类定位其嵌套枚举，ReflectUtils 无对应入口
             enumClass = Class.forName(storageSetting.getClass().getName() + "$" + enumSimpleName);
         } catch (ClassNotFoundException e) {
             log.debug("[ServerFilterFactory] 未找到枚举类，跳过校验: {}${}", storageSetting.getClass().getName(), enumSimpleName);
@@ -427,7 +426,7 @@ public class ServerFilterFactory {
                 log.warn("[ServerFilterFactory] FileStorage 类型不可用, 跳过存储桶注册");
                 return;
             }
-              // [P3C 1.10 豁免] 跨包反射调用 addFileStorage，第三方框架内部签名，保持原生反射
+              // 跨包反射调用 addFileStorage，第三方框架内部签名，保持原生反射
             Method addStorage = filterClass.getMethod("addFileStorage", String.class, storageClass);
 
               // 1) 优先注册 Spring 容器中直接暴露的 文件storage Bean
@@ -511,14 +510,14 @@ public class ServerFilterFactory {
     private Object newInstance(Class<?> clazz, ServerSetting setting) throws Exception {
    // 先试无参构造、再试 (ServerSetting) 构造的优先级探测，ReflectUtils 无法表达该语义
         try {
-            // [P3C 1.10 豁免] 无参构造缺省需回落 (ServerSetting) 构造，
+            // 无参构造缺省需回落 (ServerSetting) 构造，
             // ReflectUtils.instantiate 静默返回 null 无法区分缺省与失败
             return clazz.getDeclaredConstructor().newInstance();
         } catch (NoSuchMethodException ignored) {
               // 尝试 (服务端setting) 构造
         }
         try {
-            // [P3C 1.10 豁免] 需按接口类型精确匹配构造器并在缺省时抛出明确异常，
+            // 需按接口类型精确匹配构造器并在缺省时抛出明确异常，
             // ReflectUtils 按实参类型推断不可靠
             return clazz.getDeclaredConstructor(ServerSetting.class).newInstance(setting);
         } catch (NoSuchMethodException e) {

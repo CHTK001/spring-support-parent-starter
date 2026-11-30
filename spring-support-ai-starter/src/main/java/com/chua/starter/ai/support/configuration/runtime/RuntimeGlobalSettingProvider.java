@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.configuration.runtime;
 
 import com.chua.common.support.ai.rag.GlobalSettingProvider;
@@ -47,8 +46,8 @@ public class RuntimeGlobalSettingProvider implements GlobalSettingProvider {
      * Agent 引擎字段描述（注册默认值与启动期默认值迁移共用同一份文案）
      */
     public static final String DEFAULT_AGENT_IMPL_DESCRIPTION =
-            "Agent 引擎实现（默认 opencode-server；opencode 不可用时自动降级 agentscope；"
-                    + "旧值 opencode 自动映射为 opencode-server）";
+            "Agent 引擎实现（从已安装的运行时目录选择，与模型供应商独立；默认 opencode-server，"
+                    + "全局 opencode 不可用时降级 agentscope；每条 Agent 显式选择不可用时提示失败）";
 
     /**
      * 分组显示名称
@@ -132,7 +131,6 @@ public class RuntimeGlobalSettingProvider implements GlobalSettingProvider {
                 // ==================== 压缩验证 ====================
                 new SettingItem("validate", "true", "BOOLEAN",
                         "压缩前是否把首次压缩结果作为基线融合进后续摘要（避免关键信息在多次压缩中丢失）", 30, true),
-                // [P3C DF-代码格式 豁免]
                 new SettingItem("protocol_server_enabled", "true", "BOOLEAN", "是否启用聚合协议服务（提供 OpenAI/Claude/Gemini 三协议入口，挂在应用主端口上）；缺省启用，关闭后外部客户端会收到「服务未启用」", 18),
                 // 2026-11-10：原 protocol_server_host 删除 —— 全仓无任何消费方（协议服务只读
                 // enabled/port，见 AiGlobalSettingServiceImpl 的字段映射），留在界面上就是假配置。

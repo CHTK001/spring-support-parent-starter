@@ -212,7 +212,7 @@ public class UserRequestHandlerMethodArgumentResolver implements HandlerMethodAr
         }
         if (null == convert) {
             Object newInstance = null;
-            // [P3C 1.10] 改走 ReflectUtils.instantiate，失败时返回 null 语义保持一致
+            // 改走 ReflectUtils.instantiate，失败时返回 null 语义保持一致
             newInstance = ReflectUtils.instantiate(parameterType);
             if (newInstance == null) {
                 return null;

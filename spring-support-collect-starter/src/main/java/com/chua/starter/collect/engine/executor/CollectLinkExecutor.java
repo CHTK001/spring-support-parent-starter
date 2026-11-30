@@ -88,7 +88,7 @@ public class CollectLinkExecutor implements CollectShapeExecutor {
     public static final String DEFAULT_OUTPUT = "linkList";
 
     /**
-     * [P3C 修复] 过滤正则编译缓存：运行期正则按文本缓存，避免重复编译。
+     * 过滤正则编译缓存：运行期正则按文本缓存，避免重复编译。
      */
     private static final Map<String, Pattern> PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -223,7 +223,7 @@ public class CollectLinkExecutor implements CollectShapeExecutor {
             return null;
         }
         try {
-            // [P3C 修复] 相同正则文本复用缓存中的预编译 Pattern
+            // 相同正则文本复用缓存中的预编译 Pattern
             return PATTERN_CACHE.computeIfAbsent(pattern.trim(), Pattern::compile);
         } catch (PatternSyntaxException ex) {
             throw new IllegalArgumentException("链接过滤正则写法错误: " + ex.getMessage(), ex);

@@ -49,7 +49,6 @@ public class SerialProperties {
      * <p>默认值：{@code 115200}（配置项缺省时回落到该初始值；无 ≤0 兜底，常用值如 9600/19200/115200）。
      * YAML 示例：{@code plugin.server.support.serial.baud-rate: 115200}</p>
      */
-    // [P3C A20 豁免]
     private int baudRate = 115200;
 
     /**
@@ -87,7 +86,6 @@ public class SerialProperties {
      * {@code SerialPort#setComPortTimeouts} 以非阻塞模式生效）。
      * YAML 示例：{@code plugin.server.support.serial.read-timeout: 1000}</p>
      */
-    // [P3C A20 豁免]
     private int readTimeout = 1000;
 
     /**

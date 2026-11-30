@@ -46,7 +46,7 @@ public final class CollectFunctions {
     private static final String RANDOM_CHARS = "abcdefghijkmnopqrstuvwxyz23456789";
 
     /**
-     * [P3C 修复] 正则编译缓存：运行期正则按文本缓存，避免每次调用重复编译。
+     * 正则编译缓存：运行期正则按文本缓存，避免每次调用重复编译。
      */
     private static final Map<String, Pattern> PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -57,7 +57,7 @@ public final class CollectFunctions {
     }
 
     /**
-     * [P3C 修复] 取预编译正则：相同正则文本全局复用同一 Pattern。
+     * 取预编译正则：相同正则文本全局复用同一 Pattern。
      *
      * @param regex 正则文本
      * @return 预编译 Pattern
@@ -102,9 +102,7 @@ public final class CollectFunctions {
             byte[] bytes = digest.digest(text.getBytes(StandardCharsets.UTF_8));
             StringBuilder builder = new StringBuilder(bytes.length * 2);
             for (byte item : bytes) {
-                // [P3C A20 豁免]
                 builder.append(Character.forDigit((item >> 4) & 0xF, 16));
-                // [P3C A20 豁免]
                 builder.append(Character.forDigit(item & 0xF, 16));
             }
             return builder.toString();
@@ -561,7 +559,6 @@ public final class CollectFunctions {
      * @return 随机串
      */
     public static String randomString(int length) {
-        // [P3C A20 豁免]
         int size = Math.min(Math.max(length, 0), 64);
         StringBuilder builder = new StringBuilder(size);
         for (int index = 0; index < size; index++) {

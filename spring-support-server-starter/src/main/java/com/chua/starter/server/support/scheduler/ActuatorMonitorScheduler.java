@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.scheduler;
 
 import com.chua.common.support.lang.code.ReturnResult;
@@ -57,7 +56,7 @@ public class ActuatorMonitorScheduler {
      * 虚拟线程执行器（采集到目标主机的 SSH 命令可能较慢，放后台执行）
      */
     private static final ExecutorService VIRTUAL_EXECUTOR =
-            // [P3C C1 豁免] 场景化创建虚拟线程，需文档化
+            // 场景化创建虚拟线程，需文档化
             Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("actuator-monitor-").factory());
 
     /**

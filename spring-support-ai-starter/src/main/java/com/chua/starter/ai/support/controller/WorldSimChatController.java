@@ -1,5 +1,3 @@
-// [P3C C1 豁免]
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -86,7 +84,7 @@ public class WorldSimChatController {
     /**
      * 世界模拟回复线程池（守护线程，不阻止 JVM 退出）
      */
-    private static final ExecutorService WORLD_CHAT_POOL = MdcWrap.decorate(new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60L, // [P3C C1 修复] 显式线程池替代 Executors 缓存池
+    private static final ExecutorService WORLD_CHAT_POOL = MdcWrap.decorate(new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60L, // 显式线程池替代 Executors 缓存池
             TimeUnit.SECONDS, new SynchronousQueue<>(), r -> {
         Thread t = new Thread(r, "world-sim-chat-reply");        t.setDaemon(true);
         return t;

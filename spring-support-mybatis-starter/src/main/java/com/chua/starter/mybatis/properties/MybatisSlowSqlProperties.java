@@ -59,7 +59,6 @@ public class MybatisSlowSqlProperties {
      *       threshold-ms: 500
      * </pre>
      */
-    // [P3C A20 豁免]
     private long thresholdMs = 500;
 
     /**
@@ -116,7 +115,6 @@ public class MybatisSlowSqlProperties {
      *       max-sql-length: 2000
      * </pre>
      */
-    // [P3C A20 豁免]
     private int maxSqlLength = 2000;
 
     /**

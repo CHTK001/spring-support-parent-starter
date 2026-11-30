@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -20,6 +19,9 @@ import com.chua.common.support.utils.IdUtils;
 import com.chua.common.support.lang.json.Json;
 import com.chua.starter.ai.support.configuration.runtime.AgentProviderFactory;
 import com.chua.starter.ai.support.configuration.agent.AgentRuntimeProfile;
+import com.chua.starter.ai.support.configuration.agent.AgentExecutionConfigurer;
+import com.chua.starter.ai.support.configuration.agent.ManagedAgentRuntimeFactory;
+import com.chua.starter.ai.support.workspace.WorkspacePathResolver;
 import com.chua.starter.ai.support.manage.mapper.SysAiAgentMapper;
 import com.chua.starter.ai.support.manage.store.SysAiAgent;
 import com.chua.starter.ai.support.registry.AgentManager;
@@ -29,6 +31,7 @@ import com.chua.starter.ai.support.service.AgentEvalRecorderProvider;
 import com.chua.starter.ai.support.service.AgentRunService;
 import com.chua.starter.ai.support.service.SysAiAgentService;
 import com.chua.starter.ai.support.chat.ModelClientResolver;
+import com.chua.starter.ai.support.util.AiUserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -77,6 +80,13 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
     private final AgentMcpRuntimeService agentMcpRuntimeService;
     private final ChatSkillSupport chatSkillSupport;
 
+    /** 托管及会话共用执行配置。 */
+    private final AgentExecutionConfigurer executionConfigurer;
+    /** 独立子运行时使用与托管实例一致的配置。 */
+    private final ManagedAgentRuntimeFactory runtimeFactory;
+    /** 托管目录不依赖启动线程的登录上下文。 */
+    private final WorkspacePathResolver workspacePathResolver;
+
     /** Agent 标识到公开模型名称，生命周期按业务 id 跟踪，支持自定义名称。 */
     private final Map<String, String> registeredModels = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -94,6 +104,53 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
         if (name == null || name.isBlank()) return null;
         return agentMapper.selectOne(new LambdaQueryWrapper<SysAiAgent>()
                 .eq(SysAiAgent::getName, name.trim()).isNull(SysAiAgent::getParentId));
+    }
+
+    @Override
+    public AutoCloseable configureSessionSubAgents(String name, Agent runtime, String workspace) {
+        SysAiAgent master = findAgentByName(name);
+        if (master == null || !Boolean.TRUE.equals(master.getEnabled())) {
+            throw new IllegalArgumentException("托管 Agent 不存在或已停用");
+        }
+        List<AutoCloseable> resources = new ArrayList<>();
+        try {
+            List<SysAiAgent> subs = subAgentsOf(master.getAgentId()).stream()
+                    .filter(sub -> Boolean.TRUE.equals(sub.getEnabled())).toList();
+            AgentMode mode = AgentRuntimeProfile.fromManaged(master).execution().mode();
+            if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+                subs = orderedSubAgents(master, subs);
+                if (subs.isEmpty()) throw new IllegalArgumentException("编排至少需要一个已启用的子 Agent");
+            }
+            for (SysAiAgent sub : subs) {
+                AgentRuntimeProfile profile = AgentRuntimeProfile.fromManaged(sub);
+                ChatClient client;
+                if (runtime instanceof OpencodeServerAgent) {
+                    validateNativeSubAgent(sub);
+                    client = buildChatClient(sub);
+                } else {
+                    AgentChatClient leaf = runtimeFactory.createLeaf(sub);
+                    client = leaf;
+                    resources.add(leaf);
+                    if (workspace != null) leaf.getAgent().workspace(workspace);
+                }
+                if (client == null) throw new IllegalArgumentException("子 Agent 模型不可用: " + sub.getName());
+                if (runtime instanceof OpencodeServerAgent) resources.add(client);
+                var definition = AgentDefinition.builder().id(sub.getAgentId()).name(sub.getName())
+                        .description(sub.getDescription()).role(sub.getRole()).instruction(sub.getInstruction())
+                        .systemPrompt(sub.getSystemPrompt()).leader(false).memory(profile.memory())
+                        .planning(profile.planning())
+                        .mcp(AgentRuntimeProfile.resolve(profile.mcp(), false, false)).build();
+                runtime.subAgent(definition).chatClient(sub.getAgentId(), AgentChatClient.borrowedClient(client));
+            }
+            var released = new java.util.concurrent.atomic.AtomicBoolean();
+            return () -> {
+                if (released.compareAndSet(false, true)) closeResources(resources);
+            };
+        } catch (RuntimeException | Error failure) {
+            try { closeResources(resources); }
+            catch (RuntimeException | Error closeFailure) { failure.addSuppressed(closeFailure); }
+            throw failure;
+        }
     }
 
     @Override
@@ -406,12 +463,15 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
     @Override
     public Map<String, Object> runOrchestration(String agentId, String input) {
         SysAiAgent master = requireAgent(agentId);
-        String mode = strategyStr(master, STRATEGY_KEY_MODE, "ROUTER").toUpperCase();
+        if (!Boolean.TRUE.equals(master.getEnabled())) throw new IllegalStateException("主 Agent 已停用");
+        AgentRuntimeProfile profile = AgentRuntimeProfile.fromManaged(master);
+        AgentMode configuredMode = profile.execution().mode();
+        String mode = configuredMode != null ? configuredMode.name()
+                : AgentRuntimeProfile.resolve(profile.subAgent(), false, false) ? "AUTO" : "SINGLE";
         // 运行记录（Run）落库：编排属后台运行，无会话上下文，sessionId 置空
         AgentRunRecord run = agentRunService.startRun(null, agentId, "orchestration", mode, input);
-        long runStartAt = System.currentTimeMillis();
         try {
-            Map<String, Object> result = doRunOrchestration(run, master, mode, agentId, input, runStartAt);
+            Map<String, Object> result = runConfiguredMaster(run, master, mode, input);
             agentRunService.completeRun(run == null ? null : run.runId(),
                     result.get("finalOutput") == null ? null : String.valueOf(result.get("finalOutput")));
             return result;
@@ -422,100 +482,100 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
     }
 
     /**
-     * 编排执行主体（串行管线）：按拓扑序逐个调用子 Agent，并为每个子 Agent 落一条
-     * {@code SUB_AGENT} 步骤（成功 / 失败 / 跳过）；运行收尾由 {@link #runOrchestration} 负责。
-     *
-     * @param run        运行记录（可能为 null：运行记录落库失败不影响主链路）
-     * @param master     主 Agent
-     * @param mode       执行模式（ROUTER / PIPELINE / FAN_OUT 等）
-     * @param agentId    主 Agent 标识
-     * @param input      输入
-     * @param runStartAt 运行开始时间（epoch 毫秒）
-     * @return 编排结果（含 runId）
+     * 所有模式使用主 Agent 的真实运行时；编排算法只在 utils 实现。
+     * @param run 当前记录
+     * @param master 主配置
+     * @param mode 执行模式
+     * @param input 输入
+     * @return 真实运行结果
      */
-    private Map<String, Object> doRunOrchestration(AgentRunRecord run, SysAiAgent master, String mode,
-                                                   String agentId, String input, long runStartAt) {
-        List<SysAiAgent> subs = subAgentsOf(agentId).stream()
-                .filter(s -> Boolean.TRUE.equals(s.getEnabled()))
-                .toList();
-        Map<String, SysAiAgent> subById = new LinkedHashMap<>(4); // 子 Agent 数量不可预估
-        for (SysAiAgent sub : subs) {
-            subById.put(sub.getAgentId(), sub);
-        }
-
-        // 读取持久化编排图，按边做拓扑排序；无图时按 sort 顺序串行。
-        List<String> order = new ArrayList<>(4); // 编排节点数量不可预估
-        boolean persisted = false;
-        try {
-            Optional<String> nodesJson = globalSettingService.getValue("orchestration", "graph_" + agentId + "_nodes");
-            Optional<String> edgesJson = globalSettingService.getValue("orchestration", "graph_" + agentId + "_edges");
-            if (nodesJson.isPresent() && edgesJson.isPresent()) {
-                persisted = true;
-                @SuppressWarnings({"rawtypes","unchecked"})
-                List<Map<String, Object>> nodes = (List<Map<String, Object>>) (List) Json.fromJsonToList(nodesJson.get(), Map.class);
-                @SuppressWarnings({"rawtypes","unchecked"})
-                List<Map<String, Object>> edges = (List<Map<String, Object>>) (List) Json.fromJsonToList(edgesJson.get(), Map.class);
-                order = topologicalOrder(nodes, edges, subById.keySet(), master.getAgentId());
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("编排图无效，无法执行: " + e.getMessage(), e);
-        }
-        if (!persisted) {
-            for (SysAiAgent sub : subs) {
-                order.add(sub.getAgentId());
-            }
-        }
-        if (order.isEmpty()) throw new IllegalStateException("编排中没有可执行的子 Agent");
-
-        Map<String, String> outputs = new LinkedHashMap<>(4); // 子 Agent 数量不可预估
-        String current = input != null ? input : "";
-        for (String subId : order) {
-            agentRunService.checkCancelled(run == null ? null : run.runId());
-            SysAiAgent sub = subById.get(subId);
-            if (sub == null) {
-                throw new IllegalStateException("编排子 Agent 不可用: " + subId);
-            }
-            ChatClient client = buildChatClient(sub);
-            if (client == null) {
-                log.warn("[Agent] 编排跳过子 Agent（无可用模型/凭证）: {}", subId);
-                agentRunService.appendStep(run == null ? null : run.runId(), AgentStepType.SUB_AGENT, subId,
-                        null, "跳过：无可用模型/凭证", AgentStepStatus.SKIPPED, runStartAt, System.currentTimeMillis());
-                throw new IllegalStateException("子 Agent 无可用模型/凭证: " + sub.getName());
-            }
-            long stepStartAt = System.currentTimeMillis();
-            try {
-                String prompt = current;
-                if (sub.getSystemPrompt() != null && !sub.getSystemPrompt().isBlank()) {
-                    client = client.system(sub.getSystemPrompt());
+    private Map<String, Object> runConfiguredMaster(AgentRunRecord run, SysAiAgent master,
+                                                     String mode, String input) {
+        agentRunService.checkCancelled(run == null ? null : run.runId());
+        try (PreparedAgent prepared = stageManagedAgent(master)) {
+            Map<String, String> outputs = new LinkedHashMap<>();
+            Map<String, Long> started = new HashMap<>();
+            Map<String, String> prompts = new HashMap<>();
+            StringBuilder output = new StringBuilder();
+            boolean complete = false;
+            var monitor = reactor.core.publisher.Flux.interval(java.time.Duration.ofMillis(100))
+                    .doOnNext(ignored -> agentRunService.checkCancelled(run == null ? null : run.runId()))
+                    .filter(ignored -> false);
+            try (var events = prepared.agent().runStream(input == null ? "" : input)
+                    .takeUntilOther(monitor).toStream()) {
+                var iterator = events.iterator();
+                while (iterator.hasNext()) {
+                    var event = iterator.next();
+                    if (event == null || event.getType() == null) continue;
+                    switch (event.getType()) {
+                        case REASONING_DELTA -> {
+                            if (event.getDelta() != null) output.append(event.getDelta());
+                        }
+                        case TOOL_START -> {
+                            if (event.getToolName() != null && event.getToolName().startsWith("delegate_")) {
+                                started.put(event.getAgentId(), System.currentTimeMillis());
+                                prompts.put(event.getAgentId(), event.getToolInput());
+                            }
+                        }
+                        case TOOL_RESULT -> {
+                            if (event.getToolName() != null && event.getToolName().startsWith("delegate_")) {
+                                String text = event.getToolOutput() == null ? "" : event.getToolOutput();
+                                outputs.put(event.getAgentId(), text);
+                                agentRunService.appendStep(run == null ? null : run.runId(), AgentStepType.SUB_AGENT,
+                                        event.getAgentId(), prompts.get(event.getAgentId()), text, AgentStepStatus.OK,
+                                        started.getOrDefault(event.getAgentId(), System.currentTimeMillis()), System.currentTimeMillis());
+                            }
+                        }
+                        case ERROR -> throw new IllegalStateException(event.getToolOutput() == null
+                                ? "Agent 编排失败" : event.getToolOutput());
+                        case CONFIRMATION_REQUEST, QUESTION_REQUEST -> throw new IllegalStateException(
+                                "Agent 等待人工回复，请通过会话审批入口执行或恢复");
+                        case COMPLETE -> complete = true;
+                        default -> { }
+                    }
                 }
-                String out = client.chatSync(prompt);
-                agentRunService.checkCancelled(run == null ? null : run.runId());
-                outputs.put(subId, out);
-                // 简单串行模式：上一个子 Agent 的输出作为下一个子 Agent 的输入
-                current = out != null ? out : "";
-                agentRunService.appendStep(run == null ? null : run.runId(), AgentStepType.SUB_AGENT, subId,
-                        prompt, out, AgentStepStatus.OK, stepStartAt, System.currentTimeMillis());
-            } catch (Exception e) {
-                log.warn("[Agent] 编排子 Agent 调用失败 subId={}: {}", subId, e.getMessage());
-                outputs.put(subId, "ERROR: " + e.getMessage());
-                agentRunService.appendStep(run == null ? null : run.runId(), AgentStepType.SUB_AGENT, subId,
-                        null, e.getMessage(), AgentStepStatus.FAILED, stepStartAt, System.currentTimeMillis());
-                throw new IllegalStateException("子 Agent 执行失败: " + sub.getName(), e);
-            } finally {
-                client.close();
             }
+            agentRunService.checkCancelled(run == null ? null : run.runId());
+            if (!complete) throw new IllegalStateException("Agent 未返回完成结果");
+            Map<String, String> ordered = new LinkedHashMap<>();
+            for (var definition : prepared.agent().getSubAgents()) {
+                if (outputs.containsKey(definition.getId())) ordered.put(definition.getId(), outputs.get(definition.getId()));
+            }
+            outputs.forEach(ordered::putIfAbsent);
+            if (ordered.isEmpty()) ordered.put(master.getAgentId(), output.toString());
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("agentId", master.getAgentId());
+            result.put("mode", mode);
+            result.put("nodes", ordered.size());
+            result.put("outputs", ordered);
+            result.put("finalOutput", output.toString());
+            if (run != null) result.put("runId", run.runId());
+            return result;
         }
+    }
 
-        Map<String, Object> result = new LinkedHashMap<>(6);
-        result.put("agentId", agentId);
-        result.put("mode", mode);
-        result.put("nodes", order.size());
-        result.put("outputs", outputs);
-        result.put("finalOutput", current);
-        if (run != null) {
-            result.put("runId", run.runId());
+    /**
+     * 业务层只解析已保存的拓扑顺序，实际串行/并行执行交给底层运行时。
+     * @param master 主配置
+     * @param subs 启用的子配置
+     * @return 拓扑排序后的子配置
+     */
+    private List<SysAiAgent> orderedSubAgents(SysAiAgent master, List<SysAiAgent> subs) {
+        Map<String, SysAiAgent> byId = new LinkedHashMap<>();
+        subs.forEach(sub -> byId.put(sub.getAgentId(), sub));
+        Optional<String> nodesJson = globalSettingService.getValue("orchestration", "graph_" + master.getAgentId() + "_nodes");
+        Optional<String> edgesJson = globalSettingService.getValue("orchestration", "graph_" + master.getAgentId() + "_edges");
+        if (nodesJson.isEmpty() && edgesJson.isEmpty()) return subs;
+        if (nodesJson.isEmpty() || edgesJson.isEmpty()) throw new IllegalStateException("编排图不完整");
+        try {
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            List<Map<String, Object>> nodes = (List<Map<String, Object>>) (List) Json.fromJsonToList(nodesJson.get(), Map.class);
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            List<Map<String, Object>> edges = (List<Map<String, Object>>) (List) Json.fromJsonToList(edgesJson.get(), Map.class);
+            return topologicalOrder(nodes, edges, byId.keySet(), master.getAgentId()).stream().map(byId::get).toList();
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("编排图无效，无法执行", failure);
         }
-        return result;
     }
 
     @Override
@@ -527,18 +587,11 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
         if (!Boolean.TRUE.equals(sub.getEnabled())) {
             throw new IllegalStateException("子 Agent 已停用: " + sub.getName());
         }
-        ChatClient client = buildChatClient(sub);
-        if (client == null) {
-            throw new IllegalStateException("子 Agent 无可用模型/凭证: " + sub.getName());
-        }
         String prompt = input != null ? input : "";
         // 运行记录（Run）落库：手动调用，无会话上下文（会话侧入口拿到结果后回填 sessionId/subSessionId）
         AgentRunRecord run = agentRunService.startRun(null, subAgentId, "manual", "SINGLE", prompt);
         long startedAt = System.currentTimeMillis();
-        try {
-            if (sub.getSystemPrompt() != null && !sub.getSystemPrompt().isBlank()) {
-                client = client.system(sub.getSystemPrompt());
-            }
+        try (AgentChatClient client = runtimeFactory.createLeaf(sub)) {
             String output = client.chatSync(prompt);
             agentRunService.checkCancelled(run == null ? null : run.runId());
             agentRunService.appendStep(run == null ? null : run.runId(), AgentStepType.SUB_AGENT, sub.getName(),
@@ -570,8 +623,6 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
                 result.put("runId", run.runId());
             }
             return result;
-        } finally {
-            client.close();
         }
     }
 
@@ -767,6 +818,23 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
             afterCommit(() -> removeRuntime(agent), () -> { });
             return;
         }
+        PreparedAgent prepared = stageManagedAgent(agent);
+        afterCommit(() -> {
+            try {
+                publishRuntime(agent, prepared.agent(), prepared::releaseResources);
+            } catch (RuntimeException | Error failure) {
+                prepared.close();
+                throw failure;
+            }
+        }, prepared::close);
+    }
+
+    /**
+     * 装配新实例但不发布，编排调用和事务提交共同复用这一条完整配置路径。
+     * @param agent 当前启用记录
+     * @return 独立运行时及其私有资源
+     */
+    private PreparedAgent stageManagedAgent(SysAiAgent agent) {
         AgentRuntimeProfile profile = AgentRuntimeProfile.fromManaged(agent);
         boolean mcpEnabled = AgentRuntimeProfile.resolve(profile.mcp(), false, false);
         boolean delegation = AgentRuntimeProfile.resolve(profile.subAgent(), false, false);
@@ -774,9 +842,17 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
         List<AutoCloseable> resources = new ArrayList<>();
         java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean();
         try {
-            boolean opencodeRuntime = AgentProviderFactory.OPENCODE_SERVER_PROVIDER
-                    .equals(agentProviderFactory.resolveProvider());
-
+            Agent agentInstance = agentProviderFactory.createAgent(profile.execution().runtimeProvider());
+            instance = agentInstance;
+            boolean opencodeRuntime = agentInstance instanceof OpencodeServerAgent;
+            AgentMode mode = profile.execution().mode() != null ? profile.execution().mode()
+                    : delegation ? AgentMode.AUTO : AgentMode.SINGLE;
+            if (!delegation && mode != AgentMode.SINGLE && mode != AgentMode.PLAN_AND_EXECUTE) {
+                throw new IllegalArgumentException("使用编排模式前请开启子代理委派");
+            }
+            if (mcpEnabled && !agentInstance.supportedFeatures().contains("mcp")) {
+                throw new IllegalArgumentException("所选 Agent 运行时不支持平台 MCP 接入");
+            }
             ChatClient masterClient = buildChatClient(agent);
             if (masterClient == null) throw new IllegalArgumentException("启用 Agent 前请选择渠道和模型");
             resources.add(masterClient);
@@ -799,7 +875,12 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
             }
 
  // 子 Agent
-            List<SysAiAgent> subs = delegation ? subAgentsOf(agent.getAgentId()) : List.of();
+            List<SysAiAgent> subs = delegation ? subAgentsOf(agent.getAgentId()).stream()
+                    .filter(sub -> Boolean.TRUE.equals(sub.getEnabled())).toList() : List.of();
+            if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+                subs = orderedSubAgents(agent, subs);
+                if (subs.isEmpty()) throw new IllegalArgumentException("编排中没有可执行的子 Agent");
+            }
             for (SysAiAgent sub : subs) {
                 if (!Boolean.TRUE.equals(sub.getEnabled())) {
                     continue;
@@ -823,15 +904,17 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
             }
 
             AgentDefinition definition = masterBuilder.build();
-            Agent agentInstance = agentProviderFactory.createAgent();
-            if (agentInstance == null) {
-                throw new IllegalStateException("Agent 运行时不可用: " + agentProviderFactory.resolveProvider());
-            }
-            instance = agentInstance;
             agentInstance.definition(definition);
+            if (!opencodeRuntime) definition.getAgents().forEach(agentInstance::subAgent);
+            var decisionClient = executionConfigurer.configure(agentInstance, profile, mode);
+            if (decisionClient != null) resources.add(decisionClient);
             // 切片四：挂上无状态风险裁决门——低风险放行、高危转人工确认、
             // 非管理员 shell 类工具拒绝；裁决异常 fail-close 转确认。
-            agentInstance.riskAdjudicator(agentApprovalGate);
+            if (agentInstance.supportedFeatures().contains("decision-risk")) {
+                agentInstance.riskAdjudicator(agentApprovalGate);
+            }
+            agentInstance.workspace(workspacePathResolver.managedAgentWorkspace(agent.getAgentId()).toString())
+                    .sessionId("managed-" + agent.getAgentId());
             // 当前记录的 Token 总量上限；各引擎分别消费 AgentBudget，0/未配不限。
             long budgetTokens = profile.maxTotalTokens();
             if (budgetTokens > 0) {
@@ -851,34 +934,33 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
                 if (!Boolean.TRUE.equals(sub.getEnabled())) {
                     continue;
                 }
-                ChatClient subClient = buildChatClient(sub);
+                ChatClient subClient;
+                if (opencodeRuntime) {
+                    validateNativeSubAgent(sub);
+                    subClient = buildChatClient(sub);
+                } else {
+                    subClient = runtimeFactory.createLeaf(sub);
+                }
                 if (subClient != null) {
                     resources.add(subClient);
                     agentInstance.chatClient(sub.getAgentId(), AgentChatClient.borrowedClient(subClient));
                 }
             }
 
-            AgentMode mode = delegation ? AgentMode.valueOf(strategyStr(agent, STRATEGY_KEY_MODE, "AUTO").toUpperCase(java.util.Locale.ROOT))
-                    : AgentMode.SINGLE;
             agentInstance.mode(mode);
             agentInstance.plan(profile.planning());
             if (agentInstance instanceof OpencodeServerAgent nativeAgent) {
                 nativeAgent.delegation(delegation);
             }
-            chatSkillSupport.configureAgent(agentInstance, profile.defaultSkills());
+            if (agentInstance.supportedFeatures().contains("skills")) {
+                chatSkillSupport.configureAgent(agentInstance, profile.defaultSkills());
+            } else if (profile.defaultSkills() != null && !profile.defaultSkills().isEmpty()) {
+                throw new IllegalArgumentException("所选 Agent 运行时不支持平台技能");
+            }
             var mcp = agentMcpRuntimeService.configure(agentInstance, mcpEnabled, profile.mcpServers(), null);
             if (mcp != null) resources.add(mcp::close);
-            Runnable discard = () -> {
-                if (released.compareAndSet(false, true)) closeStaged(agentInstance, resources);
-            };
-            afterCommit(() -> {
-                try {
-                    publishRuntime(agent, agentInstance, () -> closeResources(resources));
-                } catch (RuntimeException | Error failure) {
-                    discard.run();
-                    throw failure;
-                }
-            }, discard);
+            return new PreparedAgent(agentInstance, List.copyOf(resources),
+                    new java.util.concurrent.atomic.AtomicBoolean());
         } catch (Exception e) {
             if (released.compareAndSet(false, true)) closeStaged(instance, resources);
             log.error("[Agent] 构建 Agent 失败: agentId={} name={}", agent.getAgentId(), agent.getName(), e);
@@ -886,6 +968,25 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
         } catch (Error failure) {
             if (released.compareAndSet(false, true)) closeStaged(instance, resources);
             throw failure;
+        }
+    }
+
+    /**
+     * 尚未发布或一次性使用的运行时，私有资源释放保持幂等。
+     * @param agent 已装配的实例
+     * @param resources 私有连接
+     * @param released 是否已释放
+     */
+    private record PreparedAgent(Agent agent, List<AutoCloseable> resources,
+                                 java.util.concurrent.atomic.AtomicBoolean released) implements AutoCloseable {
+        /** 已发布后，实例本身由管理器关闭。 */
+        void releaseResources() {
+            if (released.compareAndSet(false, true)) closeResources(resources);
+        }
+
+        @Override
+        public void close() {
+            if (released.compareAndSet(false, true)) closeStaged(agent, resources);
         }
     }
 
@@ -1050,6 +1151,24 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
     }
 
     /**
+     * 原生 OpenCode 子代理只接收模型和定义，不能悄悄忽略独立平台执行配置。
+     * @param sub 子 Agent 记录
+     */
+    private static void validateNativeSubAgent(SysAiAgent sub) {
+        AgentRuntimeProfile profile = AgentRuntimeProfile.fromManaged(sub);
+        var settings = profile.execution();
+        if (settings.runtimeProvider() != null || settings.decision().config().enabled()
+                || settings.retry().maxRetries() > 0 || settings.compression().enabled()
+                || !settings.shellTool() || settings.planMaxTask() > 0 || settings.mode() != null
+                || profile.maxTotalTokens() > 0 || !profile.memory() || profile.planning()
+                || profile.mcp() == AgentRuntimeProfile.CapabilitySwitch.ON
+                || (profile.defaultSkills() != null && !profile.defaultSkills().isEmpty())) {
+            throw new IllegalArgumentException("OpenCode 原生委派暂不支持子 Agent 的独立执行配置；"
+                    + "可用独立调用或 PIPELINE/FAN_OUT 编排执行该子 Agent: " + sub.getName());
+        }
+    }
+
+    /**
      * apply主体。
      * @param entity 实体
      * @param body 主体
@@ -1096,9 +1215,6 @@ public class SysAiAgentServiceImpl implements SysAiAgentService {
             }
         }
         AgentRuntimeProfile.fromManaged(entity);
-        if (entity.getStrategy() != null && entity.getStrategy().containsKey(STRATEGY_KEY_MODE)) {
-            AgentMode.valueOf(strategyStr(entity, STRATEGY_KEY_MODE, "AUTO").toUpperCase(java.util.Locale.ROOT));
-        }
         if (create) {
             entity.setName(str(body, "name"));
         }

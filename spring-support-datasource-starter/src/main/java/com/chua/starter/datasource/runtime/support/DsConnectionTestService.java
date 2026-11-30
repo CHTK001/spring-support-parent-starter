@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 日志字符串字面量场景，豁免。
 package com.chua.starter.datasource.runtime.support;
 
 import lombok.extern.slf4j.Slf4j;

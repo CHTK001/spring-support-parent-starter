@@ -65,7 +65,6 @@ public class LogProperties {
      *     slow-request-threshold-ms: 3000
      * }</pre>
      */
-    // [P3C A20 豁免]
     private long slowRequestThresholdMs = 3000;
 
     /**

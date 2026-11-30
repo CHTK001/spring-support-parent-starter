@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含 HTTP 状态码/请求头名/协议文案等非业务魔法值场景，豁免。
 package com.chua.starter.common.support.api.sniff;
 
 import com.chua.common.support.application.GlobalSettingFactory;

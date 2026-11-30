@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.search;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -63,7 +62,7 @@ public class WebSearchService {
     private static final Pattern API_KEY = Pattern.compile(
             "apiKey[\"'\\s:=]+([^}\\s'\"]+)");
 
-    // [P3C 修复] 以下 4 个正则原以字符串参数传入 firstGroup，在方法体内每次重新编译，现提升为类级常量
+    // 以下 4 个正则原以字符串参数传入 firstGroup，在方法体内每次重新编译，现提升为类级常量
     private static final Pattern MDURL = Pattern.compile(
             "data-mdurl=\"(https?[^\"]+)\"", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
@@ -99,10 +98,8 @@ public class WebSearchService {
     /** 选中付费源的优先等待窗口：有效且快速返回则优先采用高质量结果，否则立即转用免费 360 */
     private static final long PAID_PREFERRED_MS = 2500L;
 
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private static final ExecutorService SEARCH_POOL = MdcWrap.decorate(new ThreadPoolExecutor(4, 4, 0L,
             TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread t = new Thread(r, "web-search");
         t.setDaemon(true);
         return t;
@@ -637,7 +634,7 @@ public class WebSearchService {
 
     /**
      * 返回正则首次匹配的第一个分组，无匹配时返回 {@code null}。
-     * <p>[P3C 修复] 参数改为已编译的 {@link Pattern} 常量，避免方法体内重复 compile。</p>
+     * <p> 参数改为已编译的 {@link Pattern} 常量，避免方法体内重复 compile。</p>
      * @param input 字符串
      * @param pattern 已编译正则
      * @return 返回值

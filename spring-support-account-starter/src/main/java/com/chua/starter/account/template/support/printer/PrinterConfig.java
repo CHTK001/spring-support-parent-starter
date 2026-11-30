@@ -27,7 +27,7 @@ public class PrinterConfig {
     private String username;
 
     /** 是否为默认打印机 */
-    // [P3C A6 豁免] 数据库/序列化字段名契约固定，不改名
+    // 数据库/序列化字段名契约固定，不改名
     private Boolean isDefault;
 
     /** 型号 */

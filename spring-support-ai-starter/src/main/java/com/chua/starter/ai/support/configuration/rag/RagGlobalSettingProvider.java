@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.configuration.rag;
 
 import com.chua.common.support.ai.rag.GlobalSettingProvider;
@@ -63,7 +62,11 @@ public class RagGlobalSettingProvider implements GlobalSettingProvider {
                 new SettingItem("rag_relation_extract_enabled", "true", "BOOLEAN",
                         "上传知识点时是否抽取实体关系（人物/地点/事件）并写入知识图谱", 17),
                 new SettingItem("rag_relation_extract_model", "", "STRING",
-                        "关系抽取使用的 LLM 模型（留空复用 RAG 问答的 LLM）", 18)
+                        "关系抽取使用的 LLM 模型（留空复用 RAG 问答的 LLM）", 18),
+                new SettingItem("rag_rerank_model_name", "", "STRING",
+                        "重排模型标识（如 bge:bge-reranker-v2-m3；留空不重排）", 19),
+                new SettingItem("rag_rerank_top_n", "0", "NUMBER",
+                        "重排后保留条数（0 表示保留全部）", 20)
         );
     }
 }

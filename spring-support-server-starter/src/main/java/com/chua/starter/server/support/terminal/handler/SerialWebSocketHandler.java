@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.terminal.handler;
 
 import com.chua.common.support.lang.code.ReturnResult;
@@ -147,7 +146,7 @@ public class SerialWebSocketHandler extends AbstractWebSocketHandler {
         session.setSessionId(record == null ? null : record.getId());
         session.setCols(cols);
         session.setRows(rows);
-        // [P3C C1 豁免] I/O 阻塞循环（串口/终端），不适合交给通用执行器
+        // I/O 阻塞循环（串口/终端），不适合交给通用执行器
         Thread readerThread = new Thread(() -> pumpSerialToBrowser(session), "serial-reader-" + session.getTunnelId());
         readerThread.setDaemon(true);
         session.setReaderThread(readerThread);

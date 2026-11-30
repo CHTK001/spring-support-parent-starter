@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.datapool.support.spi.connector.impl;
 
 import com.chua.common.support.spi.annotations.Spi;
@@ -6,6 +5,7 @@ import com.chua.starter.datapool.support.constants.DatapoolConstants;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.model.DataSourceVO;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
+import com.chua.starter.datapool.support.model.DbConnectionProperties;
 import com.chua.starter.datapool.support.spi.connector.DatasourceConnector;
 import com.chua.starter.datapool.support.support.DatasourceProbeSupport;
 import com.chua.starter.datapool.support.support.DatasourceSecrets;
@@ -50,9 +50,26 @@ public class JdbcDatasourceConnector implements DatasourceConnector {
     }
 
     @Override
+    public Connection connection(Long datasourceId, MsDatasource row,
+                                 DbConnectionProperties properties) throws Exception {
+        requireRow(row, datasourceId);
+        if (properties == null || !properties.hasUsername()) {
+            return jdbcSupport.connection(row);
+        }
+        return jdbcSupport.newConnection(row, properties);
+    }
+
+    @Override
     public Connection newConnection(Long datasourceId, MsDatasource row) throws Exception {
         requireRow(row, datasourceId);
         return jdbcSupport.newConnection(row);
+    }
+
+    @Override
+    public Connection newConnection(Long datasourceId, MsDatasource row,
+                                    DbConnectionProperties properties) throws Exception {
+        requireRow(row, datasourceId);
+        return jdbcSupport.newConnection(row, properties);
     }
 
     @Override

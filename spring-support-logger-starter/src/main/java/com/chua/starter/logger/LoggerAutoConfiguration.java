@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/地址字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.logger;
 
 import com.chua.common.support.network.discovery.ServiceDiscovery;
@@ -13,6 +12,9 @@ import com.chua.starter.logger.server.LoggerSseBroker;
 import com.chua.starter.logger.server.LoggerTcpServer;
 import com.chua.starter.logger.server.LoggerTraceRegistry;
 import com.chua.starter.logger.server.LoggerIdentityProvider;
+import com.chua.starter.logger.server.LoggerSpanController;
+import com.chua.starter.logger.server.LoggerDiagnosticController;
+import com.chua.common.support.apm.MethodDiagnosticProvider;
 import com.chua.starter.logger.store.LoggerEventBus;
 import com.chua.starter.logger.store.LoggerEventStore;
 import com.chua.starter.logger.store.LoggerStores;
@@ -201,6 +203,21 @@ public class LoggerAutoConfiguration {
                                                ObjectProvider<ServiceDiscovery> discoveryProvider) {
             return new LoggerTcpServer(properties, loggerEventBus, loggerEventStore,
                     discoveryProvider.getIfAvailable());
+        }
+
+        /** 可选 Span SPI 入口，不要求安装 APM 或任一引擎。 */
+        @Bean
+        @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+        public LoggerSpanController loggerSpanController() {
+            return new LoggerSpanController();
+        }
+
+        /** 容器托管的诊断 SPI；没有实现与身份提供器时仍能启动。 */
+        @Bean
+        @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+        public LoggerDiagnosticController loggerDiagnosticController(ObjectProvider<MethodDiagnosticProvider> providers,
+                                                                      ObjectProvider<LoggerIdentityProvider> identities) {
+            return new LoggerDiagnosticController(providers, identities.getIfAvailable(() -> () -> null));
         }
 
         /**

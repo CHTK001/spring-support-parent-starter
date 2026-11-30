@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含 SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.manage.store;
 
 import com.chua.common.support.ai.agent.run.AgentRunQuery;

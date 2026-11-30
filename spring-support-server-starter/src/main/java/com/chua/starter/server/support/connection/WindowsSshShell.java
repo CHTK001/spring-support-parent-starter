@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.connection;
 
 import com.chua.starter.server.support.entity.MsServerHost;
@@ -780,7 +779,7 @@ public class WindowsSshShell {
         String command = powershell(psCommand);
         AtomicReference<SshClients.Handle> handleRef = new AtomicReference<>();
         AtomicReference<SshClient.StreamHandle> streamRef = new AtomicReference<>();
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         Thread worker = new Thread(() -> {
             try {
                 SshClients.Handle handle = connectionManager.borrow(host, cred);

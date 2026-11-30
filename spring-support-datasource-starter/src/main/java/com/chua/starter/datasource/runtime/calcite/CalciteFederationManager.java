@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: SQL/日志字符串字面量场景，豁免。
 package com.chua.starter.datasource.runtime.calcite;
 
 import com.chua.datasource.support.engine.DataSourceConversion;

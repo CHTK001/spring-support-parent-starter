@@ -1,4 +1,4 @@
-// [P3C A20 豁免] CDP 事件方法名（Runtime.* / Network.*）为协议字符串常量，豁免魔法值。
+// CDP 事件方法名（Runtime.* / Network.*）为协议字符串常量，豁免魔法值。
 package com.chua.starter.cdp;
 
 import org.springframework.stereotype.Component;
@@ -32,13 +32,11 @@ public class CdpEventBuffer {
     /**
      * 单类事件的最大保留条数（环形覆盖最旧的）
      */
-    // [P3C A20 豁免]
     private static final int MAX_ENTRIES = 500;
 
     /**
      * 默认拉取条数
      */
-    // [P3C A20 豁免]
     private static final int DEFAULT_LIMIT = 200;
 
     /**

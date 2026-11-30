@@ -70,9 +70,7 @@ public class RoomService {
     private final Map<String, ResumeToken> resumeTokens = new ConcurrentHashMap<>();
 
     /** 清理过期的续期与房间（守护线程） */
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private final ScheduledExecutorService cleaner = Executors.newScheduledThreadPool(1, r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread thread = new Thread(r, "room-signaling-cleaner");
         thread.setDaemon(true);
         return thread;
@@ -581,7 +579,6 @@ public class RoomService {
      * @return 前缀 + 无连字符 UUID 前 12 位
      */
     private static String generateId(String prefix) {
-        // [P3C A20 豁免]
     return prefix + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }
 

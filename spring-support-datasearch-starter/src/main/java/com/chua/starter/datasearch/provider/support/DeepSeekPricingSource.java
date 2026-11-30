@@ -52,7 +52,7 @@ public final class DeepSeekPricingSource {
             "Speech to Text\\s*\\(ASR\\)\\s+Per\\s+hour of audio\\s+\\$\\s*([0-9]+(?:\\.[0-9]+)?)"
                     + "\\s+\\$\\s*([0-9]+(?:\\.[0-9]+)?)",
             Pattern.CASE_INSENSITIVE);
-    // [P3C 修复] 以下正则原在方法体内编译，提升为类级常量复用
+    // 以下正则原在方法体内编译，提升为类级常量复用
     private static final Pattern PEAK_WORD = Pattern.compile("(?<!-)\\bPEAK\\b");
     private static final Pattern TIME_RANGE = Pattern.compile("([0-2]\\d:[0-5]\\d)\\s*-\\s*([0-2]\\d:[0-5]\\d)");
     private static final Pattern OFF_PEAK_POLICY = Pattern.compile("Off-peak rates[^.]*\\.(?:[^.]*\\.)?");

@@ -73,7 +73,6 @@ public class TrainProperties {
      *       max-size: 3000
      * </pre>
      */
-    // [P3C A20 豁免]
     private int maxSize = 3000;
 
     /**

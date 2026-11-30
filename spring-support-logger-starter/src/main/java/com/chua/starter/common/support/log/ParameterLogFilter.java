@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.common.support.log;
 import com.chua.common.support.constant.NumberConstant;
 import com.chua.common.support.utils.CollectionUtils;
@@ -56,10 +55,11 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 public class ParameterLogFilter implements Filter {
+    private static final int REQUEST_BODY_CACHE_LIMIT = 64 * 1024;
         public static final DateTimeFormatter DATE_TIME_FORMATTER = ofPattern("yyyy-MM-dd HH:mm:ss.SSS"); // 日期时间formatter
     private final LogProperties logProperties; // 日志属性
     private final ApplicationContext applicationContext; // application上下文
-// [P3C C1 豁免] 场景化创建线程，需文档化（MdcWrap.decorate 串联提交方 MDC，无需 javaagent）
+// 场景化创建线程，需文档化（MdcWrap.decorate 串联提交方 MDC，无需 javaagent）
     private final ExecutorService interfaceServiceLog = MdcWrap.decorate(Executors.newVirtualThreadPerTaskExecutor()); // 接口服务日志
     
     /**
@@ -90,7 +90,7 @@ public class ParameterLogFilter implements Filter {
         long startTime = System.currentTimeMillis();
         request.setAttribute(REQUEST_START_TIME, startTime);
 
-        ContentCachingRequestWrapper requestWrapper = new ContentCachingRequestWrapper(request, 0);
+        ContentCachingRequestWrapper requestWrapper = new ContentCachingRequestWrapper(request, REQUEST_BODY_CACHE_LIMIT);
         ContentCachingResponseWrapper responseWrapper = new ContentCachingResponseWrapper(response);
         
         String connection = requestWrapper.getHeader("upgrade");
@@ -114,21 +114,13 @@ public class ParameterLogFilter implements Filter {
         
         // 静态资源跳过详细日志
         if (isPass(requestURI)) {
-            filterChain.doFilter(requestWrapper, responseWrapper);
-            responseWrapper.copyBodyToResponse();
-            /**
-             * inject接口服务日志。
-             * @param requestWrapper 请求包装器
-             */
-            injectInterfaceServiceLog(requestWrapper);
-            /**
-             * printcost时间。
-             * @param method 方法
-             * @param requestURI 请求uri
-             * @param startTime 启动时间
-             * @param responseWrapper.getStatus( 响应包装器.getstatus(
-             */
-            printCostTime(method, requestURI, startTime, responseWrapper.getStatus());
+            try {
+                filterChain.doFilter(requestWrapper, responseWrapper);
+                injectInterfaceServiceLog(requestWrapper);
+                printCostTime(method, requestURI, startTime, responseWrapper.getStatus());
+            } finally {
+                responseWrapper.copyBodyToResponse();
+            }
             return;
         }
 
@@ -159,7 +151,6 @@ public class ParameterLogFilter implements Filter {
                 logBuilder.append("║ 请求类型: multipart/form-data (文件上传)\n");
                 log.debug(logBuilder.toString());
                 filterChain.doFilter(requestWrapper, responseWrapper);
-                responseWrapper.copyBodyToResponse();
                 /**
                  * inject接口服务日志。
                  * @param requestWrapper 请求包装器
@@ -200,7 +191,7 @@ public class ParameterLogFilter implements Filter {
                  * inject接口服务日志。
                  * @param request 请求
                  */
-                injectInterfaceServiceLog(request);
+                injectInterfaceServiceLog(requestWrapper);
                 /**
                  * print响应。
                  * @param responseWrapper 响应包装器
@@ -217,15 +208,19 @@ public class ParameterLogFilter implements Filter {
                  * @param logBuilder 日志构建器
                  * @param requestWrapper 请求包装器
                  */
-                appendBody(logBuilder, requestWrapper);
                 /**
                  * 追加头部。
                  * @param logBuilder 日志构建器
                  * @param requestWrapper 请求包装器
                  */
                 appendHeader(logBuilder, requestWrapper);
-                log.debug("\n{}", logBuilder.toString());
-                filterChain.doFilter(requestWrapper, responseWrapper);
+                try {
+                    filterChain.doFilter(requestWrapper, responseWrapper);
+                } finally {
+                    // ContentCachingRequestWrapper 只有下游读取请求体后才有缓存内容。
+                    appendBody(logBuilder, requestWrapper);
+                    log.debug("\n{}", logBuilder);
+                }
                 /**
                  * inject接口服务日志。
                  * @param requestWrapper 请求包装器
@@ -241,12 +236,12 @@ public class ParameterLogFilter implements Filter {
             }
 
             log.debug(logBuilder.toString());
+            filterChain.doFilter(requestWrapper, responseWrapper);
             /**
              * inject接口服务日志。
              * @param requestWrapper 请求包装器
              */
             injectInterfaceServiceLog(requestWrapper);
-            filterChain.doFilter(requestWrapper, responseWrapper);
             /**
              * print响应。
              * @param responseWrapper 响应包装器
@@ -328,9 +323,12 @@ public class ParameterLogFilter implements Filter {
             return;
         }
 
-        interfaceServiceLog.execute(() -> {
-            applicationContext.publishEvent(new InterfaceLoggerInfo(request));
-        });
+        try {
+            InterfaceLoggerInfo event = new InterfaceLoggerInfo(request);
+            interfaceServiceLog.execute(() -> applicationContext.publishEvent(event));
+        } catch (RuntimeException e) {
+            log.debug("[logger] 接口日志采集失败，忽略本次事件: {}", e.getMessage());
+        }
     }
 
     /**
@@ -420,7 +418,10 @@ public class ParameterLogFilter implements Filter {
         
         String body;
         try {
-            body = new String(requestWrapper.getContentAsByteArray(), requestWrapper.getCharacterEncoding());
+            String encoding = requestWrapper.getCharacterEncoding();
+            body = encoding == null
+                    ? new String(requestWrapper.getContentAsByteArray(), StandardCharsets.UTF_8)
+                    : new String(requestWrapper.getContentAsByteArray(), encoding);
         } catch (java.io.UnsupportedEncodingException e) {
             body = new String(requestWrapper.getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8);
         }

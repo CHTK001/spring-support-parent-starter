@@ -54,7 +54,7 @@ public class AccountEventSseService {
     /**
      * 心跳线程（守护线程，随进程退出）
      */
-    private final ScheduledExecutorService heartbeat = new ScheduledThreadPoolExecutor(1, task -> { // [P3C C1 修复] 显式线程池替代 Executors 包装
+    private final ScheduledExecutorService heartbeat = new ScheduledThreadPoolExecutor(1, task -> { // 显式线程池替代 Executors 包装
         Thread thread = new Thread(task, "account-sse-heartbeat");
         thread.setDaemon(true);
         return thread;

@@ -110,7 +110,6 @@ public class WebSocketProperties {
      *     heartbeat-interval: 25000
      * }</pre>
      */
-    // [P3C A20 豁免]
     private long heartbeatInterval = 25000;
 
     /**
@@ -125,7 +124,6 @@ public class WebSocketProperties {
      *     max-message-size: 65536
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int maxMessageSize = 65536;
 
     /**
@@ -139,7 +137,6 @@ public class WebSocketProperties {
      *     send-buffer-size-limit: 524288
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int sendBufferSizeLimit = 524288;
 
     /**
@@ -155,7 +152,6 @@ public class WebSocketProperties {
      *     send-time-limit: 10000
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int sendTimeLimit = 10000;
 
     /**

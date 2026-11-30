@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -477,78 +476,9 @@ public class ArthasServiceImpl implements ArthasService {
        * @return 返回值
       */
     private String buildTelnetScriptCommand(OperationContext ctx, String command, double readSeconds) {
-        String safeCmd = shellQuote(command);
-        return "cat > /tmp/arthas_telnet.py << 'ARTHAS_PY_EOF'\n"
-                  + PYTHON_TELNET_SCRIPT
-                  + "ARTHAS_PY_EOF\n"
-                  + "python3 /tmp/arthas_telnet.py 127.0.0.1 " + DEFAULT_TELNET_PORT + " " + safeCmd + " " + readSeconds;
+        return ArthasTelnetCommand.command(ctx.windows, "", DEFAULT_TELNET_PORT, command,
+                Math.max(1, (int) Math.ceil(readSeconds)), "ARTHAS_CONSOLE");
     }
-
-      /**
-       * shell Quote
-       * @param s 字符串
-       * @return 返回值
-      */
-    private String shellQuote(String s) {
-        return "'" + s.replace("'", "'\\''") + "'";
-    }
-
-      /** Arthas telnet Python 脚本（raw socket 实现，无第三方依赖） */
-    private static final String PYTHON_TELNET_SCRIPT =
-            "#!/usr/bin/env python3\n" +
-            "import socket, sys, time\n" +
-            "host=sys.argv[1] if len(sys.argv)>1 else '127.0.0.1'\n" +
-            "port=int(sys.argv[2]) if len(sys.argv)>2 else 3658\n" +
-            "cmd=sys.argv[3] if len(sys.argv)>3 else 'dashboard'\n" +
-            "read_sec=float(sys.argv[4]) if len(sys.argv)>4 else 5.0\n" +
-            "IAC=0xFF; WILL=0xFB; WONT=0xFC; DO=0xFD; DONT=0xFE\n" +
-            "def pr(data):\n" +
-            "    text=bytearray(); resp=bytearray(); i=0\n" +
-            "    while i<len(data):\n" +
-            "        if data[i]==IAC and i+1<len(data):\n" +
-            "            c=data[i+1]\n" +
-            "            if c in (WILL,WONT,DO,DONT) and i+2<len(data):\n" +
-            "                o=data[i+2]\n" +
-            "                if c==WILL: resp+=bytes([IAC,DO,o])\n" +
-            "                elif c==WONT: resp+=bytes([IAC,DONT,o])\n" +
-            "                elif c==DO: resp+=bytes([IAC,WILL,o])\n" +
-            "                elif c==DONT: resp+=bytes([IAC,WILL,o])\n" +
-            "                i+=3\n" +
-            "            elif c==IAC: text.append(IAC); i+=2\n" +
-            "            else: i+=2\n" +
-            "        else: text.append(data[i]); i+=1\n" +
-            "    return bytes(text), bytes(resp)\n" +
-            "s=socket.socket(); s.settimeout(10); s.connect((host,port))\n" +
-            "buf=b''\n" +
-            "deadline=time.time()+10\n" +
-            "while time.time()<deadline:\n" +
-            "    try:\n" +
-            "        s.settimeout(3); ch=s.recv(4096)\n" +
-            "        if not ch: break\n" +
-            "        t,r=pr(ch); buf+=t\n" +
-            "        if r: s.send(r)\n" +
-            "        if b'[arthas@' in buf: break\n" +
-            "    except socket.timeout:\n" +
-            "        if b'[arthas@' in buf: break\n" +
-            "        continue\n" +
-            "    except: break\n" +
-            "s.send(cmd.encode()+b'\\n')\n" +
-            "time.sleep(read_sec)\n" +
-            "out=b''\n" +
-            "deadline=time.time()+10\n" +
-            "while time.time()<deadline:\n" +
-            "    try:\n" +
-            "        s.settimeout(3); ch=s.recv(65536)\n" +
-            "        if not ch: break\n" +
-            "        t,r=pr(ch); out+=t\n" +
-            "        if r: s.send(r)\n" +
-            "        if b'[arthas@' in out: break\n" +
-            "    except socket.timeout:\n" +
-            "        if b'[arthas@' in out: break\n" +
-            "        continue\n" +
-            "    except: break\n" +
-            "sys.stdout.write(out.decode('utf-8',errors='replace'))\n" +
-            "s.close()\n";
 
       /**
        * 项目是否为 JVM 进程（Arthas 的准入条件）。

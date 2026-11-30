@@ -440,7 +440,7 @@ public class ServerNodeRegistry {
             case SIP -> buildSipServer(node, config, descriptors, managed);
             case ROOM -> buildRoomServer(node, config, setting, descriptors, managed);
             case FRP -> buildFrpServer(node, config, descriptors, managed);
-            // [P3C C1 修复] 补充 default 兜底：枚举扩展时不再静默漏处理
+            // 补充 default 兜底：枚举扩展时不再静默漏处理
             default -> throw new IllegalStateException("未预期的取值: " + protocol);
         };
     }
@@ -762,7 +762,7 @@ public class ServerNodeRegistry {
             return;
         }
         try {
-            // [P3C 1.10 豁免] 跨模块反射桥接 Consumer<FileStorageSetting> → updateConfig，第三方签名保持原生反射
+            // 跨模块反射桥接 Consumer<FileStorageSetting> → updateConfig，第三方签名保持原生反射
             java.util.function.Consumer<Object> consumer = setting -> {
                 try {
                     Object buckets = ReflectUtils.invoke(setting, "getPrivateBuckets", java.util.Set.class);
@@ -1145,7 +1145,7 @@ public class ServerNodeRegistry {
             case SIP -> "sip";
             case ROOM -> "ws";
             case FRP -> "frp";
-            // [P3C C1 修复] 补充 default 兜底：枚举扩展时不再静默漏处理
+            // 补充 default 兜底：枚举扩展时不再静默漏处理
             default -> throw new IllegalStateException("未预期的取值: " + protocol);
         };
         return scheme + "://" + (node.getHost() == null || node.getHost().isBlank() ? "0.0.0.0" : node.getHost())

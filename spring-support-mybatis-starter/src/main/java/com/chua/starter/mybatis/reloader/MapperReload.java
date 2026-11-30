@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.mybatis.reloader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -350,7 +349,7 @@ public class MapperReload implements Reload, DisposableBean {
                 StandardWatchEventKinds.ENTRY_DELETE);
             
               // 创建监听线程
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
             Thread watchThread = new Thread(() -> {
                 try {
                     while (running.get()) {
@@ -619,7 +618,7 @@ public class MapperReload implements Reload, DisposableBean {
        * @return 字段值
        */
     public static Object getFieldValue(Configuration targetConfiguration, Class<?> aClass, String field) {
-          // [P3C 1.10] 改走 ReflectUtils.getField，底层已处理 setAccessible
+          // 改走 ReflectUtils.getField，底层已处理 setAccessible
         Object value = ReflectUtils.getField(targetConfiguration, field);
         if (value == null) {
             log.error("反射获取字段失败: {}.{}", aClass.getSimpleName(), field);

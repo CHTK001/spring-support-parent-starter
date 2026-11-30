@@ -95,7 +95,6 @@ public class AiProperties {
          *
          * <p>默认 {@code 1024}；YAML：{@code plugin.ai.generate.image.width}。</p>
          */
-        // [P3C A20 豁免]
         private int width = 1024;
 
         /**
@@ -103,7 +102,6 @@ public class AiProperties {
          *
          * <p>默认 {@code 1024}；YAML：{@code plugin.ai.generate.image.height}。</p>
          */
-        // [P3C A20 豁免]
         private int height = 1024;
     }
 

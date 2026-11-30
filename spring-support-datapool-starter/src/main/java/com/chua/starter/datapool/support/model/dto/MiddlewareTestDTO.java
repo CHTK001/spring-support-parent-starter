@@ -1,5 +1,3 @@
-// [P3C BL-边界 豁免]
-
 package com.chua.starter.datapool.support.model.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;

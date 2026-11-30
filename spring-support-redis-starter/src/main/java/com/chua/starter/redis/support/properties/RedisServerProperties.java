@@ -74,7 +74,6 @@ public class RedisServerProperties {
      *
      * <p>YAML 示例：{@code plugin.redis.server.port: 6379}。</p>
      */
-    // [P3C A20 豁免]
     private Integer port = 6379;
 
     /**

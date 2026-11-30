@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.manage.api;
 
 import com.chua.starter.common.support.api.annotations.ApiReturnFormatIgnore;
@@ -18,7 +17,7 @@ import com.chua.starter.ai.support.manage.ssh.SshConnectionManager;
 import com.chua.starter.ai.support.manage.ApiWebSocketPushService;
 import com.chua.starter.ai.support.service.AiChatFacadeService;
 import com.chua.starter.ai.support.service.SysAiMemoryService;
-import com.chua.starter.ai.support.stream.ChatStreamRegistry;
+import com.chua.starter.ai.support.service.ChatStopService;
 import com.chua.starter.ai.support.util.AiUserContext;
 import com.chua.starter.common.support.log.MdcWrap;
 import lombok.RequiredArgsConstructor;
@@ -93,9 +92,9 @@ public class ApiChatController {
     private final SysAiMemoryStore memoryStore;
 
       /**
-       * 活跃聊天流注册表（SSE 与 WebSocket 共用；开放 API 侧取消委托给它）
+       * 停止业务（SSE / WebSocket / 开放 API 共用；取消同时关闭待审批单）
        */
-    private final ChatStreamRegistry chatStreamRegistry;
+    private final ChatStopService chatStopService;
 
     @PostMapping
       /**
@@ -488,10 +487,10 @@ public class ApiChatController {
        */
     public ApiResult<Void> cancel(@PathVariable String conversationId) {
         conversationStore.get(conversationId);
-        // 委托流式注册表停止该会话的活跃轮次：归属校验、Agent 中断、收尾帧均为现成能力。
+        // 委托停止业务：归属校验、Agent 中断、收尾帧与待审批单关闭均为现成能力。
         // nomicore 侧 chat.start 以 conversationId 作为流式 sessionId，键空间一致；
         // 无活跃流时为幂等成功，与内部 /v2/chat/stream/{id}/stop 口径一致。
-        chatStreamRegistry.requestStop(conversationId, AiUserContext.currentUserId());
+        chatStopService.stop(conversationId, AiUserContext.currentUserId());
         return ApiResult.ok();
     }
 

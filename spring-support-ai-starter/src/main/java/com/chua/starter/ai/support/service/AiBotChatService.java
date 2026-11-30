@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -172,7 +171,7 @@ public class AiBotChatService {
 
     /**
      * 温度限制错误里「only N」取值的解析正则。
-     * <p>[P3C 修复] 原在 {@code requiredTemperature} 方法体内每次调用重复编译，提升为类级常量。</p>
+     * <p> 原在 {@code requiredTemperature} 方法体内每次调用重复编译，提升为类级常量。</p>
      */
     private static final Pattern ONLY_TEMPERATURE_PATTERN = Pattern.compile("only\\s+([0-9]+(?:\\.[0-9]+)?)");
 

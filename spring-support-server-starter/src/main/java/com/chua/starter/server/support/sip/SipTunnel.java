@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.sip;
 
 import org.slf4j.Logger;
@@ -31,9 +30,7 @@ public class SipTunnel {
     /** Provider 断线重连间隔（毫秒） */
     private static final long RECONNECT_INTERVAL_MILLIS = 5_000L;
 
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private static final ExecutorService POOL = Executors.newCachedThreadPool(r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread t = new Thread(r, "sip-" + System.identityHashCode(r));
         t.setDaemon(true);
         return t;
@@ -376,25 +373,25 @@ public class SipTunnel {
     // ==================== Main ====================
 
     /**
-     * 命令行入口，按角色分发
-     *
-     * <p>支持 {@code --config xxx.properties} 方式从外部配置文件读取参数，
-     * 否则按 {@code server|provider|visit} 位置参数解析。</p>
-     *
-    /**
-     * CLI 入口：输出隧道用法与参数格式（P3C E1 豁免：CLI 程序的标准输出契约）
-     *
-     * @param args 命令行参数
-     * @throws Exception 启动异常
-     */
+ * 命令行入口，按角色分发
+ *
+ * <p>支持 {@code --config xxx.properties} 方式从外部配置文件读取参数，
+ * 否则按 {@code server|provider|visit} 位置参数解析。</p>
+ *
+ /**
+ * CLI 入口：输出隧道用法与参数格式
+ *
+ * @param args 命令行参数
+ * @throws Exception 启动异常
+ */
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
-            System.out.println("SIP Tunnel - 内网穿透隧道"); // [P3C E1 豁免]
-            System.out.println("用法:"); // [P3C E1 豁免]
-            System.out.println("  server <controlPort> <secret>"); // [P3C E1 豁免]
-            System.out.println("  provider <serverHost> <serverPort> <providerId> <secret> <services>"); // [P3C E1 豁免]
-            System.out.println("  visit <serverHost> <serverPort> <providerId> <service> <localPort> <secret>"); // [P3C E1 豁免]
-            System.out.println("  --config <config.properties>  从外部配置文件读取参数"); // [P3C E1 豁免]
+            System.out.println("SIP Tunnel - 内网穿透隧道");
+            System.out.println("用法:");
+            System.out.println("  server <controlPort> <secret>");
+            System.out.println("  provider <serverHost> <serverPort> <providerId> <secret> <services>");
+            System.out.println("  visit <serverHost> <serverPort> <providerId> <service> <localPort> <secret>");
+            System.out.println("  --config <config.properties>  从外部配置文件读取参数");
             return;
         }
 
@@ -422,7 +419,7 @@ public class SipTunnel {
                         cfg.getProperty("service", "rdp"),
                         Integer.parseInt(cfg.getProperty("local.port", "13389")),
                         cfg.getProperty("secret", ""));
-                default -> System.out.println("未知 role: " + role); // [P3C E1 豁免]
+                default -> System.out.println("未知 role: " + role);
             }
             return;
         }
@@ -432,5 +429,5 @@ public class SipTunnel {
             case "provider" -> startProvider(args[1], Integer.parseInt(args[2]), args[3], args[4], args[5]);
             case "visit" -> startVisit(args[1], Integer.parseInt(args[2]), args[3], args[4],
                     Integer.parseInt(args[5]), args[6]);
-            default -> System.out.println("未知模式: " + args[0]); // [P3C E1 豁免]
+            default -> System.out.println("未知模式: " + args[0]);
         }    }}

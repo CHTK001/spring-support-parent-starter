@@ -284,7 +284,7 @@ public class ApiConfiguration implements EnvironmentAware  {
      */
     @Bean("uniform")
     public ExecutorService executor() {
-// [P3C C1 豁免] 场景化创建线程，需文档化（MdcWrap.decorate 串联提交方 MDC，无需 javaagent）
+// 场景化创建线程，需文档化（MdcWrap.decorate 串联提交方 MDC，无需 javaagent）
         return MdcWrap.decorate(new ThreadPoolExecutor(0, Integer.MAX_VALUE, 0L, TimeUnit.MILLISECONDS, new SynchronousQueue<>(), Thread.ofVirtual().name("uniform-pool").factory()));
     }
 

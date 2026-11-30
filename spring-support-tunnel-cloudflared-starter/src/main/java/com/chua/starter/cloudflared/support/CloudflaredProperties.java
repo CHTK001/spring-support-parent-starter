@@ -178,7 +178,6 @@ public class CloudflaredProperties {
      *     start-timeout: 40s
      * </pre>
      */
-    // [P3C A20 豁免]
     private Duration startTimeout = Duration.ofSeconds(40);
 
     /**

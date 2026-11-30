@@ -1,10 +1,10 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.ai.support.chat;
 
 import com.chua.common.support.ai.agent.Agent;
 import com.chua.common.support.ai.agent.AgentResponse;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatCall;
 import com.chua.common.support.ai.chat.ChatResponse;
 import com.chua.common.support.ai.chat.ChatSyncResponse;
 import com.chua.common.support.ai.chat.ModelDefinition;
@@ -66,7 +66,8 @@ public class AgentChatClient implements ChatClient {
     /**
      * 当前正在跑的流订阅；{@link #interrupt()} 用它立刻掐断本客户端的执行。
      */
-    private volatile reactor.core.Disposable currentStream;
+    private final java.util.concurrent.atomic.AtomicReference<StreamExecution> currentStream =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     /**
      * 创建 Agent对话客户端 实例
@@ -168,10 +169,11 @@ public class AgentChatClient implements ChatClient {
     public String chatSync(String prompt) {
         try {
             AgentResponse response = agent.run(prompt);
-            return response != null ? response.getOutput() : "";
+            requireSuccessfulResponse(response);
+            return response.getOutput();
         } catch (Exception e) {
             log.error("[AgentChatClient] 调用 Agent 失败: {}", e.getMessage(), e);
-            return "Agent 调用失败: " + e.getMessage();
+            throw new IllegalStateException("Agent 调用失败", e);
         }
     }
 
@@ -179,16 +181,46 @@ public class AgentChatClient implements ChatClient {
     public ChatSyncResponse chatSyncWithResponse(String prompt) {
         try {
             AgentResponse response = agent.run(prompt);
+            requireSuccessfulResponse(response);
             return ChatSyncResponse.builder()
-                    .text(response != null ? response.getOutput() : "")
-                    .usage(response != null ? response.getUsage() : null)
+                    .text(response.getOutput())
+                    .usage(response.getUsage())
                     .build();
         } catch (Exception e) {
             log.error("[AgentChatClient] 同步调用 Agent 失败: {}", e.getMessage(), e);
-            return ChatSyncResponse.builder()
-                    .text("Agent 调用失败: " + e.getMessage())
-                    .build();
+            throw new IllegalStateException("Agent 调用失败", e);
         }
+    }
+
+    /**
+     * 底层以 metadata 表达的失败同样是调用失败，不能当作空答案继续编排。
+     * @param response 运行结果
+     */
+    private static void requireSuccessfulResponse(AgentResponse response) {
+        if (response == null) throw new IllegalStateException("Agent 未返回执行结果");
+        var metadata = response.getMetadata();
+        if (metadata == null) return;
+        Object error = metadata.get("error");
+        if (error != null && !String.valueOf(error).isBlank()) {
+            throw new IllegalStateException(String.valueOf(error));
+        }
+        if (Boolean.TRUE.equals(metadata.get("aborted")) || Boolean.TRUE.equals(metadata.get("cancelled"))) {
+            throw new java.util.concurrent.CancellationException("Agent 执行未完成");
+        }
+    }
+
+    /**
+     * 将编排调用的取消信号连到真实 Agent，包含取消早于订阅登记的情况。
+     * @param prompt 输入
+     * @param consumer 流式响应
+     * @param onComplete 完成回调
+     * @param onError 失败回调
+     * @param call 本次调用生命周期
+     */
+    @Override
+    public void chat(String prompt, Consumer<ChatResponse> consumer, Runnable onComplete,
+                     Consumer<Throwable> onError, ChatCall call) {
+        new StreamExecution(consumer, onComplete, onError, call).start(() -> agent.runStream(prompt));
     }
 
     @Override
@@ -198,6 +230,18 @@ public class AgentChatClient implements ChatClient {
 
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer, Runnable onComplete, Consumer<Throwable> onError) {
+        chat(prompt, consumer, onComplete, onError, null);
+    }
+
+    /** Register cancellation before starting the Agent and retain late subscription disposal. */
+    private void chatStream(String prompt, Consumer<ChatResponse> consumer, Runnable onComplete,
+                            Consumer<Throwable> onError, ChatCall call) {
+        reactor.core.Disposable.Swap subscription = reactor.core.Disposables.swap();
+        this.currentStream = subscription;
+        if (call != null) {
+            call.onCancel(() -> { subscription.dispose(); agent.interrupt(); });
+            if (call.isFinished()) return;
+        }
         consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
         final StringBuilder fullOutput = new StringBuilder();
         final com.chua.common.support.ai.AiUsage[] usageHolder =
@@ -312,7 +356,7 @@ public class AgentChatClient implements ChatClient {
                     }
                 }
         );
-        this.currentStream = disposable;
+        subscription.update(disposable);
     }
 
     /**
@@ -345,7 +389,9 @@ public class AgentChatClient implements ChatClient {
                        List<com.chua.common.support.ai.agent.ConfirmationDecision> decisions,
                        String feedback,
                        Consumer<ChatResponse> consumer, Runnable onComplete,
-                       Consumer<Throwable> onError) {
+                        Consumer<Throwable> onError) {
+        reactor.core.Disposable.Swap subscription = reactor.core.Disposables.swap();
+        this.currentStream = subscription;
         consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
         final StringBuilder fullOutput = new StringBuilder();
         final com.chua.common.support.ai.AiUsage[] usageHolder =
@@ -450,7 +496,7 @@ public class AgentChatClient implements ChatClient {
                     }
                 }
         );
-        this.currentStream = disposable;
+        subscription.update(disposable);
     }
 
     @Override
@@ -490,6 +536,9 @@ public class AgentChatClient implements ChatClient {
             disposable.dispose();
         }
     }
+
+    @Override
+    public void cancel() { interrupt(); }
 
     @Override
     public void close() {

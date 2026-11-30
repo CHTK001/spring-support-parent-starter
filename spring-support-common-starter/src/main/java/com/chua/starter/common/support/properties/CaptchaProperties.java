@@ -57,7 +57,6 @@ public class CaptchaProperties {
      * 验证码缓存过期时间，单位秒。
      * <p>YAML：{@code plugin.captcha.ttl}，默认 {@code 120} 秒。</p>
      */
-    // [P3C A20 豁免]
     private long ttl = 120L;
 
     /**
@@ -69,13 +68,11 @@ public class CaptchaProperties {
      * 验证码图片宽度（像素）。
      * <p>YAML：{@code plugin.captcha.width}，默认 {@code 120}。</p>
      */
-    // [P3C A20 豁免]
     private int width = 120;
     /**
      * 验证码图片高度（像素）。
      * <p>YAML：{@code plugin.captcha.height}，默认 {@code 36}。</p>
      */
-    // [P3C A20 豁免]
     private int height = 36;
 
     /**
@@ -94,7 +91,6 @@ public class CaptchaProperties {
      * 字体大小。
      * <p>YAML：{@code plugin.captcha.font-size}，默认 {@code 20}。</p>
      */
-    // [P3C A20 豁免]
     private int fontSize = 20;
 
     /**

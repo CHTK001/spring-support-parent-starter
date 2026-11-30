@@ -158,7 +158,6 @@ public class AliyunAlipayProperties {
      * <p>默认值：{@code 10000}；配置为 {@code null} 时不设置，回落支付宝 SDK 默认值。
      * <p>YAML：{@code plugin.aliyun.alipay.connect-timeout: 10000}
      */
-    // [P3C A20 豁免]
     private Integer connectTimeout = 10000;
 
     /**
@@ -167,7 +166,6 @@ public class AliyunAlipayProperties {
      * <p>默认值：{@code 30000}；配置为 {@code null} 时不设置，回落支付宝 SDK 默认值。
      * <p>YAML：{@code plugin.aliyun.alipay.read-timeout: 30000}
      */
-    // [P3C A20 豁免]
     private Integer readTimeout = 30000;
 
     /**
@@ -184,7 +182,6 @@ public class AliyunAlipayProperties {
      * <p>默认值：{@code 300000}（5 分钟）；配置为 {@code null} 时不设置，回落支付宝 SDK 默认值。
      * <p>YAML：{@code plugin.aliyun.alipay.keep-alive-duration: 300000}
      */
-    // [P3C A20 豁免]
     private Long keepAliveDuration = 300000L;
 
     /**

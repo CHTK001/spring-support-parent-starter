@@ -79,14 +79,14 @@ public class ProxySessionManager {
      */
     @PostConstruct
     public void init() {
-        sweeper = new ScheduledThreadPoolExecutor(1, r -> { // [P3C C1 修复] 显式线程池替代 Executors 包装
+        sweeper = new ScheduledThreadPoolExecutor(1, r -> { // 显式线程池替代 Executors 包装
             Thread thread = new Thread(r, "cdp-proxy-sweeper");
             thread.setDaemon(true);
             return thread;
         });
         sweeper.scheduleWithFixedDelay(this::sweep, 30, 30, TimeUnit.SECONDS);
         attacher = new ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS,
-                new LinkedBlockingQueue<>(), r -> { // [P3C C1 修复] 显式线程池替代 Executors 包装
+                new LinkedBlockingQueue<>(), r -> { // 显式线程池替代 Executors 包装
             Thread thread = new Thread(r, "cdp-proxy-attach");
             thread.setDaemon(true);
             return thread;

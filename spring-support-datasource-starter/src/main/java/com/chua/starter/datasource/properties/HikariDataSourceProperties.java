@@ -41,7 +41,6 @@ public class HikariDataSourceProperties extends DataSourceProperties {
      * 默认值: 600000（10 分钟）
      * 示例: plugin.multi-datasource.hikari.data-source[0].idle-timeout=600000
      */
-    // [P3C A20 豁免]
     private volatile long idleTimeout = MINUTES.toMillis(10);
 
     /**
@@ -58,7 +57,6 @@ public class HikariDataSourceProperties extends DataSourceProperties {
      * 默认值: 1800000（30 分钟）
      * 示例: plugin.multi-datasource.hikari.data-source[0].max-lifetime=1800000
      */
-    // [P3C A20 豁免]
     private volatile long maxLifetime = MINUTES.toMillis(30);
 
     /**
@@ -66,7 +64,6 @@ public class HikariDataSourceProperties extends DataSourceProperties {
      * 默认值: 100
      * 示例: plugin.multi-datasource.hikari.data-source[0].max-pool-size=100
      */
-    // [P3C A20 豁免]
     private volatile int maxPoolSize = 100;
 
     /**
@@ -74,7 +71,6 @@ public class HikariDataSourceProperties extends DataSourceProperties {
      * 默认值: 10
      * 示例: plugin.multi-datasource.hikari.data-source[0].min-idle=10
      */
-    // [P3C A20 豁免]
     private volatile int minIdle = 10;
 
     // Getter 方法（Lombok 在 Java 25 下可能不工作，手动添加）

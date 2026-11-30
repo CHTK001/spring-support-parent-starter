@@ -121,7 +121,6 @@ public class ControlProperties {
      *     port: 10000
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int port = 10000;
 
     /**
@@ -158,7 +157,6 @@ public class ControlProperties {
      *     frame-rate: 15
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int frameRate = 15;
 
     /**
@@ -176,7 +174,6 @@ public class ControlProperties {
      *     width: 1280
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int width = 1280;
 
     /**
@@ -194,6 +191,5 @@ public class ControlProperties {
      *     height: 720
      * }</pre>
      */
-    // [P3C A20 豁免]
     private int height = 720;
 }

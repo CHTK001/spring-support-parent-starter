@@ -59,7 +59,6 @@ public abstract class AbstractAnnotationBeanPostProcessor implements MergedBeanD
       */
     protected static final Logger log = LoggerFactory.getLogger(AbstractAnnotationBeanPostProcessor.class);
 
-    // [P3C A20 豁免]
     private final static int CACHE_SIZE = Integer.getInteger("", 32);
 
 
@@ -505,10 +504,10 @@ public abstract class AbstractAnnotationBeanPostProcessor implements MergedBeanD
             Object injectedObject = getInjectedObject(attributes, bean, beanName, getInjectedType(), this);
 
             if (member instanceof Field field) {
-                  // [P3C 1.10] 改走 ReflectUtils.setField
+                  // 改走 ReflectUtils.setField
                 ReflectUtils.setField(bean, field.getName(), injectedObject);
             } else if (member instanceof Method method) {
-                  // [P3C 1.10] 改走 ReflectUtils.invoke
+                  // 改走 ReflectUtils.invoke
                 ReflectUtils.invoke(bean, method.getName(), method.getReturnType(),
                         new Class<?>[]{getInjectedType()}, injectedObject);
             }

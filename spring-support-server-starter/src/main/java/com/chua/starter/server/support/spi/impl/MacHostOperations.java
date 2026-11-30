@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.starter.server.support.spi.impl;
 
 import com.chua.starter.server.support.enums.ServiceAction;
@@ -100,7 +99,7 @@ public class MacHostOperations extends PosixHostOperations {
                     + "\\s+(\\S+)\\s+\\(([^)]*)\\)(.*)$");
 
     /**
-     * [P3C C1 修复] kextstat 依赖段：尖括号包裹的依赖列表，类级预编译避免重复编译
+     * kextstat 依赖段：尖括号包裹的依赖列表，类级预编译避免重复编译
      */
     private static final Pattern KEXT_DEPENDS_PATTERN = Pattern.compile("<([^>]*)>");
 

@@ -112,7 +112,6 @@ public class DeadLetterProperties {
      *     max-retry-delay-seconds: 300
      * }</pre>
      */
-    // [P3C A20 豁免]
     private long maxRetryDelaySeconds = 300;
 
     /**

@@ -82,9 +82,7 @@ public class SyncDirWatcher implements AutoCloseable {
     /**
      * 工作线程池：单线程足够——同步本来就是串行的，也避免同名文件并发写同一张表
      */
-// [P3C C1 豁免] 场景化创建线程，需文档化
     private final ExecutorService worker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), runnable -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
         Thread thread = new Thread(runnable, "sync-dir-worker-" + WORKER_SEQ.incrementAndGet());
         thread.setDaemon(true);
         return thread;
@@ -125,7 +123,7 @@ public class SyncDirWatcher implements AutoCloseable {
         if (options.recursive()) {
             registerRecursively(dir);
         }
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         loopThread = new Thread(this::loop, "sync-dir-watch-" + dir.getFileName());
         loopThread.setDaemon(true);
         loopThread.start();
