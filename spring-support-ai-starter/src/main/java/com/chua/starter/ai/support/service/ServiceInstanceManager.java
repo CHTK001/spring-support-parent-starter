@@ -13,11 +13,16 @@ import com.chua.starter.ai.support.mapper.SysAiServiceInstanceMapper;
 import com.chua.starter.ai.support.model.AiChatRequest;
 import com.chua.starter.ai.support.registry.ChatClientRegistry;
 import com.chua.starter.ai.support.configuration.client.EffectiveChatModelResolver;
+import com.chua.starter.ai.support.service.protocol.ClaudeMessagesFilter;
+import com.chua.starter.ai.support.service.protocol.GeminiProtocolFilter;
+import com.chua.starter.ai.support.service.protocol.OpenAiChatCompletionsFilter;
+import com.chua.starter.ai.support.service.protocol.OpenAiResponsesFilter;
+import com.chua.starter.ai.support.service.protocol.ServiceInstanceGateway;
+import com.chua.starter.ai.support.service.protocol.SystemOneProtocolFilter;
 import com.chua.starter.ai.support.util.AiUserContext;
 import com.chua.starter.oauth.client.support.user.UserResume;
 import com.chua.common.support.network.server.Server;
 import com.chua.common.support.network.server.ServerBuilder;
-import com.chua.common.support.network.server.handler.ServerHandler;
 import com.chua.common.support.network.server.request.ServerRequest;
 import com.chua.common.support.network.server.response.ServerResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,7 +59,7 @@ import com.chua.common.support.utils.StringUtils;
  */
 @Slf4j
 @Component
-public class ServiceInstanceManager {
+public class ServiceInstanceManager implements ServiceInstanceGateway {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -125,10 +130,11 @@ public class ServiceInstanceManager {
             return true;
         }
         try {
-            Server server = registerContexts(ServerBuilder.create()
+            Server server = ServerBuilder.create()
                     .type("nio")
-                    .port(inst.getPort()), inst)
+                    .port(inst.getPort())
                     .build();
+            registerFilters(server, inst);
             server.start();
             servers.put(id, server);
             log.info("[ServiceInstance] 实例 {} 已启动，端口 {}", inst.getInstanceName(), inst.getPort());
@@ -183,118 +189,168 @@ public class ServiceInstanceManager {
         }
     }
 
-    // ==================== 协议上下文注册（按开关） ====================
+    // ==================== 协议过滤器注册 ====================
 
     /**
-     * 按实例开关注册各协议端点路由。
+     * 按协议装配服务实例的过滤器。每个协议一个过滤器，未开启的协议由过滤器自身
+     * {@code isEnabled()} 跳过，不再在路由表里做 kind 字符串分发。
      *
-     * @param builder 框架 Server 构建器，不能为 null
-     * @param inst    服务实例配置，不能为 null，其协议开关决定注册哪些路径
-     * @return 原构建器，便于链式调用
+     * @param server 已构建但尚未启动的服务端，不能为 null
+     * @param inst   服务实例配置，不能为 null
      */
-    private ServerBuilder registerContexts(ServerBuilder builder, SysAiServiceInstance inst) {
-        if (inst.getOpenaiEnabled() != null && inst.getOpenaiEnabled() == 1) {
-            builder.mapping("/v1/chat/completions", handler(inst, "openai_chat"));
-            builder.mapping("/v1/models", handler(inst, "openai_models"));
-        }
-        if (inst.getCcEnabled() != null && inst.getCcEnabled() == 1) {
-            // 框架路由按注册键精确匹配（支持 Ant 模式）：count_tokens 与 messages 精确键互不遮蔽
-            builder.mapping("/v1/messages/count_tokens", handler(inst, "cc_count_tokens"));
-            builder.mapping("/v1/messages", handler(inst, "cc_messages"));
-        }
-        if (inst.getGeminiEnabled() != null && inst.getGeminiEnabled() == 1) {
-            // Ant 模式 ** 不匹配裸路径本身：/v1beta/models 列表接口需单独注册兜底
-            builder.mapping("/v1beta/models/**", handler(inst, "gemini"));
-            builder.mapping("/v1beta/models", handler(inst, "gemini"));
-        }
-        return builder;
+    private void registerFilters(Server server, SysAiServiceInstance inst) {
+        server.addFilter(new OpenAiChatCompletionsFilter(this, inst));
+        server.addFilter(new OpenAiResponsesFilter(this, inst));
+        server.addFilter(new ClaudeMessagesFilter(this, inst));
+        server.addFilter(new GeminiProtocolFilter(this, inst));
+        server.addFilter(new SystemOneProtocolFilter(this, inst));
     }
 
-    /**
-     * 构造协议端点处理器：把框架请求/响应包装成网关交换对象后走统一入口。
-     *
-     * @param inst 服务实例配置，不能为 null
-     * @param kind 端点类型标识，不能为 null 或空字符串
-     * @return 框架处理器
-     */
-    private ServerHandler handler(SysAiServiceInstance inst, String kind) {
-        return (req, resp) -> safeHandle(inst, new GatewayExchange(req, resp), kind);
-    }
+    // ==================== 协议网关入口 ====================
 
     /**
      * 统一包装请求处理，捕获异常并回写 500 错误，避免单次请求异常导致连接悬挂。
      *
-     * @param inst     服务实例配置，不能为 null
      * @param exchange 当前 HTTP 交换对象，不能为 null
-     * @param kind     端点类型标识，不能为 null 或空字符串
+     * @param kind     端点类型标识，用于异常日志
+     * @param action   实际处理逻辑，不能为 null
      */
-    private void safeHandle(SysAiServiceInstance inst, GatewayExchange exchange, String kind) {
+    private void safeHandle(GatewayExchange exchange, String kind, GatewayAction action) {
         try {
-            route(inst, exchange, kind);
+            action.run();
         } catch (Exception e) {
             log.error("[ServiceInstance] 请求处理异常 kind={}: {}", kind, e.getMessage(), e);
             tryWriteError(exchange, 500, "internal_error", e.getMessage());
         }
     }
 
-    // ==================== 路由 ====================
+    /**
+     * 可抛出受检异常的网关动作。
+     */
+    @FunctionalInterface
+    private interface GatewayAction {
+        /**
+         * 执行网关动作。
+         *
+         * @throws Exception 处理失败时抛出
+         */
+        void run() throws Exception;
+    }
 
     /**
-     * 依据端点类型标识分发到具体协议处理器，未识别的类型回写 404。
-     *
-     * @param inst     服务实例配置，不能为 null
-     * @param exchange 当前 HTTP 交换对象，不能为 null
-     * @param kind     端点类型标识，不能为 null 或空字符串
-     * @throws IOException 回写响应体失败时抛出
+     * {@inheritDoc}
      */
-    private void route(SysAiServiceInstance inst, GatewayExchange exchange, String kind) throws IOException {
-        String method = exchange.getRequestMethod();
-        String path = exchange.getRequestURI().getPath();
+    @Override
+    public void handleOpenAiChat(SysAiServiceInstance instance, ServerRequest request, ServerResponse response)
+            throws IOException {
+        GatewayExchange exchange = new GatewayExchange(request, response);
+        safeHandle(exchange, "openai_chat", () -> {
+            Caller caller = authenticate(exchange);
+            if (caller != null) {
+                handleOpenAiChat(instance, exchange, caller);
+            }
+        });
+    }
 
-        switch (kind) {
-            case "openai_models": {
-                Caller caller = authenticate(exchange);
-                if (caller == null) {
-                    return;
-                }
-                handleModelsList(exchange, "openai", caller);
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void handleOpenAiModels(SysAiServiceInstance instance, ServerRequest request, ServerResponse response)
+            throws IOException {
+        GatewayExchange exchange = new GatewayExchange(request, response);
+        safeHandle(exchange, "openai_models", () -> {
+            Caller caller = authenticate(exchange);
+            if (caller == null) {
                 return;
             }
-            case "openai_chat": {
-                Caller caller = authenticate(exchange);
-                if (caller == null) {
-                    return;
-                }
-                handleOpenAiChat(inst, exchange, caller);
+            // Claude Code 的网关模型发现带 anthropic-version：同一 /v1/models 要回 Anthropic 形状，
+            // 其余客户端继续按 OpenAI 形状；判定只看协议头，不猜客户端。
+            String flavor = exchange.getRequestHeaders().getFirst("anthropic-version") != null
+                    ? "anthropic" : "openai";
+            String path = exchange.getRequestURI().getPath();
+            if (path != null && path.startsWith("/v1/models/") && path.length() > "/v1/models/".length()) {
+                handleModelRetrieve(exchange, flavor, path.substring("/v1/models/".length()), caller);
                 return;
             }
-            case "cc_messages": {
-                Caller caller = authenticate(exchange);
-                if (caller == null) {
-                    return;
-                }
-                handleCcMessages(inst, exchange, caller);
-                return;
+            handleModelsList(exchange, flavor, caller);
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void handleOpenAiResponses(SysAiServiceInstance instance, ServerRequest request, ServerResponse response)
+            throws IOException {
+        GatewayExchange exchange = new GatewayExchange(request, response);
+        safeHandle(exchange, "openai_responses", () -> {
+            Caller caller = authenticate(exchange);
+            if (caller != null) {
+                handleOpenAiResponses(instance, exchange, caller);
             }
-            case "cc_count_tokens": {
-                Caller caller = authenticate(exchange);
-                if (caller == null) {
-                    return;
-                }
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void handleCcMessages(SysAiServiceInstance instance, ServerRequest request, ServerResponse response)
+            throws IOException {
+        GatewayExchange exchange = new GatewayExchange(request, response);
+        safeHandle(exchange, "cc_messages", () -> {
+            Caller caller = authenticate(exchange);
+            if (caller != null) {
+                handleCcMessages(instance, exchange, caller);
+            }
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void handleCcCountTokens(SysAiServiceInstance instance, ServerRequest request, ServerResponse response)
+            throws IOException {
+        GatewayExchange exchange = new GatewayExchange(request, response);
+        safeHandle(exchange, "cc_count_tokens", () -> {
+            Caller caller = authenticate(exchange);
+            if (caller != null) {
                 handleCcCountTokens(exchange);
-                return;
             }
-            case "gemini": {
-                Caller caller = authenticate(exchange);
-                if (caller == null) {
-                    return;
-                }
-                handleGemini(inst, exchange, method, path, caller);
-                return;
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void handleGemini(SysAiServiceInstance instance, ServerRequest request, ServerResponse response)
+            throws IOException {
+        GatewayExchange exchange = new GatewayExchange(request, response);
+        safeHandle(exchange, "gemini", () -> {
+            Caller caller = authenticate(exchange);
+            if (caller != null) {
+                handleGemini(instance, exchange, exchange.getRequestMethod(),
+                        exchange.getRequestURI().getPath(), caller);
             }
-            default:
-                tryWriteError(exchange, 404, "not_found", "未知端点");
-        }
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void handleSystemOne(SysAiServiceInstance instance, ServerRequest request, ServerResponse response)
+            throws IOException {
+        GatewayExchange exchange = new GatewayExchange(request, response);
+        safeHandle(exchange, "systemone", () -> {
+            Caller caller = authenticate(exchange);
+            if (caller != null) {
+                handleSystemOne(instance, exchange, caller);
+            }
+        });
     }
 
     // ==================== OpenAI /v1/chat/completions ====================
@@ -338,6 +394,490 @@ public class ServiceInstanceManager {
             StreamState st = new StreamState(exchange);
             runFacade(inst, request, exchange, st, "openai_nonstream", id, effModel, body, caller);
         }
+    }
+
+    // ==================== OpenAI /v1/responses ====================
+
+    /**
+     * 处理 OpenAI Responses 请求，支持流式事件序列与非流式完整对象。
+     *
+     * <p>Codex CLI 的 {@code wire_api = "responses"} 默认发送 {@code stream=true}，
+     * 工具调用与结果回传都以 Responses 的 input item 形式出现，这里统一翻译为内部
+     * messages 结构，响应再按 Responses 事件回写。</p>
+     *
+     * @param inst     服务实例配置，不能为 null
+     * @param exchange 当前 HTTP 交换对象，不能为 null
+     * @param caller   已通过鉴权的调用方，不能为 null
+     * @throws IOException 读取请求体或回写响应失败时抛出
+     */
+    private void handleOpenAiResponses(SysAiServiceInstance inst, GatewayExchange exchange, Caller caller)
+            throws IOException {
+        Map<String, Object> body = readJsonBody(exchange);
+        boolean wantStream = Boolean.TRUE.equals(body.get("stream"));
+        List<Map<String, Object>> messages = parseResponsesInput(body);
+        String model = str(body.get("model"));
+
+        AiChatRequest request = buildRequest(inst, body, messages, model);
+        applyResponsesTools(request, body);
+        bindAppKey(request, caller);
+        if (body.get("max_output_tokens") != null) {
+            // Responses 用 max_output_tokens，内部聊天请求统一用 max_tokens
+            request.setMaxTokens(Integer.valueOf(str(body.get("max_output_tokens"))));
+        }
+        String id = "resp_" + uuid8();
+        long created = System.currentTimeMillis() / 1000;
+        String effModel = effectiveModel(model);
+        if (!assertModelAllowed(caller, effModel, exchange)) {
+            return;
+        }
+        if (wantStream) {
+            openSse(exchange, "text/event-stream");
+            StreamState st = new StreamState(exchange);
+            writeResponsesStart(st, id, created, effModel);
+            runFacade(inst, request, exchange, st, "responses", id, effModel, body, caller);
+        } else {
+            StreamState st = new StreamState(exchange);
+            runFacade(inst, request, exchange, st, "responses_nonstream", id, effModel, body, caller);
+        }
+    }
+
+    /**
+     * 把 Responses 的 {@code input} 翻译为内部消息序列。
+     *
+     * <p>input 可以是字符串，也可以是 item 数组：message（input_text/output_text）、
+     * function_call（上一轮工具调用）与 function_call_output（工具结果）。工具结果必须
+     * 紧跟 assistant 的 tool_calls，才能被下游按 OpenAI 语义消费。</p>
+     *
+     * @param body Responses 请求体，不能为 null
+     * @return 归一化后的消息列表
+     */
+    private List<Map<String, Object>> parseResponsesInput(Map<String, Object> body) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        String instructions = str(body.get("instructions"));
+        if (!instructions.isBlank()) {
+            out.add(chatMessage("system", instructions));
+        }
+        Object input = body.get("input");
+        if (input instanceof String text) {
+            out.add(chatMessage("user", text));
+            return out;
+        }
+        if (!(input instanceof List<?> items)) {
+            return out;
+        }
+        StringBuilder assistantText = new StringBuilder();
+        List<Map<String, Object>> toolCalls = new ArrayList<>();
+        for (Object o : items) {
+            if (!(o instanceof Map<?, ?> item)) {
+                continue;
+            }
+            String type = str(item.get("type"));
+            if ("function_call_output".equals(type)) {
+                flushResponsesAssistant(out, assistantText, toolCalls);
+                Map<String, Object> tool = new LinkedHashMap<>();
+                tool.put("role", "tool");
+                tool.put("tool_call_id", str(item.get("call_id")));
+                tool.put("content", responsesContentText(item.get("output")));
+                out.add(tool);
+                continue;
+            }
+            if ("function_call".equals(type)) {
+                Map<String, Object> tc = new LinkedHashMap<>();
+                tc.put("id", str(item.get("call_id")));
+                tc.put("type", "function");
+                Map<String, Object> fn = new LinkedHashMap<>();
+                fn.put("name", str(item.get("name")));
+                fn.put("arguments", str(item.get("arguments")));
+                tc.put("function", fn);
+                toolCalls.add(tc);
+                continue;
+            }
+            String role = str(item.get("role"));
+            if (role.isBlank()) {
+                role = "user";
+            }
+            if ("assistant".equals(role)) {
+                assistantText.append(responsesContentText(item.get("content")));
+            } else {
+                flushResponsesAssistant(out, assistantText, toolCalls);
+                out.add(chatMessage(role, responsesContentText(item.get("content"))));
+            }
+        }
+        flushResponsesAssistant(out, assistantText, toolCalls);
+        return out;
+    }
+
+    /**
+     * 把累积中的 assistant 文本与工具调用落为一条消息。
+     *
+     * @param out   目标消息列表，不能为 null
+     * @param text  累积的 assistant 文本，不能为 null
+     * @param tools 累积的工具调用，不能为 null
+     */
+    private void flushResponsesAssistant(List<Map<String, Object>> out, StringBuilder text,
+                                         List<Map<String, Object>> tools) {
+        if (text.length() == 0 && tools.isEmpty()) {
+            return;
+        }
+        Map<String, Object> msg = chatMessage("assistant", text.toString());
+        if (!tools.isEmpty()) {
+            msg.put("tool_calls", new ArrayList<>(tools));
+        }
+        out.add(msg);
+        text.setLength(0);
+        tools.clear();
+    }
+
+    /**
+     * 构造一条内部消息。
+     *
+     * @param role    消息角色，不能为 null
+     * @param content 消息正文，可为 null
+     * @return 消息 Map
+     */
+    private Map<String, Object> chatMessage(String role, String content) {
+        Map<String, Object> msg = new LinkedHashMap<>();
+        msg.put("role", role);
+        msg.put("content", content == null ? "" : content);
+        return msg;
+    }
+
+    /**
+     * 提取 Responses 内容块中的可见文本。
+     *
+     * @param content input_text/output_text 内容块数组、字符串或对象，可为 null
+     * @return 拼接后的文本；无文本时返回空字符串
+     */
+    private String responsesContentText(Object content) {
+        if (content == null) {
+            return "";
+        }
+        if (content instanceof String text) {
+            return text;
+        }
+        if (content instanceof List<?> blocks) {
+            StringBuilder text = new StringBuilder();
+            for (Object o : blocks) {
+                if (o instanceof Map<?, ?> block) {
+                    String part = str(block.get("text"));
+                    if (!part.isBlank()) {
+                        text.append(part);
+                    } else if ("input_image".equals(str(block.get("type")))) {
+                        text.append("[image]");
+                    }
+                } else if (o != null) {
+                    text.append(o);
+                }
+            }
+            return text.toString();
+        }
+        return str(content);
+    }
+
+    /**
+     * 把 Responses 的 tools / tool_choice 翻译为内部工具定义。
+     *
+     * <p>Responses 的 function tool 是扁平结构：{@code {type:"function", name, description, parameters}}，
+     * 与 Chat Completions 的 {@code {type:"function", function:{...}}} 不同。</p>
+     *
+     * @param request 待填充的内部聊天请求，不能为 null
+     * @param body    Responses 请求体，不能为 null
+     */
+    @SuppressWarnings("unchecked")
+    private void applyResponsesTools(AiChatRequest request, Map<String, Object> body) {
+        if (body.get("tools") instanceof List<?> tools && !tools.isEmpty()) {
+            List<ChatTool> chatTools = new ArrayList<>();
+            for (Object t : tools) {
+                if (!(t instanceof Map<?, ?> tm)) {
+                    continue;
+                }
+                String name = str(tm.get("name"));
+                if (name.isBlank()) {
+                    continue;
+                }
+                Map<String, Object> schema = tm.get("parameters") instanceof Map<?, ?> ps
+                        ? (Map<String, Object>) ps : new LinkedHashMap<>();
+                chatTools.add(ChatTool.builder()
+                        .name(name)
+                        .description(str(tm.get("description")))
+                        .parameters(schema)
+                        .build());
+            }
+            if (!chatTools.isEmpty()) {
+                request.setTools(chatTools);
+            }
+        }
+        Object choice = body.get("tool_choice");
+        if (choice instanceof String s) {
+            switch (s.trim().toLowerCase()) {
+                case "auto" -> request.setToolChoice("auto");
+                case "none" -> request.setToolChoice("none");
+                case "required" -> request.setToolChoice("required");
+                default -> { }
+            }
+        } else if (choice instanceof Map<?, ?> cm) {
+            String name = str(cm.get("name"));
+            if (!name.isBlank()) {
+                request.setToolChoice(name);
+            }
+        }
+    }
+
+    // ==================== System One /v1/systemone ====================
+
+    /**
+     * 处理 System One 决策请求。
+     *
+     * <p>System One 与 OpenAI 兼容结构不同：请求体是 {@code model/system/state/questions}，
+     * 答案按问题名分拣。实例网关没有独立的决策渠道配置，这里把 state 与 questions 作为
+     * 证据交给当前对话模型，要求其返回 {@code {"answers":{...}}} JSON，再把模型输出原样
+     * 收敛为 System One 响应；模型未按要求返回 JSON 时不伪造答案，返回空 answers 由调用方判定。</p>
+     *
+     * @param inst     服务实例配置，不能为 null
+     * @param exchange 当前 HTTP 交换对象，不能为 null
+     * @param caller   已通过鉴权的调用方，不能为 null
+     * @throws IOException 读取请求体或回写响应失败时抛出
+     */
+    private void handleSystemOne(SysAiServiceInstance inst, GatewayExchange exchange, Caller caller)
+            throws IOException {
+        Map<String, Object> body = readJsonBody(exchange);
+        String model = str(body.get("model"));
+        List<Map<String, Object>> messages = new ArrayList<>();
+        String system = str(body.get("system"));
+        if (!system.isBlank()) {
+            messages.add(chatMessage("system", system));
+        }
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("You are a decision engine. Answer every question with a bounded decision. ")
+                .append("Reply with ONLY a JSON object shaped as ")
+                .append("{\"answers\":{\"<question name>\":{\"type\":\"noul|choice|score\",")
+                .append("\"probability\":0.0,\"label\":\"\",\"score\":0.0,\"rationale\":\"\"}}}.");
+        if (body.get("state") != null) {
+            prompt.append("\nState:\n").append(JSON.writeValueAsString(body.get("state")));
+        }
+        if (body.get("questions") != null) {
+            prompt.append("\nQuestions:\n").append(JSON.writeValueAsString(body.get("questions")));
+        }
+        messages.add(chatMessage("user", prompt.toString()));
+
+        AiChatRequest request = buildRequest(inst, body, messages, model);
+        bindAppKey(request, caller);
+        String id = "so_" + uuid8();
+        String effModel = effectiveModel(model);
+        if (!assertModelAllowed(caller, effModel, exchange)) {
+            return;
+        }
+        StreamState st = new StreamState(exchange);
+        runFacade(inst, request, exchange, st, "systemone_nonstream", id, effModel, body, caller);
+    }
+
+    /**
+     * 从模型输出中提取 System One answers 对象。
+     *
+     * <p>容忍 Markdown 代码块与前后说明文字；只接受 {@code answers} / {@code questions}
+     * 两个顶层键，取不到时返回空 Map，不猜测、不补造答案。</p>
+     *
+     * @param text 模型输出文本，可为 null
+     * @return 问题名到答案的映射；无法解析时为空 Map
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseDecisionAnswers(String text) {
+        Map<String, Object> empty = new LinkedHashMap<>();
+        if (text == null || text.isBlank()) {
+            return empty;
+        }
+        String json = text.trim();
+        int start = json.indexOf('{');
+        int end = json.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return empty;
+        }
+        json = json.substring(start, end + 1);
+        try {
+            Map<String, Object> parsed = JSON.readValue(json, Map.class);
+            Object answers = parsed.get("answers");
+            if (!(answers instanceof Map<?, ?>)) {
+                answers = parsed.get("questions");
+            }
+            if (!(answers instanceof Map<?, ?> map)) {
+                return empty;
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                result.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+            return result;
+        } catch (Exception e) {
+            log.warn("[ServiceInstance] SystemOne 模型输出不是有效 JSON: {}", e.getMessage());
+            return empty;
+        }
+    }
+
+    /**
+     * 写出 Responses 流式起始事件：response.created / in_progress / output_item.added /
+     * content_part.added，Codex 依赖这些事件建立消息项。
+     *
+     * @param st      流式状态，不能为 null
+     * @param id      响应标识，不能为 null
+     * @param created 创建时间戳（秒）
+     * @param model   实际生效的模型名，不能为 null
+     * @throws IOException 回写 SSE 失败时抛出
+     */
+    private void writeResponsesStart(StreamState st, String id, long created, String model) throws IOException {
+        Map<String, Object> response = responsesEnvelope(id, created, model, "in_progress", List.of());
+        st.writeSseEvent("response.created", Map.of("type", "response.created", "response", response));
+        st.writeSseEvent("response.in_progress", Map.of("type", "response.in_progress", "response", response));
+        String itemId = "msg_" + uuid8();
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", itemId);
+        item.put("type", "message");
+        item.put("status", "in_progress");
+        item.put("role", "assistant");
+        item.put("content", List.of());
+        st.writeSseEvent("response.output_item.added", Map.of(
+                "type", "response.output_item.added", "output_index", 0, "item", item));
+        st.writeSseEvent("response.content_part.added", Map.of(
+                "type", "response.content_part.added", "item_id", itemId, "output_index", 0,
+                "content_index", 0, "part", Map.of("type", "output_text", "text", "")));
+        st.responseItemId = itemId;
+    }
+
+    /**
+     * 构造 Responses 响应信封。
+     *
+     * @param id     响应标识，不能为 null
+     * @param created 创建时间戳（秒）
+     * @param model  模型名，不能为 null
+     * @param status 状态，不能为 null
+     * @param output 输出项列表，不能为 null
+     * @return 响应信封 Map
+     */
+    private Map<String, Object> responsesEnvelope(String id, long created, String model, String status,
+                                                  List<Map<String, Object>> output) {
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("id", id);
+        response.put("object", "response");
+        response.put("created_at", created);
+        response.put("status", status);
+        response.put("model", model);
+        response.put("output", output);
+        return response;
+    }
+
+    /**
+     * 写出一段 Responses 文本增量。
+     *
+     * @param st   流式状态，不能为 null
+     * @param text 增量文本，不能为 null
+     * @throws IOException 回写 SSE 失败时抛出
+     */
+    private void writeResponsesDelta(StreamState st, String text) throws IOException {
+        Map<String, Object> event = new LinkedHashMap<>();
+        event.put("type", "response.output_text.delta");
+        event.put("item_id", st.responseItemId);
+        event.put("output_index", 0);
+        event.put("content_index", 0);
+        event.put("delta", text);
+        st.writeSseEvent("response.output_text.delta", event);
+    }
+
+    /**
+     * 写出 Responses 收尾事件：文本 done、内容块 done、消息项 done、response.completed。
+     *
+     * @param st       流式状态，不能为 null
+     * @param id       响应标识，不能为 null
+     * @param created  创建时间戳（秒）
+     * @param model    实际生效的模型名，不能为 null
+     * @param text     完整正文，不能为 null
+     * @param usage    用量，可为 null
+     * @param tools    工具调用输出项，不能为 null
+     * @throws IOException 回写 SSE 失败时抛出
+     */
+    private void writeResponsesCompleted(StreamState st, String id, long created, String model, String text,
+                                         AiUsage usage, List<Map<String, Object>> tools) throws IOException {
+        Map<String, Object> part = Map.of("type", "output_text", "text", text);
+        st.writeSseEvent("response.output_text.done", Map.of(
+                "type", "response.output_text.done", "item_id", st.responseItemId,
+                "output_index", 0, "content_index", 0, "text", text));
+        st.writeSseEvent("response.content_part.done", Map.of(
+                "type", "response.content_part.done", "item_id", st.responseItemId,
+                "output_index", 0, "content_index", 0, "part", part));
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", st.responseItemId);
+        item.put("type", "message");
+        item.put("status", "completed");
+        item.put("role", "assistant");
+        item.put("content", List.of(part));
+        st.writeSseEvent("response.output_item.done", Map.of(
+                "type", "response.output_item.done", "output_index", 0, "item", item));
+        List<Map<String, Object>> output = new ArrayList<>();
+        output.add(item);
+        output.addAll(tools);
+        Map<String, Object> response = responsesEnvelope(id, created, model, "completed", output);
+        response.put("usage", responsesUsage(usage));
+        st.writeSseEvent("response.completed", Map.of("type", "response.completed", "response", response));
+    }
+
+    /**
+     * 把工具调用翻译为 Responses function_call 输出项与增量事件。
+     *
+     * @param st        流式状态，不能为 null
+     * @param toolCalls 工具调用列表，不能为 null
+     * @throws IOException 回写 SSE 失败时抛出
+     */
+    private void writeResponsesToolCalls(StreamState st, List<ChatToolCallData> toolCalls) throws IOException {
+        st.toolCallsEmitted = true;
+        int index = 1;
+        for (ChatToolCallData tc : toolCalls) {
+            String itemId = "fc_" + uuid8();
+            String callId = tc.getId() == null || tc.getId().isBlank() ? "call_" + uuid8() : tc.getId();
+            String name = tc.getName() == null ? "" : tc.getName();
+            String arguments = tc.getArguments() == null ? "" : tc.getArguments();
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", itemId);
+            item.put("type", "function_call");
+            item.put("status", "in_progress");
+            item.put("call_id", callId);
+            item.put("name", name);
+            item.put("arguments", "");
+            st.writeSseEvent("response.output_item.added", Map.of(
+                    "type", "response.output_item.added", "output_index", index, "item", item));
+            Map<String, Object> delta = new LinkedHashMap<>();
+            delta.put("type", "response.function_call_arguments.delta");
+            delta.put("item_id", itemId);
+            delta.put("output_index", index);
+            delta.put("delta", arguments);
+            st.writeSseEvent("response.function_call_arguments.delta", delta);
+            Map<String, Object> done = new LinkedHashMap<>();
+            done.put("type", "response.function_call_arguments.done");
+            done.put("item_id", itemId);
+            done.put("output_index", index);
+            done.put("arguments", arguments);
+            st.writeSseEvent("response.function_call_arguments.done", done);
+            Map<String, Object> finished = new LinkedHashMap<>(item);
+            finished.put("status", "completed");
+            finished.put("arguments", arguments);
+            st.writeSseEvent("response.output_item.done", Map.of(
+                    "type", "response.output_item.done", "output_index", index, "item", finished));
+            st.responseToolItems.add(finished);
+            index++;
+        }
+    }
+
+    /**
+     * 构造 Responses 用量对象。
+     *
+     * @param usage 内部用量，可为 null
+     * @return Responses 用量 Map
+     */
+    private Map<String, Object> responsesUsage(AiUsage usage) {
+        int input = usage != null && usage.getInputTokens() != null ? usage.getInputTokens() : 0;
+        int output = usage != null && usage.getOutputTokens() != null ? usage.getOutputTokens() : 0;
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("input_tokens", input);
+        map.put("output_tokens", output);
+        map.put("total_tokens", input + output);
+        return map;
     }
 
     /**
@@ -1164,6 +1704,10 @@ public class ServiceInstanceManager {
     private void handleGemini(SysAiServiceInstance inst, GatewayExchange exchange, String method, String path,
                               Caller caller)
             throws IOException {
+        if (path.endsWith(":countTokens")) {
+            handleGeminiCountTokens(exchange);
+            return;
+        }
         boolean stream = path.endsWith(":streamGenerateContent");
         boolean generate = stream || path.endsWith(":generateContent");
         if ("GET".equalsIgnoreCase(method) && !generate) {
@@ -1188,6 +1732,56 @@ public class ServiceInstanceManager {
             StreamState st = new StreamState(exchange);
             runFacade(inst, request, exchange, st, "gemini_nonstream", null, effModel, body, caller);
         }
+    }
+
+    /**
+     * 估算 Gemini {@code :countTokens} 的输入 token 数并回写 {@code totalTokens}。
+     *
+     * <p>服务端没有 Google 分词器，按「可见字符 / 4」近似；只统计 contents 与
+     * systemInstruction 的文本，不改变请求语义。Gemini CLI 用它做上下文预算，
+     * 返回结构必须是 {@code {"totalTokens": N}}。</p>
+     *
+     * @param exchange 当前 HTTP 交换对象，不能为 null
+     */
+    private void handleGeminiCountTokens(GatewayExchange exchange) {
+        try {
+            Map<String, Object> body = readJsonBody(exchange);
+            long chars = 0L;
+            if (body.get("contents") instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o instanceof Map<?, ?> m) {
+                        chars += geminiPartsChars(m.get("parts"));
+                    }
+                }
+            }
+            if (body.get("systemInstruction") instanceof Map<?, ?> si) {
+                chars += geminiPartsChars(si.get("parts"));
+            }
+            int tokens = (int) Math.max(0L, (chars + 3) / 4);
+            writeJsonResponse(exchange, 200, Map.of("totalTokens", tokens));
+        } catch (Exception e) {
+            log.warn("[ServiceInstance] Gemini countTokens 失败: {}", e.getMessage());
+            tryWriteError(exchange, 500, "internal_error", e.getMessage());
+        }
+    }
+
+    /**
+     * 统计 Gemini parts 数组中的可见文本字符数。
+     *
+     * @param parts Gemini 内容块数组，可为 null
+     * @return 文本字符数；非数组时退回通用文本统计
+     */
+    private long geminiPartsChars(Object parts) {
+        if (parts instanceof List<?> list) {
+            long chars = 0L;
+            for (Object o : list) {
+                if (o instanceof Map<?, ?> part) {
+                    chars += strLen(part.get("text"));
+                }
+            }
+            return chars;
+        }
+        return ccTextChars(parts);
     }
 
     /**
@@ -1341,6 +1935,24 @@ public class ServiceInstanceManager {
                     items.add(mi);
                 }
                 payload = Map.of("models", items);
+            } else if ("anthropic".equals(flavor)) {
+                // Claude Code 网关模型发现按 Anthropic SDK 解析：type=model + created_at + has_more
+                String createdAt = java.time.Instant.now().toString();
+                List<Map<String, Object>> items = new ArrayList<>();
+                for (String m : models) {
+                    Map<String, Object> mi = new LinkedHashMap<>();
+                    mi.put("type", "model");
+                    mi.put("id", m);
+                    mi.put("display_name", m);
+                    mi.put("created_at", createdAt);
+                    items.add(mi);
+                }
+                Map<String, Object> page = new LinkedHashMap<>();
+                page.put("data", items);
+                page.put("has_more", false);
+                page.put("first_id", items.isEmpty() ? null : models.get(0));
+                page.put("last_id", items.isEmpty() ? null : models.get(models.size() - 1));
+                payload = page;
             } else {
                 List<Map<String, Object>> items = new ArrayList<>();
                 long created = System.currentTimeMillis() / 1000;
@@ -1355,6 +1967,40 @@ public class ServiceInstanceManager {
                 payload = Map.of("object", "list", "data", items);
             }
             writeJsonResponse(exchange, 200, payload);
+        } catch (Exception e) {
+            tryWriteError(exchange, 500, "internal_error", e.getMessage());
+        }
+    }
+
+    /**
+     * 输出单个模型信息，按 flavor 渲染 Anthropic 或 OpenAI 结构。
+     *
+     * @param exchange 当前 HTTP 交换对象，不能为 null
+     * @param flavor   协议风味，{@code anthropic} 或 OpenAI
+     * @param modelId  路径中的模型标识，不能为 null
+     * @param caller   已鉴权的调用方，可为 null（视为不限制模型）
+     */
+    private void handleModelRetrieve(GatewayExchange exchange, String flavor, String modelId, Caller caller) {
+        try {
+            Set<String> allowed = allowedModels(caller);
+            if (allowed != null && !allowed.contains(modelId)) {
+                tryWriteError(exchange, 404, "model_not_found", "模型不存在: " + modelId);
+                return;
+            }
+            long created = System.currentTimeMillis() / 1000;
+            Map<String, Object> item = new LinkedHashMap<>();
+            if ("anthropic".equals(flavor)) {
+                item.put("type", "model");
+                item.put("id", modelId);
+                item.put("display_name", modelId);
+                item.put("created_at", java.time.Instant.ofEpochSecond(created).toString());
+            } else {
+                item.put("id", modelId);
+                item.put("object", "model");
+                item.put("created", created);
+                item.put("owned_by", "system");
+            }
+            writeJsonResponse(exchange, 200, item);
         } catch (Exception e) {
             tryWriteError(exchange, 500, "internal_error", e.getMessage());
         }
@@ -1529,6 +2175,10 @@ public class ServiceInstanceManager {
                                     case "gemini":
                                         writeGeminiStream(st, effModel, chunk, false, null);
                                         break;
+                                    case "responses":
+                                        st.buffer.append(chunk);
+                                        writeResponsesDelta(st, chunk);
+                                        break;
                                     default:
                                         st.buffer.append(chunk);
                                 }
@@ -1555,6 +2205,37 @@ public class ServiceInstanceManager {
                                         writeGeminiStream(st, effModel, null, true, usage);
                                         st.close();
                                         break;
+                                    case "responses": {
+                                        writeResponsesCompleted(st, id, chunkCreated, effModel,
+                                                st.buffer.toString(), usage, st.responseToolItems);
+                                        st.close();
+                                        break;
+                                    }
+                                    case "responses_nonstream": {
+                                        String text = reply != null ? reply : st.buffer.toString();
+                                        Map<String, Object> item = new LinkedHashMap<>();
+                                        item.put("id", "msg_" + uuid8());
+                                        item.put("type", "message");
+                                        item.put("status", "completed");
+                                        item.put("role", "assistant");
+                                        item.put("content", List.of(Map.of("type", "output_text", "text", text)));
+                                        Map<String, Object> resp = responsesEnvelope(id,
+                                                System.currentTimeMillis() / 1000, effModel, "completed", List.of(item));
+                                        resp.put("usage", responsesUsage(usage));
+                                        writeJsonResponse(exchange, 200, resp);
+                                        break;
+                                    }
+                                    case "systemone_nonstream": {
+                                        String text = reply != null ? reply : st.buffer.toString();
+                                        Map<String, Object> resp = new LinkedHashMap<>();
+                                        resp.put("model", effModel);
+                                        resp.put("answers", parseDecisionAnswers(text));
+                                        if (usage != null) {
+                                            resp.put("usage", responsesUsage(usage));
+                                        }
+                                        writeJsonResponse(exchange, 200, resp);
+                                        break;
+                                    }
                                     case "openai_nonstream": {
                                         String text = reply != null ? reply : st.buffer.toString();
                                         Map<String, Object> resp = new LinkedHashMap<>();
@@ -1685,6 +2366,9 @@ public class ServiceInstanceManager {
                                     case "openai":
                                         writeOpenAiToolCalls(st, id, chunkCreated, effModel, toolCalls);
                                         break;
+                                    case "responses":
+                                        writeResponsesToolCalls(st, toolCalls);
+                                        break;
                                     default:
                                         break;
                                 }
@@ -1716,6 +2400,12 @@ public class ServiceInstanceManager {
      * @return 对应协议标识
      */
     private String modeToProtocol(String mode) {
+        if (mode.startsWith("responses")) {
+            return "openai-responses";
+        }
+        if (mode.startsWith("systemone")) {
+            return "systemone";
+        }
         if (mode.startsWith("openai")) {
             return "openai";
         }
@@ -1819,6 +2509,10 @@ public class ServiceInstanceManager {
      */
     private Caller authenticate(GatewayExchange exchange) {
         String presented = extractPresentedToken(exchange);
+        if (presented == null || presented.isBlank()) {
+            // Gemini 原生客户端也允许 ?key=...；仅作为请求头缺失时的兜底，保持身份唯一
+            presented = extractQueryKey(exchange);
+        }
         if (presented == null || presented.isBlank()) {
             tryWriteError(exchange, 401, "authentication_error", "无效或缺失的 AppKey");
             return null;
@@ -1952,6 +2646,30 @@ public class ServiceInstanceManager {
     private String extractPresentedToken(GatewayExchange exchange) {
         return com.chua.starter.ai.support.security.AiGatewayCredential.extract(
                 name -> exchange.getRequestHeaders().getFirst(name));
+    }
+
+    /**
+     * 从查询串提取 {@code key} 参数（Gemini 原生协议的另一种凭证形式）。
+     *
+     * @param exchange 当前 HTTP 交换对象，不能为 null
+     * @return 查询串中的 key 值；不存在或为空时返回 null
+     */
+    private String extractQueryKey(GatewayExchange exchange) {
+        String query = exchange.getRequestURI().getQuery();
+        if (query == null || query.isBlank()) {
+            return null;
+        }
+        for (String part : query.split("&")) {
+            int idx = part.indexOf('=');
+            if (idx <= 0) {
+                continue;
+            }
+            if ("key".equals(part.substring(0, idx))) {
+                String value = part.substring(idx + 1).trim();
+                return value.isEmpty() ? null : value;
+            }
+        }
+        return null;
     }
 
     /**
@@ -2437,6 +3155,8 @@ public class ServiceInstanceManager {
         final List<Integer> ccOpenedBlocks = new ArrayList<>(); // 已开启块下标（按开启顺序=下标顺序）
         final Map<Integer, Integer> ccToolBlockByIndex = new LinkedHashMap<>(); // 工具调用序号 -> content 块下标
         boolean toolCallsEmitted; // OpenAI 协议：本轮是否产生过 tool_calls（决定 finish_reason）
+        String responseItemId; // Responses 协议：当前 assistant message 输出项标识
+        final List<Map<String, Object>> responseToolItems = new ArrayList<>(); // Responses 协议：工具调用输出项
 
         /**
          * Stream State
