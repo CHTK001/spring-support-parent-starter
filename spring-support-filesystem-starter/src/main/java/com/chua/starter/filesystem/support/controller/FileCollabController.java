@@ -663,6 +663,11 @@ public class FileCollabController {
      * 内容寻址备份；回退本身也是一次普通保存，会推送 SSE 并进入历史，
      * 因此可以被再次回退。</p>
      *
+     * <p><b>回退前必须重置实时协同房间。</b>hub 日志是「基于当前内容」的操作序列，
+     * 回退把内容整体换掉后，旧日志里的操作再重放就会把回退后的文档写坏；
+     * 重置后新加入者以 {@code snapshotSeq=0} 从回退内容起步。在线客户端会收到
+     * reset 错误并被 SSE 的 restore 事件触发整份重拉。</p>
+     *
      * @param id      协同文档号
      * @param version 要回退到的版本号
      * @param userId  操作者用户标识（写权限校验）
@@ -688,6 +693,8 @@ public class FileCollabController {
         if (entry == null) {
             return ReturnResult.illegal("版本不存在或已超出保留范围");
         }
+        // 先重置房间再写内容：旧操作日志基于回退前内容，不能留给新客户端当 base 重放
+        collabHub.reset(id);
         FileCollabStore.FileCollab updated = collabStore.restoreVersion(id, entry.snapshot());
         if (updated == null) {
             return ReturnResult.illegal("协同文档不存在");
