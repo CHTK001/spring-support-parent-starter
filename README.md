@@ -47,7 +47,7 @@ flowchart TB
         RT["实时通信<br/>socket* / sync / rpc"]
         AI["训练与观测<br/>ai-training / ueba<br/>datasearch / apm*"]
         DEV["文件与远程能力<br/>control / cdp / filesystem / ssh"]
-        OPS["采集与同步<br/>collect / sync-datasync / datalake"]
+        OPS["采集与同步<br/>collect / sync / datalake"]
         TUN["隧道与云<br/>tunnel* / tencent / aliyun"]
         GOV["任务与治理<br/>job / taskdistribution / discovery<br/>configcenter / osgi / bundle / mcp"]
     end
@@ -75,7 +75,7 @@ flowchart TB
 | 数据 | datasource、datapool、mybatis | `DataSource`、`JdbcTemplate`、`TransactionTemplate`、`MybatisPlusInterceptor`、`DatapoolProperties` |
 | 缓存与队列 | cache、redis、queue | `CacheManager`、`CacheTemplate`、`RedissonClient`、`RedisTemplate`、`LockTemplate`、`MessageTemplate`、`DeadLetterTemplate` |
 | 实时通信 | socket、socket-websocket、socket-io、socket-sse、socket-rsocket、sync、rpc | `SocketSessionTemplate`、`SseTemplate`、`SyncServer`/`SyncClient`、`@RpcService`/`@RpcResource` |
-| 任务与治理 | job、taskdistribution、sync-datasync、collect、discovery、configcenter、osgi、bundle、mcp | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor` |
+| 任务与治理 | job、taskdistribution、collect、discovery、configcenter、osgi、bundle、mcp | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor` |
 | 训练与公共数据 | ai-training、ueba、datasearch | `TrainService`、`UebaEngine`、`CreditQueryProvider` |
 | 可观测 | apm、apm-skywalking、apm-hotspot | `ApmRegistry`、`ApmDispatcher`、`ApmQueryService` |
 | 文件与远程能力 | control、cdp、filesystem、ssh | `FileStorageTemplate`、`FileServerManager`、`SshServerService`、`WebRtcServer` |
@@ -291,7 +291,7 @@ flowchart LR
 | control | `control.webrtc` |
 | ai-training | `plugin.ai.training` |
 | ueba、apm、apm-skywalking | `plugin.ueba`、`plugin.apm`、`plugin.apm.skywalking` |
-| discovery、configcenter、osgi、bundle、collect、sync-datasync | `plugin.discovery`、`plugin.config-center`、`plugin.osgi`、`plugin.bundle`、`plugin.collect`、`plugin.datasync` |
+| discovery、configcenter、osgi、bundle、collect、sync | `plugin.discovery`、`plugin.config-center`、`plugin.osgi`、`plugin.bundle`、`plugin.collect`、`plugin.sync`、`plugin.sync.datasync` |
 | oauth-client、swagger、tunnel、tunnel-ngrok、tunnel-cloudflared、tunnel-tailscale、cdp、tencent、aliyun | `plugin.oauth`、`plugin.swagger`、`plugin.swagger.export`、`plugin.tunnel`、`plugin.ngrok`、`plugin.cloudflared`、`plugin.tailscale`、`spring.cdp`、`plugin.tencent.mini-app` / `.open-platform` / `.wechat-pay`、`plugin.aliyun.alipay` |
 
 ## 七、常见问题

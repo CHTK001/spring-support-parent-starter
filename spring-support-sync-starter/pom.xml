@@ -28,6 +28,14 @@
             <artifactId>spring-support-logger-starter</artifactId>
         </dependency>
 
+        <!-- DataSync 桥接：SyncDataSyncConfiguration / DataSyncAgentLifecycleConfiguration 直接引用
+             DataSyncServer 与 DataSyncAgentServer（utils 数据同步引擎），随 sync 模块一起发布；
+             非桥接场景由 @ConditionalOnProperty(plugin.sync.datasync.enabled) 与 @ConditionalOnClass 关闭装配 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasync-starter</artifactId>
+        </dependency>
+
 
 
 </dependencies>
