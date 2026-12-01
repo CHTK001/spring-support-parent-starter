@@ -114,8 +114,8 @@ public class QueueProperties {
     private String defaultDestination;
 
     /**
-     * 本地队列配置（plugin.queue.local，基于 Guava EventBus）。
-     * <p>含义：{@code type=local} 时 {@code LocalMessageTemplate} 的行为参数分组。</p>
+     * 本地队列配置（plugin.queue.local，作用于内存分发器的投递参数）。
+     * <p>含义：{@code type=local} 时 {@code DispatcherMessageTemplate} 的延迟投递参数分组。</p>
      * <p>默认值：{@code new LocalConfig()}（delay-threads 默认 2）。</p>
      * <pre>{@code
      * plugin:
@@ -237,7 +237,7 @@ public class QueueProperties {
         /**
          * 延迟消息调度线程数（plugin.queue.local.delay-threads）。
          * <p>含义：本地实现调度延迟消息（{@code sendDelayed}）的线程数。</p>
-         * <p>默认值：{@code 2}；配置为 0 或负数时，{@code LocalMessageTemplate} 构造时回落为 {@code 2}。</p>
+         * <p>默认值：{@code 2}；配置为 0 或负数时，{@code DispatcherMessageTemplate} 构造时回落为 {@code 2}。</p>
          * <pre>{@code
          * plugin:
          *   queue:

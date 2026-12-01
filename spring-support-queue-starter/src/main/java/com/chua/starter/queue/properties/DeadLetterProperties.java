@@ -66,7 +66,7 @@ public class DeadLetterProperties {
     /**
      * 延迟消息调度线程数（plugin.dead-letter.delay-threads）。
      * <p>含义：死信底层本地存储的延迟消息调度线程数。</p>
-     * <p>默认值：{@code 2}；配置为 0 或负数时，{@code LocalMessageTemplate} 构造时回落为 {@code 2}。</p>
+     * <p>默认值：{@code 2}；配置为 0 或负数时，{@code DispatcherMessageTemplate} 构造时回落为 {@code 2}。</p>
      * <pre>{@code
      * plugin:
      *   dead-letter:

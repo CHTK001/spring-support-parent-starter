@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 内网穿透提供方 SPI —— 一个接口，多个实现。
  *
- * <p>设计对齐 {@code com.chua.starter.queue.spi.MessageDispatcherProvider}：
+ * <p>设计对齐 {@code com.chua.common.support.concurrent.dispatcher.DispatcherProvider}：
  * 本模块只定义「穿透能力」契约，不包含任何厂商客户端；ngrok、Cloudflare Tunnel
  * 等实现各自放在独立 starter 里，业务方引入哪个 jar 就具备哪个提供方，
  * 通过 {@code plugin.tunnel.providers} 决定启用哪些。</p>

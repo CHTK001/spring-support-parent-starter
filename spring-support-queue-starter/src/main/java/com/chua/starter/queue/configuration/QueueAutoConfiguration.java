@@ -1,11 +1,17 @@
 package com.chua.starter.queue.configuration;
 
-import com.chua.starter.queue.MessageTemplate;
-import com.chua.starter.queue.properties.QueueProperties;
-import com.chua.starter.queue.template.LocalMessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
+import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.concurrent.dispatcher.provider.MemoryDispatcherProvider;
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoRegistry;
+import com.chua.starter.queue.MessageTemplate;
+import com.chua.starter.queue.properties.QueueProperties;
+import com.chua.starter.queue.template.DispatcherMessageTemplate;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,6 +27,11 @@ import static com.chua.starter.common.support.logger.ModuleLog.highlight;
 
 /**
  * 消息队列自动配置
+ * <p>
+ * 传输层复用 utils 的 {@link DispatcherProvider}（{@code memory} / {@code event-bean} /
+ * {@code redis-bean} / {@code kafka} / {@code rabbitmq} / {@code mqtt} / {@code nats} …），
+ * 本模块只提供队列语义（目的地、延迟、确认、死信、订阅生命周期）。
+ * </p>
  *
  * @since 2025-12-25
  * @author CH
@@ -39,18 +50,65 @@ public class QueueAutoConfiguration {
     private QueueProperties queueProperties;
 
     /**
-     * 本地消息队列模板（基于Guava 事件bus）
+     * 消息队列模板。
      * <p>
-     * 当配置类型=本地时启用，基于Guava 事件bus实现。
+     * 选择顺序：{@code plugin.queue.type} 对应的 {@link DispatcherProvider} SPI 实现 →
+     * 容器内已有的 {@link DispatcherProvider} Bean → 内存分发器。
+     * {@code type=local} 等价于容器默认（内存）分发器。
      * </p>
-     * @return 本地消息template的结果
+     *
+     * @param dispatcherProviders 容器内可用的分发器 Bean
+     * @return 消息队列模板
      */
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(MessageTemplate.class)
-    @ConditionalOnProperty(prefix = QueueProperties.PREFIX, name = "type", havingValue = "local")
-    public MessageTemplate localMessageTemplate() {
-        log.info("[Queue] 创建本地消息队列模板 (基于Guava EventBus)");
-        return new LocalMessageTemplate(queueProperties.getLocal());
+    public MessageTemplate messageTemplate(ObjectProvider<DispatcherProvider> dispatcherProviders) {
+        String type = queueProperties.getType();
+        DispatcherProvider provider = resolveProvider(type);
+        boolean owned = provider != null;
+        if (provider == null) {
+            provider = dispatcherProviders.getIfAvailable();
+        }
+        if (provider == null) {
+            provider = new MemoryDispatcherProvider(DispatcherConfig.builder().build());
+            owned = true;
+            log.info("[Queue] 未装配 DispatcherProvider，使用内存分发器");
+        }
+        int delayThreads = queueProperties.getLocal() == null ? 2 : queueProperties.getLocal().getDelayThreads();
+        log.info("[Queue] 消息队列就绪 type={} provider={}", type, highlight(provider.getClass().getSimpleName()));
+        return new DispatcherMessageTemplate(provider, type, owned, delayThreads);
+    }
+
+    /**
+     * 按配置的类型名解析分发器 SPI 实现。
+     * <p>
+     * 兼容历史默认值 {@code chronicle-queue}：去掉 {@code -queue} 后缀再按 SPI 名查找。
+     * 找不到时返回 {@code null}，由调用方回落容器默认实现，不阻断应用启动。
+     * </p>
+     *
+     * @param type 配置的类型名
+     * @return 分发器实现，未命中返回 null
+     */
+    private DispatcherProvider resolveProvider(String type) {
+        if (StringUtils.isEmpty(type) || "local".equalsIgnoreCase(type)) {
+            return null;
+        }
+        String name = type.endsWith("-queue")
+                ? type.substring(0, type.length() - "-queue".length())
+                : type;
+        DispatcherProvider provider;
+        try {
+            provider = ServiceProvider.of(DispatcherProvider.class)
+                    .getNewExtension(name, DispatcherConfig.builder().build());
+        } catch (Exception e) {
+            log.warn("[Queue] DispatcherProvider 初始化失败 name={}（配置 type={}），回落容器默认实现: {}",
+                    name, type, e.getMessage());
+            return null;
+        }
+        if (provider == null) {
+            log.warn("[Queue] 未找到 DispatcherProvider 实现 name={}（配置 type={}），回落容器默认实现", name, type);
+        }
+        return provider;
     }
 
     /**

@@ -1,10 +1,12 @@
 package com.chua.starter.queue.configuration;
 
+import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
+import com.chua.common.support.concurrent.dispatcher.provider.MemoryDispatcherProvider;
 import com.chua.starter.queue.MessageTemplate;
 import com.chua.starter.queue.properties.DeadLetterProperties;
 import com.chua.starter.queue.properties.QueueProperties;
 import com.chua.starter.queue.template.DeadLetterTemplate;
-import com.chua.starter.queue.template.LocalMessageTemplate;
+import com.chua.starter.queue.template.DispatcherMessageTemplate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -70,32 +72,20 @@ public class DeadLetterAutoConfiguration {
 
     /**
      * 创建死信队列底层存储
-     * @return 创建dlqstorage的结果
+     * <p>
+     * 死信存储与主队列同源：统一走 utils 的 {@link MemoryDispatcherProvider} 内存分发器，
+     * 目的地按死信前缀区分，不再维护独立的本地总线实现。
+     * </p>
+     *
+     * @return 死信队列存储模板
      */
     private MessageTemplate createDlqStorage() {
         String type = deadLetterProperties.getType();
-        return switch (type != null ? type.toLowerCase() : "chronicle-queue") {
-            case "local" -> {
-                QueueProperties.LocalConfig localConfig = new QueueProperties.LocalConfig();
-                localConfig.setDelayThreads(deadLetterProperties.getDelayThreads());
-                /**
-                 * 本地消息template。
-                 * @param localConfig 本地配置
-                 * @return 本地消息template的结果
-                 */
-                yield new LocalMessageTemplate(localConfig);
-            }
-            default -> {
-                log.warn("Unsupported dead-letter queue type: {}, using local", type);
-                QueueProperties.LocalConfig localConfig = new QueueProperties.LocalConfig();
-                localConfig.setDelayThreads(deadLetterProperties.getDelayThreads());
-                /**
-                 * 本地消息template。
-                 * @param localConfig 本地配置
-                 * @return 本地消息template的结果
-                 */
-                yield new LocalMessageTemplate(localConfig);
-            }
-        };
+        log.info("[Queue] 死信队列存储使用内存分发器, 配置类型: {}", type);
+        return new DispatcherMessageTemplate(
+                new MemoryDispatcherProvider(DispatcherConfig.builder().build()),
+                type == null || type.isBlank() ? "local" : type,
+                true,
+                deadLetterProperties.getDelayThreads());
     }
 }
