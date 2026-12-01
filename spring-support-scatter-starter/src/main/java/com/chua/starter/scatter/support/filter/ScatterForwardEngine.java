@@ -306,11 +306,12 @@ public class ScatterForwardEngine {
      */
     private List<Discovery> orderCandidates(Scatter scatter, String servicePath, String selfServerId,
                                             Discovery selected) {
+        if (retries <= 0) {
+            // 常态（不重试）：返回单元素不可变列表，避免每请求 ArrayList 分配
+            return List.of(selected);
+        }
         List<Discovery> candidates = new ArrayList<>();
         candidates.add(selected);
-        if (retries <= 0) {
-            return candidates;
-        }
         Set<Discovery> all;
         try {
             all = scatter.discovery().getServiceAll(servicePath);
@@ -454,12 +455,7 @@ public class ScatterForwardEngine {
          * 紧凑构造器：请求头做不可变拷贝。
          */
         public Request {
-            Map<String, List<String>> copy = new LinkedHashMap<>();
-            if (headers != null) {
-                headers.forEach((name, values) ->
-                        copy.put(name, values == null ? List.of() : List.copyOf(values)));
-            }
-            headers = Collections.unmodifiableMap(copy);
+            headers = headers == null ? Map.of() : headers;
         }
     }
 
@@ -476,15 +472,7 @@ public class ScatterForwardEngine {
          * 紧凑构造器：响应头做不可变拷贝。
          */
         public Response {
-            Map<String, String> copy = new LinkedHashMap<>();
-            if (headers != null) {
-                headers.forEach((name, value) -> {
-                    if (name != null) {
-                        copy.put(name, value);
-                    }
-                });
-            }
-            headers = Collections.unmodifiableMap(copy);
+            headers = headers == null ? Map.of() : headers;
         }
     }
 
