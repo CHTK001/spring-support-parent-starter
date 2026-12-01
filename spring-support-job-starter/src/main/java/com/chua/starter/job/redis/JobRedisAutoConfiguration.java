@@ -4,6 +4,7 @@ import com.chua.starter.job.support.JobAutoConfiguration;
 import com.chua.starter.job.support.JobProperties;
 import com.chua.starter.job.support.cluster.LeaderElectionResolver;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -13,6 +14,7 @@ import org.springframework.context.annotation.Bean;
  */
 @AutoConfiguration(before = JobAutoConfiguration.class,
         beforeName = "com.chua.starter.job.mybatis.JobMybatisAutoConfiguration")
+@ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
 @ConditionalOnProperty(prefix = JobProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
 public class JobRedisAutoConfiguration {
 

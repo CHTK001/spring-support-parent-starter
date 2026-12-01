@@ -1,3 +1,5 @@
-# 内置选主实现；独立扩展在各自 jar 的同名资源中登记，并由类加载器合并。
-# 数据库选主由 job-mybatis 扩展提供；未安装时使用进程内实现。
+# 内置选主实现；MyBatis(数据库) 为默认选主，Redis 仅在显式配置并具备运行时依赖时启用。
 in-memory=com.chua.starter.job.support.cluster.InMemoryLeaderElectionResolver
+mysql=com.chua.starter.job.mybatis.store.MysqlLeaderElectionResolver
+mybatis=com.chua.starter.job.mybatis.store.MysqlLeaderElectionResolver
+redis=com.chua.starter.job.redis.RedisLeaderElectionResolver

@@ -115,10 +115,8 @@
         <!-- 容错和稳定性模块 -->
         <!-- 运维和管理模块 -->
         <module>spring-support-ssh-starter</module>
-        <!-- 定时任务模块 -->
-        <module>spring-support-job-starter</module>             <!-- 定时任务调度模块 -->
-        <module>spring-support-job-mybatis-starter</module>     <!-- 持久化台账、日志及数据库选主 -->
-        <module>spring-support-job-redis-starter</module>       <!-- 按需安装的 Redis 租约选主实现 -->
+        <!-- 定时任务模块（MyBatis/Redis 实现已合并，依赖为 provided） -->
+        <module>spring-support-job-starter</module>             <!-- 定时任务调度、持久化与选主 -->
         <module>spring-support-collect-job-starter</module>     <!-- 采集排期与调度告警适配 -->
         <!-- 内网穿透标准 starter（SPI + 统一入口 /ms/tunnel），
              下列 ngrok / cloudflared / tailscale 模块均为其提供方实现 -->
@@ -712,22 +710,10 @@
                 <version>${project.version}</version>
             </dependency>
             
-            <!-- 定时任务模块 -->
+            <!-- 定时任务模块（MyBatis/Redis 实现已合并，依赖为 provided） -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-job-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 作业持久化扩展：台账、日志、数据库选主及路由适配 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-job-mybatis-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- Redis 选主扩展：实现与客户端依赖一并按需引入 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-job-redis-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 采集调度扩展：流程台账桥、自检任务与调度告警 -->

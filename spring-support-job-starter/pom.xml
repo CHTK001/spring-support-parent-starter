@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>spring-support-job-starter</artifactId>
-    <description>任务模块: @Job + Scheduler/Executor/SINGLE 三模式, sync 下拆 scheduler/executor</description>
+    <description>任务模块: @Job + Scheduler/Executor/SINGLE 三模式；MyBatis/Redis 选主实现已合并（provided），默认 MyBatis</description>
 
     <dependencies>
         <!-- 共享契约：ReturnResult、异常与鉴权工具 -->
@@ -27,6 +27,20 @@
             <artifactId>utils-support-rsocket-starter</artifactId>
         </dependency>
 
+        <!-- MyBatis 持久化实现：台账、日志、数据库选主与扫描缓存。
+             仅编译期 provided，消费方按需提供 MyBatis/数据源；默认选主为数据库实现。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-mybatis-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Redis 租约选主实现：仅编译期 provided，消费方显式启用 Redis 时提供运行时。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <scope>provided</scope>
+        </dependency>
 
         
 

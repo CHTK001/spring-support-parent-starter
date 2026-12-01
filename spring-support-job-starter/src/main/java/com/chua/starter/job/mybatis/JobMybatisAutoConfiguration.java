@@ -27,6 +27,7 @@ import java.util.List;
 @Slf4j
 @AutoConfiguration(before = JobAutoConfiguration.class)
 @EnableConfigurationProperties(JobProperties.class)
+@ConditionalOnClass(name = "org.mybatis.spring.SqlSessionFactoryBean")
 @ConditionalOnProperty(prefix = JobProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class JobMybatisAutoConfiguration {
@@ -160,7 +161,9 @@ public class JobMybatisAutoConfiguration {
             com.chua.starter.job.mybatis.store.ClusterMapper clusterMapper) {
         String resolverKey = properties.getCluster().getResolver();
         // 默认直接构造；带参 SPI 和无参 SPI 的尝试顺序沿用原实现。
-        if (resolverKey != null && !resolverKey.isBlank() && !"mysql".equalsIgnoreCase(resolverKey.trim())) {
+        if (resolverKey != null && !resolverKey.isBlank()
+                && !"mysql".equalsIgnoreCase(resolverKey.trim())
+                && !"mybatis".equalsIgnoreCase(resolverKey.trim())) {
             ServiceProvider<com.chua.starter.job.support.cluster.LeaderElectionResolver> provider =
                     ServiceProvider.of(com.chua.starter.job.support.cluster.LeaderElectionResolver.class);
             com.chua.starter.job.support.cluster.LeaderElectionResolver spi = null;

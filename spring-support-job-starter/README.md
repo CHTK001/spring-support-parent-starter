@@ -2,9 +2,9 @@
 
 自研分布式任务调度 starter：`@Job` 注解 + Spring `@Scheduled` 双扫描入口，按 `SCHEDULER` / `EXECUTOR` / `SINGLE` 三种角色装配；默认 `SINGLE` 单机开箱即用，集群模式经 utils 层 `SyncClient` / `SyncServer` 长链同步拆分调度中心与执行器。在 spring-support 体系中承担「分布式任务」能力域，是宿主应用引入即用的任务调度组件（启动时向 `ServiceInfoRegistry` 注册 `job` 标志）。
 
-- 自动配置入口：`com.chua.starter.job.support.JobAutoConfiguration`（注册于 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`，无 `spring.factories`）
+- 自动配置入口：`JobRedisAutoConfiguration` / `JobMybatisAutoConfiguration` / `JobAutoConfiguration`（注册于 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`，无 `spring.factories`）
 - 配置前缀：`plugin.job`（`JobProperties.PRE`），`enable` 缺省即启用
-- 持久化扩展：`spring-support-job-mybatis-starter` 持有 `sys_job` / `sys_job_log` / `sys_job_cluster` 的 Mapper、实现及建表资源；核心仅提供内存实现
+- 持久化与选主：MyBatis 台账、日志、扫描缓存和数据库选主已并入本模块；MyBatis/Redis 运行时依赖均为 `provided`，默认使用 MyBatis，Redis 仅在宿主提供 Redis 运行时并显式设置 `cluster.resolver=redis` 时启用
 - 基线：`4.0.0.51`，父级 `spring-support-parent-starter 4.0.0.51`，Spring Boot `4.1.2`
 
 ## 1. 架构图
@@ -23,18 +23,18 @@ flowchart TB
     end
     NET["utils 层（compile 强依赖）<br/>utils-support-network-starter：SyncClient / SyncServer SPI<br/>utils-support-rsocket-starter：tcp/websocket/udp/http/rsocket 实现"]
     CS["spring-support-common-starter：ServiceInfoRegistry / 日志"]
-    MY[("spring-support-job-mybatis-starter<br/>sys_job / sys_job_log / sys_job_cluster")]
-    RE["spring-support-job-redis-starter：Redis 选主"]
+    PERSIST["MyBatis 持久化（provided）<br/>sys_job / sys_job_log / sys_job_cluster"]
+    RE["Redis 选主（provided，显式启用）"]
     WM["宿主 WebMVC：/v2/job/** 治理接口"]
     HOST --> JOB
     SYNC --> NET
     JOB --> CS
-    MY -->|实现仓库、日志和数据库选主契约| JOB
-    RE -->|cluster.resolver=redis 时注册选主| JOB
+    JOB --> PERSIST
+    JOB --> RE
     JOB -.->|Servlet Web + manage.enable=true| WM
 ```
 
-依赖方向：宿主 → 所需扩展 → 调度核心 → common 层 / utils 层。核心不携带 MyBatis 或 Redis 实现；扩展先注册契约 Bean，核心只为缺失契约提供内存仓库、控制台日志与进程内选主。Servlet Web 与治理开关共同控制 HTTP 出口。
+依赖方向：宿主 → 调度核心 → common 层 / utils 层。MyBatis 与 Redis 实现已并入本模块，但运行时依赖为 `provided`：宿主持有 MyBatis 时默认启用数据库台账/日志/选主，缺少时回退内存实现；Redis 仅在宿主提供运行时并显式配置 `cluster.resolver=redis` 时启用。Servlet Web 与治理开关共同控制 HTTP 出口。
 
 ## 2. 核心流程图
 
@@ -83,7 +83,7 @@ sequenceDiagram
 
 ## 4. Bean 能力矩阵
 
-默认 Bean 带 `@ConditionalOnMissingBean`，宿主声明同类型 Bean 即可覆盖。持久化扩展先于核心注册仓库、日志和数据库选主，Redis 扩展在显式选择 `redis` 时先于二者注册选主。仅有 MyBatis 类不会使核心自行装配持久化实现。
+默认 Bean 带 `@ConditionalOnMissingBean`，宿主声明同类型 Bean 即可覆盖。MyBatis 与 Redis 实现均已并入核心：宿主具备 MyBatis 运行时时默认装配数据库仓库、日志和选主；Redis 仅在显式选择 `redis` 且具备 Redis 运行时时优先。MyBatis 自动配置带 `@ConditionalOnClass`，缺少运行时不会装配持久化。
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可覆盖 | 典型用途 |
 |---|---|---|---|---|
@@ -97,10 +97,10 @@ sequenceDiagram
 | `jobLeaderElector` | `LeaderElector` | `@ConditionalOnMissingBean` | 是 | 本地 Leader 状态 |
 | `remoteHandlerRegistry` | `RemoteHandlerRegistry` | `@ConditionalOnMissingBean` | 是 | 执行器 handler 清单（单机/执行器恒空） |
 | `jobSampleSeeder` | `JobAutoConfiguration.JobSampleSeeder`（静态内部类） | `@ConditionalOnMissingBean`；仅对 `InMemoryJobRepository` 补种 cron=`* * * * * *` 任务 | 是 | 内存仓库启动补种 |
-| `inMemoryJobRepository` / `mybatisJobRepository` | `JobRepository` | 持久化扩展先注册 MyBatis 版（构造时落入 `cluster.group`），核心按缺失契约兜底 | 是 | 任务台账读写 |
+| `inMemoryJobRepository` / `mybatisJobRepository` | `JobRepository` | MyBatis 存在时默认注册 MyBatis 版（构造时落入 `cluster.group`），核心按缺失契约回退内存 | 是 | 任务台账读写 |
 | `emptyJobLogRepository` / `mybatisJobLogRepository` | `JobLogRepository` | 同上 | 是 | 执行日志查询侧 |
-| `stdoutJobLogSink` / `mybatisJobLogSink` | `JobLogSink` | 同上；MyBatis 版按 `log.enabled`（默认 false）追加 `FileJobLogSink`；仅 DB 单 sink 时按 `log.async`（默认 true）决定是否包 `AsyncLogWriter`，DB+File 组合固定外包 `AsyncLogWriter` | 是 | 执行日志落地 |
-| `inMemoryLeaderElectionResolver` / `mysqlLeaderElectionResolver` / `redisLeaderElectionResolver` | `LeaderElectionResolver` | Redis 扩展显式选择后优先；持久化扩展保留原 SPI 尝试与数据库回退；核心按缺失契约兜底 | 是 | Leader 抢占/续约 |
+| `stdoutJobLogSink` / `mybatisJobLogSink` | `JobLogSink` | MyBatis 存在时默认注册；MyBatis 版按 `log.enabled`（默认 false）追加 `FileJobLogSink`；仅 DB 单 sink 时按 `log.async`（默认 true）决定是否包 `AsyncLogWriter`，DB+File 组合固定外包 `AsyncLogWriter` | 是 | 执行日志落地 |
+| `inMemoryLeaderElectionResolver` / `mysqlLeaderElectionResolver` / `redisLeaderElectionResolver` | `LeaderElectionResolver` | 默认 `mybatis`；Redis 显式选择后优先；保留原 SPI 尝试与数据库回退 | 是 | Leader 抢占/续约 |
 | `jobGovernanceService` / `jobManageController` | `JobGovernanceService` / `JobManageController` | `@ConditionalOnMissingBean` + SERVLET Web + `DispatcherServlet` + `manage.enable=true` | 是 | 治理公共实现与 `/v2/job/**` HTTP 出口 |
 | `jobSyncServer` | `SyncServer` | `role=SCHEDULER`；SPI 按协议候选（配置协议优先，兜底 tcp→websocket→udp→http→rsocket），`sync.in-memory=true` 抛 `UnsupportedOperationException` | 是 | 调度中心长链监听 |
 | `jobSchedulerSyncBinder` | `SchedulerSyncBinder` | `role=SCHEDULER` | 是 | CMD 粘性单播 + 日志落库 |
@@ -330,7 +330,7 @@ plugin:
 
 ### 5.4 生产注意事项
 
-- **持久化由扩展完整提供**：引入 `spring-support-job-mybatis-starter` 后自动注册三个 `MapperFactoryBean`，宿主不补扫描内部包；数据库驱动由部署壳提供。
+- **持久化实现已并入核心**：宿主持有 MyBatis/数据源运行时（本模块对 `spring-support-mybatis-starter` 为 `provided`）时自动注册三个 `MapperFactoryBean`，不补扫描内部包；数据库驱动由部署壳提供。缺少 MyBatis 时按设计回退内存台账。
 - **治理接口默认关闭是有意设计**：`sys_job` 是全局资源（无归属列），`/v2/job/**` 整组要求管理员权限；`manage.enable=true` 必须配合网关/会话鉴权使用，不要裸暴露。
 - **两处「分组」不要混**：作业分组 `cluster.group`（对应 `sys_job.sys_job_group`，`@Job(group=...)` 必须与之相等，否则任务登记成功却永不被派发）与选主租约键 `cluster.election-namespace`（同一集群所有节点必须一致，通常留空按应用名推导）是两个概念；后者不一致会分裂成多个各自当 Leader 的集群。
 - **协议两端一致**：调度端 `sync.scheduler.protocol` 与执行器 `server-url` 的 scheme 必须一致，否则执行器「连得上但注册不进去」，调度端执行器列表恒为空。
@@ -339,7 +339,7 @@ plugin:
 - **日志清理是手动入口**：`log.cleanup-*` 仅是声明配置，本模块未装配定时清理任务；生产上请自建定时任务或周期调用 `POST /v2/job/log/cleanup?retentionDays=30`（需 `manage.enable=true`）。
 - **节点标识稳定性**：`node-id` 留空时每次重启都会生成新随机后缀；若需要跨重启稳定的节点身份（日志追溯、执行器台账），请显式配置固定值并保证集群内唯一。
 - **不要配置 `sync.in-memory: true`**：该兼容字段会直接抛 `UnsupportedOperationException` 拒绝启动，集群同步必须使用真实 `SyncServer` / `SyncClient` 协议实现。
-- **数据表自建**：持久化扩展中的 `db/init/V2.0__init_all_job.sql` 提供原三张表的初始化资源；核心没有建表资源。
+- **数据表自建**：合并后的 `db/init/V2.0__init_all_job.sql` 提供原三张表的初始化资源；MyBatis 缺失时不会装配持久化，也没有内存之外的表结构。
 
 ## 6. 使用方式
 
@@ -397,14 +397,14 @@ plugin:
 
 | 依赖 | 作用域 | 缺失时的行为 |
 |---|---|---|
-| `spring-support-job-mybatis-starter` | 独立扩展，核心不依赖 | 未安装时提供内存任务仓库与控制台日志；数据库选主也由此扩展提供 |
-| `spring-support-job-redis-starter` | 独立扩展，核心不依赖 | 安装并设置 `cluster.resolver=redis` 后使用 Redis 租约；缺扩展时由已安装的持久化实现或核心兜底 |
+| `spring-support-mybatis-starter` | provided（宿主按需） | 缺失时 MyBatis 自动配置不装配，回退内存任务仓库/控制台日志/进程内选主；默认实现为 MyBatis |
+| `spring-boot-starter-data-redis` | provided（宿主按需） | 仅设置 `cluster.resolver=redis` 并具备 Redis 运行时时启用 Redis 租约，否则走默认 MyBatis 或兜底 |
 | `spring-webmvc` | 编译期契约由父级提供 | 非 Web 应用不装配 `/v2/job/**`，进程内 `JobOperator` 仍可用 |
 | `utils-support-network-starter` / `utils-support-rsocket-starter` | compile（必需） | 无 `SyncServer` / `SyncClient` 协议实现，集群模式启动抛 `IllegalStateException` |
 | `spring-support-common-starter` | compile（必需） | 服务信息注册与日志基础设施 |
 | `spring-support-swagger-starter` / `lombok` | 文档运行时 / 父级编译期 | job 自带启动类，显式提供 Swagger；Lombok 只在编译期使用 |
 
-> 数据库调度宿主依赖持久化扩展即可传递获得核心和完整 ORM／数据源路由适配，不重复声明核心，也不扫描内部 Mapper 包。
+> 数据库调度宿主只需引入 `spring-support-job-starter`，并自行提供 MyBatis/数据源运行时（`spring-support-mybatis-starter` 为 provided）；不再有独立持久化扩展坐标，也不扫描内部 Mapper 包。
 
 ## 7. 使用场景
 
@@ -426,20 +426,21 @@ SPI 注册位于 `META-INF/extensions/<接口全限定名>`（内容格式 `alia
 | `dispatch.JobRepository` | `in-memory` / `memory` → `InMemoryJobRepository` | MyBatis 版由装配侧显式注册，不占 SPI 键 |
 | `log.JobLogSink` | `stdout` / `console` → `StdoutJobLogSink`；`file` → `FileJobLogSink` | `MybatisJobLogSink` 由装配侧组合 |
 | `log.JobLogRepository` | `none` / `noop` → `NoopJobLogRepository` | MyBatis 版走显式装配 |
-| `com.chua.starter.job.mybatis.cache.JobScanCache` | `none` / `noop` / `off` → `NoopScanCache`；`memory` / `ttl` → `ScanCache` | 索引和实现均随持久化扩展提供，对应 `cache.enabled` 开关 |
+| `com.chua.starter.job.mybatis.cache.JobScanCache` | `none` / `noop` / `off` → `NoopScanCache`；`memory` / `ttl` → `ScanCache` | 已并入核心，对应 `cache.enabled` 开关；MyBatis 缺失时自动配置不装配 |
 | `glue.GlueSynthesizer` | `java` → `JavaGlueSynthesizer`；`default` / `plain` / `passthrough` → `PassThroughGlueSynthesizer` | 片段合成，键取不到回落透传 |
-| `cluster.LeaderElectionResolver` | 核心登记 `in-memory`，持久化扩展登记 `mysql`，Redis 扩展登记 `redis` | `CustomServiceResolver` 合并各 jar 同名索引；数据库实现需要 Mapper，由自动配置直接构造 |
+| `cluster.LeaderElectionResolver` | `in-memory` → 内存；`mysql` / `mybatis` → `MysqlLeaderElectionResolver`；`redis` → `RedisLeaderElectionResolver` | 默认 `mybatis`；数据库/Redis 实现均为 provided，缺运行时或取不到键时回落内存/数据库路径 |
 | `SyncServer` / `SyncClient` | 由 utils 层提供（tcp / websocket / udp / http / rsocket / socketio） | 协议候选顺序见第 4 节 |
 
 自定义实现注册方式：
 1. **Spring Bean 覆盖（推荐）**：所有默认实现都带 `@ConditionalOnMissingBean`，声明同类型 Bean 即可替换默认实现，无需改注册文件，例如自定义 `JobLogSink`（日志进 Kafka 等）、`LeaderElectionResolver`（Etcd 选主）、`JobRepository`。
-2. **SPI 文件注册**：实现接口并提供**无参构造**（依赖注入型实现也可由扩展自动配置创建 Bean），在实现模块的 `META-INF/extensions/<接口全限定名>` 登记 `alias=实现类全限定名`。持久化扩展按 `cluster.resolver` 选择非默认选主键；其他仓库或日志扩展使用 Bean 覆盖。
+2. **SPI 文件注册**：实现接口并提供**无参构造**（依赖注入型实现也可由扩展自动配置创建 Bean），在实现模块的 `META-INF/extensions/<接口全限定名>` 登记 `alias=实现类全限定名`。本模块按 `cluster.resolver` 选择内置选主键；其他仓库或日志扩展使用 Bean 覆盖。
 3. **失败告警通道**：宿主注册一个或多个 `JobAlarmNotifier` Bean，`jobExecutor` / `jobSingleExecutor` 自动聚合为 `CompositeJobAlarmNotifier`，按台账 `alarmType`（EMAIL / WEBHOOK）路由投递。
 4. **脚本引擎**：实现 `GlueSynthesizer`，`engine()` 返回新引擎名并登记 SPI；台账 `retryCallbackBean` / `exceptionCallbackBean` 可指向已注册的 `@Job` 处理器，失败重试前 / 异常时回调。
 
 ## 9. 常见问题
 
-- **数据库任务没有持久化？** 确认已安装 `spring-support-job-mybatis-starter`；只有核心与 MyBatis 类不会启用持久化。扩展自行注册三个 Mapper，继续检查数据源、驱动及 `plugin.job.enable`。
+- **数据库任务没有持久化？** MyBatis 实现已并入本模块，但运行时依赖为 `provided`：确认宿主持有 MyBatis/数据源并暴露 `SqlSessionFactory`，同时检查数据源、驱动及 `plugin.job.enable`。缺少 MyBatis 时按设计回退内存台账。
 - **`plugin.job.manage.enable=true` 但 `/v2/job/**` 404？** 需同时满足三个条件：Servlet Web 应用 + classpath 有 `spring-webmvc`（`DispatcherServlet`）+ 显式 `enable=true`。缺一则 `jobGovernanceService` / `jobManageController` 均不装配；进程内 `JobOperator` 不受影响。
 - **任务登记成功了，却永远不被派发？** 检查两层「分组」概念：`@Job(group=...)` / `sys_job.sys_job_group` 必须等于 `plugin.job.cluster.group`（Leader 只扫同组任务）；选主租约键 `cluster.election-namespace` 是另一概念，同集群所有节点取值必须一致（通常留空按 `spring.application.name` 推导），否则会分裂成多个各自当 Leader 的集群。另注意 `@Job` 方法必须无参、`value` 全局唯一，触发方式优先级 cron > fixedDelay > fixedRate。
 - **Spring Boot 4 兼容性？** 核心和扩展均通过 `META-INF/spring/...AutoConfiguration.imports` 登记 `@AutoConfiguration`，按扩展在前、核心兜底在后的顺序装配；生命周期使用 `jakarta.annotation`。`pool.virtual=true`（默认）依赖 JDK 21+ 虚拟线程，需限流时可设 `false` 回退平台线程池。
+

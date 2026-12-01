@@ -363,7 +363,6 @@ public class MybatisJobRepository implements JobRepository {
                 syncNextFireTime(definition.getName());
                 log.info("[job] 注解任务持久化成功 name={}", definition.getName());
             } else {
-                  // 已存在: 仅当调度配置或分组变化时更新, 避免无意义写库
                 JobEntity candidate = toEntity(definition);
                 boolean scheduleChanged =
                         !java.util.Objects.equals(candidate.getSysJobScheduleType(), existing.getSysJobScheduleType())
@@ -372,22 +371,32 @@ public class MybatisJobRepository implements JobRepository {
                   // 不同步的话 Leader 按 plugin.job.cluster.group 扫描时永远捞不到它
                 boolean groupChanged =
                         !java.util.Objects.equals(candidate.getSysJobGroup(), existing.getSysJobGroup());
-                if (scheduleChanged || groupChanged) {
-                    if (existing.getSysJobNo() == null || existing.getSysJobNo().isBlank()) {
-                        existing.setSysJobNo(definition.getName());
+                boolean concurrentPolicyChanged = isNotBlank(definition.getConcurrentPolicy())
+                        && !java.util.Objects.equals(candidate.getSysJobConcurrentPolicy(),
+                        existing.getSysJobConcurrentPolicy());
+                if (scheduleChanged || groupChanged || concurrentPolicyChanged) {
+                    if (scheduleChanged || groupChanged) {
+                        if (existing.getSysJobNo() == null || existing.getSysJobNo().isBlank()) {
+                            existing.setSysJobNo(definition.getName());
+                        }
+                        existing.setSysJobScheduleType(candidate.getSysJobScheduleType());
+                        existing.setSysJobScheduleTime(candidate.getSysJobScheduleTime());
+                        existing.setSysJobGroup(candidate.getSysJobGroup());
+                        existing.setSysJobName(definition.getName());
+                        existing.setSysJobDesc(definition.getDesc());
+                        existing.setSysJobTriggerStatus(1);
+                        existing.setSysJobIsDeleted(0);
                     }
-                    existing.setSysJobScheduleType(candidate.getSysJobScheduleType());
-                    existing.setSysJobScheduleTime(candidate.getSysJobScheduleTime());
-                    existing.setSysJobGroup(candidate.getSysJobGroup());
-                    existing.setSysJobName(definition.getName());
-                    existing.setSysJobDesc(definition.getDesc());
-                    existing.setSysJobTriggerStatus(1);
-                    existing.setSysJobIsDeleted(0);
+                    if (concurrentPolicyChanged) {
+                        existing.setSysJobConcurrentPolicy(candidate.getSysJobConcurrentPolicy());
+                    }
                       // 注解侧改了调度/分组也是"台账被改过"：推进版本，让同时在编辑的人保存时被拦下
                     existing.setSysJobVersion(
                             existing.getSysJobVersion() == null ? 1L : existing.getSysJobVersion() + 1);
                     jobMapper.updateById(existing);
-                    syncNextFireTime(definition.getName());
+                    if (scheduleChanged || groupChanged) {
+                        syncNextFireTime(definition.getName());
+                    }
                     log.info("[job] 注解任务调度配置更新 name={} type={} time={} group={}",
                             definition.getName(), candidate.getSysJobScheduleType(),
                             candidate.getSysJobScheduleTime(), candidate.getSysJobGroup());
@@ -518,7 +527,7 @@ public class MybatisJobRepository implements JobRepository {
                     .set(JobEntity::getSysJobAlarmEmail, trimToNull(spec.getAlarmEmail()))
                     .set(JobEntity::getSysJobAlarmType, trimToNull(spec.getAlarmType()))
                       // 更新时未显式给并发策略则保持原值, 不覆盖存量行既定的 ALLOW
-                    .set(isBlank(spec.getConcurrentPolicy()), JobEntity::getSysJobConcurrentPolicy,
+                    .set(isNotBlank(spec.getConcurrentPolicy()), JobEntity::getSysJobConcurrentPolicy,
                             JobSpec.normalizeConcurrentPolicy(spec.getConcurrentPolicy()))
                     .set(JobEntity::getSysJobIsDeleted, 0)
                       // 版本前进: 让带版本的调用方下次拿到的基准一定变化
@@ -1097,6 +1106,7 @@ public class MybatisJobRepository implements JobRepository {
         entity.setSysJobIsDeleted(0);
         entity.setSysJobDesc(definition.getDesc());
         entity.setSysJobGlueType("BEAN");
+        entity.setSysJobConcurrentPolicy(JobSpec.normalizeConcurrentPolicy(definition.getConcurrentPolicy()));
         return entity;
     }
 

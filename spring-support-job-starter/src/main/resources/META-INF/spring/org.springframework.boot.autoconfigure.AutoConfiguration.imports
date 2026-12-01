@@ -1,1 +1,3 @@
+com.chua.starter.job.redis.JobRedisAutoConfiguration
+com.chua.starter.job.mybatis.JobMybatisAutoConfiguration
 com.chua.starter.job.support.JobAutoConfiguration

@@ -1,2 +1,0 @@
-# 数据库选主需要 ClusterMapper，由本扩展的自动配置直接构造。
-mysql=com.chua.starter.job.mybatis.store.MysqlLeaderElectionResolver
