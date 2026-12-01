@@ -9,7 +9,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * scatter 组网配置项（前缀 {@code scatter.}）。
+ * scatter 组网配置项（前缀 {@code plugin.scatter}，与其它 starter 的 {@code plugin.*} 约定一致）。
+ *
+ * <p><b>前缀说明（2026-12-01 起）</b>：实际配置键一律为 {@code plugin.scatter.*}，
+ * 例如 {@code plugin.scatter.enabled}、{@code plugin.scatter.port}；旧 {@code scatter} 前缀不再读取。</p>
  *
  * <p>所有一等配置项均可覆盖，未配置时回落到框架缺省值。完整 YAML 示例：</p>
  *
@@ -19,18 +22,19 @@ import java.util.Map;
  *     name: demo-service
  * server:
  *   port: 8080                    # 业务端口：self-balance 转发的目标端口，不是组网端口
- * scatter:
- *   enabled: true                 # 总开关，缺省 false（不配置 = 零装配、零副作用）
- *   protocol: tcp                 # 组网协议：tcp / udp，缺省 tcp
- *   port: 9700                    # 组网监听端口；自动发现要求各节点固定且一致
- *   group: default                # 组网范围（scatterId），同组节点互相同步
- *   service-path: /demo-service   # 服务分组（发现路径），缺省 /{spring.application.name}
- *   seeds:                        # 种子地址（指向对端组网端口）；非空即 seed 引导模式
- *     - 10.0.0.10:9700
- *     - 10.0.0.11:9700
- *   # subnet: 192.168.50.0/24     # tcp 自动发现的扫描网段；不配默认本机同网段
- *   self-balance: true            # self-balance 反向代理 Filter，缺省 true
- *   balance-strategy: weight      # weight / random / round
+ * plugin:
+ *   scatter:
+ *     enabled: true               # 总开关，缺省 true（不配置也装配；显式 false 才零装配）
+ *     protocol: tcp               # 组网协议：tcp / udp，缺省 tcp
+ *     # port: 9700                # 组网监听端口；缺省 server.port + 12345，自动发现要求各节点一致
+ *     group: default              # 组网范围（scatterId），同组节点互相同步
+ *     service-path: /demo-service # 服务分组（发现路径），缺省 /{spring.application.name}
+ *     seeds:                      # 种子地址（指向对端组网端口）；非空即 seed 引导模式
+ *       - 10.0.0.10:9700
+ *       - 10.0.0.11:9700
+ *     # subnet: 192.168.50.0/24   # tcp 自动发现的扫描网段；不配默认本机同网段
+ *     self-balance: true          # self-balance 反向代理 Filter，缺省 true
+ *     balance-strategy: weight    # weight / random / round
  * }</pre>
  *
  * <p>发现模式按以下优先级自动选择（见 utils {@code ScatterBuilder#buildDiscovery()}）：</p>
@@ -43,29 +47,33 @@ import java.util.Map;
  *       255.255.255.255 与多播组 239.255.0.1 宣告成员表，不逐台探测；</li>
  *   <li>{@code auto-discovery=true} 且 {@code protocol=tcp}（默认）→ <b>网段 gossip 扫描</b>：
  *       对 {@code subnet}（缺省本机同网段，如 192.168.1.0/24）内所有地址的同一
- *       {@code scatter.port} 做 gossip 同步试探，连不上的地址超时跳过；</li>
+ *       {@code plugin.scatter.port} 做 gossip 同步试探，连不上的地址超时跳过；</li>
  *   <li>{@code auto-discovery=false} 且无 {@code seeds} → 独立节点，不发现对端。</li>
  * </ol>
  *
- * <p>注意：自动发现要求各节点使用<b>固定且一致</b>的组网端口；{@code scatter.port} 不配置时
- * 本 starter 启动期随机预占一个空闲端口，各实例端口对不上会导致互相发现不了。生产环境务必显式配置。</p>
+ * <p>注意：自动发现要求各节点使用<b>固定且一致</b>的组网端口；未配置 {@code plugin.scatter.port} 时
+ * 缺省取「业务端口 + 12345」（同应用各实例通常同端口，因此可自动组网）；若推导值越界则回退
+ * 空闲端口并告警（此时各实例端口不一致，自动发现会失效，应显式配置）。</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
 @Data
-@ConfigurationProperties(prefix = "scatter")
+@ConfigurationProperties(prefix = ScatterProperties.PREFIX)
 public class ScatterProperties {
 
     /**
-     * 总开关：{@code true} 才装配 scatter 组网与 self-balance Filter。
-     *
-     * <p>缺省 {@code false}：未配置时本 starter 零装配、零副作用——不监听组网端口、
-     * 不注册任何 Bean、不建组网连接。</p>
-     *
-     * <p>示例：{@code scatter.enabled=true}</p>
+     * 配置前缀（与其它 starter 的 plugin.* 约定一致）。
      */
-    private boolean enabled = false;
+    public static final String PREFIX = "plugin.scatter";
+
+    /**
+     * 总开关：缺省 {@code true}（不配置也装配，条件注解 {@code matchIfMissing=true}）；
+     * 显式 {@code false} 时零装配、零副作用——不监听组网端口、不注册任何 Bean、不建组网连接。
+     *
+     * <p>示例：{@code plugin.scatter.enabled=false}</p>
+     */
+    private boolean enabled = true;
 
     /**
      * 组网协议：{@code tcp} / {@code udp}，缺省 {@code tcp}。
@@ -77,19 +85,21 @@ public class ScatterProperties {
      *       适合局域网零配置快速组网，但跨网段 / 丢包环境下成员同步不稳定。</li>
      * </ul>
      *
-     * <p>示例：{@code scatter.protocol=udp}</p>
+     * <p>示例：{@code plugin.scatter.protocol=udp}</p>
      */
     private String protocol = "tcp";
 
     /**
-     * 组网监听端口（控制面端口，只承载 scatter 帧，无 HTTP）；&le;0 时本 starter 启动期
-     * 自动预占一个空闲端口。
+     * 组网监听端口（控制面端口，只承载 scatter 帧，无 HTTP）。
+     *
+     * <p>&le;0（缺省）时由 starter 按 <b>{@code server.port + 12345}</b> 推导；同应用各实例
+     * 业务端口通常一致，因此缺省即可自动组网。推导值越界（&gt;65535）时回退空闲端口并告警，
+     * 此时各实例端口不一致、自动发现会失效，必须显式配置。</p>
      *
      * <p>自动发现要求各节点端口<b>固定且一致</b>：tcp 模式按该端口扫网段，udp 模式向该端口
-     * 宣告；不配置时每个实例随机取端口，节点之间互相发现不了。生产环境建议显式配置，
-     * 且 {@code seeds} 指向的也是这个端口（不是 {@code server.port}）。</p>
+     * 宣告。{@code seeds} 指向的也是这个端口（不是 {@code server.port}）。</p>
      *
-     * <p>示例：{@code scatter.port=9700}</p>
+     * <p>示例：{@code plugin.scatter.port=9700}</p>
      */
     private int port = 0;
 
@@ -100,7 +110,7 @@ public class ScatterProperties {
      * <p>多网卡 / 容器环境建议显式指定为本机对内可达的 IPv4（组网服务端绑定该地址）；
      * 绑全部网卡用 {@code 0.0.0.0}。</p>
      *
-     * <p>示例：{@code scatter.host=10.0.0.10}</p>
+     * <p>示例：{@code plugin.scatter.host=10.0.0.10}</p>
      */
     private String host;
 
@@ -111,7 +121,7 @@ public class ScatterProperties {
      * 多网卡选外部网卡）。该地址写入成员表，供对端回连组网端口与拼转发地址。</p>
      *
      * <p>示例：本机绑定 {@code 0.0.0.0}、对外是 {@code 10.0.0.10} 时：
-     * {@code scatter.host=0.0.0.0}、{@code scatter.announce-host=10.0.0.10}。</p>
+     * {@code plugin.scatter.host=0.0.0.0}、{@code plugin.scatter.announce-host=10.0.0.10}。</p>
      */
     private String announceHost;
 
@@ -121,7 +131,7 @@ public class ScatterProperties {
      * <p>组网 self 条目的 {@code serverId} 与之同值；业务端点条目的 {@code serverId} 为
      * {@code nodeId + ":http"}。集群内必须唯一，重名节点的成员表会互相覆盖。</p>
      *
-     * <p>示例：{@code scatter.node-id=demo-service@10.0.0.10:9700}</p>
+     * <p>示例：{@code plugin.scatter.node-id=demo-service@10.0.0.10:9700}</p>
      */
     private String nodeId;
 
@@ -131,7 +141,7 @@ public class ScatterProperties {
      * <p>同 {@code servicePath} + 同 {@code group} 的节点互为同一个服务池；self-balance
      * Filter 只从该路径的成员里选转发目标。不同服务用不同 path 隔离。</p>
      *
-     * <p>示例：{@code scatter.service-path=/demo-service}</p>
+     * <p>示例：{@code plugin.scatter.service-path=/demo-service}</p>
      */
     private String servicePath;
 
@@ -140,7 +150,7 @@ public class ScatterProperties {
      *
      * <p>不同 group 的节点即使端口互通也不会合并成员表，可用于同一批主机上划分多套隔离集群。</p>
      *
-     * <p>示例：{@code scatter.group=order-cluster}</p>
+     * <p>示例：{@code plugin.scatter.group=order-cluster}</p>
      */
     private String group = "default";
 
@@ -150,7 +160,7 @@ public class ScatterProperties {
      * <p>登记进业务端点 metadata（{@code context-path} 键），供对端拼转发地址；
      * 两节点 context-path 不一致会导致转发 404，此时用本项显式统一。</p>
      *
-     * <p>示例：{@code scatter.context-path=/api}</p>
+     * <p>示例：{@code plugin.scatter.context-path=/api}</p>
      */
     private String contextPath;
 
@@ -174,10 +184,10 @@ public class ScatterProperties {
      * 子网过滤（CIDR），仅 tcp 自动发现使用；缺省取本机非回环 IPv4 所在网段
      * （如 {@code 192.168.1.0/24}，推断失败则告警并跳过扫描）。
      *
-     * <p>网段内所有地址都会被按 {@code scatter.port} 构造节点做 gossip 试探，连不上的地址
+     * <p>网段内所有地址都会被按 {@code plugin.scatter.port} 构造节点做 gossip 试探，连不上的地址
      * 每轮超时跳过；网段很大时建议显式收窄，减少无效试探。udp 模式不使用本项（走多播/广播）。</p>
      *
-     * <p>示例：{@code scatter.subnet=192.168.50.0/24}</p>
+     * <p>示例：{@code plugin.scatter.subnet=192.168.50.0/24}</p>
      */
     private String subnet;
 
@@ -191,7 +201,7 @@ public class ScatterProperties {
      *   <li>{@code false} 且无 {@code seeds}：退化为独立节点，不发现对端（仅登记自身）。</li>
      * </ul>
      *
-     * <p>示例：固定用 seed 引导时 {@code scatter.auto-discovery=false} + {@code scatter.seeds=...}。</p>
+     * <p>示例：固定用 seed 引导时 {@code plugin.scatter.auto-discovery=false} + {@code plugin.scatter.seeds=...}。</p>
      */
     private boolean autoDiscovery = true;
 
@@ -201,7 +211,7 @@ public class ScatterProperties {
      * <p>tcp gossip 模式入网前 3 轮全量探测，之后每 3 轮做一次全量、其余轮次随机选
      * {@code gossipTargetCount}（缺省 4）个节点交换成员表。</p>
      *
-     * <p>示例：{@code scatter.auto-discovery-interval=15000}</p>
+     * <p>示例：{@code plugin.scatter.auto-discovery-interval=15000}</p>
      */
     private long autoDiscoveryInterval = 0;
 
@@ -210,7 +220,7 @@ public class ScatterProperties {
      *
      * <p>心跳连续失败 {@code fail-remove-count} 次后，对端把本节点从成员表剔除。</p>
      *
-     * <p>示例：{@code scatter.heartbeat-interval=10000}</p>
+     * <p>示例：{@code plugin.scatter.heartbeat-interval=10000}</p>
      */
     private long heartbeatInterval = 0;
 
@@ -219,7 +229,7 @@ public class ScatterProperties {
      *
      * <p>调小可加快摘除死节点，但网络抖动时容易误剔；调大更稳但摘除更慢。</p>
      *
-     * <p>示例：{@code scatter.fail-remove-count=5}</p>
+     * <p>示例：{@code plugin.scatter.fail-remove-count=5}</p>
      */
     private int failRemoveCount = 0;
 
@@ -228,7 +238,7 @@ public class ScatterProperties {
      *
      * <p>tcp gossip 试探、udp 宣告等待、seed 同步共用该超时；高延迟链路适当调大。</p>
      *
-     * <p>示例：{@code scatter.timeout-millis=5000}</p>
+     * <p>示例：{@code plugin.scatter.timeout-millis=5000}</p>
      */
     private long timeoutMillis = 0;
 
@@ -238,7 +248,7 @@ public class ScatterProperties {
      *
      * <p>节点地址固定、重启后希望立即拿到上次成员表（跳过发现等待）时再开启。</p>
      *
-     * <p>示例：{@code scatter.persistence-enabled=true}</p>
+     * <p>示例：{@code plugin.scatter.persistence-enabled=true}</p>
      */
     private boolean persistenceEnabled = false;
 
@@ -246,7 +256,7 @@ public class ScatterProperties {
      * 成员表持久化文件路径；仅 {@code persistence-enabled=true} 时生效。
      * 未配置时用 utils 层缺省文件名 {@code .scatter-nodes.json}（落在进程工作目录）。
      *
-     * <p>示例：{@code scatter.persistence-file=/var/lib/demo/scatter-nodes.json}</p>
+     * <p>示例：{@code plugin.scatter.persistence-file=/var/lib/demo/scatter-nodes.json}</p>
      */
     private String persistenceFile;
 
@@ -256,7 +266,7 @@ public class ScatterProperties {
      *
      * <p>只需要组网与成员发现、不要自动转发时设为 {@code false}（不注册 Filter）。</p>
      *
-     * <p>示例：{@code scatter.self-balance=false}</p>
+     * <p>示例：{@code plugin.scatter.self-balance=false}</p>
      */
     private boolean selfBalance = true;
 
@@ -267,7 +277,7 @@ public class ScatterProperties {
      * <p>注意：本 starter 登记的业务端点固定 {@code weight=1.0}；{@code weight} 策略语义是
      * 「选中即权重减半」，长程分布近均匀。</p>
      *
-     * <p>示例：{@code scatter.balance-strategy=round}</p>
+     * <p>示例：{@code plugin.scatter.balance-strategy=round}</p>
      */
     private String balanceStrategy = "weight";
 
@@ -278,7 +288,7 @@ public class ScatterProperties {
      * <p>大文件上传本就不走转发（multipart 命中跳过条件），该上限兜底其它大请求体；
      * 需要转发更大请求体时调大，同时注意下游容器自身的请求体限制。</p>
      *
-     * <p>示例：{@code scatter.max-forward-body-bytes=20971520}（20MB）</p>
+     * <p>示例：{@code plugin.scatter.max-forward-body-bytes=20971520}（20MB）</p>
      */
     private long maxForwardBodyBytes = 10L * 1024 * 1024;
 
@@ -288,7 +298,7 @@ public class ScatterProperties {
      * <p>需要在其它 Filter（如鉴权、编码）之前抢先转发时调成负值；需要在某些 Filter
      * 之后转发时调大。Filter 链与跳过条件见 {@code SelfBalanceFilter}。</p>
      *
-     * <p>示例：{@code scatter.filter-order=-100}</p>
+     * <p>示例：{@code plugin.scatter.filter-order=-100}</p>
      */
     private int filterOrder = 0;
 
@@ -297,14 +307,14 @@ public class ScatterProperties {
      *
      * <p>缺省空：不启用鉴权。同一 group 的所有节点必须配置相同令牌。</p>
      *
-     * <p>示例：{@code scatter.auth-token=change-me}</p>
+     * <p>示例：{@code plugin.scatter.auth-token=change-me}</p>
      */
     private String authToken;
 
     /**
      * 转发连接/读取超时（毫秒）；&le;0 用 utils HTTP 缺省（30 秒）。
      *
-     * <p>示例：{@code scatter.forward-timeout-millis=5000}</p>
+     * <p>示例：{@code plugin.scatter.forward-timeout-millis=5000}</p>
      */
     private long forwardTimeoutMillis = 0;
 
@@ -312,28 +322,28 @@ public class ScatterProperties {
      * 转发失败后的最大重试次数：依次尝试服务池内其它 HTTP 实例；{@code 0} = 不重试
      * （保持原语义：失败直接本地兜底）。
      *
-     * <p>示例：{@code scatter.forward-retries=2}</p>
+     * <p>示例：{@code plugin.scatter.forward-retries=2}</p>
      */
     private int forwardRetries = 0;
 
     /**
      * 转发熔断阈值：某实例连续失败达到该次数后临时移出候选；&le;0 关闭熔断。
      *
-     * <p>示例：{@code scatter.forward-breaker-threshold=3}</p>
+     * <p>示例：{@code plugin.scatter.forward-breaker-threshold=3}</p>
      */
     private int forwardBreakerThreshold = 0;
 
     /**
      * 熔断冷却时长（毫秒）：冷却结束后允许一次探测，成功即恢复；缺省 {@code 30000}。
      *
-     * <p>示例：{@code scatter.forward-breaker-cooldown-millis=15000}</p>
+     * <p>示例：{@code plugin.scatter.forward-breaker-cooldown-millis=15000}</p>
      */
     private long forwardBreakerCooldownMillis = 30000;
 
     /**
      * 永远不参与转发的路径前缀（命中即本地处理，跳过原因 {@code path-excluded}）。
      *
-     * <p>示例：{@code scatter.forward-exclude-prefixes: [/actuator, /admin]}</p>
+     * <p>示例：{@code plugin.scatter.forward-exclude-prefixes: [/actuator, /admin]}</p>
      */
     private List<String> forwardExcludePrefixes = new ArrayList<>();
 
@@ -341,7 +351,7 @@ public class ScatterProperties {
      * 业务端点附加元数据：随 {@code registerService} 写入服务表，供路由/金丝雀匹配
      * （如 {@code version: v2}、{@code zone: bj}）。
      *
-     * <p>示例：{@code scatter.metadata.version=v2}</p>
+     * <p>示例：{@code plugin.scatter.metadata.version=v2}</p>
      */
     private Map<String, String> metadata = new LinkedHashMap<>();
 
@@ -349,7 +359,7 @@ public class ScatterProperties {
      * 元数据路由键：请求携带 {@link #routingHeader} 且该键非空时，只在
      * {@code metadata[键]==请求头值} 的业务实例中选择（可按版本做金丝雀分流）。
      *
-     * <p>示例：{@code scatter.routing-metadata-key=version}</p>
+     * <p>示例：{@code plugin.scatter.routing-metadata-key=version}</p>
      */
     private String routingMetadataKey;
 
@@ -368,7 +378,7 @@ public class ScatterProperties {
     /**
      * 管理面配置（只读状态端点 + 成员事件桥），缺省关闭。
      *
-     * <p>示例：{@code scatter.management.enabled=true}</p>
+     * <p>示例：{@code plugin.scatter.management.enabled=true}</p>
      */
     private Management management = new Management();
 

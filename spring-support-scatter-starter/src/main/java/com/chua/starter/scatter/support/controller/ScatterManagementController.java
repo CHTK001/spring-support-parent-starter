@@ -24,7 +24,7 @@ import java.util.Set;
 /**
  * scatter 只读管理端点：组网态势、成员表与服务池。
  *
- * <p>仅当 {@code scatter.enabled=true} 且 {@code scatter.management.enabled=true}、
+ * <p>仅当 {@code plugin.scatter.enabled=true} 且 {@code plugin.scatter.management.enabled=true}、
  * 宿主为 Servlet Web 应用时由 {@code ScatterManagementConfiguration} 注册；
  * 缺省不装配，对宿主零影响。</p>
  *

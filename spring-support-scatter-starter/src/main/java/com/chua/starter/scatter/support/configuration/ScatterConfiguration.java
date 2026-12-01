@@ -41,14 +41,15 @@ import com.chua.common.support.utils.CollectionUtils;
  *       选中自己 / 池内仅自己 / 转发异常时本地放行兜底</li>
  * </ul>
  *
- * <p>条件装配：{@code scatter.enabled=true} 才生效；未配置时本 starter 零装配、零副作用。</p>
+ * <p>条件装配：{@code plugin.scatter.enabled} 缺省 {@code true}（{@code matchIfMissing=true}），
+ * 不配置也装配；显式 {@code false} 时本 starter 零装配、零副作用。</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
 @Slf4j
 @EnableConfigurationProperties(ScatterProperties.class)
-@ConditionalOnProperty(prefix = "scatter", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = ScatterProperties.PREFIX, name = "enabled", havingValue = "true", matchIfMissing = true)
 @Import(ScatterManagementConfiguration.class)
 public class ScatterConfiguration {
 
@@ -83,7 +84,25 @@ public class ScatterConfiguration {
         String appName = environment.getProperty("spring.application.name", "application");
         Project project = Project.getInstance();
         String host = firstNonBlank(properties.getHost(), project.getApplicationHost(), "127.0.0.1");
-        int port = properties.getPort() > 0 ? properties.getPort() : findFreePort();
+        Integer projectPort = project.getApplicationPort();
+        int serverPort = projectPort != null && projectPort > 0
+                ? projectPort
+                : Integer.parseInt(environment.getProperty("server.port", "8080"));
+        // 组网端口缺省 = 业务端口 + 12345（同应用各实例通常同业务端口，因此可自动组网）；
+        // 推导值越界时回退空闲端口并告警（此时各实例端口不一致，自动发现会失效）。
+        int port;
+        if (properties.getPort() > 0) {
+            port = properties.getPort();
+        } else {
+            int derived = serverPort + 12345;
+            if (derived > 0 && derived <= 65535) {
+                port = derived;
+            } else {
+                port = findFreePort();
+                log.warn("[Scatter] 业务端口 {} 推导组网端口越界，回退空闲端口 {}（自动发现要求各节点端口一致）",
+                        serverPort, port);
+            }
+        }
         String announceHost = firstNonBlank(properties.getAnnounceHost(), host);
         String nodeId = firstNonBlank(properties.getNodeId(), appName + "@" + announceHost + ":" + port);
         String servicePath = firstNonBlank(properties.getServicePath(), "/" + appName);
@@ -92,10 +111,6 @@ public class ScatterConfiguration {
         }
         String contextPath = firstNonBlank(properties.getContextPath(),
                 environment.getProperty("server.servlet.context-path", ""));
-        Integer projectPort = project.getApplicationPort();
-        int serverPort = projectPort != null && projectPort > 0
-                ? projectPort
-                : Integer.parseInt(environment.getProperty("server.port", "8080"));
         return new ScatterNodeSpec(nodeId, host, announceHost, port, servicePath,
                 properties.getGroup() == null || properties.getGroup().isBlank()
                         ? "default" : properties.getGroup(),
@@ -206,7 +221,7 @@ public class ScatterConfiguration {
     }
 
     /**
-     * 注册 self-balance Filter（{@code scatter.self-balance} 缺省开启）。
+     * 注册 self-balance Filter（{@code plugin.scatter.self-balance} 缺省开启）。
      *
      * @param scatter    scatter 聚合入口
      * @param spec       节点规格
@@ -215,7 +230,7 @@ public class ScatterConfiguration {
      * @return Filter 注册器
      */
     @Bean
-    @ConditionalOnProperty(prefix = "scatter", name = "self-balance", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = ScatterProperties.PREFIX, name = "self-balance", havingValue = "true", matchIfMissing = true)
     public FilterRegistrationBean<SelfBalanceFilter> selfBalanceFilter(Scatter scatter, ScatterNodeSpec spec,
                                                                        ScatterProperties properties,
                                                                        ScatterMetrics metrics,

@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * scatter 运行期控制端点（写操作）：排空 / 恢复、策略热切换、业务权重调整。
  *
- * <p>仅当 {@code scatter.management.enabled=true} 且 {@code scatter.management.write-enabled=true}
+ * <p>仅当 {@code plugin.scatter.management.enabled=true} 且 {@code plugin.scatter.management.write-enabled=true}
  * 时装配；缺省关闭，避免误触。所有写操作只作用于本进程实例，重启后回到配置值——
  * 不改配置文件、不跨宿主广播。</p>
  *

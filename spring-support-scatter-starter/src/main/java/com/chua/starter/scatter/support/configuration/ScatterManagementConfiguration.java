@@ -16,15 +16,15 @@ import org.springframework.context.annotation.Configuration;
 /**
  * scatter 管理面装配：只读状态端点 + 成员变更事件桥。
  *
- * <p>条件：{@code scatter.enabled=true}（由外层 {@link ScatterConfiguration} 门控）
- * 且 {@code scatter.management.enabled=true}，同时宿主为 Servlet Web 应用。
+ * <p>条件：{@code plugin.scatter.enabled=true}（由外层 {@link ScatterConfiguration} 门控）
+ * 且 {@code plugin.scatter.management.enabled=true}，同时宿主为 Servlet Web 应用。
  * 缺省不装配——不注册任何 Controller、不订阅任何事件，对宿主零影响。</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(prefix = "scatter.management", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = ScatterProperties.PREFIX + ".management", name = "enabled", havingValue = "true")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class ScatterManagementConfiguration {
 
@@ -47,7 +47,7 @@ public class ScatterManagementConfiguration {
     }
 
     /**
-     * 运行期控制端点（排空/恢复、策略热切换、权重调整）：仅 {@code scatter.management.write-enabled=true} 时装配。
+     * 运行期控制端点（排空/恢复、策略热切换、权重调整）：仅 {@code plugin.scatter.management.write-enabled=true} 时装配。
      *
      * @param scatter    scatter 聚合入口
      * @param spec       节点规格
@@ -56,7 +56,7 @@ public class ScatterManagementConfiguration {
      * @return 写操作端点控制器
      */
     @Bean
-    @ConditionalOnProperty(prefix = "scatter.management", name = "write-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = ScatterProperties.PREFIX + ".management", name = "write-enabled", havingValue = "true")
     public ScatterAdminController scatterAdminController(Scatter scatter,
                                                          ScatterConfiguration.ScatterNodeSpec spec,
                                                          ScatterProperties properties,

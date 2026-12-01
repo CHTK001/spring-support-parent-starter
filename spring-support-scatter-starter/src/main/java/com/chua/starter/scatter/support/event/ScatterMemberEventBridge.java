@@ -13,7 +13,7 @@ import org.springframework.context.ApplicationEventPublisher;
 /**
  * 把 utils 层 scatter 的成员变更回调桥接为 Spring 事件。
  *
- * <p>仅在 {@code scatter.management.enabled=true} 时由
+ * <p>仅在 {@code plugin.scatter.management.enabled=true} 时由
  * {@code ScatterManagementConfiguration} 装配；发现实现不支持订阅时只记日志、不产生事件，
  * 不伪造任何变更通知。</p>
  *
