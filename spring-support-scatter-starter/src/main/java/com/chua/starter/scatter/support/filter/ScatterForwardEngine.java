@@ -161,8 +161,9 @@ public class ScatterForwardEngine {
                 if (breaker != null) {
                     breaker.recordFailure(target.getServerId());
                 }
-                log.warn("[Scatter] 转发 {} -> {}:{} 失败: {}",
-                        request.pathAndQuery(), target.getHost(), target.getPort(), e.getMessage());
+                log.warn("[Scatter] 转发 {} -> {}:{} 失败: {} ({})",
+                        request.pathAndQuery(), target.getHost(), target.getPort(), e.getMessage(),
+                        e.getCause() == null ? "-" : e.getCause().getMessage());
             }
         }
 

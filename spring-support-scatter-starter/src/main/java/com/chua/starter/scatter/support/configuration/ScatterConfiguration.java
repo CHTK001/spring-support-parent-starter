@@ -160,6 +160,7 @@ public class ScatterConfiguration {
         Map<String, String> metadata = new java.util.LinkedHashMap<>();
         metadata.put("context-path", spec.contextPath() == null ? "" : spec.contextPath());
         metadata.put("node-id", spec.nodeId());
+        metadata.put("owner-node-id", spec.nodeId());
         metadata.put("self-balance", String.valueOf(properties.isSelfBalance()));
         if (properties.getMetadata() != null) {
             metadata.putAll(properties.getMetadata());
