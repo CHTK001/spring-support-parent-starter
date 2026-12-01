@@ -83,6 +83,7 @@ sequenceDiagram
 | 分档缓存 | `CacheConfiguration`（7 个 `RedisCacheManager`） | `@Cacheable(cacheManager = "redis-cache-600")` 按 Bean 名选用 |
 | 编程式分布式锁 | `LockTemplate` / `RedissonLockTemplate` / `NoopLockTemplate` | 注入 `LockTemplate`（Bean 名 `customLockTemplate`） |
 | 发布订阅 | `RedisMessageListenerContainer` + `RedisListener` | 实现 `RedisListener` 的 Bean 被 `container` 自动收集 |
+| Bean 消息分发 SPI | `RedisBeanDispatcherProvider`（底层 `DispatcherProvider`） | `ServiceProvider` 按 `redis-bean` 创建，复用容器中的 `RedissonClient` |
 | 统一 KV 引擎 | `RedisKvEngine`（实现底层 `KvEngine` 契约） | 注入 `KvEngine`：`get/put/delete/incr/expire/ttl/findAllByPrefix` |
 | 指标计数 | `SimpleRedisService` / `SimpleRedisServiceImpl` | 注入后 `increment` / `decrement` / `incrementDay` / `qps` |
 | 时序/搜索（预留） | `TimeSeriesService` / `RedisSearchService` | 空接口占位，当前无方法 |
@@ -294,10 +295,42 @@ simpleRedisService.incrementDay("order:count", req.getUserId());
 | `LockTemplate` | 可替换 Bean | `customLockTemplate` 带 `@ConditionalOnMissingBean`，自定义同名 Bean 即整体替换 Redisson/Noop 实现 |
 | `RedissonClient` | 可替换 Bean | 带 `@ConditionalOnMissingBean`：需要集群/哨兵时自定义该 Bean，其余能力照常工作 |
 | `KvEngine` | 底层契约 + 可替换 Bean | 本模块注册 `RedisKvEngine`（`@ConditionalOnMissingBean`），可换成其它后端实现 |
+| `DispatcherProvider` | 底层契约 + `ServiceProvider` SPI | `redis-bean` 复用容器 `RedissonClient`，关闭时只移除自身订阅，不关闭 Bean |
 | `CacheConfiguration#createRedisCacheManager(ObjectMapper, RedisConnectionFactory, int)` | public static 工厂 | 自定义任意 TTL 的 `CacheManager`，如 `createRedisCacheManager(null, factory, 1800)` |
 | `TimeSeriesService` / `RedisSearchService` | 预留接口 | 当前为空接口（无方法），实现类均可经 `@ConditionalOnMissingBean` 覆盖 |
 
-本模块没有 `META-INF/extensions` SPI 登记表；旧文档中的 `LockProvider` / `RedissonLockProvider`（`@Spi("redisson")`）已随 strategy/lock starter 下线从源码移除，请勿按旧文档扩展。
+本模块通过 `META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider`
+登记 `redis-bean`。旧文档中的 `LockProvider` / `RedissonLockProvider`（`@Spi("redisson")`）
+已随 strategy/lock starter 下线从源码移除，请勿按旧文档扩展。
+
+### 8.1 复用 Redisson Bean 的消息分发
+
+```java
+import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
+import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.spi.ServiceProvider;
+
+var config = DispatcherConfig.builder().build();
+var provider = ServiceProvider.of(DispatcherProvider.class).getNewExtension("redis-bean", config);
+try {
+    provider.publish("application:events", "ready");
+} finally {
+    provider.close();
+}
+```
+
+- 容器必须已初始化，并存在 `RedissonClient` Bean；多个客户端时按 Spring 的主 Bean 规则选择，
+  或调用 `getNewExtension("redis-bean", config, "redissonClient")` 明确指定 Bean 名。
+- Bean 的 Redis 地址、认证、数据库、拓扑和编码配置保持不变，`DispatcherConfig.url` 不会另开连接。
+- 复用 utils 层的 `RedissonDispatcherProvider`，发布载荷保持原有 `toString()` 文本语义；
+  此处不新增消息序列化协议，也不是持久化消息队列。
+- 关闭分发器会注销它自己注册的监听器，重复关闭安全；容器内客户端和其它分发器的监听器保持可用。
+  分发器关闭后发布或新增订阅会明确抛异常。
+- 缺少 Bean、Bean 名错误、类型不符或多 Bean 无主项时，构造器会失败，不创建默认本机 Redis 连接。
+  `ServiceProvider` 对未知扩展名或构造失败可能回落默认实现，消费方应核对扩展元数据和实际类型，
+  不用非空判断代替真实命中。
+- 此契约用于后端组件之间的主题消息分发；`spring-support-socket-starter` 负责前后端会话、房间与实时推送，
+  业务通知模块负责收件人、模板、已读与持久化，两者不能用 Redis Pub/Sub 互相替代。
 
 ## 9. 常见问题
 

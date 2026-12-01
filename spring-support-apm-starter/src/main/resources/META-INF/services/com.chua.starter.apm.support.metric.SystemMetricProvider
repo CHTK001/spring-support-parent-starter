@@ -1,3 +1,2 @@
 com.chua.starter.apm.support.metric.impl.NoneSystemMetricProvider
-com.chua.starter.apm.support.metric.impl.HotsportSystemMetricProvider
 com.chua.starter.apm.support.metric.impl.SkywalkingSystemMetricProvider

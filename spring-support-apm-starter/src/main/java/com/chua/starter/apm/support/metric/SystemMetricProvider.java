@@ -6,8 +6,6 @@ package com.chua.starter.apm.support.metric;
  * <p>实现类通过 {@code @Spi("名称")} 注册，名称约定：</p>
  * <ul>
  *   <li>{@code none} —— 无可用后端时的降级实现，恒可用，返回空数据；</li>
- *   <li>{@code hotsport} —— 直连 hotsport 观测后端，整体透传同一套
- *       {@code /api/apm/*} 契约；</li>
  *   <li>{@code skywalker} —— 直连 SkyWalking OAP GraphQL，翻译成前端契约。</li>
  * </ul>
  *
@@ -22,7 +20,7 @@ package com.chua.starter.apm.support.metric;
 public interface SystemMetricProvider {
 
     /**
-     * SPI 名称：none / hotsport / skywalker。
+     * SPI 名称：none / skywalker。
      *
      * @return 名称
      */
@@ -38,7 +36,7 @@ public interface SystemMetricProvider {
     /**
      * 探测后端是否可达。
      *
-     * <p>探测逻辑各实现自行定义（hotsport 探 /health，skywalker 探 /graphql），
+     * <p>探测逻辑各实现自行定义（如 skywalker 探 /graphql），
      * 超时与目标地址取自配置。探测失败应当返回 {@code false} 而不是抛异常。</p>
      *
      * @param properties 系统指标配置

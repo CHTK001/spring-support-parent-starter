@@ -1,0 +1,1 @@
+redis-bean=com.chua.starter.redis.support.dispatcher.RedisBeanDispatcherProvider

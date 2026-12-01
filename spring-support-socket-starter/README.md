@@ -2,6 +2,8 @@
 
 Socket 通信抽象层：定义协议枚举、统一会话模型、SPI 发现机制与自动装配；自身仅内置一套 NDJSON（jsonl）传输实现，其余传输实现由实现模块提供。在 spring-support 体系中，它是所有 Socket/推送能力（socketio / sse / sse-server / rsocket / ndjson）的公共契约与装配入口；具体协议由 `spring-support-socket-io-starter`、`spring-support-socket-sse-starter`、`spring-support-socket-rsocket-starter` 等实现模块提供，依赖方向恒为实现模块依赖本模块。基线：`com.chua:spring-support-socket-starter:4.0.0.51`，父 POM `spring-support-parent-starter:4.0.0.51`（Spring Boot 4.1.2，Java 25）。
 
+本模块负责**前后端连接与订阅发布**，不承担通知模板、通知台账或发送规则。通知业务归 API 的 `spring-api-support-common-message-starter`；后端进程间消息分发使用 utils 的 `DispatcherProvider` SPI（如 redis 的 `redis-bean`），三者通过契约协作而不混成一套业务。Socket 实例服务发现现已内置核心，无需额外安装发现桥接模块。
+
 ## 1. 架构图
 
 ```mermaid
@@ -14,8 +16,10 @@ flowchart TB
         CFG["装配层<br/>SocketConfiguration（AutoConfiguration.imports）<br/>SocketProperties（plugin.socket.*）"]
         SVC["核心服务层<br/>SocketSessionTemplate / SocketSession / SocketUser<br/>MsgEvent / MsgStep / EventListenerProcessor"]
         SPIL["SPI 层<br/>SocketProvider / SocketAuthFactory<br/>SocketListener + @OnEvent / @OnConnect / @OnDisconnect"]
+        DISC["内置实例发现<br/>SocketDiscoveryAutoConfiguration / SocketInstanceRegistrar"]
         CFG --> SVC
         CFG -->|"SPI 发现"| SPIL
+        DISC --> SVC
     end
 
     subgraph IMPL["协议实现模块（依赖本模块）"]
@@ -25,7 +29,8 @@ flowchart TB
     end
 
     BASE["spring-support-common-starter：ServiceProvider / Json / ReflectUtils / ServiceInfoContributor"]
-    EXT["独立扩展：socket-queue（队列桥接）、socket-discovery（统一服务发现）"]
+    EXT["独立扩展：socket-queue（队列桥接）"]
+    DISCOVERY["spring-support-discovery-starter：统一服务发现"]
 
     APP --> SVC
     APP -->|"注册监听器"| SPIL
@@ -34,6 +39,7 @@ flowchart TB
     SPIL -.->|"rsocket（缺登记文件）"| RS
     SVC --> BASE
     EXT --> SVC
+    DISC --> DISCOVERY
 ```
 
 依赖方向单向：本模块不依赖任何实现模块。`spring-support-socket-websocket-starter` 自带 `plugin.websocket` 配置体系，不参与 `plugin.socket` 装配。例外：`ndjson` 协议的 Provider 与连接端点由本模块内置（`NdjsonSocketProvider` / `NdjsonSocketController`），无需额外依赖即可启用。
@@ -78,7 +84,7 @@ sequenceDiagram
 | 事件分发 | `EventListenerProcessor` + `@OnEvent` | 实现 `SocketListener` 的 Bean 被收集后交给 Provider |
 | 握手鉴权 | `SocketAuthFactory` | `plugin.socket.auth-factory`（由实现模块加载） |
 | 队列→Socket 桥接扩展 | `spring-support-socket-queue-starter` | 独立引入，完整提供 `socket:push` 订阅、广播与消息确认 |
-| 实例发现扩展 | `spring-support-socket-discovery-starter` | 独立引入，经统一发现服务注册、续期、摘除并聚合存活实例 |
+| 内置实例发现 | `SocketDiscoveryAutoConfiguration` / `SocketInstanceRegistrar` | 随核心装配，经统一发现服务注册、续期、摘除并聚合存活实例 |
 | NDJSON 连接端点 | `NdjsonSocketController`（经 `NdjsonSocketAutoConfiguration` 装配） | `POST /ndjson/connect`、`GET /ndjson/status`、`POST /ndjson/bind`、`POST /ndjson/disconnect` |
 | 服务信息登记 | `socketServiceInfoContributor` → `ServiceInfoContributor` | 无条件注册 `socket` 能力标志 |
 
@@ -86,7 +92,7 @@ sequenceDiagram
 
 ## 4. Bean 能力矩阵
 
-`SocketConfiguration` 通过 `@EnableConfigurationProperties(SocketProperties.class)` 绑定配置，`@ComponentScan(basePackages = "com.chua.socket.support.bridge")` 扫描本模块事件桥。队列与实例发现扩展分别登记自身自动配置，无需宿主补扫描包。
+`SocketConfiguration` 通过 `@EnableConfigurationProperties(SocketProperties.class)` 绑定配置，`@ComponentScan(basePackages = "com.chua.socket.support.bridge")` 扫描本模块事件桥。实例发现配置登记在本模块自动配置索引；独立的队列扩展登记自己的自动配置，无需宿主补扫描包。
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |---|---|---|---|---|
@@ -301,7 +307,7 @@ plugin:
 1. **必须引入实现模块**：只引本模块并设 `enable=true`，除内置 `ndjson` 外的协议都会在装配期抛 `IllegalStateException`（找不到 `SocketProvider`），不会静默降级。
 2. **`ignoreInvalidFields=true`**：配置项写错（类型不符、键名拼错）不会启动报错，而是被静默忽略——上线前建议用 `/actuator/configprops` 或启动日志核对实际绑定值。
 3. **NDJSON 连接超时**：`ndjson` 传输复用 `ping-timeout` 作为连接超时；若设为 0 或负数会回落 30 分钟，按需调整。
-4. **实例发现**：引入 `spring-support-socket-discovery-starter`，统一发现服务承接注册、心跳续期和停机摘除；实现后端由服务发现模块选择。
+4. **实例发现**：核心内置，统一发现服务承接注册、心跳续期和停机摘除；`plugin.socket.enable=true` 时注册本实例，实现后端由服务发现模块选择。
 5. **队列桥接**：引入 `spring-support-socket-queue-starter` 即获得完整桥接与队列依赖；只引 Socket 基础层不会装配队列消费者。
 6. **反向代理场景**：SSE / NDJSON 为流式响应，Nginx 等代理需关闭缓冲（如 `proxy_buffering off` 或响应头 `X-Accel-Buffering: no`），否则消息会被攒包延迟送达。
 7. **多实例端口规划**：同进程多协议/多实例用 `room[].port` 的 `-2、-3…` 偏移或正数独立端口错开，避免端口冲突；跨实例用 `client-id` 区分。
@@ -327,7 +333,7 @@ plugin:
 | `org.springframework.boot:spring-boot-starter` | Spring 基础容器 | 必需 |
 | `org.springframework.boot:spring-boot-configuration-processor` | 生成配置元数据 | `optional`，仅编译期，缺失不影响运行 |
 
-队列桥接和实例发现分别由独立扩展提供，本模块不声明 queue 或 Redis 实现依赖。
+队列桥接由独立扩展提供；实例发现已内置，并依赖统一 discovery 契约。本模块不声明 queue 或 Redis 实现依赖。
 
 本模块除内置 `ndjson` 外**不含其他传输实现**：只引它并配置 socketio/sse 等协议，装配期会因找不到对应 `SocketProvider` 抛 `IllegalStateException`，不会静默降级。按第 5 节示例配置后，注入模板即可发消息：
 
@@ -391,11 +397,11 @@ public class PushService {
 
 **模板 default 方法**：`isReady()`（默认 true）、`protocol()`（默认 "unknown"）、`supportsUserTargeting()`（默认 false）、`sendObject*` / `sendBinary*` / `broadcastBinary` / `sendToUserObject` 均可按需覆盖。
 
-**实例发现**：`spring-support-socket-discovery-starter` 暴露 `SocketInstanceRegistrar.resolveAggregate()` / `resolveInstances()`，供设置接口读取存活地址与实例明细。
+**实例发现**：本模块内置的 `SocketInstanceRegistrar.resolveAggregate()` / `resolveInstanceDetails()` 供设置接口读取存活地址与实例明细；Java 包名仍为 `com.chua.starter.socket.discovery`。
 
 ## 9. 常见问题
 
 1. **启动报「[Socket] 未找到协议 [xxx] 的 SPI 实现」**：只引了抽象层未引实现模块，或配置了 `rsocket`（该 Provider 类存在但未登记 extensions 文件）。引入 `spring-support-socket-io-starter` / `spring-support-socket-sse-starter`，或先补登记文件。
 2. **配置了 `plugin.socket` 却没有模板 Bean**：`enable` 未设 `true`（默认 `false` 时本模块不产出任何模板 Bean）；或容器已有同类型 Bean 触发 `@ConditionalOnMissingBean` 退让。想先启动应用、稍后手动开 Socket 用 `auto-start=false`。
-3. **存活地址没有聚合**：确认已引入实例发现扩展、`plugin.socket.enable=true`、发布地址配置正确，并检查统一发现服务的实例列表及注册错误。
+3. **存活地址没有聚合**：确认核心内置的 `SocketDiscoveryAutoConfiguration` 已生效、`plugin.socket.enable=true`、发布地址配置正确，并检查统一发现服务的实例列表及注册错误。
 4. **与 Spring Boot 4 的兼容性**：本模块经 `META-INF/spring/...AutoConfiguration.imports` 注册（Boot 3 起已移除 `spring.factories` 自动配置方式），Spring Boot 4.1.2 + Java 25 下按标准机制装配，实现模块需使用同一 Boot 4 基线。另注意 `sendToUser` 依赖实现的 `supportsUserTargeting()`（默认 false），未建立可信用户身份时应继续用广播。

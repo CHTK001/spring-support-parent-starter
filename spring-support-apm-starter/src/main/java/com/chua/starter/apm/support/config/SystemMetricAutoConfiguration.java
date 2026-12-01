@@ -3,7 +3,6 @@ package com.chua.starter.apm.support.config;
 import com.chua.starter.apm.support.metric.SystemMetricProvider;
 import com.chua.starter.apm.support.metric.SystemMetricProperties;
 import com.chua.starter.apm.support.metric.SystemMetricRegistry;
-import com.chua.starter.apm.support.metric.impl.HotsportSystemMetricProvider;
 import com.chua.starter.apm.support.metric.impl.NoneSystemMetricProvider;
 import com.chua.starter.apm.support.metric.impl.SkywalkingSystemMetricProvider;
 import com.chua.starter.apm.support.controller.SystemMetricController;
@@ -46,7 +45,7 @@ import org.springframework.web.servlet.DispatcherServlet;
  *       已经注册过同一个类时跳过，避免同名 Bean 冲突；</li>
  *   <li>{@link SystemMetricRegistry}：数据源路由，自身不带 {@code @Component}，
  *       由 {@link #systemMetricRegistry(SystemMetricProperties, ApplicationContext)} 声明；</li>
- *   <li>{@code none} / {@code hotsport} / {@code skywalker} 三个 {@link SystemMetricProvider}：
+ *   <li>{@code none} / {@code skywalker} 两个 {@link SystemMetricProvider}：
  *       无状态单例，注册为 Bean 后路由优先取容器实例，取不到再回退 SPI
  *       {@code ServiceProvider} 发现。全部带 {@code @ConditionalOnMissingBean}，
  *       宿主声明自己的同类型 Bean 即可覆盖。</li>
@@ -55,7 +54,7 @@ import org.springframework.web.servlet.DispatcherServlet;
  * <p>关闭方式：{@code system.metric.enable=false} 或
  * {@code spring.autoconfigure.exclude=com.chua.starter.monitor.configuration.apm.SystemMetricAutoConfiguration}。
  * 注意 {@code system.metric.provider} 只选择数据源（{@code auto} / {@code none} /
- * {@code hotsport} / {@code skywalker}），<b>不会</b>关闭接口——前端页面依赖这些接口渲染空态。</p>
+ * {@code skywalker}），<b>不会</b>关闭接口——前端页面依赖这些接口渲染空态。</p>
  *
  * @author CH
  * @since 4.0.0.42
@@ -101,17 +100,6 @@ public class SystemMetricAutoConfiguration {
     @ConditionalOnMissingBean(NoneSystemMetricProvider.class)
     public SystemMetricProvider noneSystemMetricProvider() {
         return new NoneSystemMetricProvider();
-    }
-
-    /**
-     * hotsport 观测后端：整体透传 {@code /api/apm/*} 契约（含 SSE）。
-     *
-     * @return 数据源实现
-     */
-    @Bean
-    @ConditionalOnMissingBean(HotsportSystemMetricProvider.class)
-    public SystemMetricProvider hotsportSystemMetricProvider() {
-        return new HotsportSystemMetricProvider();
     }
 
     /**

@@ -186,7 +186,7 @@ flowchart LR
 | 数据同步任务 | `SyncTaskController` / `SyncTaskService` / `SyncTaskServiceImpl`（`datasync` 包：源读取、字段映射、Sink、目录监听、写模式） | `/ms/monitor/datasync`（`/tasks` CRUD + run/enable/disable、`/logs` 列表/详情/统计/趋势/重跑、`/preview`、`/validate-source`、`/write-modes`） |
 | CSV 批量导入 | `BulkImportController` / `JdbcCsvLoader` SPI（`mysql` / `postgresql`） | `/ms/monitor/bulkimport`、`/ms/monitor/bulkimport/preview` |
 | 数据库备份与恢复 | `DatabaseBackupController` / `DatabaseBackupService` / `BackupEventStreamRegistry` | `/ms/datasource/database-backup`，兼容 `/ms/monitor/database-backup`；历史表 `ms_backup_history` |
-| 数据初始化 | `db/init/V3.1__init_all_datapool.sql`、`db/init/V3.2__init_backup_and_sync.sql` | `datasource_info` 等 10 张表 + 备份历史与 `ms_sync_task*`（幂等） |
+| 数据初始化 | `db/init/V3.2__init_all_datapool.sql` | `datasource_info` 等 10 张表 + 备份历史与 `ms_sync_task*`（幂等，单文件） |
 
 实际生效的能力：
 
@@ -253,7 +253,7 @@ flowchart LR
 - `monitor.db.tx.idleTimeoutMinutes`（默认 10）、`monitor.db.tx.maxSessions`（默认 8）：`DbTxRegistry` 用 `Long.getLong` / `Integer.getInteger` 读取的 **JVM 系统属性**（`-D` 启动参数），不是 application.yaml 配置；
 - `monitor.nginx.collect-interval-ms`：`NginxMetricScheduler` 注释中的设计键，**未接入**注解，采集周期固定 30s；
 - 全部调度周期 / cron（指标 60s、SSE 心跳 20s、nginx 30s、操作日志清理 04:40、指标清理 04:20）均为编译期常量，不走配置（宿主经 collect-starter 传递依赖引入时，早期创建链上 `${...}` 解析器未就绪会炸启动，故刻意不用占位符）；
-- 建表脚本由 `spring-support-datasource-starter` 的脚本机制执行：`plugin.datasource.script.enable=true`（其 `DataSourceEnvironmentPostProcessor` 缺省置 true），自动执行 `db/init/V3.1__init_all_datapool.sql` 创建台账等表，并执行 `V3.2__init_backup_and_sync.sql` 创建备份历史与同步任务/日志表（幂等）。
+- 建表脚本由 `spring-support-datasource-starter` 的脚本机制执行：`plugin.datasource.script.enable=true`（其 `DataSourceEnvironmentPostProcessor` 缺省置 true），自动执行 `db/init/V3.2__init_all_datapool.sql` 创建台账等表以及备份历史与同步任务/日志表（幂等，单文件）。
 
 ### 5.1 逐项配置示例（按功能分组）
 
@@ -396,7 +396,7 @@ plugin:
       write-manifest: true
 ```
 
-`ms_backup_history`、`ms_sync_task` 与 `ms_sync_task_run_log` 统一由 `db/init/V3.2__init_backup_and_sync.sql` 幂等建表；monitor 初始化脚本不再重复定义。迁移 SQL 只创建缺失表，不删除、清空或搬运存量记录。
+`ms_backup_history`、`ms_sync_task` 与 `ms_sync_task_run_log` 统一由 `db/init/V3.2__init_all_datapool.sql` 幂等建表；monitor 初始化脚本不再重复定义。迁移 SQL 只创建缺失表，不删除、清空或搬运存量记录。
 
 ## 6. 使用方式
 

@@ -1,2 +1,0 @@
-org.springframework.boot.env.EnvironmentPostProcessor=\
-com.chua.starter.server.support.config.environment.ServerUploadEnvironmentPostProcessor

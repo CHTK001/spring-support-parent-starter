@@ -5,7 +5,7 @@
 [![Maven](https://img.shields.io/badge/Maven-3.6%2B-blue.svg)](https://maven.apache.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-`com.chua` 的 Spring Boot starter 集合：**48 个在构建模块**，覆盖 Web 公共层、数据源、缓存、队列、实时通信、文件、设备接入、AI、APM、隧道与云服务。
+`com.chua` 的 Spring Boot 通用能力 starter 集合，覆盖 Web 公共层、数据源、缓存、队列、实时通信、文件、AI 训练、APM、隧道与云服务。账号、服务器、AI 等完整公共业务位于 [API 仓库](../spring-support-api-starter/README.md) 的 `spring-api-support-common-parent`，不在本仓库重复实现。
 
 这份 README 是整套 starter 的**使用者总览**，回答四个问题：
 
@@ -14,15 +14,15 @@
 3. 每个模块一句话定位是什么，配置前缀怎么反查；
 4. 版本与兼容性口径是什么。
 
-REST 接口清单、Bean 字段明细、表结构、验收记录不在这里，见各模块自己的 `README.md`（[三、模块详解目录](#三模块详解目录48-个)逐个给出链接）。
+REST 接口清单、Bean 字段明细、表结构、验收记录不在这里，见各模块自己的 `README.md`（[三、模块详解目录](#三模块详解目录)给出常用模块链接）。
 
 > 版本：`4.0.0.51`；父 POM 继承 `spring-boot-starter-parent:4.1.2`（`spring.boot.version=4.1.2`），编译级别 Java 25。
 
 **目录**
 
 - [一、仓库定位与总体架构](#一仓库定位与总体架构)
-- [二、模块全景（48 个）](#二模块全景48-个)
-- [三、模块详解目录（48 个）](#三模块详解目录48-个)
+- [二、模块全景](#二模块全景)
+- [三、模块详解目录](#三模块详解目录)
 - [四、快速上手](#四快速上手)
 - [五、依赖与装配机制](#五依赖与装配机制)
 - [六、配置前缀索引](#六配置前缀索引)
@@ -39,17 +39,17 @@ REST 接口清单、Bean 字段明细、表结构、验收记录不在这里，�
 ```mermaid
 flowchart TB
     HOST["宿主 Spring Boot 应用<br/>按需引入一个或多个 starter"]
-    subgraph STARTERS["spring-support-*-starter（48 个在构建模块）"]
+    subgraph STARTERS["spring-support-*-starter（通用能力）"]
         direction LR
         WEB["Web 公共<br/>common / oauth-client<br/>swagger"]
         DATA["数据<br/>datasource / datapool / mybatis"]
-        CACHE["缓存与队列<br/>cache / redis / queue / message"]
+        CACHE["缓存与队列<br/>cache / redis / queue"]
         RT["实时通信<br/>socket* / sync / rpc"]
-        AI["AI 与观测<br/>ai / ai-training / eduai / ueba<br/>datasearch / apm* / hotsport / agent"]
-        DEV["设备与资产<br/>device / server / docker / software<br/>control / cdp / filesystem / ssh"]
-        OPS["运维与监控<br/>monitor / collect / datasync"]
+        AI["训练与观测<br/>ai-training / ueba<br/>datasearch / apm*"]
+        DEV["文件与远程能力<br/>control / cdp / filesystem / ssh"]
+        OPS["采集与同步<br/>collect / sync-datasync / datalake"]
         TUN["隧道与云<br/>tunnel* / tencent / aliyun"]
-        GOV["任务与治理<br/>job / taskdistribution / discovery<br/>configcenter / osgi / bundle / lowcode / account"]
+        GOV["任务与治理<br/>job / taskdistribution / discovery<br/>configcenter / osgi / bundle / mcp"]
     end
     PARENT["spring-support-parent-starter（父 POM）<br/>统一依赖版本 / 插件 / 编译级别"]
     UTILS["utils-support-*<br/>底层工具：HTTP / JSON / SPI / 脚本迁移"]
@@ -60,35 +60,35 @@ flowchart TB
 
 **构建口径（重要，依据根 `pom.xml`）**：
 
-- 父 POM 的 `<modules>` 里实际构建 **48 个** `spring-support-*-starter`（当前版本 `4.0.0.51`，`utils.version=4.0.0.51`）；
+- 父 POM 的 `<modules>` 是实际构建模块的唯一清单（当前版本 `4.0.0.51`，`utils.version=4.0.0.51`）；
 - `spring-support-bom` 在父 POM 中被注释，**暂不进 reactor**，因此依赖必须显式写版本号（见[四、快速上手](#四快速上手)）；
 - `spring-api-support-*` 系列 artifact 由独立的 `spring-support-api-starter` 仓库构建，**不在本仓库 reactor 内**；如需本地联调，先在该仓库 `mvn install` 到本地仓库。
+- 账号、服务器与完整 AI 业务分别使用 `spring-api-support-common-account-starter`、`spring-api-support-common-server-starter`、`spring-api-support-common-ai-starter`；服务器资产 MCP 适配归 `spring-api-support-common-server-mcp-starter`，通用 MCP 仍由本仓提供。监控、教育 AI、设备、通知、支付与 Docker 等业务同样归 API common。
 
-## 二、模块全景（48 个）
+## 二、模块全景
 
-按业务域归组，给出每组的代表入口 / Bean。逐模块的一句话定位与文档链接见[三、模块详解目录](#三模块详解目录48-个)。
+按能力域归组，给出每组的代表入口 / Bean。常用模块的一句话定位与文档链接见[三、模块详解目录](#三模块详解目录)。
 
 | 业务域 | 模块 | 代表入口 / Bean |
 | --- | --- | --- |
 | Web 公共 | common、oauth-client、swagger | `ApiProperties`、`AuthService`、`CaptchaProvider`、认证过滤器、Knife4j 页面、`ApiSwitchOverrideProvider` |
 | 数据 | datasource、datapool、mybatis | `DataSource`、`JdbcTemplate`、`TransactionTemplate`、`MybatisPlusInterceptor`、`DatapoolProperties` |
-| 缓存与队列 | cache、redis、queue、message | `CacheManager`、`CacheTemplate`、`RedissonClient`、`RedisTemplate`、`LockTemplate`、`MessageTemplate`、`DeadLetterTemplate` |
+| 缓存与队列 | cache、redis、queue | `CacheManager`、`CacheTemplate`、`RedissonClient`、`RedisTemplate`、`LockTemplate`、`MessageTemplate`、`DeadLetterTemplate` |
 | 实时通信 | socket、socket-websocket、socket-io、socket-sse、socket-rsocket、sync、rpc | `SocketSessionTemplate`、`SseTemplate`、`SyncServer`/`SyncClient`、`@RpcService`/`@RpcResource` |
-| 任务与治理 | job、taskdistribution、datasync、collect、discovery、configcenter、osgi、bundle、lowcode | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`LowFormService` |
-| AI | ai、ai-training、eduai、ueba、datasearch、agent | `ChatClientRegistry`、`AgentRegistry`、`SysAiUsageService`、`UebaEngine`、`AgentAttachService` |
-| 可观测 | apm、apm-skywalking、apm-hotspot、hotsport、monitor | `ApmRegistry`、`ApmDispatcher`、`ApmQueryService`、`SseSocketSessionTemplate` |
-| 设备与资产 | device、server、docker、software、control、cdp、filesystem、ssh | `DeviceProvider`、`DeviceSession`、`FileStorageTemplate`、`FileServerManager`、`SshServerService`、`WebRtcServer` |
+| 任务与治理 | job、taskdistribution、sync-datasync、collect、discovery、configcenter、osgi、bundle、mcp | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor` |
+| 训练与公共数据 | ai-training、ueba、datasearch | `TrainService`、`UebaEngine`、`CreditQueryProvider` |
+| 可观测 | apm、apm-skywalking、apm-hotspot | `ApmRegistry`、`ApmDispatcher`、`ApmQueryService` |
+| 文件与远程能力 | control、cdp、filesystem、ssh | `FileStorageTemplate`、`FileServerManager`、`SshServerService`、`WebRtcServer` |
 | 隧道与云 | tunnel、tunnel-ngrok、tunnel-cloudflared、tunnel-tailscale、tencent、aliyun | `TunnelProvider`、`TencentWechatPayGateway`、`AliyunAlipayGateway`、`AlipayClient` |
 
-## 三、模块详解目录（48 个）
+## 三、模块详解目录
 
-48 个在构建模块的逐一目录，按父 POM `<modules>` 构建顺序排列；一句话定位取自各模块 README 开篇。
+常用模块目录；完整构建清单以父 POM `<modules>` 为准，一句话定位取自各模块 README 开篇。
 
 | 模块 | 一句话定位 | README |
 | --- | --- | --- |
 | spring-support-datasource-starter | 动态多数据源路由、`@DS` 切换、脚本初始化、SQL 监控、Calcite/Sharding/H2/SQLite | [README.md](spring-support-datasource-starter/README.md) |
 | spring-support-common-starter | Web 公共底座：统一响应/加解密、灰度、功能开关、权限拦截、线程池、验证码、service-info | [README.md](spring-support-common-starter/README.md) |
-| spring-support-account-starter | 账号与渠道域：统一账号、渠道管理、消息模板、收发信箱、发送日志、上游余额查询 | [README.md](spring-support-account-starter/README.md) |
 | spring-support-collect-starter | 采集调度一体化平台：可视化流程编排 + 复用调度平台作业台账 | [README.md](spring-support-collect-starter/README.md) |
 | spring-support-cache-starter | Caffeine + Redis 多级缓存：`@Cacheable` 增强、租户级缓存键、`CacheTemplate` | [README.md](spring-support-cache-starter/README.md) |
 | spring-support-mybatis-starter | MyBatis-Plus 增强：分页/乐观锁/逻辑删除、`@DataScope` 数据权限、慢 SQL、XML 热重载 | [README.md](spring-support-mybatis-starter/README.md) |
@@ -98,7 +98,7 @@ flowchart TB
 | spring-support-filesystem-starter | 统一对象存储抽象（多 Provider）+ 内置 HTTP 文件服务器与任务化分片上传 | [README.md](spring-support-filesystem-starter/README.md) |
 | spring-support-swagger-starter | springdoc + Knife4j 的 OpenAPI 3 文档聚合与启动期离线/在线导出；同时提供 v3 与 v1 兼容注解（`io.swagger.annotations`） | [README.md](spring-support-swagger-starter/README.md) |
 | spring-support-queue-starter | 消息队列抽象：`MessageTemplate`、`@QueueListener`、本地 EventBus 实现与死信队列 | [README.md](spring-support-queue-starter/README.md) |
-| spring-support-socket-starter | Socket 通信抽象层：协议枚举、统一会话模型、SPI 发现与自动装配（无传输实现） | [README.md](spring-support-socket-starter/README.md) |
+| spring-support-socket-starter | 前后端订阅发布：统一会话、协议 SPI、内置 NDJSON 与实例服务发现 | [README.md](spring-support-socket-starter/README.md) |
 | spring-support-socket-websocket-starter | Spring 原生 WebSocket 实现：与应用同端口运行、P2P 房间信令 | [README.md](spring-support-socket-websocket-starter/README.md) |
 | spring-support-socket-io-starter | Socket.IO 协议实现（netty-socketio）：独立端口、按 room 多实例，经 SPI 接入抽象层 | [README.md](spring-support-socket-io-starter/README.md) |
 | spring-support-socket-rsocket-starter | `rsocket` 协议别名实现：用 WebSocket 文本通道承载 JSON 事件（非 RSocket 二进制协议） | [README.md](spring-support-socket-rsocket-starter/README.md) |
@@ -119,11 +119,8 @@ flowchart TB
 | spring-support-tunnel-cloudflared-starter | Cloudflare Tunnel：管理外部 `cloudflared` 子进程，免账号 Quick Tunnel 开箱可用 | [README.md](spring-support-tunnel-cloudflared-starter/README.md) |
 | spring-support-tunnel-tailscale-starter | Tailscale Funnel：基于 tailscale CLI 子进程把本机服务暴露为公网 HTTPS | [README.md](spring-support-tunnel-tailscale-starter/README.md) |
 | spring-support-datapool-starter | 数据源中心：台账 CRUD、连通性探测、可复用 JDBC、Web 管理器、SSH 隧道与中间件管理面 | [README.md](spring-support-datapool-starter/README.md) |
-| spring-support-monitor-starter | 服务器与中间件监控一站式：资产台账 + 采集 + 时序 + 告警 + 抓包 + AI 诊断 | [README.md](spring-support-monitor-starter/README.md) |
-| spring-support-server-starter | 服务器资产与远程运维：主机台账、远程终端、SFTP、工作台、发布管理、批量执行 | [README.md](spring-support-server-starter/README.md) |
 | spring-support-control-starter | WebRTC 远程控制：信令服务 + 桌面采集 + 键鼠注入，`/control/**` 辅助接口 | [README.md](spring-support-control-starter/README.md) |
 | spring-support-cdp-starter | CDP 调试模块：内嵌 headless Chromium，REST + WebSocket 透传 + 全局 SSE 事件流 | [README.md](spring-support-cdp-starter/README.md) |
-| spring-support-ai-starter | AI 能力装配：对话/Agent/RAG/OCR/文生图/文生视频/试卷/用量计价/协议网关 | [README.md](spring-support-ai-starter/README.md) |
 | spring-support-ai-training-starter | AI 训练平台 REST 接入：ZIP 数据上传、异步训练调度、进度与超参数管理 | [README.md](spring-support-ai-training-starter/README.md) |
 | spring-support-ueba-starter | UEBA 行为分析引擎装配：IP 异常流量检测 + 行为序列分析 + 风险融合 + 语义解释 | [README.md](spring-support-ueba-starter/README.md) |
 | spring-support-taskdistribution-starter | 任务分发：派发、执行、结果回传、重试/超时与多节点负载均衡 | [README.md](spring-support-taskdistribution-starter/README.md) |
@@ -162,7 +159,7 @@ plugin:
 
 ### 4.2 按需组合，不要全量引入
 
-桌面/服务端应用通常按需加 `server-starter`、`filesystem-starter`、`datasource-starter` 等。**不要为了省事把全部 starter 一次引进来**——默认开关大多为关，但类路径上的自动配置仍会被加载和求值，排障成本会变高。
+桌面/服务端应用通常按需加 `filesystem-starter`、`datasource-starter` 等；服务器资产业务使用 API 仓的 `spring-api-support-common-server-starter`。**不要为了省事把全部 starter 一次引进来**——默认开关大多为关，但类路径上的自动配置仍会被加载和求值，排障成本会变高。
 
 ## 五、依赖与装配机制
 
@@ -188,7 +185,7 @@ com.chua.starter.redis.support.LockTemplateConfiguration
 
 ### 5.3 spring.factories 扩展点
 
-仓库里另有 **7 个** `spring.factories`（common、datasource、swagger、oauth-client、configcenter、server、taskdistribution），它们**不是自动配置**，只注册 `EnvironmentPostProcessor`、`AdviceResolver`、`Protocol` 等扩展点（配置中心、数据源、Swagger、OAuth 的环境预处理都靠它，早于容器启动）。
+部分模块另有 `spring.factories`，它们用于 `EnvironmentPostProcessor`、`AdviceResolver`、`Protocol` 等扩展点（配置中心、数据源、Swagger、OAuth 的环境预处理都靠它，早于容器启动）；具体条目以当前模块资源为准。
 
 ### 5.4 开关：`enable` 与 `enabled` 并存
 
@@ -250,14 +247,12 @@ com.chua.starter.redis.support.LockTemplateConfiguration
 flowchart LR
     A["pom.xml 引入 starter"] --> B["Spring Boot 启动"]
     B --> C{"装配来源"}
-    C -->|"AutoConfiguration.imports<br/>（53 个模块 / 111 条）"| D["候选自动配置类"]
-    C -->|"spring.factories（9 个）"| E["EnvironmentPostProcessor<br/>等扩展点，早于容器"]
+    C -->|"AutoConfiguration.imports"| D["候选自动配置类"]
+    C -->|"spring.factories"| E["EnvironmentPostProcessor<br/>等扩展点，早于容器"]
     C -->|"META-INF/extensions SPI"| F["apm-hotspot 的 ApmProvider"]
-    C -->|"宿主 @Import / 组件扫描"| G["software 的 SoftwareConfiguration"]
     D --> H{"@Conditional 条件评估<br/>OnProperty / OnClass / OnMissingBean"}
     E --> I["环境属性提前注入 Environment"]
     F --> H
-    G --> H
     I --> H
     H -->|"开关开启 + 类路径满足<br/>且宿主无同类型 Bean"| J["Bean 注册进 Spring 容器"]
     H -->|"开关关闭 / 条件不满足"| K["跳过或退避"]
@@ -286,7 +281,6 @@ flowchart LR
 | redis | `plugin.redis.server` |
 | job | `plugin.job` |
 | queue | `plugin.queue`、`plugin.dead-letter` |
-| message | `plugin.message.track` |
 | sync | `plugin.sync`、`plugin.sync.datasync` |
 | taskdistribution | `plugin.taskdistribution` |
 | socket | `plugin.socket` |
@@ -294,19 +288,15 @@ flowchart LR
 | rpc | `plugin.rpc` |
 | ssh | `plugin.ssh.server` |
 | filesystem | `plugin.filesystem`、`plugin.filesystem.storage-server`、`plugin.filesystem.upload` |
-| device | `plugin.device.timeseries` |
-| server | `plugin.server.support`、`plugin.server.support.serial` |
 | control | `control.webrtc` |
-| monitor | `plugin.monitor.agent` / `.influx` / `.ssh` / `.timeseries`、`plugin.monitor.tshark`（含 `.retention`） |
-| ai | `plugin.ai.chat`、`plugin.ai.default-model`、`plugin.ai.generate`、`plugin.ai.rag` |
 | ai-training | `plugin.ai.training` |
-| eduai、agent、ueba、apm、apm-skywalking、hotsport | `plugin.eduai`、`plugin.agent`、`plugin.ueba`、`plugin.apm`、`plugin.apm.skywalking`、`plugin.hotsport` |
-| discovery、configcenter、osgi、bundle、collect、datasync、lowcode | `plugin.discovery`、`plugin.config-center`、`plugin.osgi`、`plugin.bundle`、`plugin.collect`、`plugin.datasync`、`plugin.lowcode` |
+| ueba、apm、apm-skywalking | `plugin.ueba`、`plugin.apm`、`plugin.apm.skywalking` |
+| discovery、configcenter、osgi、bundle、collect、sync-datasync | `plugin.discovery`、`plugin.config-center`、`plugin.osgi`、`plugin.bundle`、`plugin.collect`、`plugin.datasync` |
 | oauth-client、swagger、tunnel、tunnel-ngrok、tunnel-cloudflared、tunnel-tailscale、cdp、tencent、aliyun | `plugin.oauth`、`plugin.swagger`、`plugin.swagger.export`、`plugin.tunnel`、`plugin.ngrok`、`plugin.cloudflared`、`plugin.tailscale`、`spring.cdp`、`plugin.tencent.mini-app` / `.open-platform` / `.wechat-pay`、`plugin.aliyun.alipay` |
 
 ## 七、常见问题
 
-**Q1：依赖加了，但容器里没有对应的 Bean。** 按顺序查：开关是否显式打开（5.4 默认值表）；类路径条件是否满足（`@ConditionalOnClass`）；是否已有同类型 Bean 导致退避（`@ConditionalOnMissingBean`）；模块是否不走 `imports`（apm-hotspot、software，见 5.2）。加 `--debug` 看具体失败条件。
+**Q1：依赖加了，但容器里没有对应的 Bean。** 按顺序查：开关是否显式打开（5.4 默认值表）；类路径条件是否满足（`@ConditionalOnClass`）；是否已有同类型 Bean 导致退避（`@ConditionalOnMissingBean`）；模块是否不走 `imports`（如 apm-hotspot，见 5.2）。加 `--debug` 看具体失败条件。
 
 **Q2：两个 starter 都注册 `MybatisPlusInterceptor`，会不会冲突？** 会。`mybatis-starter`、`device-starter` 都提供分页拦截器，后者用 `@ConditionalOnMissingBean` 退避；宿主自己再声明仍可能重复分页。统一只保留一个，其余兜底 Bean 自动让位。
 
@@ -316,7 +306,7 @@ flowchart LR
 
 **Q5：端口冲突。** 常见默认端口：`control-starter` WebRTC 信令 10000、`ssh-starter` 2222、`redis-starter` 嵌入式 6379、`filesystem-starter` standalone 文件服务端口。同机多实例逐个改独立端口或关掉对应模块。
 
-**Q6：生产环境建议关掉什么。** `cdp-starter`、`swagger-starter` 的导出/调试页、`agent-starter` 的自注入、`filesystem` 的 `dir-list`。这些默认值不一定是关的（见 5.4），要显式配置。
+**Q6：生产环境建议关掉什么。** `cdp-starter`、`swagger-starter` 的导出/调试页、`filesystem` 的 `dir-list`。这些默认值不一定是关的（见 5.4），要显式配置。
 
 **Q7：Boot 3 升 Boot 4 要注意什么。** 父 POM 已是 Boot 4.1.2，包名仍是 `jakarta.*`；`@AutoConfiguration` 与 `imports` 机制不变。主要核对三方依赖版本与 `spring.factories` 扩展点，按模块 README 的「与其它 starter 的关系」逐项核对。
 
@@ -340,14 +330,12 @@ flowchart LR
 按典型形态给出最小模块组合（依赖写法见[四、快速上手](#四快速上手)）；更细的组合与排他关系见各模块 README 的「与其它 starter 的关系」。
 
 - **标准 Web 后端**：common + datasource + mybatis + redis + cache + job + swagger + oauth-client——统一响应/异常/线程池 + 数据访问 + 缓存 + 调度 + 文档 + 认证；
-- **账号与消息能力**：基础组合 + account + oauth-client——账号、渠道、消息模板、临时邮箱都在 account；
-- **AI 应用 / 模型网关**：ai + account + redis + cache——ai 负责对话/生成/路由/用量，渠道与凭据由 account 管，经 `ChatClient` SPI 打通（account 侧提供 `FreeChannelChatClient` 等免登录实现）；
-- **设备接入与监控**：device + monitor + socket-websocket——设备 SPI 接海康/大华/宇视/GB28181/ONVIF，时序与告警走 monitor，实时推送走 WebSocket；
+- **公共业务装配**：账号、通知、AI、设备与监控按 [API 仓库](../spring-support-api-starter/README.md) 的 common-* 模块组合，向下复用本仓的持久化、缓存与 Socket 能力；
 - **文件与对象存储**：filesystem（需要公网回调时加 tunnel-*）——多 Provider 存储 + 内嵌文件服务器；
 - **数据集成 / 同步**：datasync + datasource + queue——目录/数据库映射同步，队列做削峰与失败重放；
-- **APM 观测**：apm + apm-skywalking（或 apm-hotspot）+ hotsport + agent——门面聚合 Provider，hotsport 提供观测台，agent 做 JVM 自注入；
+- **APM 观测**：apm + apm-skywalking（或 apm-hotspot）——门面聚合 Provider，按观测后端选择实现；
 - **内网穿透发布**：tunnel + tunnel-ngrok / tunnel-cloudflared / tunnel-tailscale——统一入口按 Provider 切换隧道实现；
-- **低代码表单**：lowcode + datasource + account；**插件化扩展**：osgi + bundle（按 Maven 坐标装卸 Bundle）；
+- **插件化扩展**：osgi + bundle（按 Maven 坐标装卸 Bundle）；
 - **浏览器自动化 / 远程控制**：cdp（`spring.cdp.enabled=true` 启动本机 Chromium）、control（WebRTC 信令 + 桌面采集，注意 10000 端口）。
 
 ## 十、扩展点
@@ -370,7 +358,7 @@ flowchart LR
 
 ## 附录 B：GraalVM Native Image 支持
 
-本项目（Spring Boot 4.1.2）已为 GraalVM Native Image 提供基础支持，模块级 `META-INF/native-image` 反射与资源元数据已覆盖 `spring-support-common-starter`、`spring-support-ai-starter`、`spring-support-filesystem-starter`、`spring-support-rpc-starter`、`spring-support-socket-io-starter`、`spring-support-sync-starter`。在**应用模块**（含 `@SpringBootApplication` 入口类）中执行：
+本项目（Spring Boot 4.1.2）已为 GraalVM Native Image 提供基础支持，模块级 `META-INF/native-image` 反射与资源元数据覆盖 `spring-support-common-starter`、`spring-support-filesystem-starter`、`spring-support-rpc-starter`、`spring-support-socket-io-starter`、`spring-support-sync-starter`；AI 元数据随业务迁入 API 的 `spring-api-support-common-ai-starter`。在**应用模块**（含 `@SpringBootApplication` 入口类）中执行：
 
 ```bash
 mvn -Pnative native:compile

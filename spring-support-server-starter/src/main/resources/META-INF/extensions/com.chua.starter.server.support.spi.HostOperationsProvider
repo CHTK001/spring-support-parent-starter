@@ -1,3 +1,0 @@
-com.chua.starter.server.support.spi.impl.MacHostOperationsProvider
-com.chua.starter.server.support.spi.impl.WindowsHostOperationsProvider
-com.chua.starter.server.support.spi.impl.PosixHostOperationsProvider

@@ -8,11 +8,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <p>前缀 {@code system.metric}，控制「系统指标」页面连接哪一种观测后端：</p>
  * <ul>
- *   <li>{@code auto}（缺省）：按 hotsport → skywalker → none 的顺序探测，
+ *   <li>{@code auto}（缺省）：按 skywalker → none 的顺序探测，
  *       第一个可达的作为当前数据源，并缓存一段时间；</li>
  *   <li>{@code none}：不启用任何观测后端，接口返回降级空数据；</li>
- *   <li>{@code hotsport}：直连 hotsport 观测后端（反代同一套
- *       {@code /api/apm/*} 契约）；</li>
  *   <li>{@code skywalker}：直连 SkyWalking OAP GraphQL，由 SPI 实现负责把
  *       OAP 数据翻译成前端契约。</li>
  * </ul>
@@ -33,7 +31,7 @@ public class SystemMetricProperties {
     private boolean enable = true;
 
     /**
-     * 数据源模式：auto / none / hotsport / skywalker。
+     * 数据源模式：auto / none / skywalker。
      */
     private String provider = "auto";
 
@@ -53,27 +51,9 @@ public class SystemMetricProperties {
     private int forwardTimeoutMs = 10000;
 
     /**
-     * hotsport 后端配置。
-     */
-    private Hotsport hotsport = new Hotsport();
-
-    /**
      * SkyWalking OAP 配置。
      */
     private Skywalking skywalking = new Skywalking();
-
-    /**
-     * hotsport 观测后端。
-     */
-    @Data
-    public static class Hotsport {
-
-        /**
-         * 后端源地址，例如 {@code http://127.0.0.1:8582}。
-         * 若以 {@code /api/apm} 结尾则视为已含统一前缀，否则转发时自动拼接。
-         */
-        private String baseUrl = "";
-    }
 
     /**
      * SkyWalking OAP。

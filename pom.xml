@@ -74,8 +74,6 @@
         <module>spring-support-common-starter</module>          <!-- 通用功能和工具类 -->
         <module>spring-support-mail-starter</module>            <!-- SMTP 邮件发送实现，独立按需安装 -->
         <module>spring-support-oauth-third-starter</module>              <!-- 第三方登录/绑定/回调编排共享能力 -->
-        <module>spring-support-account-starter</module>         <!-- 账号/模板管理（eduai 依赖） -->
-        <module>spring-support-account-socket-starter</module>  <!-- 新邮件通知的 Socket 推送实现，可选安装 -->
         <module>spring-support-collect-starter</module>         <!-- 采集平台 /v2/collect/**（eduai 依赖） -->
         <module>spring-support-cache-starter</module>           <!-- 缓存功能模块 -->
         <module>spring-support-mybatis-starter</module>         <!-- MyBatis Plus集成 -->
@@ -92,7 +90,6 @@
         <!-- Socket 通信模块系列 -->
         <module>spring-support-socket-starter</module>          <!-- Socket 基础抽象层 -->
         <module>spring-support-socket-queue-starter</module>    <!-- 消息队列到 Socket 的独立桥接 -->
-        <module>spring-support-socket-discovery-starter</module><!-- Socket 实例服务发现扩展 -->
         <module>spring-support-socket-websocket-starter</module><!-- WebSocket 实现（同端口） -->
         <module>spring-support-socket-io-starter</module>        <!-- Socket.IO 实现 -->
         <module>spring-support-socket-rsocket-starter</module>         <!-- RSocket 实现 -->
@@ -134,19 +131,12 @@
         <module>spring-support-tunnel-tailscale-starter</module>
         <!-- 服务器与中间件监控模块 -->
         <module>spring-support-datapool-starter</module>
-        <module>spring-support-server-starter</module>
-        <module>spring-support-server-job-starter</module>         <!-- 发布排期的调度引擎适配 -->
         <module>spring-support-mcp-starter</module>              <!-- MCP 服务端通用传输：streamable-HTTP 端点与工具契约 -->
-        <module>spring-support-server-mcp-starter</module>       <!-- 服务器资产的 MCP 工具：服务节点 / FRP / SIP -->
         <module>spring-support-control-starter</module>          <!-- WebRTC 远程控制：信令/桌面采集/键鼠注入 -->
         <!-- CDP 调试模块：headless Chromium + /ms/cdp REST + /ws/cdp WebSocket + 实时页面反向代理，
              独立成模块，宿主引入依赖即可使用；monitor-starter 作为聚合方依赖它 -->
         <module>spring-support-cdp-starter</module>
 
-        <!-- AI深度学习模块 -->
-        <module>spring-support-ai-starter</module>
-        <module>spring-support-ai-actuator-starter</module>        <!-- AI 只读诊断扩展 -->
-        <module>spring-support-ai-application-starter</module>     <!-- AI 独立部署装配 -->
         <!-- AI训练平台模块 -->
         <module>spring-support-ai-training-starter</module>
         <!-- UEBA 用户实体行为分析模块 -->
@@ -600,12 +590,6 @@
                 <artifactId>spring-support-socket-queue-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- Socket 实例服务发现扩展的统一版本 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-socket-discovery-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
             
             <dependency>
                 <groupId>com.chua</groupId>
@@ -691,23 +675,6 @@
                 <artifactId>spring-support-collect-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- 账号与服务器业务模块：版本随本 reactor -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-account-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 账号模块的可选 Socket 通知扩展：按需引入或 OSGi 后装 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-account-socket-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-server-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
             
             <!-- 第三方服务集成 -->
             <dependency>
@@ -770,40 +737,10 @@
                 <version>${project.version}</version>
             </dependency>
             
-            <!-- 发布调度适配：发布规则留在 server，扩展只连接 job 引擎 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-server-job-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
             <!-- MCP 服务端通用传输：进程内 streamable-HTTP 端点与工具注册契约 -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-mcp-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 服务器资产 MCP 工具：只贡献服务节点 / FRP / SIP 的工具定义 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-server-mcp-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- AI深度学习模块 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-ai-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- AI 只读诊断扩展 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-ai-actuator-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- AI 独立部署宿主 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-ai-application-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- UEBA 用户实体行为分析模块 -->

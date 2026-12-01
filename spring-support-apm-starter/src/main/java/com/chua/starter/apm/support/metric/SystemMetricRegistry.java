@@ -22,10 +22,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>职责：</p>
  * <ul>
  *   <li>通过 {@code ServiceProvider.of(SystemMetricProvider.class)} 收集 SPI 实现
- *       （{@code none} / {@code hotsport} / {@code skywalker}），并合并 Spring 容器
+ *       （{@code none} / {@code skywalker}），并合并 Spring 容器
  *       中的同名 Bean，保证两种加载方式都可用；</li>
  *   <li>按 {@code system.metric.provider} 选择数据源：{@code auto} 按
- *       hotsport → skywalker → none 探测，首个可达者生效并缓存；显式模式可直接指定；</li>
+ *       skywalker → none 探测，首个可达者生效并缓存；显式模式可直接指定；</li>
  *   <li>转发失败时在自动模式下立即重探测并回退（最终 none），避免后端临时抖动打穿页面。</li>
  * </ul>
  *
@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SystemMetricRegistry {
 
     /** 自动模式下稳定的候选顺序 */
-    private static final List<String> AUTO_CANDIDATES = List.of("hotsport", "skywalker", "none");
+    private static final List<String> AUTO_CANDIDATES = List.of("skywalker", "none");
 
     private final SystemMetricProperties properties;
     private final ApplicationContext applicationContext;

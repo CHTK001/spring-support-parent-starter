@@ -23,7 +23,7 @@ import java.util.Set;
  * 徽标提示「未连接观测后端」，比满屏报错更符合降级语义。</p>
  *
  * <p>接口返回一律 HTTP 200 + {@code {code:200, msg:"ok", data: ...}}，
- * 与 hotsport 后端契约一致，前端 {@code unwrap} 只取 {@code data}。</p>
+ * 遵循 APM 统一契约，前端 {@code unwrap} 只取 {@code data}。</p>
  *
  * @author CH
  * @since 4.0.0.42

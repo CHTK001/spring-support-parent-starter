@@ -29,7 +29,7 @@ import com.chua.common.support.utils.StringUtils;
 /**
  * {@code skywalker} 数据源 —— Apache SkyWalking OAP GraphQL 翻译层。
  *
- * <p>SkyWalking 原生是 GraphQL，前端 hotsport 页面需要的是 REST 契约
+ * <p>SkyWalking 原生是 GraphQL，前端 APM 页面需要的是 REST 契约
  * {@code /api/apm/*}。本实现把常用接口翻译成前端结构：</p>
  * <ul>
  *   <li>{@code /stats}、{@code /health}：QueryServices + QueryServiceMetrics；</li>

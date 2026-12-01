@@ -33,8 +33,8 @@ import com.chua.common.support.utils.ArrayUtils;
 /**
  * 系统指标接口（统一前缀 {@code /api/apm}）。
  *
- * <p>前端 hotsport 页面不受数据源影响，始终请求这一套契约；本控制器把请求交给
- * {@link SystemMetricRegistry}，由 SPI 自动路由到 {@code none} / {@code hotsport}
+ * <p>前端 APM 页面不受数据源影响，始终请求这一套契约；本控制器把请求交给
+ * {@link SystemMetricRegistry}，由 SPI 自动路由到 {@code none}
  * / {@code skywalker}。另有 {@code /api/apm/provider} 返回数据源探测状态供前端展示。</p>
  *
  * @author CH

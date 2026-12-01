@@ -14,13 +14,13 @@ import com.chua.starter.logger.server.LoggerTraceRegistry;
 import com.chua.starter.logger.server.LoggerIdentityProvider;
 import com.chua.starter.logger.server.LoggerSpanController;
 import com.chua.starter.logger.server.LoggerDiagnosticController;
-import com.chua.common.support.apm.MethodDiagnosticProvider;
 import com.chua.starter.logger.store.LoggerEventBus;
 import com.chua.starter.logger.store.LoggerEventStore;
 import com.chua.starter.logger.store.LoggerStores;
 import com.chua.starter.logger.store.LoggerTraceStateStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -215,9 +215,9 @@ public class LoggerAutoConfiguration {
         /** 容器托管的诊断 SPI；没有实现与身份提供器时仍能启动。 */
         @Bean
         @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-        public LoggerDiagnosticController loggerDiagnosticController(ObjectProvider<MethodDiagnosticProvider> providers,
+        public LoggerDiagnosticController loggerDiagnosticController(ListableBeanFactory beanFactory,
                                                                       ObjectProvider<LoggerIdentityProvider> identities) {
-            return new LoggerDiagnosticController(providers, identities.getIfAvailable(() -> () -> null));
+            return new LoggerDiagnosticController(beanFactory, identities.getIfAvailable(() -> () -> null));
         }
 
         /**

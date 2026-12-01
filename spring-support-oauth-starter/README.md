@@ -85,6 +85,7 @@ flowchart TD
 | 凭据扩展 | `CredentialProvider` / `CredentialResolver`、`PasswordCredentialProvider`、`VerifiedCodeCredentialProvider` | 静态账号 / 验证码登录 |
 | 异常与响应协商 | `OauthExceptionAdvice`、`OauthException`、`AdviceResolver` + Html/Json/Octet/Xml 实现（`spring.factories` 登记） | 权限判定失败按响应类型转 401/403 |
 | AI AppKey | `AiAppKeySupport` | `plugin.oauth.ai-app-key.enabled=true` |
+| AK/SK 请求签名（API 调用） | `AkSkSigner`、`AkSkRequestInterceptor`、`AkSkClientAutoConfiguration` | `plugin.oauth.ak-sk.enabled=true` + `ak` / `sk`；把拦截器加入 RestTemplate |
 | 指纹校验 | `@VerifyFingerprint`、`@FingerprintCheck`、`Fingerprint` 配置 | 浏览器指纹比对 |
 | 服务信息 | `authClientServiceInfoContributor`（`ServiceInfoContributor`） | 登记 `/auth/**` 端点与 `oauth` 能力标记 |
 
@@ -150,6 +151,9 @@ flowchart TD
 | `plugin.oauth.request-timeout` | long | `15000` | 请求超时（毫秒） |
 | `plugin.oauth.static-token-expire-seconds` | long | `86400`（24 小时） | 静态账号令牌有效期，实际取值夹到 `[60, 604800]` |
 | `plugin.oauth.local-admin-fallback` | boolean | `false` | 取不到用户上下文时兜底为本地 admin（等价绕过鉴权，仅联调） |
+| `plugin.oauth.ak-sk.enabled` | boolean | `false` | AK/SK 请求签名开关；开启且 ak/sk 非空时注册签名拦截器 |
+| `plugin.oauth.ak-sk.ak` | String | 无 | AccessKeyId，随请求头发送 |
+| `plugin.oauth.ak-sk.sk` | String | 无 | SecretAccessKey，只用于本地 HMAC，不发送 |
 | `plugin.oauth.retry.enabled` | boolean | `true` | 是否启用重试 |
 | `plugin.oauth.retry.max-attempts` | int | `3` | 最大重试次数 |
 | `plugin.oauth.retry.delay` | long | `1000` | 首次重试间隔（毫秒） |
@@ -433,6 +437,18 @@ plugin:
 - **缓存时延权衡**：认证信息默认缓存 6 小时，权限变更 / 踢人在窗口内不立即生效；对时效敏感的系统调小 `cache-timeout`，或主动调用 `AbstractProtocol#invalidateCache` / `revokeToken`。
 - **静态令牌有效期**：`static-token-expire-seconds` 实际取值夹到 `[60, 604800]`，超范围配置会被夹取而不报错，按需设置并知晓上限。
 - **超时与重试**：`connect-timeout` / `read-timeout` / `request-timeout` 未做 ≤0 夹取，保持正数；重试默认指数退避（1.5 倍、上限 5 秒），认证服务端故障时注意重试与熔断叠加对上游的冲击。
+
+### 5.4 AK/SK 请求签名（对外 API 调用）
+
+- 请求头：`X-Ak` / `X-Time`（毫秒）/ `X-Random`（nonce）/ `X-Sign`；算法 `oauth-app-v1`（common 的 `AppRequestSignature`，与 oauth 握手同一实现）。
+- 客户端：配置 `plugin.oauth.ak-sk.enabled=true`、`ak`、`sk` 后，把 `AkSkRequestInterceptor` 加入 RestTemplate；SK 只参与本地 HMAC，不出网。
+- 服务端：account 模块的 `AccountApiCredentialFilter`（`plugin.account.api-credential.*`）按 AK 查台账，校验启用 / 过期 / IP 白名单 / 可访问前缀 / 5 分钟时间窗 / nonce 防重放，再验签。
+- 请求体按 UTF-8 文本参与签名；multipart / 二进制接口不要启用该拦截器。
+
+```java
+RestTemplate restTemplate = new RestTemplate();
+restTemplate.getInterceptors().add(akSkRequestInterceptor);
+```
 
 ## 6. 使用方式
 

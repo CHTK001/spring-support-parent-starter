@@ -1,2 +1,3 @@
 com.chua.socket.support.configuration.SocketConfiguration
 com.chua.socket.support.ndjson.NdjsonSocketAutoConfiguration
+com.chua.starter.socket.discovery.SocketDiscoveryAutoConfiguration

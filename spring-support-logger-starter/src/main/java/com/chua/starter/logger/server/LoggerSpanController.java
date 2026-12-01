@@ -23,7 +23,7 @@ public class LoggerSpanController {
     /** 只枚举已安装实现与声明的能力，不探活后端、不选择默认引擎。 */
     @GetMapping("/providers")
     public ReturnResult<List<String>> providers() {
-        return ReturnResult.list(engines().stream().map(OtnlEngine::name).distinct().sorted().toList());
+        return ReturnResult.list(engines().stream().map(NamedEngine::name).distinct().sorted().toList());
     }
 
     /** traceId 必须是所选引擎签发的 ID，不将 Logger 的关联 ID 当成后端 traceId。 */
@@ -33,13 +33,14 @@ public class LoggerSpanController {
         if (provider.isBlank() || provider.length() > 128 || traceId.isBlank() || traceId.length() > 1024) {
             return ReturnResult.ok(new SpanResult(false, "请选择引擎并填写有效的后端 Trace ID", null));
         }
-        List<OtnlEngine> matches = engines().stream()
+        List<NamedEngine> matches = engines().stream()
                 .filter(engine -> provider.equalsIgnoreCase(engine.name())).toList();
         if (matches.size() > 1) {
             return ReturnResult.ok(new SpanResult(false, "链路 SPI 名称不唯一，请先卸载重复实现；日志视图仍可使用", null));
         }
-        for (OtnlEngine engine : matches) {
+        for (NamedEngine match : matches) {
             try {
+                OtnlEngine engine = match.engine();
                 var status = engine.status();
                 if (status == null || !status.available()) {
                     return ReturnResult.ok(new SpanResult(false, "链路实现未启用或后端不可用；日志视图仍可使用", null));
@@ -55,28 +56,37 @@ public class LoggerSpanController {
         return ReturnResult.ok(new SpanResult(false, "所选链路 SPI 未安装或已卸载；日志视图仍可使用", null));
     }
 
-    private List<OtnlEngine> engines() {
-        List<OtnlEngine> result = new ArrayList<>();
+    private List<NamedEngine> engines() {
+        List<NamedEngine> result = new ArrayList<>();
         try {
             ServiceProvider<OtnlEngine> providers = ServiceProvider.of(OtnlEngine.class);
-            for (String name : providers.getExtensions()) {
+            // 按名称枚举会先折叠同名定义，必须保留完整快照才能拒绝有歧义的查询。
+            var autowire = providers.getServiceAutowire();
+            providers.forAnyDefinitionEach(definition -> {
+                String name = definition.getName();
                 try {
-                    OtnlEngine engine = providers.getExtension(name);
-                    // 按名查询未命中可能回落默认实现，必须核对真实名称。
+                    OtnlEngine engine = definition.getObj(autowire);
+                    // 直接解析当前定义，不走按名查找的优先级选择或默认回退。
                     String engineName = engine == null ? null : engine.name();
                     if (engineName != null && name != null && name.equalsIgnoreCase(engineName)
-                            && engine.supports(OtnlEngine.CAP_TRACES)) {
-                        result.add(engine);
+                            && engine.supports(OtnlEngine.CAP_TRACES)
+                            && result.stream().noneMatch(existing -> existing.engine() == engine
+                                    && existing.name().equalsIgnoreCase(engineName))) {
+                        result.add(new NamedEngine(engineName, engine));
                     }
                 } catch (Exception | LinkageError e) {
                     log.debug("[Logger] 忽略不可加载的链路 SPI {}: {}", name, e.getMessage());
                 }
-            }
+            });
         } catch (Exception | LinkageError e) {
             log.debug("[Logger] 链路 SPI 不可用: {}", e.getMessage());
         }
-        result.sort(Comparator.comparing(OtnlEngine::name, String.CASE_INSENSITIVE_ORDER));
+        result.sort(Comparator.comparing(NamedEngine::name, String.CASE_INSENSITIVE_ORDER));
         return result;
+    }
+
+    /** 名称与实例在本次枚举内一起保存，后续排序和匹配不再调用实现代码。 */
+    private record NamedEngine(String name, OtnlEngine engine) {
     }
 
     /** available 表示实现可调用，不代表后端探活或采样链路必定存在。 */

@@ -11,7 +11,7 @@ import com.chua.common.support.utils.StringUtils;
  *
  * <p>{@code path} 不含 {@code /api/apm} 前缀，例如 {@code /stats}、
  * {@code /trace/{traceId}/waterfall}；查询串保留原始 {@code a=b&c=d} 形式，
- * 便于直接透传给 hotsport 后端。</p>
+ * 供数据源实现按统一契约解析。</p>
  *
  * @param method  HTTP 方法
  * @param path    接口路径（不含统一前缀）

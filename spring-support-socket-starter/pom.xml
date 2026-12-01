@@ -13,11 +13,17 @@
     <artifactId>spring-support-socket-starter</artifactId>
     <description>Socket 基础模块 - 提供统一的 Socket 抽象接口和 SPI 机制</description>
 
-<dependencies>
+    <dependencies>
         <!-- Spring Support Common Starter - 日志工具 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- Socket 实例注册、心跳与可用地址聚合，发现能力随核心模块完整带入 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-discovery-starter</artifactId>
         </dependency>
 
         <!-- Spring Boot Configuration Processor -->
