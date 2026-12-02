@@ -157,7 +157,7 @@ sequenceDiagram
 | `...room[].auth-factory` | `String` | 空 | 该实例专属鉴权工厂类名 |
 | `...room[].enable` | `boolean` | `true` | 是否启用该实例 |
 
-相邻能力：`spring-support-queue-starter`（本模块的消费方）内置 Socket 桥接——宿主同时引入 queue-starter 时，通用信封模式在 `plugin.queue.enable=true` 时订阅配置类型的模板；监控模块选择原文转发模式，保留原有模板订阅语义。`plugin.websocket.*` 属 `spring-support-socket-websocket-starter`，独立 WebSocket 实现，不走本模块装配。
+相邻能力：`spring-support-dispatcher-starter`（本模块的消费方）内置 Socket 桥接——宿主同时引入 queue-starter 时，通用信封模式在 `plugin.queue.enable=true` 时订阅配置类型的模板；监控模块选择原文转发模式，保留原有模板订阅语义。`plugin.websocket.*` 属 `spring-support-socket-websocket-starter`，独立 WebSocket 实现，不走本模块装配。
 
 单协议最小配置：
 
@@ -314,7 +314,7 @@ plugin:
 ```yaml
 plugin:
   queue:
-    enable: true   # 引入 spring-support-queue-starter 即内置 socket:push 桥接
+    enable: true   # 引入 spring-support-dispatcher-starter 即内置 socket:push 桥接
     type: local
 ```
 
@@ -324,7 +324,7 @@ plugin:
 2. **`ignoreInvalidFields=true`**：配置项写错（类型不符、键名拼错）不会启动报错，而是被静默忽略——上线前建议用 `/actuator/configprops` 或启动日志核对实际绑定值。
 3. **NDJSON 连接超时**：`ndjson` 传输复用 `ping-timeout` 作为连接超时；若设为 0 或负数会回落 30 分钟，按需调整。
 4. **实例发现**：核心内置，统一发现服务承接注册、心跳续期和停机摘除；`plugin.socket.enable=true` 时注册本实例，实现后端由服务发现模块选择。
-5. **队列桥接**：`socket:push` 桥接已内置于 `spring-support-queue-starter`（`com.chua.starter.queue.socket`）；只引 Socket 基础层不会装配队列消费者。
+5. **队列桥接**：`socket:push` 桥接已内置于 `spring-support-dispatcher-starter`（`com.chua.starter.queue.socket`）；只引 Socket 基础层不会装配队列消费者。
 6. **反向代理场景**：SSE / NDJSON 为流式响应，Nginx 等代理需关闭缓冲（如 `proxy_buffering off` 或响应头 `X-Accel-Buffering: no`），否则消息会被攒包延迟送达。
 7. **多实例端口规划**：同进程多协议/多实例用 `room[].port` 的 `-2、-3…` 偏移或正数独立端口错开，避免端口冲突；跨实例用 `client-id` 区分。
 8. **GraalVM native-image**：新增 `SocketProvider` / `SocketAuthFactory` 实现需同步补 reflect-config，否则反射构造失败。
@@ -375,11 +375,11 @@ public class PushService {
 - 向浏览器/前端实时推送：聊天、任务进度（`MsgStep`）、告警、状态变更。
 - 一套业务代码在多种推送协议间切换，或同时启用多协议（`protocols`）。
 - 同一服务暴露多个 Socket 实例（`room`：多端口 / 多上下文路径）。
-- 业务方通过队列推送：引入 `spring-support-queue-starter`（内置 socket:push 桥接），向 `socket:push` 发 JSON，由桥接广播。
+- 业务方通过队列推送：引入 `spring-support-dispatcher-starter`（内置 socket:push 桥接），向 `socket:push` 发 JSON，由桥接广播。
 
 **不适用/慎用：**
 
-- 纯后端服务间通信：用 `spring-support-queue-starter` 或 RPC，而非 Socket。
+- 纯后端服务间通信：用 `spring-support-dispatcher-starter` 或 RPC，而非 Socket。
 - 需要原生 WebSocket 完整语义（子协议协商等）：直接用 `spring-support-socket-websocket-starter`（`plugin.websocket`）。
 
 **与相邻模块的取舍：**

@@ -85,8 +85,8 @@
         <module>spring-support-filesystem-starter</module>      <!-- 统一文件存储抽象层 -->
         <!-- API文档和接口模块 -->
         <module>spring-support-swagger-starter</module>         <!-- Swagger API文档 -->
-        <!-- 消息与队列抽象 -->
-        <module>spring-support-queue-starter</module>
+        <!-- 消息分发抽象（传输无关；具体实现由 utils DispatcherProvider SPI 提供） -->
+        <module>spring-support-dispatcher-starter</module>
         <!-- Socket 通信模块系列 -->
         <module>spring-support-socket-starter</module>          <!-- Socket 基础抽象层 -->
         <module>spring-support-socket-websocket-starter</module><!-- WebSocket 实现（同端口） -->
@@ -557,10 +557,10 @@
                 <version>${project.version}</version>
             </dependency>
             
-            <!-- 消息队列模块 -->
+            <!-- 消息分发模块 -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>spring-support-queue-starter</artifactId>
+                <artifactId>spring-support-dispatcher-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             

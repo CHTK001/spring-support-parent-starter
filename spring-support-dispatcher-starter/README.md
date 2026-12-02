@@ -1,4 +1,4 @@
-# spring-support-queue-starter
+# spring-support-dispatcher-starter
 
 消息队列抽象层：`MessageTemplate` 定义统一收发契约，`@QueueListener` / `@QueueEventListener` / `@EventToQueue` 把 Spring Bean 与队列打通；传输层直接复用 utils 的 `DispatcherProvider`（`memory` / `event-bean` / `redis-bean` / `kafka` / `rabbitmq` / `mqtt` / `nats` …），本模块只保留队列语义，由 `DispatcherTemplate` 承载，并提供死信队列 `DeadLetterTemplate` 与事务消息 `TransactionalMessageTemplate`。模块不绑定任何具体 MQ 中间件，客户端 jar 由业务方按需引入。在 spring-support 体系中，它是「消息语义」的基础设施层，与 `spring-support-sync-starter`（同步通道）、`spring-support-job-starter`（任务调度）互不依赖。
 
@@ -10,7 +10,7 @@ flowchart TB
         BIZ["业务 Bean：@QueueListener / @QueueEventListener / @EventToQueue<br/>TransactionalMessageTemplate / 自定义 MessageTemplate"]
     end
 
-    subgraph QS["spring-support-queue-starter"]
+    subgraph QS["spring-support-dispatcher-starter"]
         AC["自动装配层：QueueAutoConfiguration（AutoConfiguration.imports 登记）<br/>DeadLetterAutoConfiguration（@ComponentScan 扫入）+ MessageListenerBeanPostProcessor"]
         CORE["契约层：MessageTemplate / Message / SendResult / Acknowledgment / MessageHandler"]
         IMPL["实现层：DispatcherTemplate（队列语义）<br/>DeadLetterTemplate（重试 + 死信）"]
@@ -379,7 +379,7 @@ plugin:
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
-    <artifactId>spring-support-queue-starter</artifactId>
+    <artifactId>spring-support-dispatcher-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
 ```

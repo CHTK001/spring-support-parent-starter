@@ -97,7 +97,7 @@ flowchart TB
 | spring-support-redis-starter | Redis 集成：Redisson、统一序列化模板、7 档 `CacheManager`、分布式锁、统一 KV 引擎 | [README.md](spring-support-redis-starter/README.md) |
 | spring-support-filesystem-starter | 统一对象存储抽象（多 Provider）+ 内置 HTTP 文件服务器与任务化分片上传 | [README.md](spring-support-filesystem-starter/README.md) |
 | spring-support-swagger-starter | springdoc + Knife4j 的 OpenAPI 3 文档聚合与启动期离线/在线导出；同时提供 v3 与 v1 兼容注解（`io.swagger.annotations`） | [README.md](spring-support-swagger-starter/README.md) |
-| spring-support-queue-starter | 消息队列抽象：`MessageTemplate`、`@QueueListener`、本地 EventBus 实现与死信队列 | [README.md](spring-support-queue-starter/README.md) |
+| spring-support-dispatcher-starter | 消息分发：`MessageTemplate`、`@QueueListener` 注解、DispatcherProvider 传输选择与死信门户 | [README.md](spring-support-dispatcher-starter/README.md) |
 | spring-support-socket-starter | 前后端订阅发布：统一会话、协议 SPI、内置 NDJSON 与实例服务发现 | [README.md](spring-support-socket-starter/README.md) |
 | spring-support-socket-websocket-starter | Spring 原生 WebSocket 实现：与应用同端口运行、P2P 房间信令 | [README.md](spring-support-socket-websocket-starter/README.md) |
 | spring-support-socket-io-starter | Socket.IO 协议实现（netty-socketio）：独立端口、按 room 多实例，经 SPI 接入抽象层 | [README.md](spring-support-socket-io-starter/README.md) |

@@ -1,10 +1,12 @@
 package com.chua.starter.queue.configuration;
 
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
+import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.concurrent.dispatcher.provider.MemoryDispatcherProvider;
 import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.queue.properties.DeadLetterProperties;
-import com.chua.starter.queue.properties.QueueProperties;
 import com.chua.common.support.concurrent.dispatcher.message.DeadLetterTemplate;
 import com.chua.common.support.concurrent.dispatcher.message.DispatcherTemplate;
 import lombok.extern.slf4j.Slf4j;
@@ -73,19 +75,32 @@ public class DeadLetterAutoConfiguration {
     /**
      * 创建死信队列底层存储
      * <p>
-     * 死信存储与主队列同源：统一走 utils 的 {@link MemoryDispatcherProvider} 内存分发器，
-     * 目的地按死信前缀区分，不再维护独立的本地总线实现。
+     * {@code plugin.queue.dead-letter.type} 直接映射 utils {@link DispatcherProvider} 的 SPI 名
+     * （{@code memory} / {@code redis-bean} / {@code kafka} / …）：命中即用对应实现持久化死信，
+     * 未命中或初始化失败回落内存分发器并打 WARN，不阻断启动。
      * </p>
      *
      * @return 死信队列存储模板
      */
     private MessageTemplate createDlqStorage() {
         String type = deadLetterProperties.getType();
-        log.info("[Queue] 死信队列存储使用内存分发器, 配置类型: {}", type);
-        return new DispatcherTemplate(
-                new MemoryDispatcherProvider(DispatcherConfig.builder().build()),
-                type == null || type.isBlank() ? "local" : type,
-                true,
-                deadLetterProperties.getDelayThreads());
+        DispatcherProvider provider = null;
+        if (StringUtils.isNotEmpty(type) && !"local".equalsIgnoreCase(type)) {
+            try {
+                provider = ServiceProvider.of(DispatcherProvider.class)
+                        .getNewExtension(type, DispatcherConfig.builder().build());
+            } catch (Exception e) {
+                log.warn("[Queue] 死信 DispatcherProvider 初始化失败 type={}，回落内存: {}", type, e.getMessage());
+            }
+        }
+        if (provider == null) {
+            provider = new MemoryDispatcherProvider(DispatcherConfig.builder().build());
+            log.info("[Queue] 死信存储使用内存分发器（type={} 未命中或为 local）", type);
+        } else {
+            log.info("[Queue] 死信存储使用 DispatcherProvider: {}（type={}）",
+                    provider.getClass().getSimpleName(), type);
+        }
+        String actualType = StringUtils.isEmpty(type) ? "memory" : type;
+        return new DispatcherTemplate(provider, actualType, true, deadLetterProperties.getDelayThreads());
     }
 }

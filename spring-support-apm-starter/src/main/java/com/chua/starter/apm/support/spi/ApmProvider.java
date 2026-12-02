@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * APM 提供者 SPI。
  * <p>
- * 分层约定（与 {@code spring-support-queue-starter} 的 SPI 风格一致）：
+ * 分层约定（与 {@code spring-support-dispatcher-starter} 的 SPI 风格一致）：
  * </p>
  * <ul>
  *   <li>底层数据访问契约在 utils 层的 {@link OtnlEngine}（

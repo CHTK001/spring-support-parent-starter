@@ -39,7 +39,7 @@ flowchart TB
     end
     NETTY["netty-socketio 2.0.14"]
     SYNCS["spring-support-sync-starter"]
-    QUEUE["spring-support-queue-starter"]
+    QUEUE["spring-support-dispatcher-starter"]
 
     SVC -- "注入 @Primary 模板" --> TMPLI
     LSN --> PROC
@@ -330,7 +330,7 @@ plugin:
 - **跨源部署**：服务端固定放行自定义请求头 `x-oauth-token`（`setAllowHeaders("x-oauth-token")`）并自动放行 CORS 预检（OPTIONS）；若前端还要携带其它自定义头，需在网关/代理层处理，服务端不会额外放行。
 - **大报文**：`max-frame-size` 同时是帧上限与 HTTP 内容上限，上调前评估内存；入站事件固定按 `String.class` 接收，出站非 String 载荷经 Jackson 序列化为字符串（失败时退化为 `toString()`）。
 - **心跳调优**：`ping-timeout` 必须大于 `ping-interval`，并与前端 socket.io 客户端的超时/重连配置匹配；默认 25s/60s 适合常规场景。
-- **多实例水平扩展**：会话缓存是单机内存（`ConcurrentHashMap`），跨实例广播请引入 `spring-support-queue-starter` 并设 `plugin.queue.enable=true`，由 `SocketQueueBridge` 消费队列 `socket:push` 后广播；不要假设单实例会话对其它实例可见。
+- **多实例水平扩展**：会话缓存是单机内存（`ConcurrentHashMap`），跨实例广播请引入 `spring-support-dispatcher-starter` 并设 `plugin.queue.enable=true`，由 `SocketQueueBridge` 消费队列 `socket:push` 后广播；不要假设单实例会话对其它实例可见。
 - **优雅停机与手动启停**：`auto-start=true` 时由抽象层 `SocketLifecycle` 在容器关闭时调用 `stop()`；`auto-start=false` 时启停完全由调用方负责。`stop()` 会清空全部服务实例与会话缓存，重复 `start()` 前需确认已 `stop()`（`servers` 非空时 `start()` 直接告警返回）。
 
 ## 6. 使用方式
@@ -350,7 +350,7 @@ plugin:
 | `com.corundumstudio.socketio:netty-socketio` | Socket.IO 协议栈 | 否 |
 | `com.chua:utils-support-common-starter` | `@Spi` 等 SPI 基础设施 | 否 |
 
-pom 中**没有 optional / provided 依赖**，引入即获得全部能力，不存在「缺依赖降级」路径。两个可选能力由宿主决定：队列桥接广播需另引 `spring-support-queue-starter` 并设 `plugin.queue.enable=true`（见第 4 节 `socketQueueBridge`）；`plugin.socket.auth-factory` 不配置则连接匿名放行、`sendToUser` 不可用。
+pom 中**没有 optional / provided 依赖**，引入即获得全部能力，不存在「缺依赖降级」路径。两个可选能力由宿主决定：队列桥接广播需另引 `spring-support-dispatcher-starter` 并设 `plugin.queue.enable=true`（见第 4 节 `socketQueueBridge`）；`plugin.socket.auth-factory` 不配置则连接匿名放行、`sendToUser` 不可用。
 
 ```yaml
 plugin:

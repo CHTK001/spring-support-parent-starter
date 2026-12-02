@@ -33,35 +33,38 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class DeadLetterProperties {
 
     /**
-     * 前缀
-    */
-    public static final String PREFIX = "plugin.dead-letter";
+     * 前缀：挂在队列主前缀下，保持「一个 starter 一套前缀」。
+     */
+    public static final String PREFIX = QueueProperties.PREFIX + ".dead-letter";
 
     /**
-     * 是否启用（plugin.dead-letter.enable）。
+     * 是否启用（plugin.queue.dead-letter.enable）。
      * <p>含义：死信队列总开关；{@code DeadLetterAutoConfiguration} 以
      * {@code @ConditionalOnProperty(name = "enable", havingValue = "true")} 门控。</p>
      * <p>默认值：{@code false}（字段初始化值，无其它回落逻辑）。</p>
      * <pre>{@code
      * plugin:
-     *   dead-letter:
-     *     enable: true
+     *   queue:
+     *     dead-letter:
+     *       enable: true
      * }</pre>
      */
     private boolean enable = false;
 
     /**
-     * 队列类型（plugin.dead-letter.type）。
-     * <p>含义：死信底层存储类型；{@code DeadLetterAutoConfiguration#createDlqStorage} 仅实现
-     * {@code local}，其余取值（含未识别值）打印 WARN 后回落本地存储。</p>
-     * <p>默认值：{@code chronicle-queue}（字段初始化值；仅为默认字符串，实际按 local 处理）。</p>
+     * 死信通道类型（plugin.queue.dead-letter.type）。
+     * <p>含义：死信存储使用的 {@code DispatcherProvider} SPI 名（{@code memory} / {@code redis-bean} /
+     * {@code kafka} / {@code rabbitmq} / {@code mqtt} / {@code nats} …）。未命中或初始化失败时回落
+     * 内存分发器并打印 WARN，不阻断启动。</p>
+     * <p>默认值：{@code memory}（进程内分发器，重启即丢）。</p>
      * <pre>{@code
      * plugin:
-     *   dead-letter:
-     *     type: local
+     *   queue:
+     *     dead-letter:
+     *       type: memory
      * }</pre>
      */
-    private String type = "chronicle-queue";
+    private String type = "memory";
 
     /**
      * 延迟消息调度线程数（plugin.dead-letter.delay-threads）。

@@ -415,7 +415,7 @@ plugin:
 - **不适用 / 慎用** · 海量任务分片广播：当前派发是粘性单播去重模型，无 broadcast / shard 语义。
 - **不适用 / 慎用** · 强实时（秒级以内）触发：扫描粒度秒级（`scan-interval-ms` 下限 100ms），且开 `cache.enabled` 后相位最多滞后 `cache.ttl-ms`。
 
-与相邻模块的取舍：本模块长链同步直接使用 utils 层 `SyncClient` / `SyncServer`，不接 `spring-support-sync-starter` 的自动配置；`JobSyncBus` 是进程内事件总线，不是 `spring-support-queue-starter` 的消息队列；任务派发走长链同步，不走 `spring-support-rpc-starter` 的 RPC 代理。
+与相邻模块的取舍：本模块长链同步直接使用 utils 层 `SyncClient` / `SyncServer`，不接 `spring-support-sync-starter` 的自动配置；`JobSyncBus` 是进程内事件总线，不是 `spring-support-dispatcher-starter` 的消息队列；任务派发走长链同步，不走 `spring-support-rpc-starter` 的 RPC 代理。
 
 ## 8. 扩展点
 

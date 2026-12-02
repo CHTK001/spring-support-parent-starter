@@ -10,8 +10,8 @@
         
     </parent>
 
-    <artifactId>spring-support-queue-starter</artifactId>
-    <description>消息队列抽象层 - 提供统一的消息队列操作接口</description>
+    <artifactId>spring-support-dispatcher-starter</artifactId>
+    <description>消息分发抽象层 - 传输无关的投递/订阅/死信语义（经 utils DispatcherProvider 选实现）</description>
 
 <dependencies>
         <!-- 共享契约：ReturnResult / 鉴权与异常；队列语义与消息体也复用其 JSON 工具 -->
