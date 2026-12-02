@@ -141,6 +141,27 @@ templates.defaultTemplate().send("order.created", payload); // 默认实例
 
 - 默认实例模板同时以 `@Primary` 暴露为 `MessageQueueTemplate` Bean，旧的按类型注入代码无需改动。
 
+### 4.3 ack 与重投
+
+订阅方法可声明第二个参数 `com.chua.common.support.concurrent.dispatcher.DispatchAcknowledgment`：
+
+```java
+@QueueListener(value = "order.created", autoAck = false)
+public void onCreated(Message message, Acknowledgment ack) { ... }   // 模板层句柄
+// 或直接使用分发器契约（非注解路径）：
+void onCreated(Message message, DispatchAcknowledgment ack) { ... }
+```
+
+| 传输 | ack | nack(requeue=true) |
+|---|---|---|
+| `kafka` | 关闭自动提交时 `commitSync(offset+1)` | `seek` 回退到当前位点重新消费 |
+| `rabbitmq` | `basicAck(deliveryTag)` | `basicNack(deliveryTag, false, true)` |
+| `datasource-bean` | 删除 outbox 行 | 退避重试，超限转死信 |
+| `memory` / `event-bean` / `redis-bean` / 其它 | 逻辑确认（无 broker 语义） | 由模板重新 `publish` 一次 |
+
+- 未声明确认参数的方法保持「消费即完成」；`dispatch(body)` 等价 `dispatchAck(body, AUTO)`。
+- 同一目的地有多个手动确认订阅时，**全部确认后**才向传输层 ack/nack。
+
 
 
 ## 5. 完整配置
