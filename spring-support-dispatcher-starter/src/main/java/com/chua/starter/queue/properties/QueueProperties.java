@@ -87,12 +87,12 @@ public class QueueProperties {
     private boolean enable = false;
 
     /**
-     * 消息队列类型（plugin.queue.type）。
-     * <p>含义：选择队列实现；本模块仅内置 {@code local}（Guava EventBus 本地实现），
-     * 其余取值（chronicle-queue/mqtt/kafka/rabbitmq/rocketmq/nats）为属性模型，
-     * 需业务方提供 {@code getType()} 匹配的 {@code MessageQueueTemplate} Bean。</p>
-     * <p>默认值：{@code chronicle-queue}（字段初始化值；模块内不存在 Chronicle Queue 实现，
-     * 保持默认且不自备 Bean 时容器中没有 MessageQueueTemplate）。</p>
+     * 默认分发类型（plugin.queue.type）。
+     * <p>含义：未配置 {@link #instances} 时，用它创建一个实例；取值直接映射 utils
+     * {@code DispatcherProvider} 的 SPI 名（{@code local}/{@code memory}/{@code event-bean}/
+     * {@code redis-bean}/{@code kafka}/{@code rabbitmq}/{@code mqtt}/{@code nats}/{@code chronicle} …），
+     * 未命中或初始化失败回落内存分发器并打 WARN。</p>
+     * <p>默认值：{@code chronicle-queue}（兼容历史默认值，按 {@code chronicle} 解析）。</p>
      * <pre>{@code
      * plugin:
      *   queue:
@@ -100,6 +100,29 @@ public class QueueProperties {
      * }</pre>
      */
     private String type = "chronicle-queue";
+
+    /**
+     * 多实例配置（plugin.queue.instances）。
+     * <p>含义：键为实例名，值为 {@code DispatcherProvider} 的 SPI 名；每个实例独立创建
+     * {@code MessageQueueTemplate} 并注册到 {@code MessageQueueTemplates}。配置了实例时
+     * 忽略 {@link #type}。</p>
+     * <pre>{@code
+     * plugin:
+     *   queue:
+     *     default-instance: redis
+     *     instances:
+     *       memory: memory
+     *       redis: redis-bean
+     *       kafka: kafka
+     * }</pre>
+     */
+    private java.util.Map<String, String> instances = new java.util.LinkedHashMap<>();
+
+    /**
+     * 默认实例名（plugin.queue.default-instance）。
+     * <p>含义：未指定时取实例列表第一个；都没有则取 {@link #type} 创建的实例。</p>
+     */
+    private String defaultInstance;
 
     /**
      * 默认目标地址（plugin.queue.default-destination）。

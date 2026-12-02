@@ -8,6 +8,7 @@ import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoRegistry;
 import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplates;
 import com.chua.starter.queue.properties.QueueProperties;
 import com.chua.common.support.concurrent.dispatcher.message.DispatcherTemplate;
 import com.chua.common.support.concurrent.dispatcher.message.DuplicateMessageFilter;
@@ -30,10 +31,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
+import java.util.Map;
 
 import static com.chua.starter.common.support.logger.ModuleLog.highlight;
 
@@ -62,20 +65,65 @@ public class QueueAutoConfiguration {
     private QueueProperties queueProperties;
 
     /**
-     * 消息队列模板。
+     * 多实例注册表。
      * <p>
-     * 选择顺序：{@code plugin.queue.type} 对应的 {@link DispatcherProvider} SPI 实现 →
-     * 容器内已有的 {@link DispatcherProvider} Bean → 内存分发器。
-     * {@code type=local} 等价于容器默认（内存）分发器。
+     * 配置了 {@code plugin.queue.instances} 时每个键创建一个 {@link MessageQueueTemplate}
+     * （值直接是 {@code DispatcherProvider} 的 SPI 名）；未配置时按 {@code plugin.queue.type}
+     * 建一个实例。默认实例取 {@code plugin.queue.default-instance}，未指定时取第一个。
      * </p>
      *
      * @param dispatcherProviders 容器内可用的分发器 Bean
-     * @return 消息队列模板
+     * @return 多实例注册表
      */
     @Bean(destroyMethod = "close")
-    @ConditionalOnMissingBean(MessageQueueTemplate.class)
-    public MessageQueueTemplate messageTemplate(ObjectProvider<DispatcherProvider> dispatcherProviders) {
-        String type = queueProperties.getType();
+    @ConditionalOnMissingBean(MessageQueueTemplates.class)
+    public MessageQueueTemplates messageQueueTemplates(ObjectProvider<DispatcherProvider> dispatcherProviders) {
+        MessageQueueTemplates registry = new MessageQueueTemplates();
+        Map<String, String> instances = queueProperties.getInstances();
+        if (instances == null || instances.isEmpty()) {
+            String type = queueProperties.getType();
+            String name = StringUtils.isEmpty(type) ? "default" : type;
+            registry.register(name, createTemplate(name, type, dispatcherProviders));
+        } else {
+            for (Map.Entry<String, String> entry : instances.entrySet()) {
+                registry.register(entry.getKey(),
+                        createTemplate(entry.getKey(), entry.getValue(), dispatcherProviders));
+            }
+        }
+        if (StringUtils.isNotEmpty(queueProperties.getDefaultInstance())) {
+            registry.defaultName(queueProperties.getDefaultInstance());
+        }
+        log.info("[Queue] 分发实例={} 默认={}", registry.names(), registry.defaultNameValue());
+        return registry;
+    }
+
+    /**
+     * 默认分发模板（按类型注入时命中它）。
+     *
+     * @param registry 多实例注册表
+     * @return 默认实例模板
+     */
+    @Bean
+    @Primary
+    @ConditionalOnMissingBean(name = "messageTemplate")
+    public MessageQueueTemplate messageTemplate(MessageQueueTemplates registry) {
+        MessageQueueTemplate template = registry.defaultTemplate();
+        if (template == null) {
+            throw new IllegalStateException("没有可用的分发实例，请检查 plugin.queue 配置");
+        }
+        return template;
+    }
+
+    /**
+     * 创建一个实例的模板。
+     *
+     * @param name               实例名
+     * @param type               分发器 SPI 名
+     * @param dispatcherProviders 容器内可用的分发器 Bean
+     * @return 模板
+     */
+    private MessageQueueTemplate createTemplate(String name, String type,
+                                                ObjectProvider<DispatcherProvider> dispatcherProviders) {
         DispatcherProvider provider = resolveProvider(type);
         boolean owned = provider != null;
         if (provider == null) {
@@ -87,7 +135,8 @@ public class QueueAutoConfiguration {
             log.info("[Queue] 未装配 DispatcherProvider，使用内存分发器");
         }
         int delayThreads = queueProperties.getLocal() == null ? 2 : queueProperties.getLocal().getDelayThreads();
-        log.info("[Queue] 消息队列就绪 type={} provider={}", type, highlight(provider.getClass().getSimpleName()));
+        log.info("[Queue] 实例 {} 就绪 type={} provider={}", name, type,
+                highlight(provider.getClass().getSimpleName()));
         return new DispatcherTemplate(provider, type, owned, delayThreads);
     }
 

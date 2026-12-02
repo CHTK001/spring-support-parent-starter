@@ -114,6 +114,34 @@ flowchart TD
 - Bean 适配器**复用宿主客户端**，不新建、不关闭宿主 Bean；只在 `close()` 里注销自己的订阅。
 - 需要新传输时优先实现 utils 的 `DispatcherProvider` 并登记 SPI，队列侧无需改代码。
 
+### 4.2 多实例（`plugin.queue.instances`）
+
+一个宿主可同时启用多个传输实例，默认实例用于普通发送，其余按名指定或全部广播：
+
+```yaml
+plugin:
+  queue:
+    instances:
+      memory: memory
+      redis: redis-bean
+      kafka: kafka
+    default-instance: redis   # 未指定时取第一个（这里是 memory）
+```
+
+- 每个键创建一个 `MessageQueueTemplate`，注册进 `MessageQueueTemplates`；
+- `plugin.queue.type` 只在**未配置 instances** 时生效（单实例兼容模式）；
+- 装配后注入 `MessageQueueTemplates`：
+
+```java
+templates.send("kafka", "order.created", payload);  // 指定实例
+templates.sendAll("order.created", payload);         // 全部实例广播
+templates.defaultTemplate().send("order.created", payload); // 默认实例
+```
+
+- 默认实例模板同时以 `@Primary` 暴露为 `MessageQueueTemplate` Bean，旧的按类型注入代码无需改动。
+
+
+
 ## 5. 完整配置
 
 ### 5.1 `plugin.queue`（`QueueProperties`）
