@@ -1,7 +1,7 @@
 package com.chua.starter.queue.audit;
 
-import com.chua.starter.queue.Message;
-import com.chua.starter.queue.interceptor.MessageInterceptor;
+import com.chua.common.support.concurrent.dispatcher.message.Message;
+import com.chua.common.support.concurrent.dispatcher.message.MessageInterceptor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;

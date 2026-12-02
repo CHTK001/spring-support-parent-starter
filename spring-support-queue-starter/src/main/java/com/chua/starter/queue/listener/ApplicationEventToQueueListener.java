@@ -1,6 +1,6 @@
 package com.chua.starter.queue.listener;
 
-import com.chua.starter.queue.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
 import com.chua.starter.queue.annotation.EventToQueue;
 import com.chua.starter.queue.properties.QueueProperties;
 import lombok.RequiredArgsConstructor;

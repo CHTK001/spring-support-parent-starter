@@ -2,11 +2,11 @@ package com.chua.starter.queue.configuration;
 
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.provider.MemoryDispatcherProvider;
-import com.chua.starter.queue.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
 import com.chua.starter.queue.properties.DeadLetterProperties;
 import com.chua.starter.queue.properties.QueueProperties;
-import com.chua.starter.queue.template.DeadLetterTemplate;
-import com.chua.starter.queue.template.DispatcherMessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.DeadLetterTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.DispatcherTemplate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -82,7 +82,7 @@ public class DeadLetterAutoConfiguration {
     private MessageTemplate createDlqStorage() {
         String type = deadLetterProperties.getType();
         log.info("[Queue] 死信队列存储使用内存分发器, 配置类型: {}", type);
-        return new DispatcherMessageTemplate(
+        return new DispatcherTemplate(
                 new MemoryDispatcherProvider(DispatcherConfig.builder().build()),
                 type == null || type.isBlank() ? "local" : type,
                 true,

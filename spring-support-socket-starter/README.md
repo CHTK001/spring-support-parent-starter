@@ -29,7 +29,7 @@ flowchart TB
     end
 
     BASE["spring-support-common-starter：ServiceProvider / Json / ReflectUtils / ServiceInfoContributor"]
-    EXT["独立扩展：socket-queue（队列桥接）"]
+    EXT["队列侧扩展：queue-starter 内置 socket:push 桥接（本模块只提供会话模板）"]
     DISCOVERY["spring-support-discovery-starter：统一服务发现"]
 
     APP --> SVC
@@ -83,12 +83,28 @@ sequenceDiagram
 | 消息载体 | `MsgEvent`、`MsgStep` | `broadcast(event, msgEvent)`，`toString()` 输出 JSON |
 | 事件分发 | `EventListenerProcessor` + `@OnEvent` | 实现 `SocketListener` 的 Bean 被收集后交给 Provider |
 | 握手鉴权 | `SocketAuthFactory` | `plugin.socket.auth-factory`（由实现模块加载） |
-| 队列→Socket 桥接扩展 | `spring-support-socket-queue-starter` | 独立引入，完整提供 `socket:push` 订阅、广播与消息确认 |
+| 队列→Socket 桥接（内置在 queue-starter） | `com.chua.starter.queue.socket.SocketQueueBridge` | 引入 queue-starter 即具备：订阅 `socket:push`、解析 `{module,event,data}` 后广播并自动确认 |
 | 内置实例发现 | `SocketDiscoveryAutoConfiguration` / `SocketInstanceRegistrar` | 随核心装配，经统一发现服务注册、续期、摘除并聚合存活实例 |
 | NDJSON 连接端点 | `NdjsonSocketController`（经 `NdjsonSocketAutoConfiguration` 装配） | `POST /ndjson/connect`、`GET /ndjson/status`、`POST /ndjson/bind`、`POST /ndjson/disconnect` |
 | 服务信息登记 | `socketServiceInfoContributor` → `ServiceInfoContributor` | 无条件注册 `socket` 能力标志 |
 
 本模块无消息编解码类：对象消息由 `Json.toJson` 序列化，`MsgEvent`/`MsgStep` 走 `toString()`（JSON）出站。
+
+### 3.1 传输实现（`SocketProvider`）
+
+`SocketProvider` 是唯一协议扩展点，实现登记在各自模块的
+`META-INF/extensions/com.chua.socket.support.spi.SocketProvider`，`plugin.socket.protocol` 按左边协议键选择。
+下表是当前仓库内的**全部实现**；未引入对应模块时该键不可用（`SocketConfiguration` 取不到 SPI 会抛 `IllegalStateException`）。
+
+| 协议键 | 实现类 | 所在模块 | 说明 |
+|---|---|---|---|
+| `ndjson`（别名 `jsonl`） | `com.chua.socket.support.ndjson.NdjsonSocketProvider` | `spring-support-socket-starter`（本模块） | 内置 NDJSON 长连接，配套 `/ndjson/connect`、`/ndjson/status`、`/ndjson/bind`、`/ndjson/disconnect` |
+| `socketio` | `com.chua.starter.socket.io.spi.SocketIOProvider` | `spring-support-socket-io-starter` | Netty Socket.IO 服务端/客户端 |
+| `rsocket` | `com.chua.starter.socket.rsocket.spi.RSocketProvider` | `spring-support-socket-rsocket-starter` | RSocket 双向流 |
+| `sse` | `com.chua.starter.sse.support.socket.SseSocketProvider` | `spring-support-socket-sse-starter` | 基于 SseEmitter 的会话模板 |
+| `sse-server` | `com.chua.starter.sse.support.server.SseStandaloneProvider` | `spring-support-socket-sse-starter` | 独立 SSE 服务端（不依赖 MVC 请求线程） |
+
+> `spring-support-socket-websocket-starter` **不在上表**：它不实现 `SocketProvider`，而是独立的 WebSocket handler / 房间（room）栈，入口是 `WebSocketAutoConfiguration` 与 `@OnEvent` 处理器，不与 `plugin.socket.protocol` 联动。
 
 ## 4. Bean 能力矩阵
 
@@ -141,7 +157,7 @@ sequenceDiagram
 | `...room[].auth-factory` | `String` | 空 | 该实例专属鉴权工厂类名 |
 | `...room[].enable` | `boolean` | `true` | 是否启用该实例 |
 
-相邻能力：独立引入 `spring-support-socket-queue-starter` 后，通用信封模式在 `plugin.queue.enable=true` 时订阅配置类型的模板；监控模块选择原文转发模式，保留原有模板订阅语义。`plugin.websocket.*` 属 `spring-support-socket-websocket-starter`，独立 WebSocket 实现，不走本模块装配。
+相邻能力：`spring-support-queue-starter`（本模块的消费方）内置 Socket 桥接——宿主同时引入 queue-starter 时，通用信封模式在 `plugin.queue.enable=true` 时订阅配置类型的模板；监控模块选择原文转发模式，保留原有模板订阅语义。`plugin.websocket.*` 属 `spring-support-socket-websocket-starter`，独立 WebSocket 实现，不走本模块装配。
 
 单协议最小配置：
 
@@ -298,7 +314,7 @@ plugin:
 ```yaml
 plugin:
   queue:
-    enable: true   # 引入 spring-support-socket-queue-starter，完整带入队列桥接
+    enable: true   # 引入 spring-support-queue-starter 即内置 socket:push 桥接
     type: local
 ```
 
@@ -308,7 +324,7 @@ plugin:
 2. **`ignoreInvalidFields=true`**：配置项写错（类型不符、键名拼错）不会启动报错，而是被静默忽略——上线前建议用 `/actuator/configprops` 或启动日志核对实际绑定值。
 3. **NDJSON 连接超时**：`ndjson` 传输复用 `ping-timeout` 作为连接超时；若设为 0 或负数会回落 30 分钟，按需调整。
 4. **实例发现**：核心内置，统一发现服务承接注册、心跳续期和停机摘除；`plugin.socket.enable=true` 时注册本实例，实现后端由服务发现模块选择。
-5. **队列桥接**：引入 `spring-support-socket-queue-starter` 即获得完整桥接与队列依赖；只引 Socket 基础层不会装配队列消费者。
+5. **队列桥接**：`socket:push` 桥接已内置于 `spring-support-queue-starter`（`com.chua.starter.queue.socket`）；只引 Socket 基础层不会装配队列消费者。
 6. **反向代理场景**：SSE / NDJSON 为流式响应，Nginx 等代理需关闭缓冲（如 `proxy_buffering off` 或响应头 `X-Accel-Buffering: no`），否则消息会被攒包延迟送达。
 7. **多实例端口规划**：同进程多协议/多实例用 `room[].port` 的 `-2、-3…` 偏移或正数独立端口错开，避免端口冲突；跨实例用 `client-id` 区分。
 8. **GraalVM native-image**：新增 `SocketProvider` / `SocketAuthFactory` 实现需同步补 reflect-config，否则反射构造失败。
@@ -359,7 +375,7 @@ public class PushService {
 - 向浏览器/前端实时推送：聊天、任务进度（`MsgStep`）、告警、状态变更。
 - 一套业务代码在多种推送协议间切换，或同时启用多协议（`protocols`）。
 - 同一服务暴露多个 Socket 实例（`room`：多端口 / 多上下文路径）。
-- 业务方通过队列推送：引入独立 `spring-support-socket-queue-starter`，向 `socket:push` 发 JSON，由扩展广播。
+- 业务方通过队列推送：引入 `spring-support-queue-starter`（内置 socket:push 桥接），向 `socket:push` 发 JSON，由桥接广播。
 
 **不适用/慎用：**
 

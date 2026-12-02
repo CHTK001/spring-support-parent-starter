@@ -1,8 +1,8 @@
 package com.chua.starter.queue.transaction;
 
-import com.chua.starter.queue.Message;
-import com.chua.starter.queue.MessageTemplate;
-import com.chua.starter.queue.SendResult;
+import com.chua.common.support.concurrent.dispatcher.message.Message;
+import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.SendResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

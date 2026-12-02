@@ -89,7 +89,6 @@
         <module>spring-support-queue-starter</module>
         <!-- Socket 通信模块系列 -->
         <module>spring-support-socket-starter</module>          <!-- Socket 基础抽象层 -->
-        <module>spring-support-socket-queue-starter</module>    <!-- 消息队列到 Socket 的独立桥接 -->
         <module>spring-support-socket-websocket-starter</module><!-- WebSocket 实现（同端口） -->
         <module>spring-support-socket-io-starter</module>        <!-- Socket.IO 实现 -->
         <module>spring-support-socket-rsocket-starter</module>         <!-- RSocket 实现 -->
@@ -579,12 +578,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-socket-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 消息队列到 Socket 桥接扩展的统一版本 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-socket-queue-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             

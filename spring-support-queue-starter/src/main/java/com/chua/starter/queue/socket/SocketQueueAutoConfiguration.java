@@ -1,24 +1,30 @@
-package com.chua.starter.socket.queue;
+package com.chua.starter.queue.socket;
 
+import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
 import com.chua.socket.support.configuration.SocketConfiguration;
 import com.chua.socket.support.session.SocketSessionTemplate;
-import com.chua.starter.queue.MessageTemplate;
 import com.chua.starter.queue.configuration.QueueAutoConfiguration;
 import com.chua.starter.queue.properties.QueueProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 
 /**
- * 消息队列到 Socket 的独立桥接扩展。
+ * 消息队列到 Socket 的桥接（内置于 queue-starter）。
  *
- * <p>本扩展负责订阅和消息确认；业务消息保留 module、event、data、dataId 和已有时间戳。
- * Socket 未启用时消费后跳过广播，不影响队列和业务主链路。</p>
+ * <p>本桥接负责订阅和消息确认；业务消息保留 module、event、data、dataId 和已有时间戳。
+ * Socket 未启用时消费后跳过广播，不影响队列和业务主链路。宿主未引入 socket-starter 时
+ * 整个配置在 {@link ConditionalOnClass} 处跳过，不会让队列启动失败。</p>
+ *
+ * @author CH
+ * @since 4.0.0.42
  */
 @AutoConfiguration(after = {SocketConfiguration.class, QueueAutoConfiguration.class})
+@ConditionalOnClass(name = "com.chua.socket.support.session.SocketSessionTemplate")
 @ConditionalOnProperty(prefix = "plugin.queue", name = "enable", havingValue = "true", matchIfMissing = true)
 public class SocketQueueAutoConfiguration {
 

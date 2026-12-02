@@ -1,9 +1,9 @@
-package com.chua.starter.socket.queue;
+package com.chua.starter.queue.socket;
 
+import com.chua.common.support.concurrent.dispatcher.message.Acknowledgment;
+import com.chua.common.support.concurrent.dispatcher.message.Message;
+import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
 import com.chua.socket.support.session.SocketSessionTemplate;
-import com.chua.starter.queue.Acknowledgment;
-import com.chua.starter.queue.Message;
-import com.chua.starter.queue.MessageTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -39,17 +39,17 @@ public class SocketQueueBridge {
 
     /**
      * 固定订阅 topic：业务方统一向此 topic 发送 Socket 广播消息
-    */
+     */
     public static final String TOPIC = "socket:push";
 
     /**
      * Socket 会话模板（Socket 未启用时为空实现）
-    */
+     */
     private final ObjectProvider<SocketSessionTemplate> socketTemplateProvider;
 
     /**
      * JSON 解析器
-    */
+     */
     private final ObjectMapper objectMapper;
 
     /** 消息队列模板；未启用队列时不建立订阅。 */

@@ -1,10 +1,10 @@
 package com.chua.starter.queue.configuration;
 
 import com.chua.common.support.reflection.ReflectUtils;
-import com.chua.starter.queue.Acknowledgment;
-import com.chua.starter.queue.Message;
-import com.chua.starter.queue.MessageHandler;
-import com.chua.starter.queue.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.Acknowledgment;
+import com.chua.common.support.concurrent.dispatcher.message.Message;
+import com.chua.common.support.concurrent.dispatcher.message.MessageHandler;
+import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
 import com.chua.starter.queue.annotation.QueueEventListener;
 import com.chua.starter.queue.annotation.QueueListener;
 import com.chua.starter.queue.properties.QueueProperties;

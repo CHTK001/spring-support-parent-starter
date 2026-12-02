@@ -27,6 +27,13 @@
             <groupId>org.springframework</groupId>
             <artifactId>spring-tx</artifactId>
         </dependency>
+
+        <!-- Socket 桥接：SocketQueueBridge 直接使用 SocketSessionTemplate 推送前端；
+             宿主未引入 socket-starter 时由 @ConditionalOnClass 跳过装配，不影响队列主链路 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-socket-starter</artifactId>
+        </dependency>
     </dependencies>
 
 </project>

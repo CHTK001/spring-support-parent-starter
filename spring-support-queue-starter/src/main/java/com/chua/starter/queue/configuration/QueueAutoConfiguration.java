@@ -7,9 +7,21 @@ import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoRegistry;
-import com.chua.starter.queue.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
 import com.chua.starter.queue.properties.QueueProperties;
-import com.chua.starter.queue.template.DispatcherMessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.DispatcherTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.DuplicateMessageFilter;
+import com.chua.common.support.concurrent.dispatcher.message.GzipMessageConverter;
+import com.chua.common.support.concurrent.dispatcher.message.LoggingMessageInterceptor;
+import com.chua.common.support.concurrent.dispatcher.message.MessageConverter;
+import com.chua.common.support.concurrent.dispatcher.message.MessageFilter;
+import com.chua.common.support.concurrent.dispatcher.message.MessageInterceptor;
+import com.chua.common.support.concurrent.dispatcher.message.MessageRateLimiter;
+import com.chua.common.support.concurrent.dispatcher.message.MessageRouter;
+import com.chua.common.support.concurrent.dispatcher.message.MessageTraceInterceptor;
+import com.chua.common.support.concurrent.dispatcher.message.MetricsMessageInterceptor;
+import com.chua.common.support.concurrent.dispatcher.message.SemaphoreMessageRateLimiter;
+import com.chua.common.support.concurrent.dispatcher.message.TenantBasedMessageRouter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -76,7 +88,84 @@ public class QueueAutoConfiguration {
         }
         int delayThreads = queueProperties.getLocal() == null ? 2 : queueProperties.getLocal().getDelayThreads();
         log.info("[Queue] 消息队列就绪 type={} provider={}", type, highlight(provider.getClass().getSimpleName()));
-        return new DispatcherMessageTemplate(provider, type, owned, delayThreads);
+        return new DispatcherTemplate(provider, type, owned, delayThreads);
+    }
+
+    /**
+     * 压缩转换器（原 {@code @Component}，随通用件下沉 utils 后在此登记，Bean 名保持不变）。
+     *
+     * @return 压缩转换器
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "gzipMessageConverter")
+    public MessageConverter gzipMessageConverter() {
+        return new GzipMessageConverter();
+    }
+
+    /**
+     * 幂等去重过滤器。
+     *
+     * @return 去重过滤器
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "duplicateMessageFilter")
+    public MessageFilter duplicateMessageFilter() {
+        return new DuplicateMessageFilter();
+    }
+
+    /**
+     * 信号量限流器。
+     *
+     * @return 限流器
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "semaphoreMessageRateLimiter")
+    public MessageRateLimiter semaphoreMessageRateLimiter() {
+        return new SemaphoreMessageRateLimiter();
+    }
+
+    /**
+     * 日志拦截器。
+     *
+     * @return 日志拦截器
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "loggingMessageInterceptor")
+    public MessageInterceptor loggingMessageInterceptor() {
+        return new LoggingMessageInterceptor();
+    }
+
+    /**
+     * 指标拦截器。
+     *
+     * @return 指标拦截器
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "metricsMessageInterceptor")
+    public MessageInterceptor metricsMessageInterceptor() {
+        return new MetricsMessageInterceptor();
+    }
+
+    /**
+     * 链路追踪拦截器。
+     *
+     * @return 追踪拦截器
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "messageTraceInterceptor")
+    public MessageInterceptor messageTraceInterceptor() {
+        return new MessageTraceInterceptor();
+    }
+
+    /**
+     * 按消息头租户标识的路由器。
+     *
+     * @return 租户路由器
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "tenantBasedMessageRouter")
+    public MessageRouter tenantBasedMessageRouter() {
+        return new TenantBasedMessageRouter();
     }
 
     /**
