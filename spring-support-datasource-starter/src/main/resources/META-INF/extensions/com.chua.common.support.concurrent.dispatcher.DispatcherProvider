@@ -1,0 +1,1 @@
+datasource-bean=com.chua.starter.datasource.support.dispatcher.JdbcDispatcherProvider

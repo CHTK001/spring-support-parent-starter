@@ -106,6 +106,7 @@ flowchart TD
 | `memory`（默认） | `utils-support-common-starter` | — | 同进程发布/订阅 |
 | `event-bean` | `spring-support-common-starter` | `ApplicationContext` 的事件总线 | 发布/订阅（同步语义，异步需给 multicaster 配 executor） |
 | `redis-bean` | `spring-support-redis-starter` | 宿主 `RedisTemplate`（发布）+ `RedisMessageListenerContainer`（订阅；缺失时用宿主 `RedisConnectionFactory` 建托管容器） | 发布/订阅，JSON 线格式；`close()` 不关宿主客户端/容器 |
+| `datasource-bean` | `spring-support-datasource-starter` | 宿主 `DataSource` | JDBC outbox：发布落库、轮询投递、失败退避重试、超限转死信并写入门户；表 `sys_queue_message` |
 | `kafka` / `rabbitmq` / `mqtt` / `nats` / `chronicle` / `oracle` / `rsocket` / `socketio` / `zmq` | 对应 utils starter | —（自行建连） | 发布/订阅 |
 
 - `*-bean` 适配器统一登记在各自模块的

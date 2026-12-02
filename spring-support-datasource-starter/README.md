@@ -67,6 +67,7 @@ flowchart TD
 | 纯 JDBC 层 SQL 监控与端点 | `SqlMonitorAutoConfiguration`、`DataSourceSqlMonitor`、`SqlMonitorEndpoint` | `plugin.datasource.monitor.enabled` 未设置时 dev/test/uat/local 自动启用；`GET/POST /actuator/sqlmonitor` |
 | 数据库设计文档预览 | `DocumentAutoConfiguration`、`DataSourceDocumentController`、`DatabaseGraphService` | Web 环境 + `plugin.datasource.document.enable=true`（默认 `true`） |
 | H2 / SQLite 嵌入式引擎 | `H2EngineAutoConfiguration`、`SqliteEngineAutoConfiguration`、`SqliteEngineEndpointAutoConfiguration`、`H2Engine`、`SqliteEngine` | `plugin.h2.enable=true` / `plugin.sqlite.enable=true`（默认均 `false`）；`GET /actuator/sqlite` |
+| JDBC 消息分发（`datasource-bean`） | `com.chua.starter.datasource.support.dispatcher.JdbcDispatcherProvider` | `@Spi("datasource-bean")`；表 `sys_queue_message`（DDL `db/init/V2.4__init_all_dispatcher.sql`）；`plugin.queue.type=datasource-bean` 或 `instances.<name>=datasource-bean` |
 | Engine 读缓存自动装配 | `EngineCacheAutoConfiguration`、`EngineCacheProperties`、`CachingEngine` | `plugin.datasource.engine.cache.enabled=true`（默认 `false`）；容器里的 `JdbcEngine` 被装饰成 `@Primary` 的 `cachingEngine`，底层 Bean 保持原样（见 §5.1 第 12 组） |
 | Calcite 跨库联邦查询 | `CalciteAutoConfiguration`、`CalciteDataSourceConversion` | `plugin.datasource.calcite.enabled=true`（默认 `false`）；运行期联邦 `ds_calcite_federation` + `/ms/ds-runtime/calcite`（见 §6.3） |
 | ShardingSphere 分库分表 | `ShardingAutoConfiguration`、`ShardingV5Conversion` | `plugin.datasource.sharding.enabled=true`（默认 `false`）；运行期规则 `ds_sharding_rule` + `/ms/ds-runtime/sharding`（见 §6.1） |
