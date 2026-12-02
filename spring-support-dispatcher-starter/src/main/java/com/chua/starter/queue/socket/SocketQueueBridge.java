@@ -2,7 +2,7 @@ package com.chua.starter.queue.socket;
 
 import com.chua.common.support.concurrent.dispatcher.message.Acknowledgment;
 import com.chua.common.support.concurrent.dispatcher.message.Message;
-import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
 import com.chua.socket.support.session.SocketSessionTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -53,7 +53,7 @@ public class SocketQueueBridge {
     private final ObjectMapper objectMapper;
 
     /** 消息队列模板；未启用队列时不建立订阅。 */
-    private final MessageTemplate messageTemplate;
+    private final MessageQueueTemplate messageTemplate;
 
     /** 载荷协议由消费方选择，订阅和消息确认始终由本扩展负责。 */
     private final PayloadMode payloadMode;
@@ -68,7 +68,7 @@ public class SocketQueueBridge {
 
     /**
      * 直接订阅模板，避免依赖宿主是否启用了注解监听器处理器。
-     * 订阅资源随 MessageTemplate 关闭，不取消其他消费者的同主题订阅。
+     * 订阅资源随 MessageQueueTemplate 关闭，不取消其他消费者的同主题订阅。
      */
     @PostConstruct
     public void init() {

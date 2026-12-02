@@ -3,7 +3,7 @@ package com.chua.starter.queue.configuration;
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.concurrent.dispatcher.provider.MemoryDispatcherProvider;
-import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.queue.properties.DeadLetterProperties;
@@ -44,9 +44,9 @@ public class DeadLetterAutoConfiguration {
      * @param mainMessageTemplate main消息模板，不允许为 null
      */
     @Bean(destroyMethod = "close")
-    public DeadLetterTemplate deadLetterTemplate(@Autowired(required = false) MessageTemplate mainMessageTemplate) {
+    public DeadLetterTemplate deadLetterTemplate(@Autowired(required = false) MessageQueueTemplate mainMessageTemplate) {
         // 创建死信队列底层存储
-        MessageTemplate dlqStorage = createDlqStorage();
+        MessageQueueTemplate dlqStorage = createDlqStorage();
 
  // 使用 全部参数constructor 创建配置对象
         var config = new DeadLetterTemplate.DeadLetterConfig(
@@ -58,7 +58,7 @@ public class DeadLetterAutoConfiguration {
         );
 
         // 如果有主队列，使用主队列作为消息源；否则使用死信队列存储
-        MessageTemplate sourceTemplate = mainMessageTemplate != null ? mainMessageTemplate : dlqStorage;
+        MessageQueueTemplate sourceTemplate = mainMessageTemplate != null ? mainMessageTemplate : dlqStorage;
 
         log.info("[Queue] 创建死信队列模板, 类型: {}, 最大重试: {}",
                 deadLetterProperties.getType(), deadLetterProperties.getMaxRetries());
@@ -82,7 +82,7 @@ public class DeadLetterAutoConfiguration {
      *
      * @return 死信队列存储模板
      */
-    private MessageTemplate createDlqStorage() {
+    private MessageQueueTemplate createDlqStorage() {
         String type = deadLetterProperties.getType();
         DispatcherProvider provider = null;
         if (StringUtils.isNotEmpty(type) && !"local".equalsIgnoreCase(type)) {

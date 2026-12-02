@@ -1,18 +1,18 @@
 # spring-support-dispatcher-starter
 
-消息队列抽象层：`MessageTemplate` 定义统一收发契约，`@QueueListener` / `@QueueEventListener` / `@EventToQueue` 把 Spring Bean 与队列打通；传输层直接复用 utils 的 `DispatcherProvider`（`memory` / `event-bean` / `redis-bean` / `kafka` / `rabbitmq` / `mqtt` / `nats` …），本模块只保留队列语义，由 `DispatcherTemplate` 承载，并提供死信队列 `DeadLetterTemplate` 与事务消息 `TransactionalMessageTemplate`。模块不绑定任何具体 MQ 中间件，客户端 jar 由业务方按需引入。在 spring-support 体系中，它是「消息语义」的基础设施层，与 `spring-support-sync-starter`（同步通道）、`spring-support-job-starter`（任务调度）互不依赖。
+消息分发抽象层：`MessageQueueTemplate` 定义统一收发契约，`@QueueListener` / `@QueueEventListener` / `@EventToQueue` 把 Spring Bean 与分发器打通；传输层直接复用 utils 的 `DispatcherProvider`（`memory` / `event-bean` / `redis-bean` / `kafka` / `rabbitmq` / `mqtt` / `nats` …），本模块只保留分发语义，由 `DispatcherTemplate` 承载，并提供死信门户（`DeadLetterPortal`）、死信模板 `DeadLetterTemplate` 与事务消息 `TransactionalMessageTemplate`。模块不绑定任何具体 MQ 中间件，客户端 jar 由业务方按需引入。在 spring-support 体系中，它是「消息分发」的基础设施层，与 `spring-support-sync-starter`（同步通道）、`spring-support-job-starter`（任务调度）互不依赖。
 
 ## 1. 架构图
 
 ```mermaid
 flowchart TB
     subgraph APP["宿主应用（Spring Boot）"]
-        BIZ["业务 Bean：@QueueListener / @QueueEventListener / @EventToQueue<br/>TransactionalMessageTemplate / 自定义 MessageTemplate"]
+        BIZ["业务 Bean：@QueueListener / @QueueEventListener / @EventToQueue<br/>TransactionalMessageTemplate / 自定义 MessageQueueTemplate"]
     end
 
     subgraph QS["spring-support-dispatcher-starter"]
         AC["自动装配层：QueueAutoConfiguration（AutoConfiguration.imports 登记）<br/>DeadLetterAutoConfiguration（@ComponentScan 扫入）+ MessageListenerBeanPostProcessor"]
-        CORE["契约层：MessageTemplate / Message / SendResult / Acknowledgment / MessageHandler"]
+        CORE["契约层：MessageQueueTemplate / Message / SendResult / Acknowledgment / MessageHandler"]
         IMPL["实现层：DispatcherTemplate（队列语义）<br/>DeadLetterTemplate（重试 + 死信）"]
         SPI["传输层：utils DispatcherProvider（按 plugin.queue.type 选择，不重复定义 SPI）"]
         AC --> CORE --> IMPL
@@ -29,7 +29,7 @@ flowchart TB
 
     BIZ -->|"BeanPostProcessor 扫描注解"| AC
     QS -->|"compile"| COMMON
-    IMPL -.->|"type 非 local 时需业务方提供 MessageTemplate Bean 接入"| EXT
+    IMPL -.->|"type 非 local 时需业务方提供 MessageQueueTemplate Bean 接入"| EXT
 ```
 
 依赖方向：本模块 → `spring-support-common-starter`；不依赖任何兄弟业务 starter，也不自带 MQ 客户端。
@@ -42,8 +42,8 @@ flowchart TD
     L --> C1{"plugin.queue.enable=true ?"}
     C1 -->|否| STOP["不装配任何队列 Bean"]
     C1 -->|是| CS["@EnableConfigurationProperties 注册 QueueProperties<br/>@ComponentScan(com.chua.starter.queue) 注册各 @Component"]
-    CS --> C2{"容器已有 MessageTemplate Bean ?"}
-    C2 -->|是| SKIP["跳过：业务方自备的 MessageTemplate Bean 生效"]
+    CS --> C2{"容器已有 MessageQueueTemplate Bean ?"}
+    C2 -->|是| SKIP["跳过：业务方自备的 MessageQueueTemplate Bean 生效"]
     C2 -->|否| LOCAL["创建 messageTemplate（DispatcherTemplate）<br/>按 plugin.queue.type 选 DispatcherProvider"]
     LOCAL --> BPP["messageListenerBeanPostProcessor"]
     SKIP --> BPP
@@ -58,7 +58,7 @@ flowchart TD
 
 | 能力域 | 关键类 | 入口/触发方式 |
 |---|---|---|
-| 统一收发契约 | `MessageTemplate`、`Message`、`SendResult`、`Acknowledgment`、`MessageHandler` | `send` / `sendAsync` / `sendDelayed` / `subscribe` / `unsubscribe` |
+| 统一收发契约 | `MessageQueueTemplate`、`Message`、`SendResult`、`Acknowledgment`、`MessageHandler` | `send` / `sendAsync` / `sendDelayed` / `subscribe` / `unsubscribe` |
 | 本地队列实现 | `DispatcherTemplate`（utils 核心；传输走 `DispatcherProvider`，异步走虚拟线程，延迟消息用平台线程调度器） | `plugin.queue.type=local`（或未配置）时使用内存分发器 |
 | 队列→Socket 推送 | `com.chua.starter.queue.socket.SocketQueueBridge`（内置，订阅 `socket:push`） | 宿主同时引入 socket-starter 即生效；未启用 Socket 时消费后跳过广播 |
 | 方法级监听 | `MessageListenerBeanPostProcessor` + `@QueueListener` | 方法标注 `@QueueListener`，支持 `group` / `payloadType` / `autoAck` / `concurrency` |
@@ -78,11 +78,11 @@ flowchart TD
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |---|---|---|---|---|
-| `messageTemplate` | `DispatcherTemplate`（实现 `MessageTemplate`） | `@ConditionalOnMissingBean(MessageTemplate.class)`；传输按 `plugin.queue.type` 选 `DispatcherProvider`，未命中回落容器默认/内存分发器 | **可**：自定义 `MessageTemplate` Bean 优先 | 收发消息的默认实现 |
+| `messageTemplate` | `DispatcherTemplate`（实现 `MessageQueueTemplate`） | `@ConditionalOnMissingBean(MessageQueueTemplate.class)`；传输按 `plugin.queue.type` 选 `DispatcherProvider`，未命中回落容器默认/内存分发器 | **可**：自定义 `MessageQueueTemplate` Bean 优先 | 收发消息的默认实现 |
 | `messageListenerBeanPostProcessor` | `MessageListenerBeanPostProcessor` | `@ConditionalOnMissingBean` | 可（一般无需覆盖） | 框架内部：扫描监听注解 |
 | `queueServiceInfoContributor` | `ServiceInfoContributor`（lambda） | 无条件 | 同名定义会冲突，不建议覆盖 | 服务信息面板展示 |
 | `applicationEventToQueueListener` | `ApplicationEventToQueueListener` | 无条件（`@Component`） | 不建议覆盖 | `@EventToQueue` 事件转发 |
-| `transactionalMessageTemplate` | `TransactionalMessageTemplate` | 无条件（`@Component`），**构造器强依赖 `MessageTemplate`** | 不建议覆盖 | 事务提交后发送 |
+| `transactionalMessageTemplate` | `TransactionalMessageTemplate` | 无条件（`@Component`），**构造器强依赖 `MessageQueueTemplate`** | 不建议覆盖 | 事务提交后发送 |
 | `semaphoreMessageRateLimiter` | `SemaphoreMessageRateLimiter`（实现 `MessageRateLimiter`） | 无条件（`@Component`） | 不建议覆盖 | 发送限流 |
 | `tenantBasedMessageRouter` | `TenantBasedMessageRouter`（实现 `MessageRouter`） | 无条件（`@Component`） | 不建议覆盖 | 按租户头路由 |
 | `loggingMessageInterceptor` | `LoggingMessageInterceptor` | 无条件（`@Component`） | 不建议覆盖 | 收发日志 |
@@ -91,7 +91,7 @@ flowchart TD
 | `messageAuditInterceptor` | `MessageAuditInterceptor` | `@ConditionalOnProperty(plugin.queue.audit.enabled=true)`（默认关闭） | 不建议覆盖 | 审计日志 |
 | `duplicateMessageFilter` | `DuplicateMessageFilter`（实现 `MessageFilter`） | 无条件（`@Component`） | 不建议覆盖 | 幂等去重 |
 | `gzipMessageConverter` | `GzipMessageConverter`（实现 `MessageConverter`） | 无条件（`@Component`） | 不建议覆盖 | 大消息压缩 |
-| `deadLetterTemplate` | `DeadLetterTemplate`（实现 `MessageTemplate`） | `DeadLetterAutoConfiguration`：`@ConditionalOnProperty(plugin.dead-letter.enable=true)`，且主配置已激活（被扫描） | 同名定义会冲突 | 重试与死信 |
+| `deadLetterTemplate` | `DeadLetterTemplate`（实现 `MessageQueueTemplate`） | `DeadLetterAutoConfiguration`：`@ConditionalOnProperty(plugin.dead-letter.enable=true)`，且主配置已激活（被扫描） | 同名定义会冲突 | 重试与死信 |
 
 - `QueueProperties`、`DeadLetterProperties` 经 `@EnableConfigurationProperties` 注册为属性 Bean，可直接注入。
 - 只要 `plugin.queue.enable=true`，`messageTemplate` 一定存在（未配置 type 或实现缺失时回落内存分发器），`transactionalMessageTemplate` 的强依赖不会再导致启动失败。
@@ -198,7 +198,7 @@ plugin:
       delay-threads: 2    # 0 或负数按 2 处理
 ```
 
-#### ③ MQTT（属性模型，需自备客户端与 MessageTemplate 实现）
+#### ③ MQTT（属性模型，需自备客户端与 MessageQueueTemplate 实现）
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
@@ -247,7 +247,7 @@ plugin:
       acks: all
 ```
 
-#### ⑤ RabbitMQ（属性模型，需自备客户端与 MessageTemplate 实现）
+#### ⑤ RabbitMQ（属性模型，需自备客户端与 MessageQueueTemplate 实现）
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
@@ -268,7 +268,7 @@ plugin:
       connection-timeout: 60000    # 毫秒
 ```
 
-#### ⑥ RocketMQ（属性模型，需自备客户端与 MessageTemplate 实现）
+#### ⑥ RocketMQ（属性模型，需自备客户端与 MessageQueueTemplate 实现）
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
@@ -288,7 +288,7 @@ plugin:
       max-message-size: 4194304    # 字节
 ```
 
-#### ⑦ NATS（属性模型，需自备客户端与 MessageTemplate 实现）
+#### ⑦ NATS（属性模型，需自备客户端与 MessageQueueTemplate 实现）
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
@@ -405,9 +405,9 @@ plugin:
 // 发送：同步 / 异步 / 延迟
 @Service
 public class OrderPublisher {
-    private final MessageTemplate messageTemplate; // type=local 时由自动配置提供
+    private final MessageQueueTemplate messageTemplate; // type=local 时由自动配置提供
 
-    public OrderPublisher(MessageTemplate messageTemplate) {
+    public OrderPublisher(MessageQueueTemplate messageTemplate) {
         this.messageTemplate = messageTemplate;
     }
 
@@ -437,7 +437,7 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 
 ## 7. 使用场景
 
-**适用**：① 单体应用内的进程内解耦，不希望引入外部 MQ 基础设施；② 已有 Spring `ApplicationEvent`，想平滑过渡到队列语义（`@EventToQueue` / `@QueueEventListener`）；③ 本地开发与测试用 `type=local` 跑通收发、重试、死信，生产再切换自定义 `MessageTemplate`；④ 需要「数据库提交成功才发消息」的事务一致性发送。
+**适用**：① 单体应用内的进程内解耦，不希望引入外部 MQ 基础设施；② 已有 Spring `ApplicationEvent`，想平滑过渡到队列语义（`@EventToQueue` / `@QueueEventListener`）；③ 本地开发与测试用 `type=local` 跑通收发、重试、死信，生产再切换自定义 `MessageQueueTemplate`；④ 需要「数据库提交成功才发消息」的事务一致性发送。
 
 **不适用/慎用**：跨节点、高可靠场景——`type=local` 仅单进程有效、消息存内存、重启即丢、`nack(requeue=true)` 只是重新投递一次（不保证持久化）；顺序 / 分区 / 海量吞吐需选择对应的 `DispatcherProvider`（`redis-bean` / `kafka` 等）。死信存储统一走内存分发器。
 
@@ -445,10 +445,10 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 
 ## 8. 扩展点
 
-- **替换 `MessageTemplate`（推荐、当前真正生效的方式）**：实现 `send` / `sendAsync` / `send(destination, payload, headers)` / `subscribe(...)` / `unsubscribe` / `getType` / `isConnected` / `close` 并注册为 Spring Bean，即可整体接管收发。`messageTemplate` 带 `@ConditionalOnMissingBean(MessageTemplate.class)` 不会冲突；所有注解监听按 `getType()` 匹配容器中的实现（`getType()` 返回值需与 `plugin.queue.type` 或注解 `type` 一致，如 `"kafka"`）。
+- **替换 `MessageQueueTemplate`（推荐、当前真正生效的方式）**：实现 `send` / `sendAsync` / `send(destination, payload, headers)` / `subscribe(...)` / `unsubscribe` / `getType` / `isConnected` / `close` 并注册为 Spring Bean，即可整体接管收发。`messageTemplate` 带 `@ConditionalOnMissingBean(MessageQueueTemplate.class)` 不会冲突；所有注解监听按 `getType()` 匹配容器中的实现（`getType()` 返回值需与 `plugin.queue.type` 或注解 `type` 一致，如 `"kafka"`）。
 - **新增传输实现（推荐）**：实现 utils 的 `com.chua.common.support.concurrent.dispatcher.DispatcherProvider`，以自己的 SPI 名登记到 `META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider`，再把 `plugin.queue.type` 配成该名即可；队列语义（延迟、确认、死信、订阅生命周期）由 `DispatcherTemplate` 统一处理，不必再写一套模板。
 - **Spring Bean 型实现（如 `redis-bean` / `event-bean`）**：放在对应 starter，构造时从容器取宿主已有的能力（`RedisTemplate` / `RedisMessageListenerContainer` / `ApplicationContext` 事件总线），`close()` 只注销自己的订阅、不关闭宿主 Bean；队列侧按 SPI 名选择即可。
-- **横切组件接口**（Bean 已注册，但收发链路不会自动调用，需在自己的 `MessageTemplate` 或业务代码中显式编排）：
+- **横切组件接口**（Bean 已注册，但收发链路不会自动调用，需在自己的 `MessageQueueTemplate` 或业务代码中显式编排）：
 
 | 接口 | 默认实现（已注册 Bean） | 关键方法 |
 |---|---|---|
@@ -462,29 +462,29 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 
 ## 9. 常见问题
 
-**Q1：引入 starter 后为什么没有 `MessageTemplate` Bean？**
-`plugin.queue.enable` 默认 `false`，且 `type` 默认 `chronicle-queue`（无内置实现）。必须同时满足 `plugin.queue.enable=true` 且 `plugin.queue.type=local`（或自行提供 `MessageTemplate` Bean）。`@EnableMessageQueue` 不能替代 `enable=true`。
+**Q1：引入 starter 后为什么没有 `MessageQueueTemplate` Bean？**
+`plugin.queue.enable` 默认 `false`，且 `type` 默认 `chronicle-queue`（无内置实现）。必须同时满足 `plugin.queue.enable=true` 且 `plugin.queue.type=local`（或自行提供 `MessageQueueTemplate` Bean）。`@EnableMessageQueue` 不能替代 `enable=true`。
 
 **Q2：`enable=true` 但没配 `type=local`，启动报错？**
-会。`@ComponentScan` 无条件装配 `TransactionalMessageTemplate`，其构造器强依赖 `MessageTemplate`；容器没有该 Bean 时抛 `NoSuchBeanDefinitionException` 导致启动失败。解决：设 `type=local` 或自定义 `MessageTemplate` Bean。
+会。`@ComponentScan` 无条件装配 `TransactionalMessageTemplate`，其构造器强依赖 `MessageQueueTemplate`；容器没有该 Bean 时抛 `NoSuchBeanDefinitionException` 导致启动失败。解决：设 `type=local` 或自定义 `MessageQueueTemplate` Bean。
 
 **Q3：`@QueueListener` / `@QueueEventListener` 方法没被调用？**
-`MessageListenerBeanPostProcessor` 按「注解 `type`（缺省取 `plugin.queue.type`）」匹配 `getType()`；找不到会打印 `No MessageTemplate found for type` 并跳过注册。另外本地实现**忽略 `group`**（不支持消费组），`concurrency > 1` 通过 `Semaphore` + 虚拟线程包装实现。
+`MessageListenerBeanPostProcessor` 按「注解 `type`（缺省取 `plugin.queue.type`）」匹配 `getType()`；找不到会打印 `No MessageQueueTemplate found for type` 并跳过注册。另外本地实现**忽略 `group`**（不支持消费组），`concurrency > 1` 通过 `Semaphore` + 虚拟线程包装实现。
 
 **Q4：死信队列为什么不生效？**
 ① `plugin.dead-letter.enable` 未设 `true`；② 主开关 `plugin.queue.enable=false`——`DeadLetterAutoConfiguration` 不在 `AutoConfiguration.imports` 里，只靠 `QueueAutoConfiguration` 的 `@ComponentScan` 带入；③ `@DeadLetterListener` 没有解析器，要自己用 `@QueueListener` 订阅 `dlq:` 目标。
 
 **Q5：`LoggingMessageInterceptor`、`DuplicateMessageFilter` 等 Bean 存在，为什么没效果？**
-它们只是被 `@ComponentScan` 注册成 Bean；`DispatcherTemplate` / `DeadLetterTemplate` 的收发链路**不会自动调用**拦截器/过滤器/转换器，需在自定义 `MessageTemplate` 中显式编排。
+它们只是被 `@ComponentScan` 注册成 Bean；`DispatcherTemplate` / `DeadLetterTemplate` 的收发链路**不会自动调用**拦截器/过滤器/转换器，需在自定义 `MessageQueueTemplate` 中显式编排。
 
 **Q6：与 Spring Boot 4 兼容吗？消息会丢吗？**
-兼容。本模块只用 `META-INF/spring/...AutoConfiguration.imports` 登记自动配置（Boot 2.7 起标准方式，Boot 4 继续支持），无 `spring.factories`；本地实现用 Java 21 虚拟线程（`Thread.ofVirtual()`），要求运行时 JDK 21+。本地队列消息在内存中，进程重启即丢，可靠性要求高时请实现自己的 `MessageTemplate` 对接持久化 MQ。
+兼容。本模块只用 `META-INF/spring/...AutoConfiguration.imports` 登记自动配置（Boot 2.7 起标准方式，Boot 4 继续支持），无 `spring.factories`；本地实现用 Java 21 虚拟线程（`Thread.ofVirtual()`），要求运行时 JDK 21+。本地队列消息在内存中，进程重启即丢，可靠性要求高时请实现自己的 `MessageQueueTemplate` 对接持久化 MQ。
 
 ## 10. 生产注意事项
 
-1. **开关与类型**：`plugin.queue.enable=true` 即会创建 `MessageTemplate`（`DispatcherTemplate`），传输按 `plugin.queue.type` 选择：`local`/空 → 内存分发器，其它值按 `DispatcherProvider` SPI 名查找，未命中回落内存分发器并打 WARN，不会因缺实现导致启动失败。
-2. **本地实现的可靠性边界**：`type=local` 走内存分发器，消息存内存、进程重启即丢；`nack(requeue=true)` 仅重新投递一次；不支持消费组、顺序分区与海量吞吐。生产高可靠场景请把 `plugin.queue.type` 配成持久化实现（`redis-bean` / `kafka` / `rabbitmq` …）或自备 `MessageTemplate`，并保证 `getType()` 与配置一致。
-3. **横切组件不会自动生效**：`MessageInterceptor`（日志/指标/链路/审计）、`DuplicateMessageFilter`、`GzipMessageConverter`、`SemaphoreMessageRateLimiter`、`TenantBasedMessageRouter` 只是注册成 Bean，收发链路**不会自动调用**，需在自定义 `MessageTemplate` 或业务代码中显式编排。
+1. **开关与类型**：`plugin.queue.enable=true` 即会创建 `MessageQueueTemplate`（`DispatcherTemplate`），传输按 `plugin.queue.type` 选择：`local`/空 → 内存分发器，其它值按 `DispatcherProvider` SPI 名查找，未命中回落内存分发器并打 WARN，不会因缺实现导致启动失败。
+2. **本地实现的可靠性边界**：`type=local` 走内存分发器，消息存内存、进程重启即丢；`nack(requeue=true)` 仅重新投递一次；不支持消费组、顺序分区与海量吞吐。生产高可靠场景请把 `plugin.queue.type` 配成持久化实现（`redis-bean` / `kafka` / `rabbitmq` …）或自备 `MessageQueueTemplate`，并保证 `getType()` 与配置一致。
+3. **横切组件不会自动生效**：`MessageInterceptor`（日志/指标/链路/审计）、`DuplicateMessageFilter`、`GzipMessageConverter`、`SemaphoreMessageRateLimiter`、`TenantBasedMessageRouter` 只是注册成 Bean，收发链路**不会自动调用**，需在自定义 `MessageQueueTemplate` 或业务代码中显式编排。
 4. **死信参数校验**：`plugin.dead-letter.max-retries`、`retry-delay-seconds`、`backoff-multiplier` 必须 >0，`max-retry-delay-seconds` 不可为负，否则 `DeadLetterTemplate` 初始化抛 `IllegalArgumentException` 使启动失败；`type` 非 `local` 只会 WARN 后回落本地存储，不要误以为接入了外部 MQ。
 5. **审计拦截器默认关闭**：`plugin.queue.audit.enabled` 未配置即不装配；它是注解条件而非 `QueueProperties` 字段，配置时注意前缀是 `plugin.queue.audit.enabled`。
 6. **运行时要求**：JDK 21+（虚拟线程）；`@QueueListener` 的 `concurrency > 1` 通过 `Semaphore` + 虚拟线程包装实现，本地实现忽略 `group`。

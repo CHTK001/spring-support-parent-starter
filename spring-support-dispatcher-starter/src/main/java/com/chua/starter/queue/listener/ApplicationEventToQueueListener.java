@@ -1,6 +1,6 @@
 package com.chua.starter.queue.listener;
 
-import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
 import com.chua.starter.queue.annotation.EventToQueue;
 import com.chua.starter.queue.properties.QueueProperties;
 import lombok.RequiredArgsConstructor;
@@ -32,12 +32,12 @@ public class ApplicationEventToQueueListener {
     /**
      * 消息templates
     */
-    private final List<MessageTemplate> messageTemplates;
+    private final List<MessageQueueTemplate> messageTemplates;
     /**
      * 队列属性
     */
     private final QueueProperties queueProperties;
-    private final Map<String, MessageTemplate> templateCache = new ConcurrentHashMap<>(); // template缓存
+    private final Map<String, MessageQueueTemplate> templateCache = new ConcurrentHashMap<>(); // template缓存
 
     /**
      * 监听所有application事件
@@ -58,9 +58,9 @@ public class ApplicationEventToQueueListener {
             String type = annotation.type().isEmpty() ? queueProperties.getType() : annotation.type();
             boolean async = annotation.async();
 
-            MessageTemplate template = getMessageTemplate(type);
+            MessageQueueTemplate template = getMessageTemplate(type);
             if (template == null) {
-                log.warn("No MessageTemplate found for type: {}, skipping event: {}",
+                log.warn("No MessageQueueTemplate found for type: {}, skipping event: {}",
                     type, eventClass.getSimpleName());
                 return;
             }
@@ -88,7 +88,7 @@ public class ApplicationEventToQueueListener {
      * @param type 类型
      * @return 获取消息template的结果
      */
-    private MessageTemplate getMessageTemplate(String type) {
+    private MessageQueueTemplate getMessageTemplate(String type) {
         return templateCache.computeIfAbsent(type, t -> {
             if (messageTemplates == null) {
                 return null;

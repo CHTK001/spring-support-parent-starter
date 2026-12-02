@@ -58,7 +58,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * }</pre>
  *
  * <p>注意：mqtt/kafka/rabbitmq/rocketmq/nats 分组在本模块内只是属性模型，
- * 需业务方自行引入客户端并提供对应 {@code MessageTemplate} Bean 后才真正生效。</p>
+ * 需业务方自行引入客户端并提供对应 {@code MessageQueueTemplate} Bean 后才真正生效。</p>
  *
  * @since 2025-12-25
  * @author CH
@@ -90,9 +90,9 @@ public class QueueProperties {
      * 消息队列类型（plugin.queue.type）。
      * <p>含义：选择队列实现；本模块仅内置 {@code local}（Guava EventBus 本地实现），
      * 其余取值（chronicle-queue/mqtt/kafka/rabbitmq/rocketmq/nats）为属性模型，
-     * 需业务方提供 {@code getType()} 匹配的 {@code MessageTemplate} Bean。</p>
+     * 需业务方提供 {@code getType()} 匹配的 {@code MessageQueueTemplate} Bean。</p>
      * <p>默认值：{@code chronicle-queue}（字段初始化值；模块内不存在 Chronicle Queue 实现，
-     * 保持默认且不自备 Bean 时容器中没有 MessageTemplate）。</p>
+     * 保持默认且不自备 Bean 时容器中没有 MessageQueueTemplate）。</p>
      * <pre>{@code
      * plugin:
      *   queue:
@@ -129,7 +129,7 @@ public class QueueProperties {
     /**
      * MQTT 配置（plugin.queue.mqtt）。
      * <p>含义：MQTT 接入参数分组；本模块未内置 MQTT 实现，需业务方自备客户端与
-     * {@code MessageTemplate} Bean 后消费。</p>
+     * {@code MessageQueueTemplate} Bean 后消费。</p>
      * <p>默认值：{@code new MqttConfig()}（address 默认 tcp://localhost:1883，qos 默认 1）。</p>
      * <pre>{@code
      * plugin:
@@ -149,7 +149,7 @@ public class QueueProperties {
     /**
      * Kafka 配置（plugin.queue.kafka）。
      * <p>含义：Kafka 接入参数分组；本模块未内置 Kafka 实现，需业务方自备客户端与
-     * {@code MessageTemplate} Bean 后消费。</p>
+     * {@code MessageQueueTemplate} Bean 后消费。</p>
      * <p>默认值：{@code new KafkaConfig()}（bootstrap-servers 默认 localhost:9092，
      * group-id 默认 default-group，acks 默认 all）。</p>
      * <pre>{@code
@@ -169,7 +169,7 @@ public class QueueProperties {
     /**
      * RabbitMQ 配置（plugin.queue.rabbitmq）。
      * <p>含义：RabbitMQ 接入参数分组；本模块未内置 RabbitMQ 实现，需业务方自备客户端与
-     * {@code MessageTemplate} Bean 后消费。</p>
+     * {@code MessageQueueTemplate} Bean 后消费。</p>
      * <p>默认值：{@code new RabbitMQConfig()}（host 默认 localhost，port 默认 5672，
      * username/password 默认空串，virtual-host 默认 /）。</p>
      * <pre>{@code
@@ -189,7 +189,7 @@ public class QueueProperties {
     /**
      * NATS 配置（plugin.queue.nats）。
      * <p>含义：NATS 接入参数分组；本模块未内置 NATS 实现，需业务方自备客户端与
-     * {@code MessageTemplate} Bean 后消费。</p>
+     * {@code MessageQueueTemplate} Bean 后消费。</p>
      * <p>默认值：{@code new NatsConfig()}（url 默认 nats://localhost:4222，
      * consumer-group 默认 default-group，max-reconnects 默认 60）。</p>
      * <pre>{@code
@@ -211,7 +211,7 @@ public class QueueProperties {
     /**
      * RocketMQ 配置（plugin.queue.rocketmq）。
      * <p>含义：RocketMQ 接入参数分组；本模块未内置 RocketMQ 实现，需业务方自备客户端与
-     * {@code MessageTemplate} Bean 后消费。</p>
+     * {@code MessageQueueTemplate} Bean 后消费。</p>
      * <p>默认值：{@code new RocketMQConfig()}（name-server 默认 localhost:9876，
      * producer-group 默认 default-producer，consumer-group 默认 default-consumer）。</p>
      * <pre>{@code

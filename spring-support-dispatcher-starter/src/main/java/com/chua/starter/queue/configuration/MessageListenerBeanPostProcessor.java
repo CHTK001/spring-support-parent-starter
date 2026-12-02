@@ -4,7 +4,7 @@ import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.concurrent.dispatcher.message.Acknowledgment;
 import com.chua.common.support.concurrent.dispatcher.message.Message;
 import com.chua.common.support.concurrent.dispatcher.message.MessageHandler;
-import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
 import com.chua.starter.queue.annotation.QueueEventListener;
 import com.chua.starter.queue.annotation.QueueListener;
 import com.chua.starter.queue.properties.QueueProperties;
@@ -40,7 +40,7 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
     /**
      * 消息templates
     */
-    private final List<MessageTemplate> messageTemplates;
+    private final List<MessageQueueTemplate> messageTemplates;
     /**
      * 队列属性
     */
@@ -49,7 +49,7 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
      * 事件publisher
     */
     private final ApplicationEventPublisher eventPublisher;
-    private final Map<String, MessageTemplate> templateMap = new ConcurrentHashMap<>(); // template映射
+    private final Map<String, MessageQueueTemplate> templateMap = new ConcurrentHashMap<>(); // template映射
 
     /**
      * 创建 消息监听器Beanpost处理器 实例
@@ -57,7 +57,7 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
      * @param queueProperties 队列属性
      * @param eventPublisher 事件发布
      */
-    public MessageListenerBeanPostProcessor(List<MessageTemplate> messageTemplates,
+    public MessageListenerBeanPostProcessor(List<MessageQueueTemplate> messageTemplates,
                                            QueueProperties queueProperties,
                                            ApplicationEventPublisher eventPublisher) {
         this.messageTemplates = messageTemplates;
@@ -80,7 +80,7 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
 
  // 缓存消息template
         if (templateMap.isEmpty()) {
-            for (MessageTemplate template : messageTemplates) {
+            for (MessageQueueTemplate template : messageTemplates) {
                 templateMap.put(template.getType(), template);
             }
         }
@@ -128,9 +128,9 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
         boolean autoAck = queueListener.autoAck();
         int concurrency = queueListener.concurrency();
 
-        MessageTemplate template = templateMap.get(type);
+        MessageQueueTemplate template = templateMap.get(type);
         if (template == null) {
-            log.warn("No MessageTemplate found for type: {}, skipping listener: {}.{}",
+            log.warn("No MessageQueueTemplate found for type: {}, skipping listener: {}.{}",
                     type, bean.getClass().getSimpleName(), method.getName());
             return;
         }
@@ -252,9 +252,9 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
         int concurrency = queueEventListener.concurrency();
         boolean republish = queueEventListener.republish();
 
-        MessageTemplate template = templateMap.get(type);
+        MessageQueueTemplate template = templateMap.get(type);
         if (template == null) {
-            log.warn("No MessageTemplate found for type: {}, skipping event listener: {}.{}",
+            log.warn("No MessageQueueTemplate found for type: {}, skipping event listener: {}.{}",
                 type, bean.getClass().getSimpleName(), method.getName());
             return;
         }

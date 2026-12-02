@@ -1,6 +1,6 @@
 package com.chua.starter.queue.socket;
 
-import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
 import com.chua.socket.support.configuration.SocketConfiguration;
 import com.chua.socket.support.session.SocketSessionTemplate;
 import com.chua.starter.queue.configuration.QueueAutoConfiguration;
@@ -42,18 +42,18 @@ public class SocketQueueAutoConfiguration {
     @ConditionalOnMissingBean(SocketQueueBridge.class)
     public SocketQueueBridge socketQueueBridge(ObjectProvider<SocketSessionTemplate> socketTemplateProvider,
                                              ObjectMapper objectMapper,
-                                             ObjectProvider<MessageTemplate> messageTemplateProvider,
+                                             ObjectProvider<MessageQueueTemplate> messageTemplateProvider,
                                              ObjectProvider<SocketQueueBridge.PayloadMode> payloadModeProvider,
                                              ObjectProvider<QueueProperties> queuePropertiesProvider) {
         SocketQueueBridge.PayloadMode mode = payloadModeProvider.getIfAvailable(
                 () -> SocketQueueBridge.PayloadMode.ENVELOPE);
-        MessageTemplate template = null;
+        MessageQueueTemplate template = null;
         if (mode == SocketQueueBridge.PayloadMode.PASSTHROUGH) {
             template = messageTemplateProvider.getIfAvailable();
         } else {
             QueueProperties properties = queuePropertiesProvider.getIfAvailable();
             if (properties != null && properties.isEnable()) {
-                for (MessageTemplate candidate : messageTemplateProvider) {
+                for (MessageQueueTemplate candidate : messageTemplateProvider) {
                     if (properties.getType().equals(candidate.getType())) {
                         template = candidate;
                     }

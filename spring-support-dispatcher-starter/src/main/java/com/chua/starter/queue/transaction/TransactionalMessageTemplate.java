@@ -1,7 +1,7 @@
 package com.chua.starter.queue.transaction;
 
 import com.chua.common.support.concurrent.dispatcher.message.Message;
-import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
 import com.chua.common.support.concurrent.dispatcher.message.SendResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,7 +30,7 @@ public class TransactionalMessageTemplate {
     /**
      * 消息模板
     */
-    private final MessageTemplate messageTemplate;
+    private final MessageQueueTemplate messageTemplate;
 
     /**
      * 在事务提交后发送消息

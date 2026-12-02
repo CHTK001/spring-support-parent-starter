@@ -7,7 +7,7 @@ import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoRegistry;
-import com.chua.common.support.concurrent.dispatcher.message.MessageTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
 import com.chua.starter.queue.properties.QueueProperties;
 import com.chua.common.support.concurrent.dispatcher.message.DispatcherTemplate;
 import com.chua.common.support.concurrent.dispatcher.message.DuplicateMessageFilter;
@@ -73,8 +73,8 @@ public class QueueAutoConfiguration {
      * @return 消息队列模板
      */
     @Bean(destroyMethod = "close")
-    @ConditionalOnMissingBean(MessageTemplate.class)
-    public MessageTemplate messageTemplate(ObjectProvider<DispatcherProvider> dispatcherProviders) {
+    @ConditionalOnMissingBean(MessageQueueTemplate.class)
+    public MessageQueueTemplate messageTemplate(ObjectProvider<DispatcherProvider> dispatcherProviders) {
         String type = queueProperties.getType();
         DispatcherProvider provider = resolveProvider(type);
         boolean owned = provider != null;
@@ -210,7 +210,7 @@ public class QueueAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public MessageListenerBeanPostProcessor messageListenerBeanPostProcessor(
-            @Autowired(required = false) List<MessageTemplate> messageTemplates,
+            @Autowired(required = false) List<MessageQueueTemplate> messageTemplates,
             ApplicationEventPublisher eventPublisher) {
         return new MessageListenerBeanPostProcessor(messageTemplates, queueProperties, eventPublisher);
     }
