@@ -20,21 +20,21 @@ import java.util.Map;
 /**
  * sub2api 系中转站的余额实现。
  *
- * <p>对接 sub2api 的订阅口径 {@code GET {base}/api/v1/subscriptions}，鉴权为用户
- * 登录会话 JWT（{@code Authorization: Bearer <JWT>}，可由「账号登录」流程自动截获，
- * 见 {@link #loginPageUrl(String)}）；API Key（sk-）查不了该接口。响应为
- * {@code {code, message, data:[订阅]}}，每个订阅内嵌分组 {@code group} 的
- * 日 / 周 / 月额度上限，订阅自身带对应已用（均为 USD）：余额按「月额度 − 月已用」
- * 计算，月额度缺省时降级周、日；分组未配额度（按量计费订阅，如 Codex 套餐）时
- * 算不出「剩余」，按成功返回逐订阅明细（只带已用），两段余额读数留空，不把已用
- * 当余额。配了额度的订阅汇总成两段读数：parts[0]=剩余额度、parts[1]=已用额度，
- * 总量即额度上限。</p>
+ * <p>默认走 sub2api 给 API Key 的用量口径 {@code GET {base}/v1/usage}，鉴权为
+ * {@code Authorization: Bearer <sk-Key>}。响应顶层可能同时带钱包余额 {@code balance}、
+ * 单 Key 额度 {@code quota}（limit / used / remaining）、订阅窗口 {@code subscription}
+ * （日 / 周 / 月额度与已用）和速率窗口 {@code rate_limits}；按订阅 → 额度 → 钱包余额 →
+ * 速率窗口的顺序取一组主读数，其余写进 {@code extra}。</p>
  *
- * <p>同时把逐订阅明细（分组 / 状态 / 起订 / 到期 / 窗口上限与用量）放进结果的 {@code extra}
+ * <p>兼容旧部署：{@code /v1/usage} 不可用（404 / 非 JSON / 认证拒绝）时回落
+ * {@code GET {base}/api/v1/subscriptions}；该接口只认登录会话 JWT，不再作为默认入口。
+ * 旧接口响应为 {@code {code, message, data:[订阅]}}，每个订阅内嵌分组 {@code group}
+ * 的日 / 周 / 月额度上限，订阅自身带对应已用（均为 USD）：余额按「月额度 − 月已用」
+ * 计算，月额度缺省时降级周、日；分组未配额度（按量计费订阅）时算不出「剩余」，
+ * 按成功返回逐订阅明细（只带已用），不把已用当余额。</p>
+ *
+ * <p>逐订阅明细（分组 / 状态 / 起订 / 到期 / 窗口上限与用量）放进结果的 {@code extra}
  * 附加数据（{@code mode=subscription}），前端余额面板据此渲染 sub2api 专属的订阅视图。</p>
- *
- * <p>上游返回 {@code code != 0}（如令牌失效）时把错误码与原因透传给页面，而不是报
- * 「未识别的响应结构」。页面显式配了表达式时以表达式为准（对订阅响应取数）。</p>
  *
  * @author CH
  * @since 4.0.0.54
@@ -43,24 +43,19 @@ import java.util.Map;
 public class Sub2ApiCreditQueryProvider implements CreditQueryProvider {
 
     /**
-     * 订阅余额接口路径（登录会话 JWT 口径）
+     * API Key 用量接口路径（默认口径）
+     */
+    private static final String USAGE_PATH = "/v1/usage";
+
+    /**
+     * 旧部署兼容：部分站点只暴露不带版本前缀的 /usage
+     */
+    private static final String LEGACY_USAGE_PATH = "/usage";
+
+    /**
+     * 订阅余额接口路径（登录会话 JWT 口径，旧入口兼容）
      */
     private static final String SUBSCRIPTIONS_PATH = "/api/v1/subscriptions";
-
-    /**
-     * 登录页路径：各部署自带，拼在站点根地址后
-     */
-    private static final String LOGIN_PAGE_PATH = "/login";
-
-    /**
-     * 登录成功后要截获的响应地址特征：登录发令牌的接口
-     */
-    private static final String LOGIN_CAPTURE_URL_PATTERN = "api/v1/auth/login";
-
-    /**
-     * 令牌在登录响应体里的 JSON 路径
-     */
-    private static final String LOGIN_TOKEN_JSON_PATH = "data.access_token";
 
     /**
      * 站点根地址可能带的接口前缀（长前缀优先）
@@ -88,55 +83,415 @@ public class Sub2ApiCreditQueryProvider implements CreditQueryProvider {
     }
 
     /**
-     * 「账号登录」入口页：自建部署没有固定域名，按供应商行的上游地址推出。
+     * 按 sub2api 口径查询余额：默认 API Key 的 /v1/usage，旧部署回落会话订阅接口。
      *
-     * @param baseUrl 供应商行的上游根地址（可能带 {@code /api/v1} 之类接口前缀）
-     * @return 登录页地址；地址缺失时为 null
-     */
-    @Override
-    public String loginPageUrl(String baseUrl) {
-        String base = stripApiPrefixes(baseUrl);
-        return base == null ? null : CreditHttp.join(base, LOGIN_PAGE_PATH);
-    }
-
-    /**
-     * 登录响应地址特征：只截获发令牌的登录接口，不收整站流量。
-     *
-     * @return 地址特征正则
-     */
-    @Override
-    public String loginCaptureUrlPattern() {
-        return LOGIN_CAPTURE_URL_PATTERN;
-    }
-
-    /**
-     * 令牌在登录响应体里的位置：{@code data.access_token}。
-     *
-     * @return 令牌 JSON 路径
-     */
-    @Override
-    public String loginTokenJsonPath() {
-        return LOGIN_TOKEN_JSON_PATH;
-    }
-
-    /**
-     * 按 sub2api 订阅口径查询余额。
+     * <p>页面显式配了表达式时以表达式为准，对最终响应取数；否则先按 {@code /v1/usage}
+     * 的 wallet / quota / subscription / rate_limits 结构解析，再回落
+     * {@code /api/v1/subscriptions}。</p>
      *
      * @param query 请求
      * @return 结果；查不到时 error 有值
      */
     @Override
     public CreditResult query(CreditQuery query) {
+        String base = stripApiPrefixes(query.getUrl());
+        if (base == null) {
+            return CreditResult.fail(name(), "未配置供应商上游地址");
+        }
+        String usageError = null;
+        for (String path : new String[]{USAGE_PATH, LEGACY_USAGE_PATH}) {
+            try {
+                String raw = CreditHttp.fetch(query, CreditHttp.join(base, path));
+                if (query.getExpression() != null && !query.getExpression().isBlank()) {
+                    return CreditExpressions.parse(query.getExpression(), raw, name(), query.getBilling());
+                }
+                CreditResult usage = parseUsage(raw);
+                if (usage != null) {
+                    return usage;
+                }
+                usageError = "用量接口响应未包含余额 / 额度字段";
+            } catch (RuntimeException e) {
+                usageError = e.getMessage();
+            }
+        }
         try {
-            String base = stripApiPrefixes(query.getUrl());
-            String url = CreditHttp.join(base, SUBSCRIPTIONS_PATH);
-            String raw = CreditHttp.fetch(query, url);
+            String raw = CreditHttp.fetch(query, CreditHttp.join(base, SUBSCRIPTIONS_PATH));
             if (query.getExpression() != null && !query.getExpression().isBlank()) {
                 return CreditExpressions.parse(query.getExpression(), raw, name(), query.getBilling());
             }
-            return parseSubscriptions(raw);
+            CreditResult subscriptions = parseSubscriptions(raw);
+            if (subscriptions.isOk()) {
+                return subscriptions;
+            }
+            // 两种口径都失败时把两边的真实原因一起给出，页面能判断该换 Key 还是换口径
+            String subError = subscriptions.getError();
+            return CreditResult.fail(name(), usageError == null
+                    ? subError
+                    : "API Key 用量接口: " + usageError + "；会话订阅接口: " + subError);
         } catch (RuntimeException e) {
-            return CreditResult.fail(name(), e.getMessage());
+            return CreditResult.fail(name(), usageError == null
+                    ? e.getMessage()
+                    : "API Key 用量接口: " + usageError + "；会话订阅接口: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 解析 API Key 用量响应（{@code /v1/usage}）。
+     *
+     * <p>按「订阅 → 单 Key 额度 → 钱包余额 → 速率窗口」的顺序取一组主读数：
+     * 订阅窗口优先展示可算剩余的一组；{@code quota} 给出 limit / used / remaining；
+     * 钱包只有余额时按单段返回；只有速率窗口时取第一组可算剩余的窗口。其它结构化
+     * 字段（额度、速率窗口、套餐、到期）放进 {@code extra}，供前端扩展展示。</p>
+     *
+     * @param raw 原始响应
+     * @return 结果；响应不是可识别的用量结构时为 null（调用方继续回落旧接口）
+     */
+    private CreditResult parseUsage(String raw) {
+        JsonNode root;
+        try {
+            root = MAPPER.readTree(raw);
+        } catch (Exception e) {
+            return null;
+        }
+        if (root == null || !root.isObject()) {
+            return null;
+        }
+        if (root.has("isValid") && !root.path("isValid").asBoolean(true)) {
+            String message = text(root, "message");
+            return CreditResult.fail(name(), "API Key 不可用"
+                    + (message == null ? "（isValid=false）" : "：" + message));
+        }
+        String unit = text(root, "unit");
+        if (unit == null || unit.isBlank()) {
+            unit = CURRENCY;
+        }
+        JsonNode subscription = root.get("subscription");
+        Window subscriptionWindow = subscriptionWindow(subscription);
+        if (subscriptionWindow != null) {
+            CreditResult result = CreditResult.ok(name(), windowParts(subscriptionWindow, unit), raw);
+            result.setCurrency(unit);
+            result.setExtra(subscriptionExtra(List.of(usageSubscriptionRow(root, subscription, subscriptionWindow)),
+                    subscriptionWindow.key(), false));
+            return result;
+        }
+        // 订阅存在但没有额度上限（按量计费分组）：只展示订阅明细，不把已用当余额
+        if (hasSubscriptionData(subscription)) {
+            CreditResult result = CreditResult.okData(name(), raw);
+            result.setCurrency(unit);
+            result.setExtra(subscriptionExtra(List.of(usageSubscriptionRow(root, subscription, null)), "", false));
+            return result;
+        }
+        CreditResult quota = usageQuota(root, unit, raw);
+        if (quota != null) {
+            return quota;
+        }
+        BigDecimal balance = decimal(root.get("balance"));
+        BigDecimal remaining = decimal(root.get("remaining"));
+        BigDecimal wallet = balance != null ? balance : remaining;
+        if (wallet != null) {
+            CreditResult result = CreditResult.ok(name(), List.of(part("钱包余额", wallet, unit)), raw);
+            result.setCurrency(unit);
+            Map<String, Object> extra = usageBaseExtra(root, unit);
+            extra.put("mode", "wallet");
+            extra.put("balance", wallet);
+            if (remaining != null) {
+                extra.put("remaining", remaining);
+            }
+            result.setExtra(extra);
+            return result;
+        }
+        CreditResult rateLimits = usageRateLimits(root, unit, raw);
+        if (rateLimits != null) {
+            return rateLimits;
+        }
+        return null;
+    }
+
+    /**
+     * 单 Key 额度模式：{@code quota.limit} / {@code quota.used} / {@code quota.remaining}。
+     *
+     * @param root 用量响应
+     * @param unit 币种 / 单位
+     * @param raw  原始响应
+     * @return 结果；没有可算的剩余时为 null
+     */
+    private CreditResult usageQuota(JsonNode root, String unit, String raw) {
+        JsonNode quota = root.get("quota");
+        if (quota == null || !quota.isObject()) {
+            return null;
+        }
+        BigDecimal limit = decimal(quota.get("limit"));
+        BigDecimal used = decimal(quota.get("used"));
+        BigDecimal remaining = decimal(quota.get("remaining"));
+        if (remaining == null && limit != null && used != null) {
+            remaining = limit.subtract(used);
+        }
+        if (remaining == null) {
+            return null;
+        }
+        List<BalancePart> parts = new ArrayList<>(2);
+        parts.add(part("剩余额度", remaining, unit));
+        if (used != null) {
+            parts.add(part("已用额度", used, unit));
+        }
+        CreditResult result = CreditResult.ok(name(), parts, raw);
+        result.setCurrency(unit);
+        Map<String, Object> extra = usageBaseExtra(root, unit);
+        extra.put("mode", "quota");
+        extra.put("remaining", remaining);
+        if (limit != null) {
+            extra.put("limit", limit);
+        }
+        if (used != null) {
+            extra.put("used", used);
+        }
+        result.setExtra(extra);
+        return result;
+    }
+
+    /**
+     * 速率窗口模式：取第一组同时有上限与剩余的窗口作为主读数，所有窗口写入 extra。
+     *
+     * @param root 用量响应
+     * @param unit 币种 / 单位
+     * @param raw  原始响应
+     * @return 结果；没有可算窗口时为 null
+     */
+    private CreditResult usageRateLimits(JsonNode root, String unit, String raw) {
+        JsonNode windows = root.get("rate_limits");
+        if (windows == null || !windows.isArray()) {
+            return null;
+        }
+        List<Map<String, Object>> rows = new ArrayList<>(windows.size());
+        Map<String, Object> primary = null;
+        for (JsonNode window : windows) {
+            if (window == null || !window.isObject()) {
+                continue;
+            }
+            String key = text(window, "window");
+            BigDecimal limit = decimal(window.get("limit"));
+            BigDecimal used = decimal(window.get("used"));
+            BigDecimal remaining = decimal(window.get("remaining"));
+            if (remaining == null && limit != null && used != null) {
+                remaining = limit.subtract(used);
+            }
+            if (key == null || remaining == null) {
+                continue;
+            }
+            Map<String, Object> row = new LinkedHashMap<>(6);
+            row.put("window", key);
+            row.put("remaining", remaining);
+            if (limit != null) {
+                row.put("limit", limit);
+            }
+            if (used != null) {
+                row.put("used", used);
+            }
+            String resetAt = text(window, "reset_at");
+            if (resetAt != null) {
+                row.put("reset_at", resetAt);
+            }
+            rows.add(row);
+            if (primary == null) {
+                primary = row;
+            }
+        }
+        if (primary == null) {
+            return null;
+        }
+        String windowKey = String.valueOf(primary.get("window"));
+        List<BalancePart> parts = new ArrayList<>(2);
+        parts.add(part(windowKey + " 剩余", (BigDecimal) primary.get("remaining"), unit));
+        Object used = primary.get("used");
+        if (used instanceof BigDecimal amount) {
+            parts.add(part(windowKey + " 已用", amount, unit));
+        }
+        CreditResult result = CreditResult.ok(name(), parts, raw);
+        result.setCurrency(unit);
+        Map<String, Object> extra = usageBaseExtra(root, unit);
+        extra.put("mode", "rate_limits");
+        extra.put("rate_limits", rows);
+        result.setExtra(extra);
+        return result;
+    }
+
+    /**
+     * 组装用量响应里通用的展示字段（套餐 / 状态 / 到期 / 单位）。
+     *
+     * @param root 用量响应
+     * @param unit 币种 / 单位
+     * @return 附加数据
+     */
+    private static Map<String, Object> usageBaseExtra(JsonNode root, String unit) {
+        Map<String, Object> extra = new LinkedHashMap<>(8);
+        extra.put("unit", unit);
+        copyText(root, extra, "status");
+        copyText(root, extra, "planName", "plan_name", "plan");
+        copyText(root, extra, "expires_at");
+        return extra;
+    }
+
+    /**
+     * 订阅窗口的明细行（沿用旧订阅视图的字段名，前端无需区分两种接口）。
+     *
+     * @param root         用量响应
+     * @param subscription 订阅节点
+     * @param window       额度窗口；无上限时为 null
+     * @return 行数据
+     */
+    private static Map<String, Object> usageSubscriptionRow(JsonNode root, JsonNode subscription, Window window) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        String group = text(subscription, "group");
+        if (group == null) {
+            group = text(root, "planName");
+        }
+        if (group == null) {
+            JsonNode groupNode = subscription == null ? null : subscription.get("group");
+            group = text(groupNode, "name");
+        }
+        if (group != null) {
+            row.put("group", group);
+        }
+        String status = text(subscription, "status");
+        if (status == null) {
+            status = text(root, "status");
+        }
+        if (status != null) {
+            row.put("status", status);
+        }
+        String expiresAt = text(subscription, "expires_at");
+        if (expiresAt == null) {
+            expiresAt = text(root, "expires_at");
+        }
+        if (expiresAt != null) {
+            row.put("expires_at", expiresAt);
+        }
+        String startsAt = text(subscription, "starts_at");
+        if (startsAt != null) {
+            row.put("starts_at", startsAt);
+        }
+        if (window != null) {
+            row.put("window", window.key());
+            row.put("limit", window.limit());
+            row.put("usage", window.usage());
+            row.put("remain", window.limit().subtract(window.usage()));
+        } else {
+            BigDecimal usage = subscriptionUsage(subscription);
+            if (usage != null) {
+                row.put("usage", usage);
+            }
+        }
+        return row;
+    }
+
+    /**
+     * 订阅额度窗口：月 → 周 → 日，取第一个配了上限的窗口。
+     *
+     * @param subscription 订阅节点
+     * @return 窗口；没有上限时为 null
+     */
+    private static Window subscriptionWindow(JsonNode subscription) {
+        if (subscription == null || !subscription.isObject()) {
+            return null;
+        }
+        BigDecimal monthlyLimit = decimal(subscription.get("monthly_limit_usd"));
+        if (monthlyLimit != null) {
+            return new Window("monthly", monthlyLimit, orZero(decimal(subscription.get("monthly_usage_usd"))));
+        }
+        BigDecimal weeklyLimit = decimal(subscription.get("weekly_limit_usd"));
+        if (weeklyLimit != null) {
+            return new Window("weekly", weeklyLimit, orZero(decimal(subscription.get("weekly_usage_usd"))));
+        }
+        BigDecimal dailyLimit = decimal(subscription.get("daily_limit_usd"));
+        if (dailyLimit != null) {
+            return new Window("daily", dailyLimit, orZero(decimal(subscription.get("daily_usage_usd"))));
+        }
+        return null;
+    }
+
+    /**
+     * 是否有可展示的订阅数据。
+     *
+     * @param subscription 订阅节点
+     * @return 有任一用量 / 上限 / 到期字段时为 true
+     */
+    private static boolean hasSubscriptionData(JsonNode subscription) {
+        return subscription != null && subscription.isObject()
+                && (subscriptionUsage(subscription) != null
+                || subscription.get("monthly_limit_usd") != null
+                || subscription.get("weekly_limit_usd") != null
+                || subscription.get("daily_limit_usd") != null
+                || text(subscription, "expires_at") != null);
+    }
+
+    /**
+     * 订阅已用金额：月 → 周 → 日。
+     *
+     * @param subscription 订阅节点
+     * @return 已用；缺失时为 null
+     */
+    private static BigDecimal subscriptionUsage(JsonNode subscription) {
+        if (subscription == null || !subscription.isObject()) {
+            return null;
+        }
+        BigDecimal monthly = decimal(subscription.get("monthly_usage_usd"));
+        if (monthly != null) {
+            return monthly;
+        }
+        BigDecimal weekly = decimal(subscription.get("weekly_usage_usd"));
+        if (weekly != null) {
+            return weekly;
+        }
+        return decimal(subscription.get("daily_usage_usd"));
+    }
+
+    /**
+     * 窗口读数：剩余 + 已用（可选）。
+     *
+     * @param window 窗口
+     * @param unit   币种 / 单位
+     * @return 读数
+     */
+    private static List<BalancePart> windowParts(Window window, String unit) {
+        List<BalancePart> parts = new ArrayList<>(2);
+        parts.add(part("剩余额度", window.limit().subtract(window.usage()), unit));
+        parts.add(part("已用额度", window.usage(), unit));
+        return parts;
+    }
+
+    /**
+     * 读字符串字段（缺失 / null 为 null）。
+     *
+     * @param node 节点
+     * @param key  字段
+     * @return 文本；缺失时为 null
+     */
+    private static String text(JsonNode node, String key) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        JsonNode value = node.get(key);
+        return value == null || value.isNull() ? null : value.asText();
+    }
+
+    /**
+     * 复制第一个存在的文本字段到附加数据。
+     *
+     * @param source 源节点
+     * @param target 目标 Map
+     * @param keys   候选键
+     */
+    private static void copyText(JsonNode source, Map<String, Object> target, String... keys) {
+        if (source == null || keys == null || keys.length == 0) {
+            return;
+        }
+        String targetKey = keys[0];
+        for (String key : keys) {
+            String value = text(source, key);
+            if (value != null && !value.isBlank()) {
+                target.put(targetKey, value);
+                return;
+            }
         }
     }
 
@@ -321,6 +676,22 @@ public class Sub2ApiCreditQueryProvider implements CreditQueryProvider {
             return weekly;
         }
         return decimal(subscription.path("daily_usage_usd"));
+    }
+
+    /**
+     * 组装一段读数（指定币种 / 单位）。
+     *
+     * @param label  段名
+     * @param amount 金额
+     * @param unit   币种 / 单位（USD / CNY / %）
+     * @return 读数
+     */
+    private static BalancePart part(String label, BigDecimal amount, String unit) {
+        BalancePart part = new BalancePart();
+        part.setLabel(label);
+        part.setAmount(amount.setScale(SCALE_DIGITS, RoundingMode.HALF_UP).stripTrailingZeros());
+        part.setCurrency(unit);
+        return part;
     }
 
     /**
