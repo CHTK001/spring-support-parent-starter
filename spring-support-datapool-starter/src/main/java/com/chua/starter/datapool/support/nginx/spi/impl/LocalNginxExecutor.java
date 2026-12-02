@@ -1,11 +1,12 @@
 package com.chua.starter.datapool.support.nginx.spi.impl;
 
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.starter.datapool.support.nginx.spi.NginxExecutor;
 import com.chua.starter.datapool.support.spi.Platforms;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,7 +48,7 @@ public class LocalNginxExecutor implements NginxExecutor {
     @Override
     public ExecResult exec(Target target, String command, long seconds) {
         Path script = null;
-        ProcessBuilder pb;
+        String[] argv;
         try {
             if (Platforms.WINDOWS.equals(LOCAL_PLATFORM)) {
                 // 必须经临时 .cmd 文件，不能直接 [cmd, /c, command]。
@@ -59,30 +60,24 @@ public class LocalNginxExecutor implements NginxExecutor {
                 script = Files.createTempFile("nginx-console-", ".cmd");
                 Files.write(script,
                         ("@echo off\r\nchcp 65001 >nul\r\n" + command + "\r\n").getBytes(StandardCharsets.UTF_8));
-                pb = new ProcessBuilder("cmd", "/c", script.toString());
+                argv = new String[]{"cmd", "/c", script.toString()};
             } else {
                 // POSIX 的 exec 直接传 argv，不存在二次转义问题，sh -c 即可
-                pb = new ProcessBuilder("sh", "-c", command);
+                argv = new String[]{"sh", "-c", command};
             }
-            pb.redirectErrorStream(false);
-            Process process = pb.start();
-            // 必须先读完两个流再 waitFor：命令输出超过管道缓冲区时，
-            // 子进程会阻塞在写端、永远不退出，waitFor 就会一直等到超时。
-            Streams out = readAsync(process.getInputStream());
-            Streams err = readAsync(process.getErrorStream());
-            boolean finished = process.waitFor(seconds, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
+            // 输出读取、超时强杀与退出码回收统一交给命令执行 SPI：
+            // 它并发读取 stdout/stderr，不会因管道写满而卡住子进程。
+            CmdResult result = CmdExecutors.execute(argv, seconds, TimeUnit.SECONDS);
+            if (result.isTimeout()) {
                 throw new IllegalStateException("本机执行超时（" + seconds + "s）命令[" + command + "]");
             }
-            out.join();
-            err.join();
-            return new ExecResult(process.exitValue(), out.text(), err.text());
+            if (result.getThrowable() != null) {
+                throw new IllegalStateException("本机执行失败 命令[" + command + "]: "
+                        + result.getThrowable().getMessage(), result.getThrowable());
+            }
+            return new ExecResult(result.getExitCode(), result.getStdout(), result.getStderr());
         } catch (IOException e) {
             throw new IllegalStateException("本机执行失败 命令[" + command + "]: " + e.getMessage(), e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("本机执行被中断 命令[" + command + "]", e);
         } finally {
             if (script != null) {
                 try {
@@ -101,63 +96,5 @@ public class LocalNginxExecutor implements NginxExecutor {
      */
     public static String localPlatform() {
         return LOCAL_PLATFORM;
-    }
-
-    /**
-     * 异步读流：返回句柄，交由调用方在进程结束后 join。
-     *
-     * @param in 输入流
-     * @return 读取句柄
-     */
-    private static Streams readAsync(InputStream in) {
-        Streams holder = new Streams();
-// 守护/后台线程：有独立生命周期，不适合交给通用执行器
-        Thread t = new Thread(() -> {
-            try (InputStream stream = in) {
-                holder.text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            } catch (IOException e) {
-                holder.text = "";
-            }
-        }, "nginx-local-reader");
-        t.setDaemon(true);
-        holder.thread = t;
-        t.start();
-        return holder;
-    }
-
-    /**
-     * 流读取结果。
-     */
-    private static final class Streams {
-
-        /**
-         * 读取线程
-         */
-        private Thread thread;
-
-        /**
-         * 读到的文本
-         */
-        private volatile String text = "";
-
-        /**
-         * 等待读取完成。
-         */
-        private void join() {
-            try {
-                thread.join(2000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
-
-        /**
-         * 读取到的文本。
-         *
-         * @return 文本
-         */
-        private String text() {
-            return text == null ? "" : text;
-        }
     }
 }

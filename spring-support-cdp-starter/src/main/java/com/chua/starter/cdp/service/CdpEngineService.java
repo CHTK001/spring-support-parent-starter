@@ -1,5 +1,8 @@
 package com.chua.starter.cdp.service;
 
+import com.chua.common.support.lang.cmd.CmdCallback;
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.browser.cdp.CdpBrowserEngine;
@@ -726,10 +729,8 @@ public class CdpEngineService {
         }
         // 兜底：Chromium 在 Windows 上可能已经脱离父子关系，按命令行匹配强杀
         try {
-            Process killer = new ProcessBuilder("taskkill", "/F", "/T", "/PID", String.valueOf(handle.pid()))
-                    .redirectErrorStream(true)
-                    .start();
-            killer.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            CmdExecutors.execute(new String[]{"taskkill", "/F", "/T", "/PID", String.valueOf(handle.pid())},
+                    5, java.util.concurrent.TimeUnit.SECONDS);
         } catch (Exception e) {
             log.debug("[cdp] taskkill 兜底失败: {}", e.getMessage());
         }
@@ -950,21 +951,21 @@ public class CdpEngineService {
         String script = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*--remote-debugging-port=" + port
                 + "*' -and $_.CommandLine -like '*--headless*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
         try {
-            Process killer = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-                    .redirectErrorStream(true)
-                    .start();
-            Thread reaper = new Thread(() -> {
-                try {
-                    if (!killer.waitFor(90, java.util.concurrent.TimeUnit.SECONDS)) {
-                        killer.destroyForcibly();
-                    }
-                } catch (InterruptedException ignored) {
-                }
-            });
-            reaper.setDaemon(true);
-            reaper.setName("cdp-port-killer-reaper");
-            reaper.start();
-        } catch (IOException e) {
+            // 异步执行 + 超时回收：等价于原来的「拉起 killer + 90s 看护线程强杀」，
+            // 但看护逻辑由命令执行 SPI 统一维护。
+            CmdExecutors.executeAsync(
+                    new String[]{"powershell", "-NoProfile", "-NonInteractive", "-Command", script},
+                    90, java.util.concurrent.TimeUnit.SECONDS, new CmdCallback() {
+                        @Override
+                        public void onComplete(CmdResult result) {
+                            // 端口清理的结果不影响主流程，失败只记录
+                            if (result.getThrowable() != null) {
+                                log.debug("[cdp] 调试端口 {} 清理进程异常: {}", port,
+                                        result.getThrowable().getMessage());
+                            }
+                        }
+                    });
+        } catch (Exception e) {
             log.warn("[cdp] 触发调试端口 {} 清理进程失败: {}", port, e.getMessage());
         }
     }
