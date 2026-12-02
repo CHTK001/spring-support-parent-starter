@@ -26,6 +26,7 @@ import com.chua.common.support.concurrent.dispatcher.message.TenantBasedMessageR
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -77,7 +78,8 @@ public class QueueAutoConfiguration {
      */
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(MessageQueueTemplates.class)
-    public MessageQueueTemplates messageQueueTemplates(ObjectProvider<DispatcherProvider> dispatcherProviders) {
+    public MessageQueueTemplates messageQueueTemplates(ObjectProvider<DispatcherProvider> dispatcherProviders,
+                                                       ConfigurableListableBeanFactory beanFactory) {
         MessageQueueTemplates registry = new MessageQueueTemplates();
         Map<String, String> instances = queueProperties.getInstances();
         if (instances == null || instances.isEmpty()) {
@@ -92,6 +94,11 @@ public class QueueAutoConfiguration {
         }
         if (StringUtils.isNotEmpty(queueProperties.getDefaultInstance())) {
             registry.defaultName(queueProperties.getDefaultInstance());
+        }
+        // 每个实例同时注册为 Bean（names: queue.<instance>），注解监听与按名注入都能拿到；
+        // 默认实例另由 messageTemplate 以 @Primary 暴露，重复引用同一对象，Map 覆盖无副作用。
+        for (Map.Entry<String, MessageQueueTemplate> entry : registry.all().entrySet()) {
+            beanFactory.registerSingleton("queue." + entry.getKey(), entry.getValue());
         }
         log.info("[Queue] 分发实例={} 默认={}", registry.names(), registry.defaultNameValue());
         return registry;

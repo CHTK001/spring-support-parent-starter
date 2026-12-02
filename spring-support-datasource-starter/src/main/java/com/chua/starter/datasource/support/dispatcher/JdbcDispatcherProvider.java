@@ -58,6 +58,11 @@ public class JdbcDispatcherProvider implements DispatcherProvider {
      */
     private static final long POLL_INTERVAL_MILLIS = 500L;
 
+    /**
+     * 领取后超过该时长仍未完成，视为消费者已崩溃，允许重新领取。
+     */
+    private static final long STALE_CLAIM_MILLIS = 5 * 60 * 1000L;
+
     private final DispatcherConfig config;
 
     private final Map<String, List<DispatcherDefinition>> definitions = new ConcurrentHashMap<>();
@@ -165,6 +170,7 @@ public class JdbcDispatcherProvider implements DispatcherProvider {
             return;
         }
         try {
+            recoverStale();
             for (Map.Entry<String, List<DispatcherDefinition>> entry : definitions.entrySet()) {
                 List<DispatcherDefinition> handlers = entry.getValue();
                 if (handlers.isEmpty()) {
@@ -176,6 +182,25 @@ public class JdbcDispatcherProvider implements DispatcherProvider {
             }
         } catch (Exception e) {
             log.warn("[Dispatcher] datasource-bean 轮询失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 回收崩溃实例遗留的「投递中」行：超过 5 分钟未完成则重置为待投递。
+     */
+    private void recoverStale() {
+        String sql = "UPDATE sys_queue_message SET status = 0, consumer = NULL "
+                + "WHERE status = 1 AND next_retry_at <= ?";
+        try (Connection connection = dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setTimestamp(1, Timestamp.valueOf(
+                    LocalDateTime.now().minusNanos(STALE_CLAIM_MILLIS * 1_000_000L)));
+            int recovered = statement.executeUpdate();
+            if (recovered > 0) {
+                log.warn("[Dispatcher] datasource-bean 回收僵尸投递 {} 条", recovered);
+            }
+        } catch (Exception e) {
+            log.warn("[Dispatcher] datasource-bean 回收僵尸投递失败: {}", e.getMessage());
         }
     }
 
