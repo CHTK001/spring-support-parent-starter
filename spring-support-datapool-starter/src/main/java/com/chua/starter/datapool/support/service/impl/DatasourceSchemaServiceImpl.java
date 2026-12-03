@@ -98,9 +98,57 @@ public class DatasourceSchemaServiceImpl implements DatasourceSchemaService {
                     }
                 }
             }
+            fillMysqlTableComments(connection, tables);
             return new ArrayList<>(tables.values());
         } catch (Exception ex) {
             throw new IllegalStateException("读取表清单失败: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * 补 MySQL 系表注释。
+     *
+     * <p>Connector/J 只有在连接串带 {@code useInformationSchema=true} 时才会把
+     * {@code TABLES.TABLE_COMMENT} 填进 {@link DatabaseMetaData#getTables} 的 REMARKS；
+     * 由部署侧建好的主库连接池未必带该参数，此时表注释会整列为空。
+     * 这里在元数据注释缺失时按 {@code information_schema.TABLES} 补一遍，
+     * 让「表注释」在选择表、对齐字段等场景稳定可见；非 MySQL 系或已全部有注释时直接跳过。</p>
+     *
+     * @param connection 目标库连接
+     * @param tables     已读到的表（名称 → 元数据），就地补注释
+     */
+    private void fillMysqlTableComments(Connection connection, Map<String, SchemaTableVO> tables) {
+        if (tables.isEmpty()) {
+            return;
+        }
+        boolean missing = tables.values().stream()
+                .anyMatch(table -> table.comment() == null || table.comment().isBlank());
+        if (!missing || !JdbcDialectSupport.isMysqlFamily(connection)) {
+            return;
+        }
+        String database = JdbcDialectSupport.currentDatabase(connection);
+        if (database == null || database.isBlank()) {
+            return;
+        }
+        String sql = "SELECT TABLE_NAME, TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?";
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setString(1, database);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    String name = rs.getString("TABLE_NAME");
+                    String comment = rs.getString("TABLE_COMMENT");
+                    SchemaTableVO existing = name == null ? null : tables.get(name);
+                    if (existing == null) {
+                        continue;
+                    }
+                    if (existing.comment() == null || existing.comment().isBlank()) {
+                        tables.put(name, new SchemaTableVO(existing.name(), comment, existing.type()));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            // 补注释是增强：读不到只记调试日志，不影响表清单返回
+            log.debug("[datapool] 读取 MySQL 表注释失败: {}", e.getMessage());
         }
     }
 

@@ -2,10 +2,15 @@ package com.chua.starter.datapool.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.task.backup.BackupVerifier;
+import com.chua.common.support.task.backup.DatabaseToolConfig;
 import com.chua.common.support.task.backup.RestorePreflight;
 import com.chua.starter.datapool.support.backup.BackupEventStreamRegistry;
+import com.chua.starter.datapool.support.backup.BackupQueueService;
+import com.chua.starter.datapool.support.backup.BackupQueueSettings;
 import com.chua.starter.datapool.support.backup.DatabaseBackupService;
+import com.chua.starter.datapool.support.backup.DatabaseToolService;
 import com.chua.starter.datapool.support.entity.MsBackupHistory;
+import com.chua.starter.datapool.support.entity.MsBackupTask;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -14,13 +19,17 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -50,6 +59,21 @@ public class DatabaseBackupController {
      * 备份中心服务
      */
     private final DatabaseBackupService databaseBackupService;
+
+    /**
+     * 客户端工具配置与下载。
+     */
+    private final DatabaseToolService databaseToolService;
+
+    /**
+     * 备份任务队列
+     */
+    private final BackupQueueService backupQueueService;
+
+    /**
+     * 备份队列调度配置
+     */
+    private final BackupQueueSettings backupQueueSettings;
 
     /**
      * 备份事件流注册中心
@@ -109,6 +133,68 @@ public class DatabaseBackupController {
     }
 
     /**
+     * 数据库客户端工具列表（含检测状态）。
+     *
+     * @return 每库工具视图
+     */
+    @Operation(summary = "数据库客户端工具列表")
+    @GetMapping("/tools")
+    public ReturnResult<List<DatabaseToolService.ToolView>> tools() {
+        return call("读取工具配置", databaseToolService::list);
+    }
+
+    /**
+     * 保存数据库客户端工具配置。
+     *
+     * @param product 数据库族
+     * @param config  工具配置
+     * @return 保存后的视图
+     */
+    @Operation(summary = "保存数据库客户端工具配置")
+    @PutMapping("/tools/{product}")
+    public ReturnResult<DatabaseToolService.ToolView> saveTool(@PathVariable String product,
+                                                               @RequestBody DatabaseToolConfig config) {
+        return call("保存工具配置", () -> databaseToolService.save(product, config));
+    }
+
+    /**
+     * 检测数据库客户端工具。
+     *
+     * @param product 数据库族
+     * @return 检测后的视图
+     */
+    @Operation(summary = "检测数据库客户端工具")
+    @PostMapping("/tools/{product}/detect")
+    public ReturnResult<DatabaseToolService.ToolView> detectTool(@PathVariable String product) {
+        return call("检测工具", () -> databaseToolService.detect(product));
+    }
+
+    /**
+     * 启动数据库客户端工具在线下载（仅 portable 工具）。
+     *
+     * @param product 数据库族
+     * @param url     下载地址
+     * @return 任务 ID
+     */
+    @Operation(summary = "下载数据库客户端工具")
+    @PostMapping("/tools/{product}/download")
+    public ReturnResult<String> downloadTool(@PathVariable String product, @RequestParam String url) {
+        return call("下载工具", () -> databaseToolService.download(product, url));
+    }
+
+    /**
+     * 查询工具下载状态。
+     *
+     * @param id 任务 ID
+     * @return 下载状态
+     */
+    @Operation(summary = "数据库客户端工具下载状态")
+    @GetMapping("/tools/download/{id}")
+    public ReturnResult<DatabaseToolService.DownloadStatus> toolDownloadStatus(@PathVariable String id) {
+        return call("读取下载状态", () -> databaseToolService.status(id));
+    }
+
+    /**
      * 触发一次数据库备份（异步执行，进度经 {@code /stream} 推送）。
      *
      * @param datasourceId 数据源中心 ID（可选，为空回落宿主默认库）
@@ -116,11 +202,114 @@ public class DatabaseBackupController {
      */
     @Operation(summary = "触发备份")
     @PostMapping("/run")
-    public ReturnResult<Boolean> run(@RequestParam(required = false) Long datasourceId) {
+    public ReturnResult<Boolean> run(@RequestParam(required = false) Long datasourceId,
+                                     @RequestBody(required = false) DatabaseBackupService.BackupRequest body) {
         return call("触发备份", () -> {
-            databaseBackupService.triggerBackup(datasourceId);
+            DatabaseBackupService.BackupRequest request = body == null
+                    ? new DatabaseBackupService.BackupRequest(datasourceId, List.of(), true)
+                    : new DatabaseBackupService.BackupRequest(
+                            body.datasourceId() != null ? body.datasourceId() : datasourceId,
+                            body.tables(),
+                            body.includeData(),
+                            body.scope(),
+                            body.mode());
+            databaseBackupService.triggerBackup(request);
             return true;
         });
+    }
+
+    /**
+     * 备份任务队列：最近任务与表级进度。
+     *
+     * @param limit 最多返回条数
+     * @return 任务 + 进度
+     */
+    @Operation(summary = "备份任务队列")
+    @GetMapping("/queue")
+    public ReturnResult<List<Map<String, Object>>> queue(@RequestParam(defaultValue = "20") int limit) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (MsBackupTask task : backupQueueService.list(limit)) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("task", task);
+            row.putAll(backupQueueService.progress(task.getId()));
+            rows.add(row);
+        }
+        return ReturnResult.ok(rows);
+    }
+
+    /**
+     * 队列调度配置：串行立即执行（默认）或固定间隔执行。
+     *
+     * @return 调度视图（mode / intervalSeconds）
+     */
+    @Operation(summary = "备份队列调度配置")
+    @GetMapping("/queue/settings")
+    public ReturnResult<BackupQueueSettings.View> queueSettings() {
+        return call("读取备份队列配置", () -> backupQueueSettings.view());
+    }
+
+    /**
+     * 保存队列调度配置（页面按回读结果渲染，非法值由后端归一）。
+     *
+     * @param body 调度配置（mode / intervalSeconds）
+     * @return 落盘后的调度视图
+     */
+    @Operation(summary = "保存备份队列调度配置")
+    @PutMapping("/queue/settings")
+    public ReturnResult<BackupQueueSettings.View> saveQueueSettings(@RequestBody BackupQueueSettings.View body) {
+        return call("保存备份队列配置", () -> backupQueueSettings.save(
+                body == null ? null : body.mode(),
+                body == null ? null : body.intervalSeconds()));
+    }
+
+    /**
+     * 加入备份队列（默认串行立即执行；不占用当前手动备份）。
+     *
+     * @param body       备份范围
+     * @param resumeMode RESUME 按表续跑 / RESTART 整任务重跑
+     * @return 任务 ID
+     */
+    @Operation(summary = "加入备份队列")
+    @PostMapping("/queue")
+    public ReturnResult<Long> enqueue(@RequestBody DatabaseBackupService.BackupRequest body,
+                                      @RequestParam(required = false, defaultValue = "RESUME") String resumeMode) {
+        return call("加入备份队列", () -> backupQueueService.enqueue(body, resumeMode).getId());
+    }
+
+    /**
+     * 重试失败/中断/取消的任务（按任务自身的 A/B 策略重置）。
+     *
+     * @param id 任务 ID
+     * @return 是否受理
+     */
+    @Operation(summary = "重试备份任务")
+    @PostMapping("/queue/{id}/retry")
+    public ReturnResult<Boolean> retry(@PathVariable Long id) {
+        return call("重试备份任务", () -> backupQueueService.retry(id));
+    }
+
+    /**
+     * 取消尚未开始的队列任务。
+     *
+     * @param id 任务 ID
+     * @return 是否受理
+     */
+    @Operation(summary = "取消备份任务")
+    @PostMapping("/queue/{id}/cancel")
+    public ReturnResult<Boolean> cancel(@PathVariable Long id) {
+        return call("取消备份任务", () -> backupQueueService.cancel(id));
+    }
+
+    /**
+     * 把队列任务下已完成的各表脚本合并成一个 SQL，供现有恢复入口使用。
+     *
+     * @param id 任务 ID
+     * @return taskId / tables / bytes / scriptFile
+     */
+    @Operation(summary = "合并队列备份脚本")
+    @PostMapping("/queue/{id}/merge")
+    public ReturnResult<Map<String, Object>> merge(@PathVariable Long id) {
+        return call("合并备份脚本", () -> backupQueueService.mergeTask(id));
     }
 
     /**

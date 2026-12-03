@@ -3,8 +3,12 @@ package com.chua.starter.datapool.support.backup;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.task.backup.BackupEvent;
+import com.chua.common.support.task.backup.BackupHistoryStore;
 import com.chua.common.support.task.backup.BackupListener;
 import com.chua.common.support.task.backup.BackupManager;
+import com.chua.common.support.task.backup.DatabaseProducts;
+import com.chua.common.support.task.backup.DatabaseToolConfig;
+import com.chua.common.support.task.backup.TableBackupConfig;
 import com.chua.common.support.task.backup.BackupManifest;
 import com.chua.common.support.task.backup.BackupResult;
 import com.chua.common.support.task.backup.BackupVerifier;
@@ -39,6 +43,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -157,6 +162,7 @@ public class DatabaseBackupService {
         } catch (Exception ignored) {
             // 宿主默认库未配置时仍返回占位项，available=false
         }
+        BackupCapability defaultCapability = BackupCapability.inspect(defaultUrl, toolConfig(defaultUrl));
         result.add(new BackupTarget(
                 "default",
                 null,
@@ -166,6 +172,12 @@ public class DatabaseBackupService {
                 maskJdbcUrl(defaultUrl),
                 true,
                 defaultUrl != null && !defaultUrl.isBlank(),
+                defaultCapability.product(),
+                defaultCapability.databaseBackupModes(),
+                defaultCapability.tableBackupModes(),
+                defaultCapability.toolAvailable(),
+                defaultCapability.restoreSupported(),
+                defaultCapability.note(),
                 "宿主应用当前主库"));
         try {
             ReturnResult<List<DataSourceVO>> listResult = datasourceService.list();
@@ -196,6 +208,7 @@ public class DatabaseBackupService {
                 } catch (Exception e) {
                     log.debug("[database-backup] 解析数据源 {} JDBC 信息失败: {}", vo.id(), e.getMessage());
                 }
+                BackupCapability capability = BackupCapability.inspect(url, toolConfig(url));
                 result.add(new BackupTarget(
                         String.valueOf(vo.id()),
                         vo.id(),
@@ -205,6 +218,12 @@ public class DatabaseBackupService {
                         maskJdbcUrl(url),
                         false,
                         available,
+                        capability.product(),
+                        capability.databaseBackupModes(),
+                        capability.tableBackupModes(),
+                        capability.toolAvailable(),
+                        capability.restoreSupported(),
+                        capability.note(),
                         vo.remark()));
             }
         } catch (Exception e) {
@@ -322,29 +341,83 @@ public class DatabaseBackupService {
     // ==================== 备份 ====================
 
     /**
+     * 一次备份请求：目标数据源 + 备份范围 + 选中的表 + 是否导出数据 + 备份模式。
+     *
+     * <p>`scope=database` 备份整库（tables 非空时只备份这些表）；`scope=table` 走表级
+     * 备份 SPI（tables 必须非空）。`mode=auto` 原生优先、失败/缺工具回落 JDBC；
+     * `native` 强制原生（仍允许失败兜底）；`jdbc` 强制 JDBC。</p>
+     *
+     * @param datasourceId 数据源中心 ID（为空或 &le;0 时备份宿主默认库）
+     * @param tables       选中的表；database 范围为空表示全部
+     * @param includeData  是否导出数据行（false = 仅表结构）
+     * @param scope        备份范围：database / table
+     * @param mode         备份模式：auto / native / jdbc
+     */
+    public record BackupRequest(Long datasourceId, List<String> tables, Boolean includeData,
+                                String scope, String mode) {
+        public BackupRequest {
+            tables = tables == null ? List.of() : tables.stream()
+                    .filter(table -> table != null && !table.isBlank())
+                    .map(String::trim)
+                    .distinct()
+                    .toList();
+            // 未显式传 includeData 时按「结构 + 数据」处理，避免省略字段被当成仅结构
+            includeData = includeData == null || includeData;
+            scope = scope == null || scope.isBlank() ? "database" : scope.trim().toLowerCase();
+            if (!"table".equals(scope)) {
+                scope = "database";
+            }
+            mode = mode == null || mode.isBlank() ? "auto" : mode.trim().toLowerCase();
+            if (!"native".equals(mode) && !"jdbc".equals(mode)) {
+                mode = "auto";
+            }
+        }
+
+        /**
+         * 兼容旧调用：默认整库、自动模式。
+         *
+         * @param datasourceId 数据源 ID
+         * @param tables       选表
+         * @param includeData  是否导出数据
+         */
+        public BackupRequest(Long datasourceId, List<String> tables, Boolean includeData) {
+            this(datasourceId, tables, includeData, "database", "auto");
+        }
+    }
+
+    /**
      * 触发一次数据库备份（异步执行，进度经 SSE 推送）。
      *
      * <p>同一时间只允许一个备份/恢复任务；重复触发抛 {@link IllegalStateException}。</p>
      */
     public void triggerBackup() {
-        triggerBackup(null);
+        triggerBackup(new BackupRequest(null, List.of(), true));
     }
 
     /**
-     * 触发一次指定目标数据源的数据库备份（异步执行，进度经 SSE 推送）。
+     * 触发一次指定目标数据源的整库备份（异步执行，进度经 SSE 推送）。
      *
      * <p>同一时间只允许一个备份/恢复任务；重复触发抛 {@link IllegalStateException}。</p>
      *
      * @param datasourceId 数据源中心 ID（为空或 &le;0 时备份宿主默认库）
      */
     public void triggerBackup(Long datasourceId) {
+        triggerBackup(new BackupRequest(datasourceId, List.of(), true));
+    }
+
+    /**
+     * 触发一次带范围的数据库备份（异步执行，进度经 SSE 推送）。
+     *
+     * @param request 目标数据源、选表与数据开关
+     */
+    public void triggerBackup(BackupRequest request) {
         checkEnabled();
         if (!running.compareAndSet(false, true)) {
             throw new IllegalStateException("已有备份/恢复任务在执行中，请等待完成后再试");
         }
         try {
-            publishSubmitted(TYPE_BACKUP, datasourceId);
-            executor.submit(() -> doBackup(datasourceId));
+            publishSubmitted(TYPE_BACKUP, request.datasourceId());
+            executor.submit(() -> doBackup(request));
         } catch (Exception e) {
             running.set(false);
             throw e;
@@ -352,13 +425,56 @@ public class DatabaseBackupService {
     }
 
     /**
+     * 读取目标库的表清单（与备份同一套 include/exclude 规则）。
+     *
+     * @param request 备份请求
+     * @return 表名列表
+     */
+    public List<String> listTables(BackupRequest request) {
+        return backupManager.listTables(buildBackupConfig(request));
+    }
+
+    /**
+     * 同步执行一次备份（供队列 worker 使用）。
+     *
+     * <p>与异步入口共用同一把单任务锁：手动备份/恢复在跑时抛
+     * {@link IllegalStateException}，队列据此把任务放回 PENDING 稍后重试，
+     * 不会并发执行第二个备份。</p>
+     *
+     * @param request      备份请求
+     * @param historyStore 历史存储；队列的按表子任务传 no-op，由任务表记账
+     * @return 备份结果
+     */
+    public BackupResult runBackupNow(BackupRequest request, BackupHistoryStore historyStore) {
+        checkEnabled();
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("已有备份/恢复任务在执行中，请等待完成后再试");
+        }
+        try {
+            publishSubmitted(TYPE_BACKUP, request.datasourceId());
+            BackupResult result = executeBackup(request, historyStore);
+            if (result != null && !result.isSuccess()
+                    && !BackupEvent.PHASE_FAILURE.equals(currentStatus.get("phase"))) {
+                publishFailure(TYPE_BACKUP, result.getErrorMessage());
+            }
+            return result == null ? BackupResult.failure("备份未返回结果") : result;
+        } catch (Exception e) {
+            log.error("[database-backup] 同步备份任务异常", e);
+            publishFailure(TYPE_BACKUP, e.getMessage());
+            return BackupResult.failure(e.getMessage());
+        } finally {
+            finishTask();
+        }
+    }
+
+    /**
      * 备份任务体：构建配置 → 交给 utils 门面执行；进度与终态由监听器广播。
      *
-     * @param datasourceId 数据源中心 ID（可选）
+     * @param request 备份请求（目标、选表、数据开关）
      */
-    private void doBackup(Long datasourceId) {
+    private void doBackup(BackupRequest request) {
         try {
-            BackupResult result = backupManager.backupDatabase(buildBackupConfig(datasourceId));
+            BackupResult result = executeBackup(request, null);
             if (result != null && !result.isSuccess()
                     && !BackupEvent.PHASE_FAILURE.equals(currentStatus.get("phase"))) {
                 publishFailure(TYPE_BACKUP, result.getErrorMessage());
@@ -372,23 +488,71 @@ public class DatabaseBackupService {
     }
 
     /**
-     * 构建数据库备份配置：连接信息 + 备份目录/保留策略 + 历史落库 + SSE 监听器。
+     * 按数据库族取工具配置（bin 目录来自 plugin.monitor.database-backup.tool-dirs）。
      *
-     * @param datasourceId 数据源中心 ID（可选）
+     * @param jdbcUrl JDBC 连接串
+     * @return 工具配置（binDir 可为空，表示走 PATH）
+     */
+    private DatabaseToolConfig toolConfig(String jdbcUrl) {
+        String product = DatabaseProducts.detect(jdbcUrl);
+        String binDir = properties.getToolDirs() == null ? null : properties.getToolDirs().get(product);
+        return DatabaseToolConfig.builder().binDir(binDir).build();
+    }
+
+    /**
+     * 按请求范围执行数据库级或表级备份。
+     *
+     * @param request      备份请求
+     * @param historyStore 历史存储（队列按表子任务传 no-op）
+     * @return 备份结果
+     */
+    private BackupResult executeBackup(BackupRequest request, BackupHistoryStore historyStore) {
+        if ("table".equals(request.scope())) {
+            if (request.tables().isEmpty()) {
+                return BackupResult.failure("表备份必须指定表清单");
+            }
+            return backupManager.backupTables(TableBackupConfig.builder()
+                    .database(buildBackupConfig(request, historyStore))
+                    .tables(new LinkedHashSet<>(request.tables()))
+                    .build());
+        }
+        return backupManager.backupDatabase(buildBackupConfig(request, historyStore));
+    }
+
+    /**
+     * 构建数据库备份配置：连接信息 + 表范围/数据开关 + 备份目录/保留策略 + 历史落库 + SSE 监听器。
+     *
+     * @param request 备份请求
      * @return 备份配置
      */
-    private DatabaseBackupConfig buildBackupConfig(Long datasourceId) {
-        String[] conn = resolveConnection(datasourceId);
+    private DatabaseBackupConfig buildBackupConfig(BackupRequest request) {
+        return buildBackupConfig(request, null);
+    }
+
+    /**
+     * 构建数据库备份配置；historyStore 为空时用宿主默认历史存储。
+     *
+     * @param request      备份请求
+     * @param historyStore 历史存储（队列按表子任务传 no-op）
+     * @return 备份配置
+     */
+    private DatabaseBackupConfig buildBackupConfig(BackupRequest request, BackupHistoryStore historyStore) {
+        String[] conn = resolveConnection(request.datasourceId());
+        DatabaseToolConfig toolConfig = toolConfig(conn[0]);
         return DatabaseBackupConfig.builder()
                 .jdbcUrl(conn[0])
                 .username(conn[1])
                 .password(conn[2])
+                .includeTables(new LinkedHashSet<>(request.tables()))
+                .includeData(request.includeData())
+                .backupMode(request.mode())
+                .toolConfig(toolConfig)
                 .backupDir(backupDir())
                 .retentionDays(properties.getRetentionDays())
                 .maxBackupCount(properties.getMaxBackupCount())
                 .consistentSnapshot(properties.isConsistentSnapshot())
                 .writeManifest(properties.isWriteManifest())
-                .historyStore(dbBackupHistoryStore)
+                .historyStore(historyStore == null ? dbBackupHistoryStore : historyStore)
                 .listeners(List.of(backupListener()))
                 .build();
     }
@@ -683,7 +847,8 @@ public class DatabaseBackupService {
 
     private static boolean isDeletableBackupFile(Path path) {
         String name = path.getFileName().toString();
-        return ((name.startsWith("database-") || name.equals("database.sql")) && name.endsWith(".sql"))
+        return ((name.startsWith("database-") || name.startsWith("database.") || name.equals("database.sql"))
+                && (name.endsWith(".sql") || name.endsWith(".sqlite") || name.endsWith(".bak")))
                 || (name.startsWith("database-") && name.endsWith(".zip"))
                 || BackupManifest.MANIFEST_FILE_NAME.equals(name);
     }
@@ -799,8 +964,35 @@ public class DatabaseBackupService {
         currentStatus = Collections.unmodifiableMap(snapshot);
     }
 
-    private Path backupDir() {
-        String configured = properties.getBackupDir();
+    /**
+     * 备份根目录（队列合并脚本等需要落在同一白名单目录下）。
+     *
+     * @return 备份根目录
+     */
+    public Path backupRoot() {
+        return backupDir();
+    }
+
+    /**
+     * 目标数据库名（备份记录里的「数据库」列，队列任务收口时使用）。
+     *
+     * @param datasourceId 数据源中心 ID（空 = 宿主默认库）
+     * @return 库名；连接信息不可解析时回落目标名称
+     */
+    public String dbNameOf(Long datasourceId) {
+        try {
+            String[] conn = resolveConnection(datasourceId);
+            String dbName = extractDbName(conn[0]);
+            if (dbName != null && !dbName.isBlank()) {
+                return dbName;
+            }
+        } catch (Exception e) {
+            log.debug("[database-backup] 解析库名失败: {}", e.getMessage());
+        }
+        return resolveTargetName(datasourceId);
+    }
+
+    private Path backupDir() {        String configured = properties.getBackupDir();
         Path dir = (configured == null || configured.isBlank())
                 ? Paths.get(System.getProperty("user.home"), "monitor-backup", "database")
                 : Paths.get(configured);
@@ -930,6 +1122,12 @@ public class DatabaseBackupService {
                                String jdbcUrl,
                                boolean defaultTarget,
                                boolean available,
+                               String product,
+                               List<String> databaseBackupModes,
+                               List<String> tableBackupModes,
+                               boolean toolAvailable,
+                               boolean restoreSupported,
+                               String capabilityNote,
                                String remark) {
     }
 

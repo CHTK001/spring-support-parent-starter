@@ -4,6 +4,9 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * 数据库备份中心配置。
  *
@@ -74,4 +77,12 @@ public class DatabaseBackupProperties {
      * <p>默认值：{@code true}。</p>
      */
     private boolean writeManifest = true;
+
+    /**
+     * 按数据库族配置原生客户端工具 bin 目录；未配置时使用系统 PATH。
+     *
+     * <p>例：{@code plugin.monitor.database-backup.tool-dirs.mysql=D:/tools/mysql/bin}。
+     * 当前支持 mysql / postgresql；H2/SQLite 为文件型数据库，不依赖外部客户端。</p>
+     */
+    private Map<String, String> toolDirs = new LinkedHashMap<>();
 }
