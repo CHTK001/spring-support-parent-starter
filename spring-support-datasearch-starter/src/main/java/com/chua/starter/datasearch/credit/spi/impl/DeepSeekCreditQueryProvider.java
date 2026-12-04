@@ -45,6 +45,12 @@ public class DeepSeekCreditQueryProvider implements CreditQueryProvider {
     private static final String DEFAULT_URL = "https://platform.deepseek.com/api/v0/users/get_user_summary";
 
     /**
+     * 官方 API Key 余额接口：只认开发者密钥，不依赖门户会话，也就不需要浏览器登录。
+     * 返回 {@code is_available} 与 {@code balance_infos[]}，现有表达式已覆盖该结构。
+     */
+    private static final String OFFICIAL_BALANCE_URL = "https://api.deepseek.com/user/balance";
+
+    /**
      * 门户登录页地址：页面上的「账号登录」按钮据此打开内置浏览器
      */
     private static final String LOGIN_PAGE_URL = "https://platform.deepseek.com/sign_in";
@@ -143,7 +149,7 @@ public class DeepSeekCreditQueryProvider implements CreditQueryProvider {
     @Override
     public CreditResult query(CreditQuery query) {
         try {
-            String url = blank(query.getUrl()) ? DEFAULT_URL : query.getUrl().trim();
+            String url = blank(query.getUrl()) ? defaultUrl(query.getToken()) : query.getUrl().trim();
             String raw = CreditHttp.fetch(query, url);
             String envelopeError = envelopeError(raw);
             if (envelopeError != null) {
@@ -156,6 +162,17 @@ public class DeepSeekCreditQueryProvider implements CreditQueryProvider {
         } catch (RuntimeException e) {
             return CreditResult.fail(name(), e.getMessage());
         }
+    }
+
+    /**
+     * 选默认余额地址：官方开发者密钥（{@code sk-} 开头）直接走官方接口，
+     * 不必再经门户登录截获会话令牌；门户会话令牌仍走控制台接口。
+     *
+     * @param token 余额密钥
+     * @return 余额接口地址
+     */
+    private static String defaultUrl(String token) {
+        return token != null && token.startsWith("sk-") ? OFFICIAL_BALANCE_URL : DEFAULT_URL;
     }
 
     /**
