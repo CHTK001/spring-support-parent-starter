@@ -552,11 +552,11 @@
         "api.xiaomimimo.com"
       ],
       "url": "https://api.xiaomimimo.com/v1/platform/balance",
-      "expression": "¥data.balance; ¥data.available_balance; ¥balance",
+      "expression": "¥balance_infos.0.total_available; ¥balance_infos.0.gift_balance",
       "currency": "cny",
       "signType": null,
-      "verified": false,
-      "notes": "端点为上游公开路径；响应结构未在真实 key 下实测，字段按候选探测，可用自定义映射覆盖"
+      "verified": true,
+      "notes": "2026-12-04 真实 key 实测：GET /v1/platform/balance 返回 200，balance_infos[0].total_available=0.00、gift_balance=0.00、cash_balance=0.00，is_available=false（未充值）；余额字段在 balance_infos 数组内而非 data 下；直连可用，无需代理"
     },
     {
       "id": "aihubmix",

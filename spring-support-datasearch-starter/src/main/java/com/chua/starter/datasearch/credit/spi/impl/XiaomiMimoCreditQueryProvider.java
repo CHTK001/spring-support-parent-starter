@@ -25,13 +25,14 @@ public class XiaomiMimoCreditQueryProvider extends AbstractApiKeyBalanceQueryPro
     private static final String DEFAULT_URL = "https://api.xiaomimimo.com/v1/platform/balance";
 
     /**
-     * 候选余额表达式
+     * 候选余额表达式：官方返回 balance_infos[0] 下的 total_available（总可用）
+     * 与 gift_balance（赠送余额），字段为字符串数值
      */
     private static final List<String> EXPRESSIONS = List.of(
+            "¥balance_infos.0.total_available; ¥balance_infos.0.gift_balance",
+            "¥balance_infos.0.total_available",
             "¥data.balance",
-            "¥data.available_balance",
-            "¥balance",
-            "¥available_balance");
+            "¥balance");
 
     @Override
     protected String kind() {
