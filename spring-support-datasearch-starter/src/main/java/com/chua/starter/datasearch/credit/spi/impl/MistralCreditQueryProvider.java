@@ -26,15 +26,14 @@ public class MistralCreditQueryProvider extends AbstractApiKeyBalanceQueryProvid
     private static final String DEFAULT_URL = "https://api.mistral.ai/v1/billing/budget";
 
     /**
-     * 候选余额表达式
+     * 候选余额表达式：budget 接口返回的是「预算 + 使用率」而非余额，
+     * 优先取 Vibe 预算（免费额度），其次 API 预算；使用率按百分比展示
      */
     private static final List<String> EXPRESSIONS = List.of(
-            "€amount",
-            "€data.amount",
-            "€budget",
-            "€data.budget",
-            "€balance",
-            "€data.balance");
+            "$vibe_budget.initial_budget; $vibe_budget.usage_percentage %",
+            "$api_budget.initial_budget; $api_budget.usage_percentage %",
+            "$initial_budget; $usage_percentage %",
+            "$initial_budget");
 
     @Override
     protected String kind() {

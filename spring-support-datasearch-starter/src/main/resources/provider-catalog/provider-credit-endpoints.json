@@ -468,12 +468,12 @@
       "hosts": [
         "api.mistral.ai"
       ],
-      "url": "https://api.mistral.ai/v1/billing/subscription",
-      "expression": "€credit_balance",
-      "currency": "eur",
+      "url": "https://api.mistral.ai/v1/billing/budget",
+      "expression": "$vibe_budget.initial_budget; $vibe_budget.usage_percentage %",
+      "currency": "usd",
       "signType": null,
       "verified": true,
-      "notes": "账单接口为非公开文档路由（控制台同源使用），返回 credit_balance 等订阅字段，币种 EUR；Key 需 see_org_inference_usage 权限（403=缺权限）"
+      "notes": "2026-12-04 真实 key 实测：GET /v1/billing/budget 返回 200，vibe_budget.initial_budget=10.0（USD）、usage_percentage=0（FREE 计划）；subscription 端点同 key 仅返回 plan_name=FREE，无 credit_balance。口径为「预算 + 使用率」而非现金余额。需经代理访问，直连会 SocketException"
     },
     {
       "id": "zenmux",

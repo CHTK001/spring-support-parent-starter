@@ -188,7 +188,9 @@ public final class CreditExpressions {
             }
             BalancePart part = new BalancePart();
             part.setLabel(hit.label.isEmpty() ? text : hit.label);
-            part.setAmount(value.setScale(SCALE_DIGITS, RoundingMode.HALF_UP).stripTrailingZeros());
+            // stripTrailingZeros 会把 10.0 变成 1E+1，展示层需要普通十进制：先转 toPlainString 再重建
+            part.setAmount(new BigDecimal(
+                    value.setScale(SCALE_DIGITS, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()));
             part.setCurrency(percent || used ? PERCENT : (currency != null ? currency : fallbackCurrency));
             parts.add(part);
         }
