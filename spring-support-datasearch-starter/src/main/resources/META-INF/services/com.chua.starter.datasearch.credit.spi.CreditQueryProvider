@@ -47,3 +47,21 @@ com.chua.starter.datasearch.credit.spi.impl.TokenRhythmCreditQueryProvider
 com.chua.starter.datasearch.credit.spi.impl.QianfanCreditQueryProvider
 # GitHub Copilot 配额采样(Bearer ghu_ OAuth 令牌调 copilot_internal/v2/token,读 limited_user_quotas 剩余配额;单位为请求次数,上限只来自 429 响应头)
 com.chua.starter.datasearch.credit.spi.impl.CopilotCreditQueryProvider
+# Moonshot/Kimi 官方 API Key 余额(GET /v1/users/me/balance,Bearer sk- Key,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.MoonshotCreditQueryProvider
+# Mistral 官方 API Key 预算(GET /v1/billing/budget,Bearer Key,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.MistralCreditQueryProvider
+# Ollama Cloud 余额(GET /api/balance,Bearer API Key,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.OllamaCreditQueryProvider
+# CommandCode 配额(GET /alpha/billing/credits,Bearer Key,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.CommandCodeCreditQueryProvider
+# 小米 MiMo 平台余额(GET /v1/platform/balance,Bearer Key,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.XiaomiMimoCreditQueryProvider
+# AiHubMix 余额(GET /dashboard/billing/remain,Bearer Key,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.AiHubMixCreditQueryProvider
+# Trae CN 签到积分(GET /trae/api/v2/ug/checkin_credits,会话令牌,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.TraeCnCreditQueryProvider
+# ChatGPT 用量额度(GET /backend-api/wham/usage,登录会话令牌,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.ChatGptCreditQueryProvider
+# Grok CLI 额度(GET /v1/billing?format=credits,CLI 会话令牌,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.GrokCliCreditQueryProvider
