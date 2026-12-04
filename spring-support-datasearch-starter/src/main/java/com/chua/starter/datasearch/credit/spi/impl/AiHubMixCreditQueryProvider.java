@@ -25,13 +25,13 @@ public class AiHubMixCreditQueryProvider extends AbstractApiKeyBalanceQueryProvi
     private static final String DEFAULT_URL = "https://aihubmix.com/dashboard/billing/remain";
 
     /**
-     * 候选余额表达式
+     * 候选余额表达式：/dashboard/billing/remain 返回 New API 口径的 quota，
+     * 字段名沿用 OpenAI 的 total_usage（remiain 语义为剩余额度）；
+     * /api/status 的 quota_per_unit=500000，即 1 USD = 500000 quota
      */
     private static final List<String> EXPRESSIONS = List.of(
-            "$remain",
-            "$data.remain",
-            "$balance",
-            "$data.balance");
+            "$total_usage / 500000",
+            "$total_usage");
 
     @Override
     protected String kind() {

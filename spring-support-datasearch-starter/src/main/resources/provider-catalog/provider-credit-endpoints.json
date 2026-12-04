@@ -568,11 +568,11 @@
         "aihubmix.com"
       ],
       "url": "https://aihubmix.com/dashboard/billing/remain",
-      "expression": "$remain; $data.remain; $balance",
+      "expression": "$total_usage / 500000",
       "currency": "usd",
       "signType": null,
-      "verified": false,
-      "notes": "端点为上游公开路径；响应结构未在真实 key 下实测，字段按候选探测，可用自定义映射覆盖"
+      "verified": true,
+      "notes": "2026-12-04 真实 key 实测：GET /dashboard/billing/remain 返回 200，total_usage=100000000（New API quota），/api/status 的 quota_per_unit=500000，换算 200 USD；/dashboard/billing/usage 返回 2026 年用量 0；/api/user/self 需登录会话（401）。需经代理访问"
     },
     {
       "id": "trae-cn",
