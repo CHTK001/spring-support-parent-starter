@@ -65,3 +65,5 @@ com.chua.starter.datasearch.credit.spi.impl.TraeCnCreditQueryProvider
 com.chua.starter.datasearch.credit.spi.impl.ChatGptCreditQueryProvider
 # Grok CLI 额度(GET /v1/billing?format=credits,CLI 会话令牌,无浏览器)
 com.chua.starter.datasearch.credit.spi.impl.GrokCliCreditQueryProvider
+# StepFun 阶跃星辰余额(GET /v1/accounts,Bearer Key,无浏览器)
+com.chua.starter.datasearch.credit.spi.impl.StepFunCreditQueryProvider
