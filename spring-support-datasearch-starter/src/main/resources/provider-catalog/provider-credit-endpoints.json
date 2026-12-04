@@ -519,11 +519,11 @@
         "ollama.com"
       ],
       "url": "https://ollama.com/api/balance",
-      "expression": "$balance; $data.balance; $credits",
+      "expression": "$included.balance_usd; $purchased.balance_usd",
       "currency": "usd",
       "signType": null,
-      "verified": false,
-      "notes": "端点为上游公开路径；响应结构未在真实 key 下实测，字段按候选探测，可用自定义映射覆盖"
+      "verified": true,
+      "notes": "2026-12-04 真实 key 实测：GET /api/balance 返回 200，included.balance_usd=0、included.allowance_usd=0、purchased.balance_usd=0，周期 2026-11-11~2026-12-11；余额字段在 included/purchased 两组下而非顶层；直连可用，无需代理"
     },
     {
       "id": "commandcode",

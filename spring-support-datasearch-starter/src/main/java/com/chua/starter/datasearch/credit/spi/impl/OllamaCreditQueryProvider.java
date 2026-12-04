@@ -25,13 +25,13 @@ public class OllamaCreditQueryProvider extends AbstractApiKeyBalanceQueryProvide
     private static final String DEFAULT_URL = "https://ollama.com/api/balance";
 
     /**
-     * 候选余额表达式
+     * 候选余额表达式：官方返回 included（订阅包含额度）与 purchased（已购余额）两组，
+     * 字段为 balance_usd / allowance_usd，单位为美元
      */
     private static final List<String> EXPRESSIONS = List.of(
-            "$balance",
-            "$data.balance",
-            "$credits",
-            "$data.credits");
+            "$included.balance_usd; $purchased.balance_usd",
+            "$included.allowance_usd; $purchased.balance_usd",
+            "$included.balance_usd");
 
     @Override
     protected String kind() {
