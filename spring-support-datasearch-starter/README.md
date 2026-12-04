@@ -246,7 +246,7 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 **不适用 / 慎用**：
 
 - WebFlux / 非 Servlet 宿主：类级 `@ConditionalOnWebApplication(SERVLET)`，不会装配任何 Bean。
-- 需要**写**节假日数据（`/v2/holiday/sync`）的场景：本模块不读也不写 `sys_holiday` 表，同步由 system 模块的 `SysHolidayController` 负责。
+- 需要**写**节假日数据（`/v2/holiday-manage/sync`）的场景：本模块不读也不写 `sys_holiday` 表，同步由 system 模块的 `SysHolidayController` 负责。
 - 全文检索 / 向量检索等「搜索」需求：本模块是结构化数据源归一，不是搜索引擎。
 
 **与相邻模块的取舍**：只要 SPI、不要 HTTP 契约 → 只依赖 `utils-support-datasearch-starter`，自己消费 `WeatherProvider` 等接口；api 业务层宿主 → 经 `spring-api-support-common-service-starter` 传递依赖本模块，不要在 api 侧重写同名控制器；`spring-support-ai-starter` 依赖本模块以获取 utils 层 `UsageParser` / `ModelMetricsProvider` / `UsagePricingReconciler` 契约（会同时带上 `/v2/**` 接口）；`spring-support-monitor-starter` 的 `MonitorAutoConfiguration` 注册 `DatasearchConflictResolve`，把宿主里旧的 `/v2/holiday/get`、`/v2/ip/lookup` 控制器移走，避免同路径双映射。前端能力开关见 `app.yaml` 的 `other.capabilities`（`weather` / `location` / `typhoon` / `exchangeRate` / `holiday` / `ipLookup`）。

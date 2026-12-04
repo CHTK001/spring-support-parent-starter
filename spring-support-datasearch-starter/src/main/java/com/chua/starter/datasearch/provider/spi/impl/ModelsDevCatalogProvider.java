@@ -4,6 +4,7 @@ import com.chua.starter.datasearch.provider.model.ProviderCapability;
 import com.chua.starter.datasearch.provider.model.ProviderDescriptor;
 import com.chua.starter.datasearch.provider.model.ProviderModelCatalog;
 import com.chua.starter.datasearch.provider.model.ProviderModelInfo;
+import com.chua.starter.datasearch.provider.model.ProviderPricingRule;
 import com.chua.starter.datasearch.provider.spi.ProviderModelCatalogProvider;
 import com.chua.starter.datasearch.provider.support.ProviderCapabilities;
 import com.chua.starter.datasearch.provider.support.ProviderPricings;
@@ -92,7 +93,11 @@ public class ModelsDevCatalogProvider implements ProviderModelCatalogProvider {
             });
         }
         catalog.setModels(models);
-        catalog.setPricingRules(ProviderPricings.of(platform, baseUrl));
+        // 规则 → 模型价格：目录只给「规则清单」，价格页只读模型行的 price_* 字段，
+        // 不复用这条链路的话，登记表里的牌价永远到不了价格页。
+        List<ProviderPricingRule> rules = ProviderPricings.of(platform, baseUrl);
+        catalog.setPricingRules(rules);
+        ProviderPricings.applyPricing(rules, models);
         // 目录没有流式 / 异步字段：由能力位 SPI 补齐（流式走协议、异步只认实测端点）
         ProviderCapability capability = ProviderCapabilities.of(platform, baseUrl);
         if (capability != null) {

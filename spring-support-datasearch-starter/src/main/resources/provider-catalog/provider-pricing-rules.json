@@ -248,8 +248,269 @@
       "aliases": ["agnes", "agnes-ai"],
       "hosts": ["apihub.agnes-ai.cn", "agnes-ai.com"],
       "doc": "https://agnes-ai.com/en/docs/pricing",
-      "verified": true,
-      "rules": []
+      "verified": false,
+      "rules": [
+        {
+          "model_pattern": "agnes-3.0-flash",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.05,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        },
+        {
+          "model_pattern": "agnes-3.0-flash",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.15,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        },
+        {
+          "model_pattern": "agnes-2.5-flash",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.05,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        },
+        {
+          "model_pattern": "agnes-2.5-flash",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.15,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        },
+        {
+          "model_pattern": "agnes-2.5-pro",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.45,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        },
+        {
+          "model_pattern": "agnes-2.5-pro",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.9,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        },
+        {
+          "model_pattern": "agnes-2.5-pro-beta",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.1,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        },
+        {
+          "model_pattern": "agnes-2.5-pro-beta",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.3,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token）；官方价格页实时抓取可用时以实时价为准",
+          "source_url": "https://agnes-ai.com/en/docs/pricing"
+        }
+      ]
+    },
+    {
+      "id": "github-copilot",
+      "name": "GitHub Copilot",
+      "aliases": ["github-copilot", "githubcopilot"],
+      "hosts": ["api.githubcopilot.com", "api.individual.githubcopilot.com"],
+      "doc": "https://docs.github.com/en/copilot",
+      "verified": false,
+      "rules": [
+        {
+          "model_pattern": "gpt-6.2-sol",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 2,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gpt-6.2-sol",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 10,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gpt-6.2-sol",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.1,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gpt-6.2-sol",
+          "item": "input_cache_write",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 2.5,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gpt-6.2-astra",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 8,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gpt-6.2-astra",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 40,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gpt-6.2-astra",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.4,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gpt-6.2-astra",
+          "item": "input_cache_write",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 10,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gemini-4-neon",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 3,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gemini-4-neon",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 15,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "gemini-4-neon",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.15,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "mai-code-2",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.5,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "mai-code-2",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 2.5,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "mai-code-2",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.025,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "mai-code-2-flash",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.05,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "mai-code-2-flash",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.25,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        },
+        {
+          "model_pattern": "mai-code-2-flash",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.005,
+          "currency": "USD",
+          "note": "第三方插件目录价（USD / 百万 token），公开目录未收录该模型",
+          "source_url": "https://docs.github.com/en/copilot"
+        }
+      ]
     },
     {
       "id": "opencode-go",
