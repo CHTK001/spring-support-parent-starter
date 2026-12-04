@@ -34,7 +34,7 @@
       "currency": "cny",
       "signType": null,
       "verified": true,
-      "notes": "官方文档口径，已用假令牌探活过路由"
+      "notes": "2026-12-04 真实 key 实测：GET /v1/users/me/balance 返回 200，data.available_balance=14.20495（CNY），表达式 ¥data.available_balance 解析通过；provider 层 query() 返回 ok=true、amount=14.20495"
     },
     {
       "id": "siliconflow",
