@@ -204,7 +204,72 @@ public class Sub2ApiCreditQueryProvider implements CreditQueryProvider {
         if (rateLimits != null) {
             return rateLimits;
         }
+        CreditResult usageOnly = usageOnly(root, unit, raw);
+        if (usageOnly != null) {
+            return usageOnly;
+        }
         return null;
+    }
+
+    /**
+     * 仅用量模式：上游只给每日 / 累计用量、不给余额或额度时，按 {@code mode=usage} 返回。
+     *
+     * <p>典型是订阅制站点（如「无限量」分组）：{@code /v1/usage} 只有
+     * {@code daily_usage} 与 {@code usage.today/total} 的 cost 与 token 数，
+     * 没有 balance / quota / subscription。此时不能把已用当余额，只把用量放进 extra。</p>
+     *
+     * @param root 用量响应
+     * @param unit 币种 / 单位
+     * @param raw  原始响应
+     * @return 结果；没有用量结构时为 null
+     */
+    private CreditResult usageOnly(JsonNode root, String unit, String raw) {
+        JsonNode usage = root.get("usage");
+        JsonNode daily = root.get("daily_usage");
+        boolean hasUsage = usage != null && usage.isObject();
+        boolean hasDaily = daily != null && daily.isArray() && daily.size() > 0;
+        if (!hasUsage && !hasDaily) {
+            return null;
+        }
+        Map<String, Object> extra = usageBaseExtra(root, unit);
+        extra.put("mode", "usage");
+        JsonNode today = hasUsage ? usage.get("today") : null;
+        JsonNode total = hasUsage ? usage.get("total") : null;
+        copyNumber(today, extra, "cost", "today_cost");
+        copyNumber(today, extra, "total_tokens", "today_tokens");
+        copyNumber(today, extra, "requests", "today_requests");
+        copyNumber(total, extra, "cost", "total_cost");
+        copyNumber(total, extra, "total_tokens", "total_tokens");
+        copyNumber(total, extra, "requests", "total_requests");
+        if (hasDaily) {
+            extra.put("daily_rows", daily.size());
+            String date = text(daily.get(daily.size() - 1), "date");
+            if (date != null && !date.isBlank()) {
+                extra.put("latest_date", date);
+            }
+        }
+        CreditResult result = CreditResult.okData(name(), raw);
+        result.setCurrency(unit);
+        result.setExtra(extra);
+        return result;
+    }
+
+    /**
+     * 把上游数字字段复制到 extra（节点缺失或非数字时跳过）。
+     *
+     * @param source 上游节点
+     * @param extra  目标集合
+     * @param key    上游字段名
+     * @param target 目标字段名
+     */
+    private static void copyNumber(JsonNode source, Map<String, Object> extra, String key, String target) {
+        if (source == null) {
+            return;
+        }
+        JsonNode node = source.get(key);
+        if (node != null && node.isNumber()) {
+            extra.put(target, node.decimalValue());
+        }
     }
 
     /**
