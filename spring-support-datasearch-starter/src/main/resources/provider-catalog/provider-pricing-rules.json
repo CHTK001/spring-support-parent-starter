@@ -689,5 +689,107 @@
         "note": "Merge Gateway 官方 Model catalog（USD / 百万 token；只写标准 Input/Output 价，表 328 行解析出 263 行，目录 206 个模型命中 167 个；12 个分档价（>100K/>272K）、6 个 Free/未标价/按分钟价、21 个目录有但 catalog 未列，均不写入）"
       }
     }
+,
+    {
+      "id": "xiaomi-mimo",
+      "name": "小米 MiMo",
+      "aliases": ["xiaomi-mimo", "mimo", "mimo-app"],
+      "hosts": ["api.xiaomimimo.com", "platform.xiaomimimo.com"],
+      "doc": "https://platform.xiaomimimo.com/docs/pricing",
+      "verified": true,
+      "rules": [
+        {
+          "model_pattern": "mimo-v2.6-pro",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.0036,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输入（命中缓存）$0.0036/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-pro",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.435,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输入（未命中缓存）$0.435/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-pro",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.87,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输出 $0.87/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-flash",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.0028,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输入（命中缓存）$0.0028/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-flash",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.14,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输入（未命中缓存）$0.14/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-flash",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.28,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输出 $0.28/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-pro-ultraspeed",
+          "item": "input_cache_hit",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 0.036,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输入（命中缓存）$0.036/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-pro-ultraspeed",
+          "item": "input_cache_miss",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 4.35,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输入（未命中缓存）$4.35/百万 tokens"
+        },
+        {
+          "model_pattern": "mimo-v2.6-pro-ultraspeed",
+          "item": "output",
+          "unit": "token",
+          "quantity": 1000000,
+          "standard_price": 8.7,
+          "currency": "USD",
+          "source_url": "https://platform.xiaomimimo.com/docs/pricing",
+          "note": "官方海外价：输出 $8.7/百万 tokens"
+        }
+      ],
+      "note": "2026-12-05 抓取官方定价页核对：仅登记实时推理的海外 USD 价；批量推理价（pro $0.0018/$0.2175/$0.435、flash $0.0014/$0.07/$0.14）与 ASR 按小时价不写入，避免与标准口径混用"
+    }
   ]
 }
