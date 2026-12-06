@@ -310,6 +310,7 @@ public class DatabaseBackupService {
                 .last("LIMIT " + capped));
         for (MsBackupHistory row : rows) {
             if (row.getBackupPath() == null) {
+                row.setAvailable(false);
                 continue;
             }
             try {
@@ -320,6 +321,11 @@ public class DatabaseBackupService {
                     if (Files.isRegularFile(archive, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         row.setBackupPath(archive.toAbsolutePath().normalize().toString());
                         row.setManifestPath(null);
+                        row.setAvailable(true);
+                    } else {
+                        // 目录已被保留策略清理且无归档：保留原始路径供排查，但标记不可恢复，
+                        // 避免前端据此拼出 database.sql 后让用户反复点「预检/恢复」才报错。
+                        row.setAvailable(false);
                     }
                 } else {
                     row.setBackupPath(original.toString());
@@ -328,14 +334,34 @@ public class DatabaseBackupService {
                         row.setManifestPath(Files.isRegularFile(manifest,
                                 java.nio.file.LinkOption.NOFOLLOW_LINKS) ? manifest.toString() : null);
                     }
+                    // 目录在：新批次要求 database.sql 存在，单文件批次本身即为可恢复脚本
+                    row.setAvailable(isRestorableArtifact(original));
                 }
             } catch (RuntimeException e) {
                 // 历史表可能保留旧路径；越界或链接重定向的路径不能回传给前端。
                 row.setBackupPath(null);
                 row.setManifestPath(null);
+                row.setAvailable(false);
             }
         }
         return rows;
+    }
+
+    /**
+     * 判断备份路径是否真的可以拿来恢复。
+     *
+     * <p>目录形态要求 {@code database.sql} 存在（新批次固定文件名）；单文件形态
+     * （{@code .sql}/{@code .zip}）本身即产物，存在即可恢复。</p>
+     *
+     * @param path 备份路径（后端已做过越界校验）
+     * @return 可恢复返回 true
+     */
+    private boolean isRestorableArtifact(Path path) {
+        if (Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            String name = path.getFileName().toString().toLowerCase();
+            return name.endsWith(".sql") || name.endsWith(".zip");
+        }
+        return Files.isRegularFile(path.resolve("database.sql"), java.nio.file.LinkOption.NOFOLLOW_LINKS);
     }
 
     // ==================== 备份 ====================
@@ -792,12 +818,56 @@ public class DatabaseBackupService {
         }
         try {
             Path root = backupDir().toAbsolutePath().normalize();
-            Path path = resolveBackupPath(target, true);
+            // 产物可能已被保留策略清掉（目录不存在）：此时仍要允许「删除」，
+            // 否则用户无法清掉这条指向已消失目录的无效历史。
+            Path path = resolveBackupPath(target, false);
             int removed = deleteAllowed(path);
             cleanupEmptyDirs(root, path);
+            // 无论是否删到文件都要清理失效历史：产物早已被保留策略清掉的记录，
+            // 删除时 removed=0，但用户点「删除」的意图就是清掉这条无效记录。
+            pruneHistoryFor(path);
             return removed;
         } finally {
             running.set(false);
+        }
+    }
+
+    /**
+     * 按被删除的产物路径清理对应历史记录。
+     *
+     * <p>删除目标是备份批次目录时，历史里的 {@code backupPath} 就是该目录（或在其下），
+     * 路径命中即删除该记录——不管目录还在不在：产物已被保留策略清掉的记录正是最需要
+     * 清掉的一类，否则它会一直留在列表里且「预检/恢复」必然失败。删除单个文件时
+     * 只有「文件路径等于 backupPath」的记录会被清，同批次其它文件的记录不受影响。</p>
+     *
+     * @param deleted 刚删除的路径
+     */
+    private void pruneHistoryFor(Path deleted) {
+        try {
+            String prefix = deleted.toAbsolutePath().normalize().toString();
+            List<MsBackupHistory> rows = backupHistoryMapper.selectList(null);
+            List<Long> stale = new ArrayList<>();
+            for (MsBackupHistory row : rows) {
+                String stored = row.getBackupPath();
+                if (stored == null || stored.isBlank()) {
+                    continue;
+                }
+                String normalized = stored.replace('\\', '/');
+                String target = prefix.replace('\\', '/');
+                if (!normalized.equals(target) && !normalized.startsWith(target + "/")) {
+                    continue;
+                }
+                // 路径命中即可清理：产物已不存在时 isDirectory 为 false，但那正是最该清的记录
+                // （用户点「删除」就是想移除这条指向已消失目录的无效历史）。
+                stale.add(row.getId());
+            }
+            if (!stale.isEmpty()) {
+                backupHistoryMapper.deleteByIds(stale);
+                log.info("[database-backup] 删除产物后清理历史记录 {} 条: {}", stale.size(), prefix);
+            }
+        } catch (RuntimeException e) {
+            // 历史清理失败不影响产物删除结果，但不能静默：留日志便于排查残留记录。
+            log.warn("[database-backup] 清理历史记录失败: {} ({})", deleted, e.getMessage());
         }
     }
 

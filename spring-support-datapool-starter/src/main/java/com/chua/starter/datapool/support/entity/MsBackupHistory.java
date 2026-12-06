@@ -106,4 +106,15 @@ public class MsBackupHistory implements Serializable {
      */
     @Schema(description = "落库时间")
     private LocalDateTime createTime;
+
+    /**
+     * 产物是否仍可恢复（只读派生字段，不落库）。
+     *
+     * <p>备份目录可能已被保留策略清理，但历史记录仍在；此时 {@link #backupPath} 指向的
+     * 目录已不存在，预检/恢复必然失败。后端在 {@code history()} 里按磁盘实况回填该标记，
+     * 前端据此禁用恢复类操作并在列表上标注原因。</p>
+     */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    @Schema(description = "产物是否仍存在（false 表示已被清理或归档缺失）")
+    private Boolean available;
 }
