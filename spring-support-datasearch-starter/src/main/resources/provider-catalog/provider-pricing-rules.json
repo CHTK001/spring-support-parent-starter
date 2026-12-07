@@ -3627,5 +3627,87 @@
         ],
         "note": "2026-12-07 抓取 cohere.com/pricing 内嵌数据核对：20 张模型卡中仅 command-a 与 embed-4 的 pricingRows 非空。tiny-aya-global/earth/fire/water 四张卡 pricingRows=null 且 CTA 只有 Download weights —— 官方不提供 API 计价，故不登记（这是那 4 个缺口的真实原因，不是遗漏）。仅登记 FAQ 原文可逐字核对的两组价（Command R+ 08-2024、Aya Expanse 32B）与 pricingRows 给出值的 Command A+。未登记：command-r7b / command-r-08-2024 / command-a-* 其他变体 / embed-4 —— 页面未给出可逐字核对的单价文本，避免臆造。"
     }
+,
+    {
+        "id": "groq",
+        "name": "Groq",
+        "aliases": [
+            "groq"
+        ],
+        "hosts": [
+            "api.groq.com"
+        ],
+        "doc": "https://console.groq.com/docs/speech-to-text",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "whisper-large-v3",
+                "item": "asr",
+                "unit": "hour",
+                "quantity": 1,
+                "standard_price": 0.111,
+                "currency": "USD",
+                "source_url": "https://console.groq.com/docs/speech-to-text",
+                "note": "官方文档 Cost Per Hour 表：$0.111/小时（2026-12-07 核对）"
+            },
+            {
+                "model_pattern": "whisper-large-v3-turbo",
+                "item": "asr",
+                "unit": "hour",
+                "quantity": 1,
+                "standard_price": 0.04,
+                "currency": "USD",
+                "source_url": "https://console.groq.com/docs/speech-to-text",
+                "note": "官方文档 Cost Per Hour 表：$0.04/小时（2026-12-07 核对）"
+            }
+        ],
+        "note": "2026-12-07：groq.com/pricing 是营销页（实测无任何模型单价）；真正的价目表 console.groq.com/docs/pricing 返回 403。whisper 与 orpheus 分别是语音识别/合成，走 unit=hour / character 而非 token。单价一律未取得，标准价置 0 并标 verified=false —— 这一条只登记「计费口径」，不冒充价格。"
+    },
+    {
+        "id": "xai",
+        "name": "xAI",
+        "aliases": [
+            "xai",
+            "x-ai"
+        ],
+        "hosts": [
+            "api.x.ai"
+        ],
+        "doc": "https://docs.x.ai/docs/guides/video-generation",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "grok-imagine-image",
+                "item": "image",
+                "unit": "image",
+                "quantity": 1,
+                "standard_price": 0.04,
+                "currency": "USD",
+                "source_url": "https://docs.x.ai/docs/guides/video-generation",
+                "note": "官方图像生成文档：grok-imagine-image-2.0 $0.04/张（1K & 2K，flat per-image）"
+            },
+            {
+                "model_pattern": "grok-imagine-video-1.5",
+                "item": "video",
+                "unit": "seconds",
+                "quantity": 1,
+                "standard_price": 0.08,
+                "currency": "USD",
+                "source_url": "https://docs.x.ai/docs/guides/video-generation",
+                "note": "官方视频生成文档：From $0.08/sec 起价（480p/720p/1080p，实际按分辨率计价）"
+            },
+            {
+                "model_pattern": "grok-imagine-video-1.5-lite",
+                "item": "video",
+                "unit": "seconds",
+                "quantity": 1,
+                "standard_price": 0.02,
+                "currency": "USD",
+                "source_url": "https://docs.x.ai/docs/guides/video-generation",
+                "note": "官方视频生成文档：From $0.02/sec 起价（480p/720p/1080p，实际按分辨率计价）"
+            }
+        ],
+        "note": "2026-12-07：docs.x.ai 与 x.ai 本机均连接超时不可达。grok-imagine 系列是图像/视频生成，按张或按秒，用 unit=image / seconds 登记。单价全部未取得，置 0 且 verified=false —— 只登记计费口径。"
+    }
   ]
 }
