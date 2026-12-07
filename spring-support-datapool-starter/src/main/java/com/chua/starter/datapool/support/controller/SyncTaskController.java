@@ -13,7 +13,12 @@ import com.chua.starter.datapool.support.model.SyncTaskRunLogVO;
 import com.chua.starter.datapool.support.model.SyncTaskRunVO;
 import com.chua.starter.datapool.support.model.dto.SyncPreviewDTO;
 import com.chua.starter.datapool.support.model.dto.SyncTaskDTO;
+import com.chua.starter.datapool.support.entity.MsDatasource;
+import com.chua.starter.datapool.support.mapper.MsDatasourceMapper;
+import com.chua.starter.datapool.support.service.DatasourceService;
 import com.chua.starter.datapool.support.service.SyncTaskService;
+import com.chua.starter.datapool.support.spi.cdc.CdcCapability;
+import com.chua.starter.datapool.support.spi.cdc.CdcCapabilityRegistry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,6 +60,21 @@ public class SyncTaskController {
      * 数据同步任务服务
      */
     private final SyncTaskService syncTaskService;
+
+    /**
+     * CDC 能力探测路由：按数据源类型选第一个接管的探测实现
+     */
+    private final CdcCapabilityRegistry cdcCapabilityRegistry;
+
+    /**
+     * 数据源台账 Mapper：读取待探测的数据源记录
+     */
+    private final MsDatasourceMapper datasourceMapper;
+
+    /**
+     * 数据源服务：复用其连接能力，不自行拼装 JDBC URL
+     */
+    private final DatasourceService datasourceService;
 
     /**
      * 列出全部同步任务。
@@ -279,5 +300,41 @@ public class SyncTaskController {
             modes.add(item);
         }
         return ReturnResult.ok(modes);
+    }
+
+    /**
+     * 探测指定数据源当前是否支持 CDC（变更数据捕获）。
+     *
+     * <p>向导选择「CDC」模式前先调本接口：通过则允许切换，不通过则把缺口与修复建议
+     * 直接展示给用户，避免选了模式到最后一步才失败。探测本身只读，不建立复制连接。</p>
+     *
+     * @param datasourceId 数据源 ID
+     * @return 探测结果（是否可用、原因、修复建议与逐项检查明细）
+     */
+    @Operation(summary = "探测 CDC 可用性")
+    @GetMapping("/cdc-capability")
+    public ReturnResult<CdcCapability> cdcCapability(@RequestParam("datasourceId") Long datasourceId) {
+        MsDatasource row = datasourceMapper.selectById(datasourceId);
+        if (row == null) {
+            return ReturnResult.error("数据源不存在: " + datasourceId);
+        }
+        Connection connection = null;
+        try {
+            connection = datasourceService.connection(datasourceId);
+        } catch (Exception e) {
+            // 建连失败不抛 500：让探测实现把「不可连接」作为可读原因返回
+            log.debug("[datasync] CDC 探测建连失败, datasourceId={}: {}", datasourceId, e.getMessage());
+        }
+        try {
+            return ReturnResult.ok(cdcCapabilityRegistry.probe(row, connection));
+        } finally {
+            if (connection != null) {
+                try {
+                    connection.close();
+                } catch (Exception e) {
+                    log.debug("[datasync] CDC 探测关闭连接失败: {}", e.getMessage());
+                }
+            }
+        }
     }
 }

@@ -1,0 +1,2 @@
+datasource-mysql=com.chua.starter.datapool.support.spi.cdc.impl.MysqlCdcCapabilityProbe
+datasource-postgresql=com.chua.starter.datapool.support.spi.cdc.impl.PostgresqlCdcCapabilityProbe
