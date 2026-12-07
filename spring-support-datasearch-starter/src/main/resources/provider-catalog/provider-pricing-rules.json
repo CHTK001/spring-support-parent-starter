@@ -170,6 +170,7 @@
             "platform.moonshot.cn"
         ],
         "doc": "https://platform.moonshot.cn/docs/pricing/chat",
+        "note": "2026-12-05 抓取 platform.moonshot.cn/docs/pricing/chat 官方人民币牌价核对（页面价格表由 DocTable 组件渲染，数据在页面 MDX 的 rows 数组里，不是静态 HTML 表格）。CNY 行只进 pricing_rules、不进 USD 单轴的价格页；USD 比价请用 moonshotai 条目。缓存写入有 5min / 1h 两档，规则里登记默认档 5min（TTL 未指定时按此档），1h 档写在各条 note 里。Batch API 为标准价 60%，未单独登记。平台未公布模型 id 时按官方 kimi-* 标识登记，kimi-k3.1-pro / -highspeed / kimi-k3 / kimi-k2.7-code / -highspeed / kimi-k2.6 共 6 个模型。",
         "verified": true,
         "rules": [
             {
