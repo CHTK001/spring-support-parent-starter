@@ -3551,5 +3551,81 @@
         ],
         "note": "2026-12-05 抓取 www.minimax.io/pricing 官方美元牌价核对（页面为英文版定价概览，价格表标题 LLM / Input / Output / Prompt caching Read）。与 models.dev 的 minimax 段交叉核对一致（M4 0.8/3.1/0.05、M3.1-Flash 0.15/0.6/0.015）。MiniMax-M3 分档与优先服务同中国站口径，登记标准档 ≤512k。未登记：视频、图片、语音、MCP、服务端工具与语音资源包。"
     }
+,
+    {
+        "id": "cohere",
+        "name": "Cohere",
+        "aliases": [
+            "cohere"
+        ],
+        "hosts": [
+            "api.cohere.ai"
+        ],
+        "doc": "https://cohere.com/pricing",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "command-r-plus-08-2024",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.5,
+                "currency": "USD",
+                "source_url": "https://cohere.com/pricing",
+                "note": "官方 FAQ 原文：「Command R+ 08-2024 pricing is $2.50/1M tokens for input and $10.00/1M tokens for output」"
+            },
+            {
+                "model_pattern": "command-r-plus-08-2024",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 10,
+                "currency": "USD",
+                "source_url": "https://cohere.com/pricing",
+                "note": "同上"
+            },
+            {
+                "model_pattern": "c4ai-aya-expanse-32b",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.5,
+                "currency": "USD",
+                "source_url": "https://cohere.com/pricing",
+                "note": "官方 FAQ 原文：「Aya Expanse models (8B and 32B) on the API are charged at $0.50/1M tokens for input and $1.50/1M tokens for output」"
+            },
+            {
+                "model_pattern": "c4ai-aya-expanse-32b",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.5,
+                "currency": "USD",
+                "source_url": "https://cohere.com/pricing",
+                "note": "同上"
+            },
+            {
+                "model_pattern": "command-a",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.5,
+                "currency": "USD",
+                "source_url": "https://cohere.com/pricing",
+                "note": "页面 pricingRows 结构化数据：Command A+ 输入 $2.5/1M"
+            },
+            {
+                "model_pattern": "command-a",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 10,
+                "currency": "USD",
+                "source_url": "https://cohere.com/pricing",
+                "note": "同上：输出 $10/1M"
+            }
+        ],
+        "note": "2026-12-07 抓取 cohere.com/pricing 内嵌数据核对：20 张模型卡中仅 command-a 与 embed-4 的 pricingRows 非空。tiny-aya-global/earth/fire/water 四张卡 pricingRows=null 且 CTA 只有 Download weights —— 官方不提供 API 计价，故不登记（这是那 4 个缺口的真实原因，不是遗漏）。仅登记 FAQ 原文可逐字核对的两组价（Command R+ 08-2024、Aya Expanse 32B）与 pricingRows 给出值的 Command A+。未登记：command-r7b / command-r-08-2024 / command-a-* 其他变体 / embed-4 —— 页面未给出可逐字核对的单价文本，避免臆造。"
+    }
   ]
 }
