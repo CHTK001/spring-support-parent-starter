@@ -171,7 +171,218 @@
         ],
         "doc": "https://platform.moonshot.cn/docs/pricing/chat",
         "verified": true,
-        "rules": []
+        "rules": [
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 13,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输入 ¥13.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 68,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输出 ¥68.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.3,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：缓存命中 ¥1.30 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "input_cache_write",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 13,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "缓存写入按 TTL 分档：5min ¥13.00 / MTok（默认档，登记此值）；1h 档为 ¥26.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 26,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输入 ¥26.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 136,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输出 ¥136.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.3,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：缓存命中 ¥1.30 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "input_cache_write",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 26,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "缓存写入按 TTL 分档：5min ¥26.00 / MTok（默认档）；1h 档为 ¥52.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 20,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输入 ¥20.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 100,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输出 ¥100.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：缓存命中 ¥2.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "input_cache_write",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 20,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "缓存写入按 TTL 分档：5min ¥20.00 / MTok（默认档）；1h 档为 ¥40.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 6.5,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输入 ¥6.50 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 27,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输出 ¥27.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.3,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：缓存命中 ¥1.30 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code-highspeed",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 13,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输入 ¥13.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code-highspeed",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 54,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输出 ¥54.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code-highspeed",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.6,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：缓存命中 ¥2.60 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.6",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 6.5,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输入 ¥6.50 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.6",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 27,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：输出 ¥27.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.6",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.1,
+                "currency": "CNY",
+                "source_url": "https://platform.moonshot.cn/docs/pricing/chat",
+                "note": "官方人民币牌价：缓存命中 ¥1.10 / MTok"
+            }
+        ]
     },
     {
       "id": "opencode",
