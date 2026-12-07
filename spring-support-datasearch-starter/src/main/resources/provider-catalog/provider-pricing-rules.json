@@ -1167,5 +1167,1202 @@
     }
   ]
 }
+,
+    {
+        "id": "mistral",
+        "name": "Mistral AI",
+        "aliases": [
+            "mistral",
+            "mistral-ai"
+        ],
+        "hosts": [
+            "api.mistral.ai"
+        ],
+        "doc": "https://docs.mistral.ai/models",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "mistral-large-4",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.7,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "官方页 Input (/M Tokens) $0.7"
+            },
+            {
+                "model_pattern": "mistral-large-4",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.07,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "官方页 Cached input (/M Tokens) $0.07"
+            },
+            {
+                "model_pattern": "mistral-large-4",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "官方页 Output (/M Tokens) $2.1"
+            },
+            {
+                "model_pattern": "mistral-large-4-0-8",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.7,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "公开目录中的 snapshot 形态，与 mistral-large-4 同价"
+            },
+            {
+                "model_pattern": "mistral-large-4-0-8",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.07,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "公开目录中的 snapshot 形态，与 mistral-large-4 同价"
+            },
+            {
+                "model_pattern": "mistral-large-4-0-8",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "公开目录中的 snapshot 形态，与 mistral-large-4 同价"
+            },
+            {
+                "model_pattern": "mistral-large-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.7,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "别名 latest 指向 Mistral Large 4"
+            },
+            {
+                "model_pattern": "mistral-large-latest",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.07,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "别名 latest 指向 Mistral Large 4"
+            },
+            {
+                "model_pattern": "mistral-large-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-4-0",
+                "note": "别名 latest 指向 Mistral Large 4"
+            },
+            {
+                "model_pattern": "mistral-large-2512",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.5,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-3-25-12",
+                "note": "Mistral Large 3：官方页 Input $0.5"
+            },
+            {
+                "model_pattern": "mistral-large-2512",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.5,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-large-3-25-12",
+                "note": "Mistral Large 3：官方页 Output $1.5"
+            },
+            {
+                "model_pattern": "mistral-medium-2604",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.5,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04",
+                "note": "Mistral Medium 3.5：官方页 Input $1.5"
+            },
+            {
+                "model_pattern": "mistral-medium-2604",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 7.5,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04",
+                "note": "Mistral Medium 3.5：官方页 Output $7.5"
+            },
+            {
+                "model_pattern": "mistral-medium-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.5,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04",
+                "note": "别名 latest 指向 Mistral Medium 3.5"
+            },
+            {
+                "model_pattern": "mistral-medium-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 7.5,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04",
+                "note": "别名 latest 指向 Mistral Medium 3.5"
+            },
+            {
+                "model_pattern": "mistral-small-2603",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+                "note": "Mistral Small 4：官方页 Input $0.15"
+            },
+            {
+                "model_pattern": "mistral-small-2603",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.6,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+                "note": "Mistral Small 4：官方页 Output $0.6"
+            },
+            {
+                "model_pattern": "mistral-small-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+                "note": "别名 latest 指向 Mistral Small 4"
+            },
+            {
+                "model_pattern": "mistral-small-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.6,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
+                "note": "别名 latest 指向 Mistral Small 4"
+            },
+            {
+                "model_pattern": "codestral-2508",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/codestral-25-08",
+                "note": "官方页 Input $0.3"
+            },
+            {
+                "model_pattern": "codestral-2508",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.9,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/codestral-25-08",
+                "note": "官方页 Output $0.9"
+            },
+            {
+                "model_pattern": "codestral-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/codestral-25-08",
+                "note": "别名 latest 指向 Codestral"
+            },
+            {
+                "model_pattern": "codestral-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.9,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/codestral-25-08",
+                "note": "别名 latest 指向 Codestral"
+            },
+            {
+                "model_pattern": "ministral-14b-2512",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+                "note": "Ministral 3 (14B)：官方页 Input $0.2"
+            },
+            {
+                "model_pattern": "ministral-14b-2512",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+                "note": "Ministral 3 (14B)：官方页 Output $0.2"
+            },
+            {
+                "model_pattern": "ministral-14b-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+                "note": "别名 latest 指向 Ministral 3 (14B)；该 id 在 models.dev live 存在、本地快照（2026-11-16）尚未收录，故登记规则保证快照刷新前也有价"
+            },
+            {
+                "model_pattern": "ministral-14b-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-14b-25-12",
+                "note": "别名 latest 指向 Ministral 3 (14B)；该 id 在 models.dev live 存在、本地快照（2026-11-16）尚未收录，故登记规则保证快照刷新前也有价"
+            },
+            {
+                "model_pattern": "ministral-8b-2512",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+                "note": "Ministral 3 (8B)：官方页 Input $0.15"
+            },
+            {
+                "model_pattern": "ministral-8b-2512",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+                "note": "Ministral 3 (8B)：官方页 Output $0.15"
+            },
+            {
+                "model_pattern": "ministral-8b-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+                "note": "别名 latest 指向 Ministral 3 (8B)"
+            },
+            {
+                "model_pattern": "ministral-8b-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-8b-25-12",
+                "note": "别名 latest 指向 Ministral 3 (8B)"
+            },
+            {
+                "model_pattern": "ministral-3b-2512",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-3b-25-12",
+                "note": "Ministral 3 (3B)：官方页 Input $0.1"
+            },
+            {
+                "model_pattern": "ministral-3b-2512",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-3b-25-12",
+                "note": "Ministral 3 (3B)：官方页 Output $0.1"
+            },
+            {
+                "model_pattern": "ministral-3b-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-3b-25-12",
+                "note": "别名 latest 指向 Ministral 3 (3B)"
+            },
+            {
+                "model_pattern": "ministral-3b-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/ministral-3-3b-25-12",
+                "note": "别名 latest 指向 Ministral 3 (3B)"
+            },
+            {
+                "model_pattern": "magistral-medium-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/magistral-medium",
+                "note": "官方页 Input (/M tokens) $2"
+            },
+            {
+                "model_pattern": "magistral-medium-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 5,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/magistral-medium",
+                "note": "官方页 Output (/M tokens) $5"
+            },
+            {
+                "model_pattern": "mistral-embed",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-embed-23-12",
+                "note": "向量模型只有输入价，官方页未公布输出价"
+            },
+            {
+                "model_pattern": "pixtral-12b",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/pixtral-12b-24-09",
+                "note": "官方页 Input $0.15"
+            },
+            {
+                "model_pattern": "pixtral-12b",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/pixtral-12b-24-09",
+                "note": "官方页 Output $0.15"
+            },
+            {
+                "model_pattern": "open-mistral-nemo",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-nemo-12b-24-07",
+                "note": "Mistral NeMo：官方页 Input $0.15"
+            },
+            {
+                "model_pattern": "open-mistral-nemo",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-nemo-12b-24-07",
+                "note": "Mistral NeMo：官方页 Output $0.15"
+            },
+            {
+                "model_pattern": "voxtral-small-2507",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/voxtral-small-25-07",
+                "note": "文本侧 Input $0.1；另有时长计费 $0.004/分，不并入 token 口径"
+            },
+            {
+                "model_pattern": "voxtral-small-2507",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/voxtral-small-25-07",
+                "note": "官方页 Output $0.3"
+            },
+            {
+                "model_pattern": "voxtral-small-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/voxtral-small-25-07",
+                "note": "别名 latest 指向 Voxtral Small"
+            },
+            {
+                "model_pattern": "voxtral-small-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/voxtral-small-25-07",
+                "note": "官方 modelIds 之一，与 Voxtral Small 同价"
+            },
+            {
+                "model_pattern": "devstral-2512",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/devstral-2-25-12",
+                "note": "Devstral 2：官方页 Input $0.4"
+            },
+            {
+                "model_pattern": "devstral-2512",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/devstral-2-25-12",
+                "note": "Devstral 2：官方页 Output $2"
+            },
+            {
+                "model_pattern": "devstral-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/devstral-2-25-12",
+                "note": "官方 modelIds 之一，与 Devstral 2 同价"
+            },
+            {
+                "model_pattern": "devstral-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/devstral-2-25-12",
+                "note": "官方 modelIds 之一，与 Devstral 2 同价"
+            },
+            {
+                "model_pattern": "devstral-medium-latest",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/devstral-2-25-12",
+                "note": "官方 modelIds 之一，与 Devstral 2 同价"
+            },
+            {
+                "model_pattern": "devstral-medium-latest",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/devstral-2-25-12",
+                "note": "官方 modelIds 之一，与 Devstral 2 同价"
+            },
+            {
+                "model_pattern": "mistral-small-2506",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-small-3-2-25-06",
+                "note": "Mistral Small 3.2：官方页 Input $0.1"
+            },
+            {
+                "model_pattern": "mistral-small-2506",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-small-3-2-25-06",
+                "note": "Mistral Small 3.2：官方页 Output $0.3"
+            },
+            {
+                "model_pattern": "mistral-medium-2508",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-1-25-08",
+                "note": "Mistral Medium 3.1（25.08）：官方页 Input $0.4"
+            },
+            {
+                "model_pattern": "mistral-medium-2508",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-1-25-08",
+                "note": "Mistral Medium 3.1（25.08）：官方页 Output $2"
+            },
+            {
+                "model_pattern": "mistral-medium-2505",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-25-05",
+                "note": "Mistral Medium 3（25.05）：官方页 Input $0.4"
+            },
+            {
+                "model_pattern": "mistral-medium-2505",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://docs.mistral.ai/models/mistral-medium-3-25-05",
+                "note": "Mistral Medium 3（25.05）：官方页 Output $2"
+            }
+        ],
+        "note": "2026-12-05 逐模型抓取 docs.mistral.ai 官方页 pricing 字段（USD / 百万 token）核对，modelIds 取自同一页的官方 modelIds 列表。**每个模型只登记一个规范 id**：mistral-large-4 / -4-0-8 / -latest、mistral-large-2512、mistral-medium-2604 / -latest、mistral-medium-2505 / -2508（=Medium 3 / 3.1，$0.4/$2）、mistral-small-2603 / -2506 / -latest、codestral-2508 / -latest、ministral-3b/8b/14b（2512 与 latest）、magistral-medium-latest、devstral-2512 / -latest / -medium-latest、mistral-embed、open-mistral-nemo、pixtral-12b、voxtral-small-2507 / -latest。未登记：① 同一模型的别名/日期写法（mistral-large-4-0、mistral-medium-3-5 / -3-1 / -3-25-05、mistral-embed-2312、open-mistral-nemo-2407、pixtral-12b-2409）——它们与已登记的规范 id 同价同模型，登记后会被 missingModels 当成「目录没有的模型」追加成重复行（价格相同、上下文/描述为空）；② mistral-large-1~3 旧版（只保留 Large 2512）、mistral-small-3.x 旧 snapshot、magistral-small（官方页只有展示名无 modelIds，且该页未进 models.dev 目录）、labs-* 实验模型（无公开定价页）、voxtral-mini（语音按时长计费）、moderation / OCR / TTS / time-series（非 token 口径）、codestral-embed / mistral-multimodal-embed（嵌入专用，价格页未给单价）。models.dev 的 mistral 段混入 zai-glm / deepseek 条目，本登记表未采用。"
+    },
+    {
+        "id": "stepfun",
+        "name": "阶跃星辰",
+        "aliases": [
+            "stepfun"
+        ],
+        "hosts": [
+            "api.stepfun.com"
+        ],
+        "doc": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "step-5",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 7,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存未命中）7 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-5",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.7,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存命中）0.70 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-5",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 20,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输出 20 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-5-preview",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 7,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存未命中）7 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-5-preview",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.7,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存命中）0.70 元/百万 tokens（2026-10-14 起由 0.35 调整）"
+            },
+            {
+                "model_pattern": "step-5-preview",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 20,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输出 20 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.7-flash",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.35,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存未命中）1.35 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.7-flash",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.27,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存命中）0.27 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.7-flash",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8.1,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输出 8.1 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.7,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存未命中）0.7 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.14,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存命中）0.14 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.1,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输出 2.1 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash-2603",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.7,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存未命中）0.7 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash-2603",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.14,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存命中）0.14 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash-2603",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.1,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输出 2.1 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-1o-turbo-vision",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.5,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存未命中）2.5 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-1o-turbo-vision",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.5,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输入（缓存命中）0.5 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-1o-turbo-vision",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "官方人民币牌价：输出 8 元/百万 tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-chat",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 13,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "语音对话按 token 计费：输入（缓存未命中）13 元/百万 tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-chat",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "语音对话按 token 计费：输入（缓存命中）3 元/百万 tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-chat",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 32,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "语音对话按 token 计费：输出 32 元/百万 tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-realtime",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 13,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "实时语音按 token 计费：输入（缓存未命中）13 元/百万 tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-realtime",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "实时语音按 token 计费：输入（缓存命中）3 元/百万 tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-realtime",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 90,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "实时语音按 token 计费：输出 90 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-1o-audio",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 25,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输入（缓存未命中）25 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-1o-audio",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 5,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输入（缓存命中）5 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-1o-audio",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 60,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输出 60 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-audio-2",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 10,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输入（缓存未命中）10 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-audio-2",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输入（缓存命中）2 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-audio-2",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 70,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输出 70 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-audio-r1.5",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 10,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输入（缓存未命中）10 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-audio-r1.5",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输入（缓存命中）2 元/百万 tokens"
+            },
+            {
+                "model_pattern": "step-audio-r1.5",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 105,
+                "currency": "CNY",
+                "source_url": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+                "note": "音频模型按 token 计费：输出 105 元/百万 tokens"
+            }
+        ],
+        "note": "2026-12-05 抓取 platform.stepfun.com/docs/zh/guides/pricing/details 官方人民币牌价核对，覆盖 6 个文本/视觉模型与 5 个按 token 计费的语音模型（stepaudio-2.5-chat / -realtime、step-1o-audio、step-audio-2、step-audio-r1.5）。CNY 行只进 pricing_rules、不进 USD 单轴的价格页；实现 USD 比价请用 stepfun-ai（国际站）。TTS / ASR / 音色复刻 / 音乐生成 / StepAudio 3 系列按字符或时长计费，收银口径不是 token，未登记；Step Plan 套餐无单价，未登记。"
+    },
+    {
+        "id": "stepfun-ai",
+        "name": "StepFun (Global)",
+        "aliases": [
+            "stepfun-ai"
+        ],
+        "hosts": [
+            "api.stepfun.ai"
+        ],
+        "doc": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "step-5",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache miss) $1.00 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-5",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache hit) $0.10 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-5",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.7,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Output $2.70 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-5-preview",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache miss) $1.00 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-5-preview",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache hit) $0.10 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-5-preview",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.7,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Output $2.70 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.7-flash",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache miss) $0.20 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.7-flash",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.04,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache hit) $0.04 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.7-flash",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.15,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Output $1.15 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache miss) $0.10 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.02,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache hit) $0.02 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Output $0.30 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash-2603",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache miss) $0.10 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash-2603",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.02,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache hit) $0.02 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-3.5-flash-2603",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Output $0.30 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-1o-turbo-vision",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.36,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache miss) $0.36 / 1M tokens；图像按 token 计入输入"
+            },
+            {
+                "model_pattern": "step-1o-turbo-vision",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.07,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Input (cache hit) $0.07 / 1M tokens"
+            },
+            {
+                "model_pattern": "step-1o-turbo-vision",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.15,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "官方页 Output $1.15 / 1M tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-chat",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.5,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "语音对话按 token 计费：Input (cache miss) $1.50 / 1M tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-chat",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "语音对话按 token 计费：Input (cache hit) $0.30 / 1M tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-chat",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3.5,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "语音对话按 token 计费：Output $3.50 / 1M tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-realtime",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.5,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "实时语音按 token 计费：Input (cache miss) $1.50 / 1M tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-realtime",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "实时语音按 token 计费：Input (cache hit) $0.30 / 1M tokens"
+            },
+            {
+                "model_pattern": "stepaudio-2.5-realtime",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 10,
+                "currency": "USD",
+                "source_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+                "note": "实时语音按 token 计费：Output $10.00 / 1M tokens"
+            }
+        ],
+        "note": "2026-12-05 抓取 platform.stepfun.ai/docs/en/guides/pricing/details 官方美元牌价核对，覆盖 6 个文本/视觉模型与 2 个按 token 计费的语音模型（stepaudio-2.5-chat / -realtime）。国际站价格表未列 step-1o-audio / step-audio-2 / step-audio-r1.5，未登记。TTS（$85/百万字符）、ASR（按小时）、音色复刻 / 设计（按个）、StepAudio 3 系列（按分钟 / 字符 / 音频小时）与增值能力（按次）不是 token 口径，未登记；Step Plan 套餐无单价，未登记。"
+    }
   ]
 }
