@@ -159,13 +159,19 @@
       ]
     },
     {
-      "id": "moonshot",
-      "name": "Moonshot / Kimi",
-      "aliases": ["moonshot", "moonshotai", "kimi"],
-      "hosts": ["api.moonshot.cn", "api.moonshot.ai", "platform.moonshot.cn"],
-      "doc": "https://platform.moonshot.cn/docs/pricing/chat",
-      "verified": true,
-      "rules": []
+        "id": "moonshot",
+        "name": "Moonshot / Kimi（中国站）",
+        "aliases": [
+            "moonshot",
+            "kimi"
+        ],
+        "hosts": [
+            "api.moonshot.cn",
+            "platform.moonshot.cn"
+        ],
+        "doc": "https://platform.moonshot.cn/docs/pricing/chat",
+        "verified": true,
+        "rules": []
     },
     {
       "id": "opencode",
@@ -3708,6 +3714,231 @@
             }
         ],
         "note": "2026-12-07：docs.x.ai 与 x.ai 本机均连接超时不可达。grok-imagine 系列是图像/视频生成，按张或按秒，用 unit=image / seconds 登记。单价全部未取得，置 0 且 verified=false —— 只登记计费口径。"
+    },
+    {
+        "id": "moonshotai",
+        "name": "Moonshot AI（国际站）",
+        "aliases": [
+            "moonshotai"
+        ],
+        "hosts": [
+            "api.moonshot.ai"
+        ],
+        "doc": "https://platform.moonshot.ai/docs/pricing/chat",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Input $2.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 10,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Output $10.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Cached Input $0.20 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro",
+                "item": "input_cache_write",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "缓存写入按 TTL 分档：5min $2.00 / MTok（默认档）；1h 档为 $4.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Input $4.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 20,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Output $20.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Cached Input $0.20 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3.1-pro-highspeed",
+                "item": "input_cache_write",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "缓存写入按 TTL 分档：5min $4.00 / MTok（默认档）；1h 档为 $8.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Input $3.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 15,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Output $15.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Cached Input $0.30 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k3",
+                "item": "input_cache_write",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "缓存写入按 TTL 分档：5min $3.00 / MTok（默认档）；1h 档为 $6.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.95,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Input $0.95 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Output $4.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.19,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Cached Input $0.19 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code-highspeed",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.9,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Input $1.90 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code-highspeed",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Output $8.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.7-code-highspeed",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.38,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Cached Input $0.38 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.6",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.95,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Input $0.95 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.6",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Output $4.00 / MTok"
+            },
+            {
+                "model_pattern": "kimi-k2.6",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.16,
+                "currency": "USD",
+                "source_url": "https://platform.moonshot.ai/docs/pricing/chat",
+                "note": "官方美元牌价：Cached Input $0.16 / MTok"
+            }
+        ],
+        "note": "2026-12-05 抓取 platform.moonshot.ai/docs/pricing/chat 官方美元牌价核对（价格表同样由 DocTable 渲染，数据在页面 MDX rows 数组里）。与 models.dev 的 moonshotai 段交叉核对一致（kimi-k3 3/15、kimi-k3.1-pro 2/10、kimi-k2.7-code 0.95/4、kimi-k2.6 0.95/4）。缓存写入 5min 档登记为 input_cache_write，1h 档写在 note。Batch API 为标准价 60%，未单独登记。"
     }
   ]
 }
