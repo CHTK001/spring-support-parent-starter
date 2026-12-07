@@ -2364,5 +2364,1192 @@
         ],
         "note": "2026-12-05 抓取 platform.stepfun.ai/docs/en/guides/pricing/details 官方美元牌价核对，覆盖 6 个文本/视觉模型与 2 个按 token 计费的语音模型（stepaudio-2.5-chat / -realtime）。国际站价格表未列 step-1o-audio / step-audio-2 / step-audio-r1.5，未登记。TTS（$85/百万字符）、ASR（按小时）、音色复刻 / 设计（按个）、StepAudio 3 系列（按分钟 / 字符 / 音频小时）与增值能力（按次）不是 token 口径，未登记；Step Plan 套餐无单价，未登记。"
     }
+,
+    {
+        "id": "zhipu",
+        "name": "智谱 AI",
+        "aliases": [
+            "zhipu",
+            "zhipuai"
+        ],
+        "hosts": [
+            "open.bigmodel.cn"
+        ],
+        "doc": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "glm-5.4",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 8 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.4",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 28,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 28 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.4",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 2 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 8 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 28,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 28 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 2 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flash",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.8,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 0.8 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flash",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.8,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 2.8 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flash",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.23,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.23 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 2 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 7,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 7 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.57,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.57 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx-legal",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 2 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx-legal",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 7,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 7 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx-legal",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.57,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.57 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.2",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 8 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.2",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 28,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 28 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.2",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 2 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5.1",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 6,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 6 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 8 / 28 / 2"
+            },
+            {
+                "model_pattern": "glm-5.1",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 24,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 24 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 8 / 28 / 2"
+            },
+            {
+                "model_pattern": "glm-5.1",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.3,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 1.3 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 8 / 28 / 2"
+            },
+            {
+                "model_pattern": "glm-5-turbo",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 5,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 5 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 7 / 26 / 1.8"
+            },
+            {
+                "model_pattern": "glm-5-turbo",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 22,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 22 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 7 / 26 / 1.8"
+            },
+            {
+                "model_pattern": "glm-5-turbo",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 1.2 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 7 / 26 / 1.8"
+            },
+            {
+                "model_pattern": "glm-5",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 4 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 6 / 22 / 1.5"
+            },
+            {
+                "model_pattern": "glm-5",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 18,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 18 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 6 / 22 / 1.5"
+            },
+            {
+                "model_pattern": "glm-5",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 1 元/百万 Tokens；分档计价，登记基础档 [0,32K)；≥32K 为 6 / 22 / 1.5"
+            },
+            {
+                "model_pattern": "glm-4.7",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 2 元/百万 Tokens；三档计价，登记基础档 输入[0,32K)+输出[0,0.2K)；输出≥0.2K 为 3/14/0.6；输入[32K,200K) 为 4/16/0.8"
+            },
+            {
+                "model_pattern": "glm-4.7",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 8 元/百万 Tokens；三档计价，登记基础档 输入[0,32K)+输出[0,0.2K)；输出≥0.2K 为 3/14/0.6；输入[32K,200K) 为 4/16/0.8"
+            },
+            {
+                "model_pattern": "glm-4.7",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.4 元/百万 Tokens；三档计价，登记基础档 输入[0,32K)+输出[0,0.2K)；输出≥0.2K 为 3/14/0.6；输入[32K,200K) 为 4/16/0.8"
+            },
+            {
+                "model_pattern": "glm-4.5-air",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.8,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 0.8 元/百万 Tokens；三档计价，登记基础档 输入[0,32K)+输出[0,0.2K)；输出≥0.2K 为 0.8/6/0.16；输入[32K,128K) 为 1.2/8/0.24"
+            },
+            {
+                "model_pattern": "glm-4.5-air",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 2 元/百万 Tokens；三档计价，登记基础档 输入[0,32K)+输出[0,0.2K)；输出≥0.2K 为 0.8/6/0.16；输入[32K,128K) 为 1.2/8/0.24"
+            },
+            {
+                "model_pattern": "glm-4.5-air",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.16,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.16 元/百万 Tokens；三档计价，登记基础档 输入[0,32K)+输出[0,0.2K)；输出≥0.2K 为 0.8/6/0.16；输入[32K,128K) 为 1.2/8/0.24"
+            },
+            {
+                "model_pattern": "glm-4.7-flashx",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.5,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 0.5 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-4.7-flashx",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 3 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-4.7-flashx",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.1 元/百万 Tokens"
+            },
+            {
+                "model_pattern": "glm-5v-turbo",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 5,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 5 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；≥32K 为 7/26/1.8"
+            },
+            {
+                "model_pattern": "glm-5v-turbo",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 22,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 22 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；≥32K 为 7/26/1.8"
+            },
+            {
+                "model_pattern": "glm-5v-turbo",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 1.2 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；≥32K 为 7/26/1.8"
+            },
+            {
+                "model_pattern": "glm-ocr",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 0.2 元/百万 Tokens；视觉模型，官方未提供缓存命中价"
+            },
+            {
+                "model_pattern": "glm-ocr",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 0.2 元/百万 Tokens；视觉模型，官方未提供缓存命中价"
+            },
+            {
+                "model_pattern": "glm-4.6v",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 1 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；[32K,128K) 为 2/6/0.4"
+            },
+            {
+                "model_pattern": "glm-4.6v",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 3 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；[32K,128K) 为 2/6/0.4"
+            },
+            {
+                "model_pattern": "glm-4.6v",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.2 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；[32K,128K) 为 2/6/0.4"
+            },
+            {
+                "model_pattern": "glm-4.6v-flashx",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输入 0.15 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；[32K,128K) 为 0.3/3/0.03"
+            },
+            {
+                "model_pattern": "glm-4.6v-flashx",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.5,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：输出 1.5 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；[32K,128K) 为 0.3/3/0.03"
+            },
+            {
+                "model_pattern": "glm-4.6v-flashx",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.03,
+                "currency": "CNY",
+                "source_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+                "note": "官方人民币牌价：缓存命中 0.03 元/百万 Tokens；视觉模型，分档计价，登记基础档 [0,32K)；[32K,128K) 为 0.3/3/0.03"
+            }
+        ],
+        "note": "2026-12-05 抓取 docs.bigmodel.cn/cn/guide/start/pricing 官方人民币牌价核对。规则表没有分档能力，官方按输入长度分档的模型一律登记基础档（[0,32K)），高档价写进每条 note，不合并、不臆造。CNY 行只进 pricing_rules、不进 USD 单轴的价格页；USD 比价用 zai 条目。未登记：官方标注「免费」的模型（GLM-4.7-Flash / GLM-4-FlashX-250414 / GLM-4-Flash-250414 / GLM-Z1-Flash / GLM-4.6V-Flash / GLM-4V-Flash / GLM-4.1V-Thinking-Flash）、图像与视频按次（GLM-Image 0.1 元/次、CogVideoX-3 1 元/次）、语音（GLM-TTS 2 元/万字符、GLM-ASR-2512 音频输入 16 元/百万 Tokens）、向量与重排（Embedding-3 / Rerank 只有输入价）、Batch API（标准价 5 折）。"
+    },
+    {
+        "id": "zai",
+        "name": "Z.AI",
+        "aliases": [
+            "zai"
+        ],
+        "hosts": [
+            "api.z.ai"
+        ],
+        "doc": "https://docs.z.ai/guides/overview/pricing",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "glm-5.4",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $1.4 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.4",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $4.4 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.4",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.26,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.26 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $1.4 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $4.4 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.26,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.26 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flash",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.15 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flash",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.5,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $0.5 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flash",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.03,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.03 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.37,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.37 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.25,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $1.25 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.075,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.075 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx-legal",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.37,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.37 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx-legal",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.25,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $1.25 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.3-flashx-legal",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.075,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.075 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.2",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $1.4 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.2",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $4.4 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.2",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.26,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.26 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5.1",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $1.4 / 1M tokens；国际站不按输入长度分档"
+            },
+            {
+                "model_pattern": "glm-5.1",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $4.4 / 1M tokens；国际站不按输入长度分档"
+            },
+            {
+                "model_pattern": "glm-5.1",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.26,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.26 / 1M tokens；国际站不按输入长度分档"
+            },
+            {
+                "model_pattern": "glm-5",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $1 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3.2,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $3.2 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-5",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.2 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.7",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.6,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.6 / 1M tokens；国际站不按输入长度分档"
+            },
+            {
+                "model_pattern": "glm-4.7",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.2,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $2.2 / 1M tokens；国际站不按输入长度分档"
+            },
+            {
+                "model_pattern": "glm-4.7",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.11,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.11 / 1M tokens；国际站不按输入长度分档"
+            },
+            {
+                "model_pattern": "glm-4.6",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.6,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.6 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.6",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.2,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $2.2 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.6",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.11,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.11 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.7-flashx",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.07,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.07 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.7-flashx",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $0.4 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.7-flashx",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.01,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.01 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.6,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.6 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.2,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $2.2 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.11,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.11 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-x",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 2.2,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $2.2 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-x",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 8.9,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $8.9 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-x",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.45,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.45 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-air",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.2,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.2 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-air",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.1,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $1.1 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-air",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.03,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.03 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-airx",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.1,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $1.1 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-airx",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 4.5,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $4.5 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4.5-airx",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.22,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.22 / 1M tokens"
+            },
+            {
+                "model_pattern": "glm-4-32b-0414-128k",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.1 / 1M tokens；官方未给缓存价"
+            },
+            {
+                "model_pattern": "glm-4-32b-0414-128k",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.1,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $0.1 / 1M tokens；官方未给缓存价"
+            },
+            {
+                "model_pattern": "glm-4.6v",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.3 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-4.6v",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.9,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $0.9 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-4.6v",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.05,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.05 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-ocr",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.03,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.03 / 1M tokens；视觉模型，官方未给缓存价"
+            },
+            {
+                "model_pattern": "glm-ocr",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.03,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $0.03 / 1M tokens；视觉模型，官方未给缓存价"
+            },
+            {
+                "model_pattern": "glm-4.6v-flashx",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.04,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.04 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-4.6v-flashx",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.4,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $0.4 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-4.6v-flashx",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.004,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.004 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-4.5v",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.6,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Input $0.6 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-4.5v",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.8,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Output $1.8 / 1M tokens；视觉模型"
+            },
+            {
+                "model_pattern": "glm-4.5v",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.11,
+                "currency": "USD",
+                "source_url": "https://docs.z.ai/guides/overview/pricing",
+                "note": "官方美元牌价：Cached Input $0.11 / 1M tokens；视觉模型"
+            }
+        ],
+        "note": "2026-12-05 抓取 docs.z.ai/guides/overview/pricing 官方美元牌价核对。国际站不按输入长度分档（GLM-5.1 / GLM-4.7 等只有一个价），与中国站 CNY 分档价互不折算。未登记：官方标注 Free 的模型（GLM-4.7-Flash / GLM-4.5-Flash / GLM-4.6V-Flash）、图像与视频按次（GLM-Image $0.015、CogView-4 $0.01、CogVideoX-3 $0.2）、GLM-ASR-2512（$0.03/MTok 但口径是音频输入）、内置工具（Web Search $0.01/次）、Agent 打包产品。"
+    },
+    {
+        "id": "minimax",
+        "name": "MiniMax（国际站）",
+        "aliases": [
+            "minimax"
+        ],
+        "hosts": [
+            "api.minimaxi.chat"
+        ],
+        "doc": "https://www.minimax.io/pricing",
+        "verified": true,
+        "rules": [
+            {
+                "model_pattern": "MiniMax-M4",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.8,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Input $0.8 / M tokens"
+            },
+            {
+                "model_pattern": "MiniMax-M4",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 3.1,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Output $3.1 / M tokens"
+            },
+            {
+                "model_pattern": "MiniMax-M4",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.05,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Prompt caching Read $0.05 / M tokens"
+            },
+            {
+                "model_pattern": "MiniMax-M3.1-Flash",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.15,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Input $0.15 / M tokens"
+            },
+            {
+                "model_pattern": "MiniMax-M3.1-Flash",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.6,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Output $0.6 / M tokens"
+            },
+            {
+                "model_pattern": "MiniMax-M3.1-Flash",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.015,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Prompt caching Read $0.015 / M tokens"
+            },
+            {
+                "model_pattern": "MiniMax-M3",
+                "item": "input_cache_miss",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.3,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Input $0.3 / M tokens；分档计价 + 永久五折，登记标准档 ≤512k 输入 tokens 折后价；>512k 为 0.6/2.4/0.12。优先服务（service_tier=priority）为标准价 1.5 倍：≤512k 0.45/1.8/0.09，>512k 0.9/3.6/0.18"
+            },
+            {
+                "model_pattern": "MiniMax-M3",
+                "item": "output",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 1.2,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Output $1.2 / M tokens；分档计价 + 永久五折，登记标准档 ≤512k 输入 tokens 折后价；>512k 为 0.6/2.4/0.12。优先服务（service_tier=priority）为标准价 1.5 倍：≤512k 0.45/1.8/0.09，>512k 0.9/3.6/0.18"
+            },
+            {
+                "model_pattern": "MiniMax-M3",
+                "item": "input_cache_hit",
+                "unit": "token",
+                "quantity": 1000000,
+                "standard_price": 0.06,
+                "currency": "USD",
+                "source_url": "https://www.minimax.io/pricing",
+                "note": "官方美元牌价：Prompt caching Read $0.06 / M tokens；分档计价 + 永久五折，登记标准档 ≤512k 输入 tokens 折后价；>512k 为 0.6/2.4/0.12。优先服务（service_tier=priority）为标准价 1.5 倍：≤512k 0.45/1.8/0.09，>512k 0.9/3.6/0.18"
+            }
+        ],
+        "note": "2026-12-05 抓取 www.minimax.io/pricing 官方美元牌价核对（页面为英文版定价概览，价格表标题 LLM / Input / Output / Prompt caching Read）。与 models.dev 的 minimax 段交叉核对一致（M4 0.8/3.1/0.05、M3.1-Flash 0.15/0.6/0.015）。MiniMax-M3 分档与优先服务同中国站口径，登记标准档 ≤512k。未登记：视频、图片、语音、MCP、服务端工具与语音资源包。"
+    }
   ]
 }
