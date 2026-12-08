@@ -1,6 +1,7 @@
 package com.chua.starter.job.mybatis;
 
 import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.job.support.JobAutoConfiguration;
 import com.chua.starter.job.support.JobProperties;
 import com.chua.starter.job.support.dispatch.JobRepository;
@@ -20,9 +21,13 @@ import org.springframework.context.annotation.Configuration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 持久化实现先注册，调度核心仅在没有对应契约 Bean 时提供内存实现。
+ *
+ * @author CH
+ * @since 2026-12-01
  */
 @Slf4j
 @AutoConfiguration(before = JobAutoConfiguration.class)
@@ -37,10 +42,16 @@ public class JobMybatisAutoConfiguration {
      */
     public static final String MAPPER_PACKAGE = "com.chua.starter.job.mybatis.store";
 
+    /**
+     * 作业持久化、日志与选主配置。
+     */
     private final JobProperties properties;
 
     /**
      * 显式注册 Mapper，沿用原工厂和已有同类型 Bean 的覆盖语义。
+     *
+     * @author CH
+     * @since 2026-12-01
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = "com.baomidou.mybatisplus.core.mapper.BaseMapper")
@@ -111,7 +122,7 @@ public class JobMybatisAutoConfiguration {
     public JobRepository mybatisJobRepository(com.chua.starter.job.mybatis.store.JobMapper jobMapper) {
         // 留空分组落到本节点的 cluster.group：Leader 只扫同组任务，落 default 会"登记成功但永不派发"
         return new com.chua.starter.job.mybatis.store.MybatisJobRepository(jobMapper,
-                properties.getCluster().getGroup());
+                properties.getCluster().getGroup(), properties.getCache());
     }
 
     /**
@@ -151,8 +162,11 @@ public class JobMybatisAutoConfiguration {
     }
 
     /**
+     * 按明确的配置选择真实租约实现，未知或实例化失败时拒绝回退数据库租约。
+     *
      * @param clusterMapper 集群选主行锁 Mapper
-     * @return 按原 SPI 选择与数据库兜底顺序取得的选主实现
+     * @return 与配置一致的选主实现
+     * @throws IllegalStateException 指定扩展未注册或无法真实实例化
      */
     @Bean
     @ConditionalOnMissingBean
@@ -161,11 +175,19 @@ public class JobMybatisAutoConfiguration {
             com.chua.starter.job.mybatis.store.ClusterMapper clusterMapper) {
         String resolverKey = properties.getCluster().getResolver();
         // 默认直接构造；带参 SPI 和无参 SPI 的尝试顺序沿用原实现。
-        if (resolverKey != null && !resolverKey.isBlank()
+        if (StringUtils.isNotBlank(resolverKey)
                 && !"mysql".equalsIgnoreCase(resolverKey.trim())
                 && !"mybatis".equalsIgnoreCase(resolverKey.trim())) {
+            if ("redis".equalsIgnoreCase(resolverKey.trim())) {
+                throw new IllegalStateException("作业 Redis 选主需要 spring-data-redis 运行时及唯一的 StringRedisTemplate Bean，"
+                        + "不能回退数据库租约: plugin.job.cluster.resolver=redis");
+            }
             ServiceProvider<com.chua.starter.job.support.cluster.LeaderElectionResolver> provider =
                     ServiceProvider.of(com.chua.starter.job.support.cluster.LeaderElectionResolver.class);
+            var expectedType = provider.listType().get(resolverKey.trim().toUpperCase(Locale.ROOT));
+            if (expectedType == null) {
+                throw new IllegalStateException("未注册作业选主实现: plugin.job.cluster.resolver=" + resolverKey);
+            }
             com.chua.starter.job.support.cluster.LeaderElectionResolver spi = null;
             log.info("[job] 选主扩展已注册键 = {} (请求 resolver={})",
                     provider.getExtensions(), resolverKey);
@@ -175,7 +197,7 @@ public class JobMybatisAutoConfiguration {
                 log.debug("[job] 选主扩展带参实例化失败, 试无参 resolver={} cause={}",
                         resolverKey, ex.getMessage());
             }
-            if (spi == null) {
+            if (spi == null || !expectedType.isInstance(spi)) {
                 try {
                     spi = provider.getExtension(resolverKey.trim());
                 } catch (RuntimeException ex) {
@@ -183,12 +205,12 @@ public class JobMybatisAutoConfiguration {
                             resolverKey, ex.getMessage());
                 }
             }
-            if (spi != null) {
+            if (spi != null && expectedType.isInstance(spi)) {
                 log.info("[job] 选主实现经 SPI 切换 resolver={} impl={}",
                         resolverKey, spi.getClass().getSimpleName());
                 return spi;
             }
-            log.warn("[job] 未注册该选主实现, 回落数据库实现 resolver={}", resolverKey);
+            throw new IllegalStateException("无法装配指定的作业选主实现，拒绝 SPI 默认回退: " + resolverKey);
         }
         return new com.chua.starter.job.mybatis.store.MysqlLeaderElectionResolver(clusterMapper);
     }

@@ -169,6 +169,9 @@ flowchart TD
 | `plugin.osgi.recycle.dir-name` | `String` | `.recycle` | 回收站目录名（相对部署目录；热部署扫描只看第一层 `.jar`，不会误加载） |
 | `plugin.osgi.spi.enabled` | `boolean` | `true` | 外部 bundle `@Spi` 服务自动发布开关（还需 `plugin.osgi.server.enabled=true`） |
 | `plugin.osgi.spi.max-scan-classes` | `int` | `2000` | 无 SPI 索引时单 bundle 兜底扫描的 class 数上限，达到即停止并告警 |
+| `plugin.osgi.web.enabled` | `boolean` | `true` | bundle Controller 分发开关（还需 Servlet 宿主 + `plugin.osgi.server.enabled=true`） |
+| `plugin.osgi.web.max-scan-classes` | `int` | `4000` | 每个 bundle 最多检查的本地 class 文件数；超限整包装配失败且不发布任何路由 |
+| `plugin.osgi.web.drain-timeout-millis` | `long` | `5000` | 停止时同步等待在途请求的毫秒数；超时只返回调用方，保留仍在使用的子容器 |
 
 > 框架配置固定先写入 `gosh.args=--noshutdown`（防 Gogo 在 stdin EOF 时停掉整个框架），仍可被 `framework-properties` 覆盖。
 
@@ -541,7 +544,7 @@ public class PluginAuditListener implements BundleLifecycleListener {
 
 ### 6.6 宿主向框架注册服务（BundleApplication）
 
-宿主也可以把 Spring 侧能力反向暴露给插件消费。实现 `BundleApplication` 并标注 `@Spi`，在 `src/main/resources/META-INF/extensions/com.chua.common.support.osgi.BundleApplication` 中登记实现类全限定名（未标 `@AutoSpi` 时必须手工登记，否则启动时静默不注册）。`BundleApplication` / `BundleContext` 等契约类型位于零依赖模块 `utils-support-osgi-bundle-starter`，宿主引入本 starter 时传递获得：
+宿主也可以把 Spring 侧能力反向暴露给插件消费。实现 `BundleApplication` 并标注 `@Spi`，在 `src/main/resources/META-INF/extensions/com.chua.common.support.osgi.BundleApplication` 中登记实现类全限定名（未标 `@AutoSpi` 时必须手工登记，否则启动时静默不注册）。`BundleApplication` / `BundleContext` 等契约类型位于 `utils-support-common-starter` 的 `com.chua.common.support.osgi` 包（纯 JDK 契约，随 common 一起发布，2026-12-02 起不再单独成模块），宿主引入本 starter 时传递获得：
 
 ```java
 @Spi("hostServices")
@@ -577,7 +580,7 @@ public class HostServicePublisher implements BundleApplication {
 
 服务接口（如 `Exporter`）定义在宿主侧或共享 API 包，bundle 只 import 不携带——接口包由宿主经 `plugin.osgi.framework-properties` 的 `org.osgi.framework.system.packages.extra` 导出进框架类空间，缺了它 bundle 解析或调用会失败。
 
-要引用 chua 契约类型（`com.chua.common.support.osgi.*`）的插件：依赖零依赖契约模块 `com.chua:utils-support-osgi-bundle-starter`（`provided` 作用域），**不要**依赖 `spring-support-osgi-starter` 或 `utils-support-osgi-starter`——那会把 Felix、SSHD、Spring 装配整包拖进插件 classpath；运行期契约包由宿主经 `org.osgi.framework.system.packages.extra` 导出进框架类空间，bundle 内不嵌入契约 jar。
+要引用 chua 契约类型（`com.chua.common.support.osgi.*`）的插件：依赖 `com.chua:utils-support-common-starter`（`provided` 作用域），**不要**依赖 `spring-support-osgi-starter` 或 `utils-support-osgi-starter`——那会把 Felix、SSHD、Spring 装配整包拖进插件 classpath；运行期契约包由宿主经 `org.osgi.framework.system.packages.extra` 导出进框架类空间，bundle 内不嵌入契约 jar。
 
 **② 写 Activator**：`start` 里注册服务、`stop` 里注销；`service.ranking` 决定宿主 `getBeanOfType` / `getService` 取谁（取最高者）：
 
@@ -767,7 +770,7 @@ socket.subscribe("osgi", "operation-log", (msg) => {
 ### 6.9 可选依赖说明
 
 - `utils-support-osgi-starter`（必依赖）：缺失时类级 `@ConditionalOnClass` 不满足，整个模块**静默不装配**；
-- `utils-support-osgi-bundle-starter`（必依赖，经 `utils-support-osgi-starter` 传递）：OSGi 契约类型（`OsgiLauncher` / `BundleApplication` / `BundleContext` 等）的唯一定义处，零第三方依赖；
+- OSGi 契约类型（`OsgiLauncher` / `BundleApplication` / `BundleContext` 等）随 `utils-support-common-starter` 的 `com.chua.common.support.osgi` 包提供（纯 JDK、零第三方依赖），经 `utils-support-osgi-starter` → common 传递获得；2026-12-02 起不再有独立契约模块；
 - `spring-support-socket-starter`（optional）：引入后日志经 `SocketOsgiLogPublisher` 广播到全局 socket；缺失时 noop 兜底，模块可独立运行；
 - `spring-boot-configuration-processor` / `lombok`（optional）：仅编译期元数据与代码生成，运行期无依赖；
 - Felix / Gogo / SSHD 版本由 `utils-support-osgi-starter` 与父 pom 依赖管理托管。

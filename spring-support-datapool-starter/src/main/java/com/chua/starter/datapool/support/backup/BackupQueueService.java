@@ -295,6 +295,24 @@ public class BackupQueueService {
     }
 
     /**
+     * 可重试的近期失败任务（FAILED / CANCELLED）。
+     *
+     * <p>失败或取消的任务会从队列视图消失、只留一条备份记录，用户因此找不到
+     * 「重试」入口；这里把最近的一批终态失败任务单独列出来供页面重试，
+     * 与 {@link #retry(Long)} 配套（成功任务不在此列，重试无意义）。</p>
+     *
+     * @param limit 最多返回条数
+     * @return 失败/取消任务列表（按 ID 倒序，最近优先）
+     */
+    public List<MsBackupTask> retryable(int limit) {
+        int size = limit <= 0 ? 10 : Math.min(limit, 50);
+        return taskMapper.selectList(new LambdaQueryWrapper<MsBackupTask>()
+                .in(MsBackupTask::getTaskStatus, FAILED, CANCELLED)
+                .orderByDesc(MsBackupTask::getId)
+                .last("LIMIT " + size));
+    }
+
+    /**
      * 任务进度：总表数 / 已完成 / 失败 / 待执行。
      *
      * @param taskId 任务 ID
@@ -409,6 +427,11 @@ public class BackupQueueService {
             // 被其它实例抢先领取：本轮不再重试，交给下一个扫描周期
             return false;
         }
+        // update wrapper 只写了库，内存对象还是领取前的快照：这里同步，
+        // 否则 finish()->recordHistory() 读到 taskStartedAt=null，备份记录的 start_time 恒为空，
+        // 「相对时间」列与 deriveScriptFile 都拿不到开始时间。
+        task.setTaskStatus(RUNNING);
+        task.setTaskStartedAt(now);
         execute(task);
         return true;
     }

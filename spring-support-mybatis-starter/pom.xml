@@ -56,6 +56,11 @@
       <groupId>com.baomidou</groupId>
       <artifactId>mybatis-plus-jsqlparser</artifactId>
     </dependency>
+    <!-- 多数据源与物化路由：原 mybatis-datasource 模块已合并，引入本 starter 即完整装配 -->
+    <dependency>
+      <groupId>com.chua</groupId>
+      <artifactId>spring-support-datasource-starter</artifactId>
+    </dependency>
     <!-- 实体与端点的 Swagger 注解契约：provided，不向宿主传递文档运行时 -->
     <dependency>
       <groupId>com.chua</groupId>

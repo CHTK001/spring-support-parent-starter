@@ -20,14 +20,7 @@ import java.lang.annotation.*;
  *     }
  * }
  * }
- * </pre>erCreated(OrderCreatedEvent event) {
- *         // 处理事件
- *     }
  * }
- * }
- * </pre>
- *
- * @since 2025-03-20
  * @author CH
  */
 @Target(ElementType.METHOD)

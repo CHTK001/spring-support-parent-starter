@@ -267,8 +267,9 @@ public class QueueAutoConfiguration {
     @ConditionalOnMissingBean
     public MessageListenerBeanPostProcessor messageListenerBeanPostProcessor(
             @Autowired(required = false) List<MessageQueueTemplate> messageTemplates,
+            @Autowired(required = false) MessageQueueTemplates registry,
             ApplicationEventPublisher eventPublisher) {
-        return new MessageListenerBeanPostProcessor(messageTemplates, queueProperties, eventPublisher);
+        return new MessageListenerBeanPostProcessor(messageTemplates, registry, queueProperties, eventPublisher);
     }
 
     @Bean

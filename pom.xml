@@ -76,8 +76,8 @@
         <module>spring-support-oauth-third-starter</module>              <!-- 第三方登录/绑定/回调编排共享能力 -->
         <module>spring-support-collect-starter</module>         <!-- 采集平台 /v2/collect/**（eduai 依赖） -->
         <module>spring-support-cache-starter</module>           <!-- 缓存功能模块 -->
-        <module>spring-support-mybatis-starter</module>         <!-- MyBatis Plus集成 -->
-        <module>spring-support-mybatis-datasource-starter</module><!-- MyBatis 数据源路由扩展 -->
+        <module>spring-support-mybatis-starter</module>         <!-- MyBatis Plus集成（含多数据源/物化路由） -->
+        <module>spring-support-tshark-starter</module>          <!-- 网络抓包完整业务（原 API common 误迁，已归位） -->
         <!-- 认证和安全模块 -->
         <module>spring-support-oauth-starter</module>
         <!-- 缓存和存储模块 -->
@@ -88,7 +88,7 @@
         <!-- 消息分发抽象（传输无关；具体实现由 utils DispatcherProvider SPI 提供） -->
         <module>spring-support-dispatcher-starter</module>
         <!-- Socket 通信模块系列 -->
-        <module>spring-support-socket-starter</module>          <!-- Socket 基础抽象层 -->
+        <module>spring-support-socket-starter</module>          <!-- Socket 基础抽象层（含队列→Socket 桥接） -->
         <module>spring-support-socket-websocket-starter</module><!-- WebSocket 实现（同端口） -->
         <module>spring-support-socket-io-starter</module>        <!-- Socket.IO 实现 -->
         <module>spring-support-socket-rsocket-starter</module>         <!-- RSocket 实现 -->
@@ -96,10 +96,11 @@
         <module>spring-support-rpc-starter</module>             <!-- RPC远程调用 -->
          <module>spring-support-sync-starter</module>
          <module>spring-support-osgi-starter</module>
-         <module>spring-support-bundle-starter</module>
+         <module>spring-support-osgi-bundle-starter</module>
          <!-- 数据中台管理：/v2/datalake/** 管理端点 + 管线配置落库（宿主 datalake.enabled=true 时生效） -->
          <module>spring-support-datalake-starter</module>
         <module>spring-support-discovery-starter</module>       <!-- 服务发现 -->
+        <module>spring-support-docker-starter</module>          <!-- Docker 管理（用户指定迁回 parent） -->
         <!-- scatter 组网：去中心化服务发现 + self-balance 反向代理（谁用谁依赖） -->
         <module>spring-support-scatter-starter</module>
         <module>spring-support-configcenter-starter</module>    <!-- 配置中心 -->
@@ -115,7 +116,6 @@
         <module>spring-support-ssh-starter</module>
         <!-- 定时任务模块（MyBatis/Redis 实现已合并，依赖为 provided） -->
         <module>spring-support-job-starter</module>             <!-- 定时任务调度、持久化与选主 -->
-        <module>spring-support-collect-job-starter</module>     <!-- 采集排期与调度告警适配 -->
         <!-- 内网穿透标准 starter（SPI + 统一入口 /ms/tunnel），
              下列 ngrok / cloudflared / tailscale 模块均为其提供方实现 -->
         <module>spring-support-tunnel-starter</module>
@@ -523,13 +523,14 @@
                 <artifactId>spring-support-mybatis-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- MyBatis 与数据源路由的独立适配扩展版本 -->
+            <!-- 网络抓包完整业务：会话、报文、安装与保留清理 -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>spring-support-mybatis-datasource-starter</artifactId>
+                <artifactId>spring-support-tshark-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            
+
+
             <!-- 认证和安全模块 -->
             <dependency>
                 <groupId>com.chua</groupId>
@@ -580,7 +581,6 @@
                 <artifactId>spring-support-socket-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-socket-websocket-starter</artifactId>
@@ -627,6 +627,18 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-discovery-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Docker 管理（用户指定迁回 parent；主机上下文由 API 层主机台账签发，本模块不依赖 API） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-docker-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-api-support-common-server-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
@@ -686,7 +698,7 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>spring-support-bundle-starter</artifactId>
+                <artifactId>spring-support-osgi-bundle-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -699,12 +711,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-job-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 采集调度扩展：流程台账桥、自检任务与调度告警 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-support-collect-job-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             
@@ -720,26 +726,6 @@
                 <artifactId>spring-support-ueba-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- 系统管理模块（/v2/user/** / /v2/third/** / /v2/captcha / /v2/sms / /v2/cache /
-                 /v2/announcement / /manage/* / /monitor/*）：pages/system 路由的后端接口全部由
-                 spring-api-support-common-system-starter 提供。monitor 应用是这些页面的宿主，
-                 artifact 由 spring-support-api-starter 构建产出，版本号与本 reactor 同步为 4.0.0.51，
-                 故可用 ${project.version}。引入方需先把该 artifact install 到本地仓库（它不在本 reactor 模块树内）。 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-api-support-common-system-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-
-            <!-- 租户模块（/v2/tenant/**）：数据源中心需要在装上台账的应用里实现租户侧的
-                 TenantDatasourceLookup 窄接口（租户库改为引用台账里的实例）。
-                 同样由 spring-support-api-starter 构建产出，故在引入方模块里声明为 optional。 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>spring-api-support-common-tenant-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-
             <!-- ========== Utils Support 工具类模块依赖 ========== -->
             <dependency>
                 <groupId>com.chua</groupId>
@@ -1232,6 +1218,11 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
+                <artifactId>utils-support-datalake-cdc-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
                 <artifactId>utils-support-datalake-sink-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
@@ -1333,11 +1324,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-openai-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-osgi-bundle-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>
@@ -1735,29 +1721,6 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- 构建期合并「本模块」src/main/resources/db/init → target/db/V{版本}__init_all.sql 与
-                 V{版本}__initdata_all.sql（无 db/init 的模块只告警跳过）。
-                 扫描范围是本模块自身目录，因此 packaging=pom 的父工程不会产出聚合脚本；
-                 也不跨模块，已退出 reactor 但目录仍在的模块不会被卷入。
-                 execution id 与 spring-support-datasource-starter 自带的同名，由 Maven 合并为一次执行。 -->
-<!--             <plugin> -->
-<!--                 <groupId>com.chua</groupId> -->
-<!--                 <artifactId>utils-support-flyway-maven-plugin</artifactId> -->
-<!--                 <version>${project.version}</version> -->
-<!--                 <executions> -->
-<!--                     <execution> -->
-<!--                         <id>generate-module-init-sql</id> -->
-<!--                         <phase>generate-resources</phase> -->
-<!--                         <goals> -->
-<!--                             <goal>generate-init-sql</goal> -->
-<!--                         </goals> -->
-<!--                         <configuration> -->
-<!--                             <mode>initdata</mode> -->
-<!--                             <failIfNoScripts>false</failIfNoScripts> -->
-<!--                         </configuration> -->
-<!--                     </execution> -->
-<!--                 </executions> -->
-<!--             </plugin> -->
         </plugins>
     </build>
     <!-- Profile配置 - 支持不同环境的构建参数 -->

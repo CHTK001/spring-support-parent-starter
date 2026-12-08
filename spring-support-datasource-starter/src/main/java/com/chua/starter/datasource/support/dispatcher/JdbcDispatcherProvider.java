@@ -3,6 +3,7 @@ package com.chua.starter.datasource.support.dispatcher;
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.concurrent.dispatcher.DispatchAcknowledgment;
 import com.chua.common.support.concurrent.dispatcher.message.DeadLetterPortal;
 import com.chua.common.support.concurrent.dispatcher.message.DeadLetterRecord;
 import com.chua.common.support.lang.json.Json;
@@ -25,6 +26,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -67,7 +70,7 @@ public class JdbcDispatcherProvider implements DispatcherProvider {
 
     private final Map<String, List<DispatcherDefinition>> definitions = new ConcurrentHashMap<>();
 
-    private final String instanceId = UUID.randomUUID().toString().substring(0, 8);
+    private final String instanceId = UUID.randomUUID().toString();
 
     private final int maxRetries;
 
@@ -227,12 +230,16 @@ public class JdbcDispatcherProvider implements DispatcherProvider {
             }
         }
         List<String> claimed = new ArrayList<>(ids.size());
-        String update = "UPDATE sys_queue_message SET status = 1, consumer = ? WHERE id = ? AND status = 0";
+        // 领取即设置租约截止（now + STALE_CLAIM_MILLIS），避免 recoverStale 把正在处理的消息当僵尸回收。
+        Timestamp leaseDeadline = Timestamp.valueOf(LocalDateTime.now().plusNanos(STALE_CLAIM_MILLIS * 1_000_000L));
+        String update = "UPDATE sys_queue_message SET status = 1, consumer = ?, next_retry_at = ? "
+                + "WHERE id = ? AND status = 0";
         try (Connection connection = dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(update)) {
             for (String id : ids) {
                 statement.setString(1, instanceId);
-                statement.setString(2, id);
+                statement.setTimestamp(2, leaseDeadline);
+                statement.setString(3, id);
                 if (statement.executeUpdate() == 1) {
                     claimed.add(id);
                 }
@@ -273,67 +280,121 @@ public class JdbcDispatcherProvider implements DispatcherProvider {
         } catch (Exception e) {
             body = payload == null ? null : new String(payload, StandardCharsets.UTF_8);
         }
-        try {
-            for (DispatcherDefinition definition : handlers) {
-                definition.dispatch(body);
+        // 按订阅者聚合确认：全部 ack 才完成，任一 nack 进入重试/死信。
+        // 每个定义拿一个幂等子句柄，避免实现内部「先 nack 再抛异常」被重复计数。
+        AtomicInteger pending = new AtomicInteger(handlers.size());
+        AtomicBoolean failed = new AtomicBoolean();
+        AtomicBoolean requeueRef = new AtomicBoolean(true);
+        AtomicBoolean settled = new AtomicBoolean();
+        Runnable finish = () -> {
+            if (pending.decrementAndGet() > 0 || !settled.compareAndSet(false, true)) {
+                return;
             }
-            complete(id);
-        } catch (Exception e) {
-            fail(id, payload, retryCount + 1, e);
+            if (failed.get()) {
+                fail(id, payload, retryCount + 1, requeueRef.get());
+            } else {
+                complete(id);
+            }
+        };
+        for (DispatcherDefinition definition : handlers) {
+            DispatchAcknowledgment child = new DispatchAcknowledgment() {
+                private final AtomicBoolean done = new AtomicBoolean();
+
+                @Override
+                public void ack() {
+                    if (done.compareAndSet(false, true)) {
+                        finish.run();
+                    }
+                }
+
+                @Override
+                public void nack(boolean requeue) {
+                    if (done.compareAndSet(false, true)) {
+                        failed.set(true);
+                        requeueRef.set(requeue);
+                        finish.run();
+                    }
+                }
+            };
+            try {
+                definition.dispatchAck(body, child);
+            } catch (Exception e) {
+                log.warn("[Dispatcher] datasource-bean 投递消息失败 id={}: {}", id, e.getMessage());
+                // 实现可能已 nack 后再抛异常，子句柄的 done 保证不会重复结算。
+                child.nack(true);
+            }
         }
     }
 
     /**
-     * 投递成功：删除行。
+     * 投递成功：仅当仍持有本实例租约时删除行。
      *
      * @param id 消息标识
      */
     private void complete(String id) {
+        String sql = "DELETE FROM sys_queue_message WHERE id = ? AND consumer = ? AND status = 1";
         try (Connection connection = dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "DELETE FROM sys_queue_message WHERE id = ?")) {
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, id);
-            statement.executeUpdate();
+            statement.setString(2, instanceId);
+            if (statement.executeUpdate() != 1) {
+                log.warn("[Dispatcher] datasource-bean 完成消息跳过（租约已失效）id={}", id);
+            }
         } catch (Exception e) {
             log.warn("[Dispatcher] datasource-bean 完成消息失败 id={}: {}", id, e.getMessage());
         }
     }
 
     /**
-     * 投递失败：未达上限按退避重试，达到上限转死信并写入门户。
+     * 投递失败：未达上限按退避重试，达到上限（或显式不重新入队）转死信并写入门户。
+     * 只有仍持有本实例租约（consumer=本实例且 status=1）的更新才生效。
      *
      * @param id         消息标识
      * @param payload    消息体
      * @param retryCount 已重试次数
-     * @param cause      失败原因
+     * @param requeue    是否要求重新入队
      */
-    private void fail(String id, byte[] payload, int retryCount, Exception cause) {
-        String reason = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
-        if (retryCount < maxRetries) {
+    private void fail(String id, byte[] payload, int retryCount, boolean requeue) {
+        String reason = "消费失败";
+        if (requeue && retryCount < maxRetries) {
             long delayMillis = Math.min(60_000L, 1_000L * (1L << Math.min(retryCount, 6)));
             Timestamp next = Timestamp.valueOf(LocalDateTime.now().plusNanos(delayMillis * 1_000_000L));
+            String sql = "UPDATE sys_queue_message SET status = 0, retry_count = ?, next_retry_at = ?, "
+                    + "consumer = NULL WHERE id = ? AND consumer = ? AND status = 1";
+            int affected;
             try (Connection connection = dataSource().getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
-                         "UPDATE sys_queue_message SET status = 0, retry_count = ?, next_retry_at = ?, "
-                                 + "consumer = NULL WHERE id = ?")) {
+                 PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setInt(1, retryCount);
                 statement.setTimestamp(2, next);
                 statement.setString(3, id);
-                statement.executeUpdate();
+                statement.setString(4, instanceId);
+                affected = statement.executeUpdate();
             } catch (Exception e) {
                 log.warn("[Dispatcher] datasource-bean 重试登记失败 id={}: {}", id, e.getMessage());
+                return;
+            }
+            if (affected != 1) {
+                log.warn("[Dispatcher] datasource-bean 重试登记跳过（租约已失效）id={}", id);
             }
             return;
         }
+        int affected;
         try (Connection connection = dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "UPDATE sys_queue_message SET status = 3, retry_count = ?, acked_at = ? WHERE id = ?")) {
+                     "UPDATE sys_queue_message SET status = 3, retry_count = ?, acked_at = ?, consumer = NULL "
+                             + "WHERE id = ? AND consumer = ? AND status = 1")) {
             statement.setInt(1, retryCount);
             statement.setTimestamp(2, Timestamp.valueOf(LocalDateTime.now()));
             statement.setString(3, id);
-            statement.executeUpdate();
+            statement.setString(4, instanceId);
+            affected = statement.executeUpdate();
         } catch (Exception e) {
             log.warn("[Dispatcher] datasource-bean 死信登记失败 id={}: {}", id, e.getMessage());
+            return;
+        }
+        if (affected != 1) {
+            log.warn("[Dispatcher] datasource-bean 死信登记跳过（租约已失效）id={}", id);
+            return;
         }
         try {
             DeadLetterPortal.store().save(new DeadLetterRecord(

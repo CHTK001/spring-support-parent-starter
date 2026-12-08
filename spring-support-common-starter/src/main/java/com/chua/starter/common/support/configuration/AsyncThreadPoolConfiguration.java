@@ -6,7 +6,9 @@ import com.chua.starter.common.support.log.MdcTaskDecorator;
 import com.chua.starter.common.support.properties.AsyncThreadPoolProperties;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
 import jakarta.annotation.PostConstruct;
+import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.task.TaskDecorator;
@@ -25,6 +27,7 @@ import java.util.concurrent.ThreadPoolExecutor;
  */
 @EnableAsync
 @EnableConfigurationProperties(AsyncThreadPoolProperties.class)
+@AutoConfigureBefore(TaskExecutionAutoConfiguration.class)
 @ConditionalOnProperty(prefix = "plugin.async", name = "enable", havingValue = "true", matchIfMissing = true)
 public class AsyncThreadPoolConfiguration implements AsyncConfigurer {
     /**

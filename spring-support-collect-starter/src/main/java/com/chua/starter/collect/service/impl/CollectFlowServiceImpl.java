@@ -59,7 +59,7 @@ import java.util.UUID;
  * <p>调度不再由本模块轮询：每个流程在调度台账（sys_job）里有一行自己的 cron
  * （键 {@code collect-flow-<流程ID>}），启停/改 cron/删除都会同步那一行，到点由
  * job-starter 直接派发。与调度器的交互全部收口在 {@link CollectFlowSchedulePort}：
- * 部署没有 job-starter 时该端口退化为空实现，流程仍可设计、手动执行、看结果，
+ * job 关闭时该端口退化为空实现，流程仍可设计、手动执行、看结果，
  * 只是没有定时触发。</p>
  *
  * @author CH
@@ -109,7 +109,7 @@ public class CollectFlowServiceImpl extends ServiceImpl<CollectFlowMapper, Colle
     /**
      * 排期端口：每个流程一行调度台账。
      *
-     * <p>有 job-starter 时落到 sys_job，没有时为空实现（定时不可用），采集本体不受影响。</p>
+     * <p>job 启用时落到 sys_job，关闭时为空实现（定时不可用），采集本体不受影响。</p>
      */
     private final CollectFlowSchedulePort schedulePort;
 
@@ -580,12 +580,12 @@ public class CollectFlowServiceImpl extends ServiceImpl<CollectFlowMapper, Colle
     /**
      * 启用调度前的能力检查：当前部署必须真的带调度器。
      *
-     * <p>没有 job-starter 时拒绝把流程置为"启用调度"——否则用户以为在定时跑、实际永远
+     * <p>job 关闭时拒绝把流程置为"启用调度"——否则用户以为在定时跑、实际永远
      * 不触发，比直接报错更难排查。手动执行不受此限制。</p>
      */
     private void requireScheduling() {
         if (!schedulePort.schedulingAvailable()) {
-            throw new IllegalArgumentException("当前部署未引入 job-starter，不支持定时调度；流程仍可手动执行");
+            throw new IllegalArgumentException("当前部署已关闭定时调度（plugin.job.enable=false）；流程仍可手动执行");
         }
     }
 
@@ -612,7 +612,7 @@ public class CollectFlowServiceImpl extends ServiceImpl<CollectFlowMapper, Colle
      * 登记/更新流程对应的排期：按 jobKey 幂等写入 cron 与启停状态。
      *
      * <p>未填 cron 的流程登记成"只入台账、不参与自动派发"，这样"能不能定时跑"在台账里
-     * 一眼可查，不需要再猜流程表的下次触发时间。没有 job-starter 时该动作由排期端口
+     * 一眼可查，不需要再猜流程表的下次触发时间。job 关闭时该动作由排期端口
      * 静默忽略。</p>
      *
      * @param flow 流程实体（已落库，含主键）
@@ -679,7 +679,7 @@ public class CollectFlowServiceImpl extends ServiceImpl<CollectFlowMapper, Colle
     public void run(ApplicationArguments args) {
         schedulePort.removeLegacyTick();
         if (!schedulePort.schedulingAvailable()) {
-            log.info("[collect] 当前部署未引入 job-starter（或 plugin.job.enable=false），"
+            log.info("[collect] 当前部署已关闭 job（plugin.job.enable=false），"
                     + "跳过排期对账，流程仅支持手动执行");
             return;
         }

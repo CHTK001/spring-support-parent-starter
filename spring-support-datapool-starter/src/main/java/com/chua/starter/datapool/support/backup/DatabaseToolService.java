@@ -121,9 +121,15 @@ public class DatabaseToolService {
     /**
      * 保存工具配置。
      *
+     * <p>{@code toolMode}（portable / installer / none）是<b>服务端按产品推导的能力位</b>，
+     * 由 {@link #defaultMode(String)} 决定，不接受前端写入：一旦被写成空串或字面
+     * {@code "null"}，能力矩阵会被永久破坏（下载按钮消失、portable 判断失效），
+     * 而界面仍提示「已保存」。这里只持久化可编辑的 {@code binDir} / {@code downloadUrl}
+     * / {@code version}，并在写入前把历史库里被污染的 {@code toolMode} 一并纠正。</p>
+     *
      * @param product 数据库族
      * @param config  配置
-     * @return 保存后的视图
+     * @return 保存后的视图（回读真实状态）
      */
     public ToolView save(String product, DatabaseToolConfig config) {
         requireProduct(product);
@@ -131,7 +137,8 @@ public class DatabaseToolService {
         Properties stored = load();
         put(stored, product, "binDir", target.getBinDir());
         put(stored, product, "downloadUrl", target.getDownloadUrl());
-        put(stored, product, "toolMode", target.getToolMode());
+        // 能力位只由服务端推导；顺手清掉历史遗留的非法值，避免继续被 configOf 读到
+        put(stored, product, "toolMode", defaultMode(product));
         put(stored, product, "version", target.getVersion());
         store(stored);
         return toView(product, configOf(product, stored));
@@ -296,9 +303,27 @@ public class DatabaseToolService {
         return DatabaseToolConfig.builder()
                 .binDir(binDir)
                 .downloadUrl(stored.getProperty(product + ".downloadUrl"))
-                .toolMode(firstNonBlank(stored.getProperty(product + ".toolMode"), defaultMode(product)))
+                .toolMode(normalizeToolMode(product, stored.getProperty(product + ".toolMode")))
                 .version(stored.getProperty(product + ".version"))
                 .build();
+    }
+
+    /**
+     * 归一化 {@code toolMode}：只认 portable / installer / none。
+     *
+     * <p>历史库里可能残留空串、{@code "null"}（字符串化空值）或其它非法值，一律回退
+     * 到服务端推导值 {@link #defaultMode(String)}，保证能力矩阵（{@code downloadable}）
+     * 不会因为一份脏配置而失效。</p>
+     *
+     * @param product 产品
+     * @param stored  文件中的原始值
+     * @return 合法的工具形态
+     */
+    private String normalizeToolMode(String product, String stored) {
+        if ("portable".equals(stored) || "installer".equals(stored) || "none".equals(stored)) {
+            return stored;
+        }
+        return defaultMode(product);
     }
 
     /**

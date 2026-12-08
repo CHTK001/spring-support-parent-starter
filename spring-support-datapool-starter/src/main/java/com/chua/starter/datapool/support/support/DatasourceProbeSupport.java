@@ -167,6 +167,28 @@ public final class DatasourceProbeSupport {
      * @return 探活结果
      */
     public static ProbeOutcome probeSocket(String type, String host, int port, int timeoutMs) {
+        return probeSocket(type, host, port, timeoutMs, null, null);
+    }
+
+    /**
+     * 非 jdbc 类型的完整探活（可带认证信息）。
+     *
+     * <p>Redis 的 PING 在设了口令的实例上会返回 {@code -NOAUTH}。只判断「有没有收到字节」
+     * 会把这种拒绝当成连通成功，于是数据源中心显示测试通过、管理台却连不上。
+     * 这里把账号口令传进会话探测：先 AUTH（口令非空时），再校验 PING 的 RESP 回复，
+     * 任何 {@code -ERR/-NOAUTH} 都按失败返回，与管理台 {@code RedisManageServiceImpl} 的
+     * 认证口径保持一致。</p>
+     *
+     * @param type      数据源类型
+     * @param host      目标主机
+     * @param port      目标端口
+     * @param timeoutMs 超时（毫秒）
+     * @param username  Redis ACL 用户名，可为空
+     * @param password  Redis 口令，可为空
+     * @return 探活结果
+     */
+    public static ProbeOutcome probeSocket(String type, String host, int port, int timeoutMs,
+                                           String username, String password) {
         long connectMs;
         try {
             connectMs = connectAndMeasure(host, port, timeoutMs);
@@ -183,7 +205,7 @@ public final class DatasourceProbeSupport {
                     // 顺路取客户端连接数：PING 与 INFO 在同一次会话里完成，
                     // 多一次往返也不浪费 —— 反正这条 socket 用完即关。
                     long[] session = new long[1];
-                    connectionCount = redisProbe(host, port, timeoutMs, session);
+                    connectionCount = redisProbe(host, port, timeoutMs, session, username, password);
                     sessionMs = session[0];
                 }
                 case "nginx", "nacos", "influxdb", "prometheus" -> sessionMs = httpRoundTrip(host, port, timeoutMs);
@@ -193,7 +215,14 @@ public final class DatasourceProbeSupport {
             }
             return new ProbeOutcome(true, connectMs, sessionMs, "连接测试成功", connectionCount);
         } catch (Exception e) {
-            // 建链已成功，会话探测失败不推翻连通性结论，但会话延迟无值
+            // Redis 的会话探测就是认证 + PING：失败说明「能用」这个结论不成立，
+            // 不能回退成 success=true，否则测试连接与管理台会各说各话。
+            // 其它类型的会话往返只是延迟采样，失败不推翻 TCP 连通性。
+            if ("redis".equals(normalized)) {
+                log.debug("数据源 {} Redis 会话探测失败: {}", type, e.getMessage());
+                return new ProbeOutcome(false, connectMs, null,
+                        "连接测试失败: " + e.getMessage(), null);
+            }
             log.debug("数据源 {} 会话探测失败: {}", type, e.getMessage());
             return new ProbeOutcome(true, connectMs, null,
                     "连接测试成功(会话探测失败: " + e.getMessage() + ")", null);
@@ -215,18 +244,37 @@ public final class DatasourceProbeSupport {
      * @return 客户端连接数；解析不到返回 null
      * @throws Exception PING 探测失败
      */
-    private static Long redisProbe(String host, int port, int timeoutMs, long[] sessionMs) throws Exception {
+    private static Long redisProbe(String host, int port, int timeoutMs, long[] sessionMs,
+                                   String username, String password) throws Exception {
         long start = System.nanoTime();
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(host, port), timeoutMs);
             socket.setSoTimeout(READ_TIMEOUT_MS);
             OutputStream out = socket.getOutputStream();
+            InputStream in = socket.getInputStream();
+            // 设了口令的实例必须先 AUTH；否则 PING 得到 -NOAUTH，管理台也会同样失败。
+            if (password != null && !password.isBlank()) {
+                String auth = username != null && !username.isBlank()
+                        ? respCommand("AUTH", username, password)
+                        : respCommand("AUTH", password);
+                out.write(auth.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                String reply = readRespLine(in);
+                if (reply.startsWith("-")) {
+                    throw new IllegalStateException(reply.substring(1).trim());
+                }
+            }
             out.write(RESP_PING.getBytes(StandardCharsets.UTF_8));
             out.flush();
-            InputStream in = socket.getInputStream();
-            // RESP 简单字符串以 '+' 开头，读到第一个字节即视为有响应
-            if (in.read() < 0) {
+            String pong = readRespLine(in);
+            if (pong.isEmpty()) {
                 throw new IllegalStateException("Redis 未返回 PING 响应");
+            }
+            if (pong.startsWith("-")) {
+                throw new IllegalStateException(pong.substring(1).trim());
+            }
+            if (!pong.toUpperCase(java.util.Locale.ROOT).startsWith("+PONG")) {
+                throw new IllegalStateException("Redis PING 返回异常: " + pong);
             }
             sessionMs[0] = (System.nanoTime() - start) / 1_000_000L;
 
@@ -248,6 +296,43 @@ public final class DatasourceProbeSupport {
             }
             return null;
         }
+    }
+
+    /**
+     * 按 RESP 数组编码一条命令（用于 AUTH）。
+     *
+     * @param parts 命令与参数
+     * @return RESP 字节串
+     */
+    private static String respCommand(String... parts) {
+        StringBuilder sb = new StringBuilder("*").append(parts.length).append("\r\n");
+        for (String part : parts) {
+            String value = part == null ? "" : part;
+            sb.append("$").append(value.getBytes(StandardCharsets.UTF_8).length).append("\r\n")
+                    .append(value).append("\r\n");
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 读取一行 RESP 回复（以 LF 结尾，剥掉 CR）。
+     *
+     * @param in 输入流
+     * @return 回复行；流结束时返回空串
+     * @throws java.io.IOException 读取失败
+     */
+    private static String readRespLine(InputStream in) throws java.io.IOException {
+        StringBuilder line = new StringBuilder();
+        int b;
+        while ((b = in.read()) >= 0) {
+            if (b == '\n') {
+                break;
+            }
+            if (b != '\r') {
+                line.append((char) b);
+            }
+        }
+        return line.toString();
     }
 
     /**

@@ -63,7 +63,7 @@ flowchart TB
 - 父 POM 的 `<modules>` 是实际构建模块的唯一清单（当前版本 `4.0.0.51`，`utils.version=4.0.0.51`）；
 - `spring-support-bom` 在父 POM 中被注释，**暂不进 reactor**，因此依赖必须显式写版本号（见[四、快速上手](#四快速上手)）；
 - `spring-api-support-*` 系列 artifact 由独立的 `spring-support-api-starter` 仓库构建，**不在本仓库 reactor 内**；如需本地联调，先在该仓库 `mvn install` 到本地仓库。
-- 账号、服务器与完整 AI 业务分别使用 `spring-api-support-common-account-starter`、`spring-api-support-common-server-starter`、`spring-api-support-common-ai-starter`；服务器资产 MCP 适配归 `spring-api-support-common-server-mcp-starter`，通用 MCP 仍由本仓提供。监控、教育 AI、设备、通知、支付与 Docker 等业务同样归 API common。
+- 账号、服务器与完整 AI 业务分别使用 `spring-api-support-common-account-starter`、`spring-api-support-common-server-starter`、`spring-api-support-common-ai-starter`；服务器资产 MCP 适配已并入 common-server，通用 MCP 仍由本仓提供。监控、教育 AI、设备、通知与支付等业务归 API common；Docker 由用户指定迁回本仓 `spring-support-docker-starter`，其依赖 API common-server 属明确例外。
 
 ## 二、模块全景
 
@@ -73,7 +73,7 @@ flowchart TB
 | --- | --- | --- |
 | Web 公共 | common、oauth-client、swagger | `ApiProperties`、`AuthService`、`CaptchaProvider`、认证过滤器、Knife4j 页面、`ApiSwitchOverrideProvider` |
 | 数据 | datasource、datapool、mybatis | `DataSource`、`JdbcTemplate`、`TransactionTemplate`、`MybatisPlusInterceptor`、`DatapoolProperties` |
-| 缓存与队列 | cache、redis、queue | `CacheManager`、`CacheTemplate`、`RedissonClient`、`RedisTemplate`、`LockTemplate`、`MessageTemplate`、`DeadLetterTemplate` |
+| 缓存与队列 | cache、redis、queue | `CacheManager`、`CacheTemplate`、`RedissonClient`、`RedisTemplate`、`LockTemplate`、`MessageQueueTemplate`、`DeadLetterTemplate` |
 | 实时通信 | socket、socket-websocket、socket-io、socket-sse、socket-rsocket、sync、rpc | `SocketSessionTemplate`、`SseTemplate`、`SyncServer`/`SyncClient`、`@RpcService`/`@RpcResource` |
 | 任务与治理 | job、taskdistribution、collect、discovery、configcenter、osgi、bundle、mcp | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor` |
 | 训练与公共数据 | ai-training、ueba、datasearch | `TrainService`、`UebaEngine`、`CreditQueryProvider` |
@@ -106,8 +106,9 @@ flowchart TB
 | spring-support-rpc-starter | RPC 门面：`@RpcService`/`@RpcResource`，协议由 `plugin.rpc.type` 经 SPI 选择 | [README.md](spring-support-rpc-starter/README.md) |
 | spring-support-sync-starter | 客户端/服务端双向同步通道：`SyncServer`/`SyncClient`，协议名经 `ServiceProvider` SPI 选择 | [README.md](spring-support-sync-starter/README.md) |
 | spring-support-osgi-starter | Apache Felix OSGi 运行时：Gogo shell 远程管理、目录热部署、源码扩展点热重载、服务桥接 | [README.md](spring-support-osgi-starter/README.md) |
-| spring-support-bundle-starter | OSGi Bundle 生命周期管理：按 Maven 坐标安装、原地升级、卸载与状态查询 | [README.md](spring-support-bundle-starter/README.md) |
+| spring-support-osgi-bundle-starter | OSGi Bundle 生命周期管理：按 Maven 坐标安装、原地升级、卸载与状态查询 | [README.md](spring-support-osgi-bundle-starter/README.md) |
 | spring-support-discovery-starter | 服务发现：`ServiceDiscovery` SPI 多协议实现装配 + 统一查询门面 `DiscoveryService` | [README.md](spring-support-discovery-starter/README.md) |
+| spring-support-docker-starter | Docker 管理：容器、镜像、网络、卷、镜像库与 SSE 执行回显；自带主机上下文契约与 Engine API 客户端，API 层以 provided 引用，本模块不依赖 API | [README.md](spring-support-docker-starter/README.md) |
 | spring-support-configcenter-starter | 远程配置中心客户端（Nacos/Apollo/ZooKeeper/Redis）+ `@ConfigValue`/`@Value` 热更新 | [README.md](spring-support-configcenter-starter/README.md) |
 | spring-support-datasearch-starter | 数据检索服务化：天气/定位/台风/汇率/节假日/IP 归属地的统一 `/v2/**` 契约 | [README.md](spring-support-datasearch-starter/README.md) |
 | spring-support-tencent-starter | 腾讯（微信）能力：五种微信支付下单/查单/退款/通知验签 + 微信小程序登录 | [README.md](spring-support-tencent-starter/README.md) |

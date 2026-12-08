@@ -5,6 +5,7 @@ import com.chua.spring.support.configuration.SpringBeanUtils;
 import com.chua.starter.job.support.cluster.LeaderElectionResolver;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationContext;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -69,6 +70,21 @@ public class RedisLeaderElectionResolver implements LeaderElectionResolver {
      * 只能等 TTL 自然过期（表现为"优雅重启后有一个 ≤租约时长的派发空窗"）。</p>
      */
     private volatile StringRedisTemplate cachedTemplate;
+
+    /**
+     * 为无参 SPI 创建选主实现，首次使用时按原契约解析容器模板。
+     */
+    public RedisLeaderElectionResolver() {
+    }
+
+    /**
+     * 借用宿主明确提供的模板，不负责创建或关闭连接。
+     *
+     * @param template 宿主唯一的 Redis 模板
+     */
+    public RedisLeaderElectionResolver(StringRedisTemplate template) {
+        this.cachedTemplate = Objects.requireNonNull(template, "Redis template must not be null");
+    }
 
     /**
      * 解析 Redis 模板（首次成功后缓存；不可用时返回 null，由调用方按"未抢到"处理）。

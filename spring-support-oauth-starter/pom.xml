@@ -51,18 +51,6 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-rsocket-starter</artifactId>
         </dependency>
-
-
-        <!-- HTTP客户端工具 - 提供 HTTP 相关功能 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-httpclient-starter</artifactId>
-        </dependency>
-
-        
-             
-             
-
     </dependencies>
 
     <build>

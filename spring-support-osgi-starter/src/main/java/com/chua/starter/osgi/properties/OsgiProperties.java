@@ -179,6 +179,23 @@ public class OsgiProperties {
      */
     private Spi spi = new Spi();
 
+    /** Bundle Controller 分发配置。 */
+    private Web web = new Web();
+
+    /** 每个 bundle 的 MVC 子容器与请求排空策略。 */
+    @Data
+    public static class Web {
+
+        /** 默认启用；仅在 Servlet 宿主且 OSGi 服务器开启时装配。 */
+        private boolean enabled = true;
+
+        /** 每个 bundle 最多检查的本地 class 文件数；超限整包装配失败。 */
+        private int maxScanClasses = 4000;
+
+        /** 停止时最多同步等待的毫秒数；超时保留上下文至最后一个请求完成。 */
+        private long drainTimeoutMillis = 5000L;
+    }
+
     /**
      * Bean 桥接配置。
      *

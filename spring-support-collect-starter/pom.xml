@@ -7,7 +7,7 @@
     <version>4.0.0.51</version>
   </parent>
   <artifactId>spring-support-collect-starter</artifactId>
-  <description>采集平台核心：可视化流程编排、执行与结果管理，排期通过中立契约扩展</description>
+  <description>采集平台核心：可视化流程编排、执行、结果管理，内置 sys_job 排期与失败告警</description>
   <dependencies>
     <!-- 只消费底层数据管线契约与宿主已有 DatalakeServer，不引入数据中台管理业务 -->
     <dependency>
@@ -20,13 +20,19 @@
       <artifactId>spring-support-common-starter</artifactId>
     </dependency>
     <!-- 采集节点消费数据源管理契约；该模块同时传递完整 ORM、数据源和路由适配 -->
-         
-         
-         
-         
     <dependency>
       <groupId>com.chua</groupId>
       <artifactId>spring-support-datapool-starter</artifactId>
+    </dependency>
+    <!-- 排期与告警：流程登记到 sys_job 台账、cron 派发、失败告警通道（本模块内的实现） -->
+    <dependency>
+      <groupId>com.chua</groupId>
+      <artifactId>spring-support-job-starter</artifactId>
+    </dependency>
+    <!-- 邮件告警通道：spring.mail.* 自动配置与 SMTP 实现，未配置账号时通道报可读错误 -->
+    <dependency>
+      <groupId>com.chua</groupId>
+      <artifactId>spring-support-mail-starter</artifactId>
     </dependency>
     <!-- 网页/接口抓取引擎：HTTP 采集节点的正文抽取与资源抓取 -->
     <dependency>

@@ -61,7 +61,7 @@
         <!-- 文件台账 ORM 与数据源路由：包含 Mapper 切库及物化 SQL 拦截器 -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>spring-support-mybatis-datasource-starter</artifactId>
+            <artifactId>spring-support-mybatis-starter</artifactId>
         </dependency>
 
         <!-- Swagger API文档 -->

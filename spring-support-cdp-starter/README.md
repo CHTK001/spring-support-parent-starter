@@ -1,6 +1,6 @@
 # spring-support-cdp-starter
 
-CDP（Chrome DevTools Protocol）调试模块：内嵌 headless Chromium 引擎，提供 `/ms/cdp` REST（状态 / 目标 / 页面 / 求值 / 截屏 / 控制台 / 网络）、`/ws/cdp` WebSocket 指令透传、`/ms/cdp/events` 全局 SSE 事件流与实时页面反向代理（默认独立端口 9223）。在 spring-support 体系中它是 monitor 生态的「浏览器观测底座」：宿主引入依赖即自动装配；`spring-support-monitor-starter` 聚合本模块，浏览器探测与 NIO 反向代理复用底层 `spring-support-common-starter`（其传递依赖 `utils-support-common-starter` 提供 `CdpBrowserEngine` 与 chua NIO `Server`）。
+CDP（Chrome DevTools Protocol）调试模块：内嵌 headless Chromium 引擎，提供 `/ms/cdp` REST（状态 / 目标 / 页面 / 求值 / 截屏 / 控制台 / 网络）、`/ws/cdp` WebSocket 指令透传、`/ms/cdp/events` 全局 SSE 事件流与实时页面反向代理（默认独立端口 9223）。在 spring-support 体系中它是 monitor 生态的「浏览器观测底座」：宿主引入依赖即自动装配；浏览器探测与 NIO 反向代理由 `spring-support-logger-starter` 传递的 `utils-support-common-starter` 提供（`CdpBrowserEngine` 与 chua NIO `Server`）。
 - 版本 `4.0.0.51`（父 POM `spring-support-parent-starter`），基线 Spring Boot 4.1.2 / Java 25 / jakarta 命名空间；自动装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `com.chua.starter.cdp.config.CdpAutoConfiguration`（本模块**没有** `spring.factories`）
 
 ## 1. 架构图
@@ -30,7 +30,7 @@ flowchart TB
     end
 
     subgraph infra["底层依赖 / 宿主机"]
-        COMMON["spring-support-common-starter → utils-support-common-starter（Json / StringUtils / ReturnResult / CdpBrowserEngine / chua NIO Server）"]
+        COMMON["spring-support-logger-starter → utils-support-spring-starter → utils-support-common-starter（Json / StringUtils / ReturnResult / CdpBrowserEngine / chua NIO Server）"]
         CHROME["Chromium / Chrome 进程（调试端口 9222）"]
     end
 
@@ -292,7 +292,7 @@ Maven 坐标：
 </dependency>
 ```
 
-依赖说明（均来自本模块 `pom.xml`，**没有 optional 依赖**，不存在「缺可选依赖降级运行」）：`spring-support-common-starter`（starter 侧工具，如 `MdcWebSocketHandlerDecorator`）及其传递依赖 `utils-support-common-starter`（`Json` / `StringUtils` / `ReturnResult`、浏览器探测 `CdpBrowserEngine`、chua NIO `Server`）、`spring-boot-starter-web`（REST / `SseEmitter` / Servlet）、`spring-boot-starter-websocket`（`/ws/cdp` 端点）、`io.swagger.core.v3:swagger-annotations`（`@Tag` / `@Operation`，版本由父 POM 统一管理）均为必需；`org.projectlombok:lombok` 为 `provided`（仅编译期）。注意**依赖即带入**：引入本模块会同时带入 Web + WebSocket 容器，并额外监听 9223 代理端口（可 `spring.cdp.live-proxy.enabled=false` 关闭）；宿主机必须能找到 Chrome / Chromium 可执行文件，否则浏览器启动阶段失败（设 `spring.cdp.executable` 或环境变量 `CHUA_CHROME` / `CHROME_PATH` / `CHROME_BIN`）。
+依赖说明：本模块直接声明 `spring-support-logger-starter`（提供 `MdcWebSocketHandlerDecorator`，并传递 `utils-support-common-starter` 的 JSON、SPI、浏览器与 NIO 能力）、`spring-boot-webmvc`（REST / `SseEmitter` / Servlet 编译契约）与 `spring-boot-websocket`（`/ws/cdp` 端点）；它们不负责选择 Web 容器，容器由部署宿主提供。Swagger 注解经 `spring-support-swagger-starter` 以 `provided` 获取，文档运行时由宿主装配；Lombok 由父 POM 以 `provided` 继承。模块还会监听 9223 代理端口（可 `spring.cdp.live-proxy.enabled=false` 关闭）；宿主机必须能找到 Chrome / Chromium 可执行文件，否则浏览器启动阶段失败（设 `spring.cdp.executable` 或环境变量 `CHUA_CHROME` / `CHROME_PATH` / `CHROME_BIN`）。
 
 最小启用示例（`application.yml`，全部可选，不配即用默认值）：
 

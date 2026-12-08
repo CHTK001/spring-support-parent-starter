@@ -10,8 +10,7 @@ flowchart TB
         HOST["宿主应用 / 业务 starter"] --> MYBATIS["spring-support-mybatis-starter 4.0.0.51"]
         PARENT["spring-support-parent-starter 父 POM<br/>Spring Boot 4.1.2 / Java 25"] -. 统一依赖管理 .-> MYBATIS
         MYBATIS --> COMMON["spring-support-common-starter<br/>AuthService / CurrentUser / DataFilterTypeEnum 契约"]
-        ADAPTER["spring-support-mybatis-datasource-starter<br/>独立路由适配扩展"] --> MYBATIS
-        ADAPTER --> DS["spring-support-datasource-starter<br/>多数据源 / SQL 物理化"]
+        MYBATIS --> DS["spring-support-datasource-starter<br/>多数据源 / SQL 物理化（内置路由适配）"]
         MYBATIS --> MP["mybatis-plus-spring-boot4-starter 3.5.18<br/>+ jsqlparser + join-boot-starter"]
         MYBATIS --> P6["p6spy SQL 打印"]
     end
@@ -53,7 +52,7 @@ flowchart TD
 | 只读模式 | `ReadOnlyInterceptor`、`ReadOnlyException` | `plugin.mybatis.read-only=true` |
 | 字段加解密 | `EncryptTypeHandler` | `@TableField(typeHandler = EncryptTypeHandler.class)` + `mybatis-plus.encryptor.*` |
 | 慢 SQL 检测与 SQL 监控 | `SlowSqlDetectInterceptor`、`MybatisSlowSqlEvent`、`MybatisP6SpyLogger` | `plugin.mybatis.slow-sql.*`（默认开启）；p6spy `modulelist` / `logMessageFormat` |
-| 多数据源 / SQL 物理化扩展入口 | `MybatisRoutingCustomizer` | 路由实现由 `spring-support-mybatis-datasource-starter` 完整提供 |
+| 多数据源 / SQL 物理化扩展入口 | `MybatisRoutingCustomizer`、`MapperDataSourceInterceptor`、`MaterializedSqlInterceptor` | 内置路由适配自动配置 `MybatisDatasourceAutoConfiguration` |
 | XML 热重载 | `Reload`、`MapperReload`、`MybatisEndpoint` | `plugin.mybatis.open-xml-reload=true` |
 | 自定义 SQL 注入 | `SupportInjector`、`FindAllSqlMethod`、`DynamicSqlMethod` | `plugin.mybatis.sql-method[...]`；⚠️ `SupportInjector` 已注册为 Bean 但未通过 `setSqlInjector` 挂入 `SqlSessionFactory`，当前仅被 `MybatisEndpoint` 消费 |
 | 关联 / 查询构造 | `BaseMapperX`、`MPJLambdaWrapperX`、`QueryWrapperX`、`LambdaQueryWrapperX` | 代码调用 |
@@ -83,7 +82,7 @@ flowchart TD
 | `mybatisPlusServiceInfoContributor` | `ServiceInfoContributor` | 无条件，**无** `@ConditionalOnMissingBean` | 同名覆盖抛异常；该类型按 `getBeansOfType` 全量收集，异名只并存 | 服务信息面板展示模块状态 |
 | `sysLoggerPointcutAdvisor` | `SysLoggerPointcutAdvisor` | `@ConditionalOnMissingBean` | 可 | AOP 拦截 `@SysLog` 方法 |
 
-被本模块消费的协作者（非本模块注册，声明即生效）：`MybatisPlusDataPermissionHandler`（替换默认数据权限处理器）、`MetaObjectHandler`（公共字段填充，取容器第一个）、任意多个 `InnerInterceptor`、Bean 名为 `authService` 或 `defaultAuthService` 的 `AuthService`、`MybatisRoutingCustomizer`（独立数据源扩展提供），均可选注入。物化路由器和数据源属性仅由独立扩展消费，基础 ORM 不再引用这些实现类型。
+被本模块消费的协作者（非本模块注册，声明即生效）：`MybatisPlusDataPermissionHandler`（替换默认数据权限处理器）、`MetaObjectHandler`（公共字段填充，取容器第一个）、任意多个 `InnerInterceptor`、Bean 名为 `authService` 或 `defaultAuthService` 的 `AuthService`、`MybatisRoutingCustomizer`（本模块内置适配器提供），均可选注入。物化路由器和数据源属性由内置适配器消费，基础 ORM 核心不直接引用这些实现类型。
 
 ## 5. 完整配置
 
@@ -133,7 +132,7 @@ flowchart TD
 |---|---|---|
 | `mybatis-plus.encryptor.password` / `mybatis-plus.encryptor.mode` | MyBatis-Plus 字段加密 | 本模块构造时同步到系统属性，供 `EncryptTypeHandler` 读取；改密钥需重启 |
 | `mybatis-plus.mapper-locations`、`mybatis-plus.configuration.*`、`mybatis-plus.global-config.*` | MyBatis-Plus 原生 | 由宿主按 MP 文档配置，本模块不重复封装 |
-| `plugin.datasource.materialized.enabled` | `MaterializedRouteProperties`（datasource-starter） | 安装数据源适配扩展后，由扩展按原条件挂载 `MaterializedSqlInterceptor` |
+| `plugin.datasource.materialized.enabled` | `MaterializedRouteProperties`（datasource-starter） | 由本模块内置适配器按原条件挂载 `MaterializedSqlInterceptor` |
 
 ### 5.5 逐项配置示例（按功能分组）
 
@@ -263,7 +262,7 @@ plugin:
 | `mybatis-plus-spring-boot4-starter` / `mybatis-plus-jsqlparser` / `mybatis-plus-join-boot-starter` | MyBatis-Plus 核心、SQL 解析、关联查询 | 必带 |
 | `spring-support-common-starter` | `AuthService` / `CurrentUser` / `DataFilterTypeEnum` / `SysLoggerInfo` 契约 | 必带 |
 | `p6spy`、`commons-dbutils`、`commons-lang3` | SQL 打印与工具类 | 必带 |
-| `spring-support-mybatis-datasource-starter`（独立扩展） | 多数据源 / SQL 物理化 | 需要此能力时直接引入扩展，它完整带入 ORM 与 datasource；基础 ORM 不依赖 datasource |
+| `spring-support-datasource-starter`（本模块传递） | 多数据源 / SQL 物理化 | 由本模块完整带入，无需再引入独立扩展；数据库驱动仍由部署侧选择 |
 | `mybatis-plus-generator` + `spring-boot-starter-freemarker` | 代码生成器 | `provided`；不引入仅代码生成不可用，运行无影响 |
 | `spring-support-swagger-starter` | `AbstractSwagger*Controller` 文档基类注解 | `provided`；不引入则 swagger 基类不可用 |
 
@@ -368,7 +367,7 @@ plugin:
 **与相邻模块的取舍**：
 
 - `spring-support-common-starter`：只提供契约（认证、常量、日志事件），不含数据库能力；本模块消费契约实现数据权限与操作日志。
-- `spring-support-datasource-starter`：数据源定义、`@DS` 切换、物理化路由归它；`spring-support-mybatis-datasource-starter` 持有两个路由拦截器，通过本模块的 `MybatisRoutingCustomizer` 挂进 MyBatis 执行链，保留只读之后、追踪之前的顺序。
+- `spring-support-datasource-starter`：数据源定义、`@DS` 切换、物理化路由归它；本模块内置两个路由拦截器，通过 `MybatisRoutingCustomizer` 挂进 MyBatis 执行链，保留只读之后、追踪之前的顺序。
 - `mybatis-plus-spring-boot4-starter`（原生）：本模块是其增强封装，复用其自动配置；只要裸 MP 可直接用原生 starter。
 - `spring-support-swagger-starter`：`provided` 关系，仅为本模块 `AbstractSwagger*Controller` 提供注解，不产生装配冲突。
 
@@ -403,7 +402,7 @@ public class TenantDataPermissionHandler extends MybatisPlusDataPermissionHandle
 
 ## 9. 常见问题
 
-1. **模块装配不生效？** ① 需要 Mapper 数据源或物化路由时引入 `spring-support-mybatis-datasource-starter`，基础 ORM 单独使用不再要求 datasource 属性 Bean；② 覆盖了 `sqlSessionFactory` 会使全局配置（逻辑删除）与拦截器链不再进入工厂，应只覆盖 `GlobalConfig` 等细粒度 Bean；③ `deleteOnlySelfInterceptor` 需要容器已有 `AuthService` Bean，缺失会导致创建失败。
+1. **模块装配不生效？** ① Mapper 数据源与物化路由已内置在本模块，无需额外引入扩展；② 覆盖了 `sqlSessionFactory` 会使全局配置（逻辑删除）与拦截器链不再进入工厂，应只覆盖 `GlobalConfig` 等细粒度 Bean；③ `deleteOnlySelfInterceptor` 需要容器已有 `AuthService` Bean，缺失会导致创建失败。
 
 2. **开关属性为什么「配了没反应」？** `plugin.mybatis.enable` 是无消费方的预留开关，写 `false` 关不掉模块（关闭请移除依赖）；`open-xml-reload` 字段默认值虽是 `true`，但 Bean 条件 `matchIfMissing=false`，必须显式写 `open-xml-reload: true` 才会注册热重载与端点；`slow-sql.enabled` 默认开启，`data.scope.enable` 默认关闭。
 

@@ -85,6 +85,11 @@ public class DatabaseBackupService {
      */
     public static final String TYPE_RESTORE = "restore";
 
+    /**
+     * 归档子目录：被保留策略压缩过的历史备份落在这里（{@code archive/<批次名>.zip}）。
+     */
+    private static final String ARCHIVE_DIR = "archive";
+
     private final DatabaseBackupProperties properties;
     private final MsBackupHistoryMapper backupHistoryMapper;
     private final DbBackupHistoryStore dbBackupHistoryStore;
@@ -288,7 +293,27 @@ public class DatabaseBackupService {
      * @return 历史记录列表
      */
     public List<MsBackupHistory> history(int limit, Long datasourceId, String dbName) {
-        int capped = Math.min(Math.max(limit, 1), 500);
+        return historyPage(limit, 0, datasourceId, dbName, null).records();
+    }
+
+    /**
+     * 分页查询备份历史（服务端分页 + 关键字检索）。
+     *
+     * <p>历史表随每次备份增长（194 实测已 756 个批次目录），前端硬编码 {@code limit=50}
+     * 会让第 51 条之后的记录既看不到也删不掉；本方法提供 offset 与关键字，前端据此做
+     * 真分页，避免「搜索结果为空」被误读成「确实没有」。</p>
+     *
+     * @param pageSize     每页条数（1~500）
+     * @param offset       跳过条数（≥0）
+     * @param datasourceId 数据源中心 ID（可选，非空时按该数据源库名过滤）
+     * @param dbName       数据库名（可选，优先于 datasourceId）
+     * @param keyword      关键字（可选；匹配库名 / 备份目录 / 错误信息）
+     * @return 当前页记录与过滤后的总数
+     */
+    public BackupHistoryPage historyPage(int pageSize, int offset, Long datasourceId,
+                                         String dbName, String keyword) {
+        int capped = Math.min(Math.max(pageSize, 1), 500);
+        int skip = Math.max(offset, 0);
         String filterDb = (dbName != null && !dbName.isBlank()) ? dbName.trim() : null;
         if (filterDb == null && isExternalDatasource(datasourceId)) {
             try {
@@ -300,14 +325,46 @@ public class DatabaseBackupService {
                 throw new IllegalArgumentException("目标数据源没有可用于过滤历史的库名");
             }
         }
-        var query = Wrappers.<MsBackupHistory>lambdaQuery();
+        String kw = (keyword != null && !keyword.isBlank()) ? keyword.trim() : null;
+        var countQuery = Wrappers.<MsBackupHistory>lambdaQuery();
+        var pageQuery = Wrappers.<MsBackupHistory>lambdaQuery();
         if (filterDb != null && !filterDb.isBlank()) {
-            query.eq(MsBackupHistory::getDbName, filterDb);
+            countQuery.eq(MsBackupHistory::getDbName, filterDb);
+            pageQuery.eq(MsBackupHistory::getDbName, filterDb);
         }
-        List<MsBackupHistory> rows = backupHistoryMapper.selectList(query
+        if (kw != null) {
+            var like = "%" + kw + "%";
+            countQuery.and(w -> w.like(MsBackupHistory::getDbName, kw)
+                    .or().like(MsBackupHistory::getBackupPath, kw)
+                    .or().like(MsBackupHistory::getErrorMessage, kw));
+            pageQuery.and(w -> w.like(MsBackupHistory::getDbName, kw)
+                    .or().like(MsBackupHistory::getBackupPath, kw)
+                    .or().like(MsBackupHistory::getErrorMessage, kw));
+        }
+        long total = backupHistoryMapper.selectCount(countQuery);
+        List<MsBackupHistory> rows = backupHistoryMapper.selectList(pageQuery
                 .orderByDesc(MsBackupHistory::getCreateTime)
                 .orderByDesc(MsBackupHistory::getId)
-                .last("LIMIT " + capped));
+                .last("LIMIT " + capped + " OFFSET " + skip));
+        fillAvailability(rows);
+        return new BackupHistoryPage(rows, total);
+    }
+
+    /**
+     * 备份历史分页结果。
+     *
+     * @param records 当前页记录（已回填 available）
+     * @param total   过滤后的总条数
+     */
+    public record BackupHistoryPage(List<MsBackupHistory> records, long total) {
+    }
+
+    /**
+     * 为历史记录回填 available（按磁盘实况判定产物是否仍可恢复）。
+     *
+     * @param rows 历史记录（原地修改）
+     */
+    private void fillAvailability(List<MsBackupHistory> rows) {
         for (MsBackupHistory row : rows) {
             if (row.getBackupPath() == null) {
                 row.setAvailable(false);
@@ -344,7 +401,6 @@ public class DatabaseBackupService {
                 row.setAvailable(false);
             }
         }
-        return rows;
     }
 
     /**
@@ -840,11 +896,17 @@ public class DatabaseBackupService {
      * 清掉的一类，否则它会一直留在列表里且「预检/恢复」必然失败。删除单个文件时
      * 只有「文件路径等于 backupPath」的记录会被清，同批次其它文件的记录不受影响。</p>
      *
+     * <p>删除 {@code archive/<批次>.zip} 时库里记录的仍是原始批次目录（{@code history()}
+     * 只在返回视图里把 {@code backupPath} 改指归档，不回写库），所以额外用
+     * 「去掉 archive 前缀与 .zip 后缀」的原始批次路径再匹配一次；否则归档删掉了、
+     * 记录却留在列表里，下一次还指向已不存在的归档。</p>
+     *
      * @param deleted 刚删除的路径
      */
     private void pruneHistoryFor(Path deleted) {
         try {
             String prefix = deleted.toAbsolutePath().normalize().toString();
+            String originalBatch = originalBatchOfArchive(deleted);
             List<MsBackupHistory> rows = backupHistoryMapper.selectList(null);
             List<Long> stale = new ArrayList<>();
             for (MsBackupHistory row : rows) {
@@ -853,8 +915,9 @@ public class DatabaseBackupService {
                     continue;
                 }
                 String normalized = stored.replace('\\', '/');
-                String target = prefix.replace('\\', '/');
-                if (!normalized.equals(target) && !normalized.startsWith(target + "/")) {
+                boolean hit = matchesPath(normalized, prefix.replace('\\', '/'))
+                        || (originalBatch != null && matchesPath(normalized, originalBatch.replace('\\', '/')));
+                if (!hit) {
                     continue;
                 }
                 // 路径命中即可清理：产物已不存在时 isDirectory 为 false，但那正是最该清的记录
@@ -871,19 +934,58 @@ public class DatabaseBackupService {
         }
     }
 
+    /**
+     * 批量清理「产物已不存在」的历史记录（D4 之后的日常运维入口）。
+     *
+     * <p>保留策略清理产物后，历史记录会越积越多且逐条「删除产物」效率极低
+     * （194 实测：6 条测试记录需 12 次点击）。本方法一次性扫出所有
+     * {@code available=false} 的记录并删除，返回清理条数。</p>
+     *
+     * <p>只删历史记录、不动磁盘（这些记录指向的产物本就已不存在）；磁盘上确实存在的
+     * 产物一律保留，避免误删。</p>
+     *
+     * @return 清理的记录条数
+     */
+    public int purgeUnavailableHistory() {
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("已有备份/恢复/预检任务在执行中，不能清理历史");
+        }
+        try {
+            List<MsBackupHistory> rows = backupHistoryMapper.selectList(null);
+            fillAvailability(rows);
+            List<Long> stale = rows.stream()
+                    .filter(row -> Boolean.FALSE.equals(row.getAvailable()))
+                    .map(MsBackupHistory::getId)
+                    .toList();
+            if (stale.isEmpty()) {
+                return 0;
+            }
+            backupHistoryMapper.deleteByIds(stale);
+            log.info("[database-backup] 批量清理失效历史记录 {} 条", stale.size());
+            return stale.size();
+        } finally {
+            running.set(false);
+        }
+    }
+
     private int deleteAllowed(Path path) {
         PathContainment.requireUnaliased(backupDir(), path);
         if (Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            return isDeletableBackupFile(path) && deleteQuietly(path) ? 1 : 0;
+            // archive 下只有 retention 压缩出来的归档（<批次>.zip / <日期>.zip）可删，与历史列表同口径
+            boolean allowed = isDeletableBackupFile(path) || (ARCHIVE_DIR.equals(archiveDirName(path)) && isArchivedBackupFile(path));
+            return allowed && deleteQuietly(path) ? 1 : 0;
         }
         int removed = 0;
         for (Path child : listChildren(path)) {
             if (Files.isDirectory(child, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 removed += deleteAllowed(child);
-            } else if (Files.isRegularFile(child, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                    && isDeletableBackupFile(child)) {
-                com.chua.common.support.utils.PathContainment.requireUnaliased(backupDir(), child);
-                removed += deleteQuietly(child) ? 1 : 0;
+            } else if (Files.isRegularFile(child, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                boolean allowed = isDeletableBackupFile(child)
+                        || (ARCHIVE_DIR.equals(archiveDirName(child)) && isArchivedBackupFile(child));
+                if (allowed) {
+                    com.chua.common.support.utils.PathContainment.requireUnaliased(backupDir(), child);
+                    removed += deleteQuietly(child) ? 1 : 0;
+                }
             }
         }
         if (removed > 0 && listChildren(path).isEmpty()) {
@@ -921,6 +1023,69 @@ public class DatabaseBackupService {
                 && (name.endsWith(".sql") || name.endsWith(".sqlite") || name.endsWith(".bak")))
                 || (name.startsWith("database-") && name.endsWith(".zip"))
                 || BackupManifest.MANIFEST_FILE_NAME.equals(name);
+    }
+
+    /**
+     * 归档文件是否属于备份产物。
+     *
+     * <p>保留策略会把整天的批次压成 {@code archive/<yyyy-MM-dd>.zip}（见 utils
+     * {@code JdbcDatabaseBackupProvider#archiveYesterday}），历史列表在批次目录消失后
+     * 正是把 {@code backupPath} 指向这个归档（{@link #history} 的 archive 回退分支），
+     * 所以它同样是「该条备份的产物」：只接受 zip，且文件名必须是日期或 {@code database-}
+     * 批次名，避免备份根里任意 zip（其它业务产物）被当作备份删除。</p>
+     *
+     * @param path 归档文件
+     * @return 是否允许删除
+     */
+    private static boolean isArchivedBackupFile(Path path) {
+        String name = path.getFileName().toString();
+        if (!name.endsWith(".zip")) {
+            return false;
+        }
+        String base = name.substring(0, name.length() - ".zip".length());
+        return base.startsWith("database-") || base.matches("\\d{4}-\\d{2}-\\d{2}");
+    }
+
+    /**
+     * 路径命中判断：相等或以 {@code prefix/} 开头（同一批次的子产物）。
+     *
+     * @param normalized 已转正斜杠的候选路径
+     * @param prefix     已转正斜杠的被删路径
+     * @return 是否命中
+     */
+    private static boolean matchesPath(String normalized, String prefix) {
+        return normalized.equals(prefix) || normalized.startsWith(prefix + "/");
+    }
+
+    /**
+     * 若被删路径是 {@code archive/<批次>.zip}，返回原始批次目录的绝对路径。
+     *
+     * @param deleted 被删路径
+     * @return 原始批次路径；不是归档时返回 null
+     */
+    private static String originalBatchOfArchive(Path deleted) {
+        Path parent = deleted.getParent();
+        if (parent == null || parent.getFileName() == null
+                || !ARCHIVE_DIR.equals(parent.getFileName().toString())) {
+            return null;
+        }
+        String name = deleted.getFileName().toString();
+        if (!name.endsWith(".zip")) {
+            return null;
+        }
+        return parent.resolveSibling(name.substring(0, name.length() - ".zip".length()))
+                .toAbsolutePath().normalize().toString();
+    }
+
+    /**
+     * 文件所在的直接父目录名（用于判定是否位于 archive 子目录）。
+     *
+     * @param path 文件路径
+     * @return 父目录名；无父目录时为 null
+     */
+    private static String archiveDirName(Path path) {
+        Path parent = path.getParent();
+        return parent == null || parent.getFileName() == null ? null : parent.getFileName().toString();
     }
 
     private List<Path> listChildren(Path dir) {

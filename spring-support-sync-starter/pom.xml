@@ -14,11 +14,11 @@
     <description>同步协议模块 - 基于 SyncProtocol 实现客户端/服务端通信</description>
 
 <dependencies>
-        <!-- 配置元数据生成（仅构建期，optional） -->
+        <!-- 配置元数据生成（仅构建期） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
 
 

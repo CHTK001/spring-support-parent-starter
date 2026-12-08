@@ -145,8 +145,15 @@ public class DsMaterializedManagementService {
     private List<Method> collectDeclaredMethods(Class<?> targetClass) {
         List<Method> methods = new ArrayList<>();
         for (Class<?> current = targetClass; current != null && current != Object.class; current = current.getSuperclass()) {
-            for (Method declared : current.getDeclaredMethods()) {
-                methods.add(declared);
+            try {
+                for (Method declared : current.getDeclaredMethods()) {
+                    methods.add(declared);
+                }
+            } catch (LinkageError e) {
+                // 某些可选扩展的签名引用了宿主未携带的类型（例如 spring-data-commons）。
+                // 这类 Bean 不能安全解析方法级注解，但不应阻断其它 Bean 的运行时盘点。
+                log.debug("[ds-materialized] 跳过无法解析方法签名的 Bean: {}，原因: {}",
+                        current.getName(), e.toString());
             }
         }
         return methods;

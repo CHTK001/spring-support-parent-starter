@@ -31,12 +31,6 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- 默认写操作落点通过 RequestUtils 读取当前请求的操作人与客户端 IP -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-spring-starter</artifactId>
-        </dependency>
-
         <!-- 自动配置条件与 DataSourceAutoConfiguration -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

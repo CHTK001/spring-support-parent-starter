@@ -2,6 +2,8 @@ package com.chua.starter.osgi.controller;
 
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.lang.json.JsonNode;
+import com.chua.common.support.lang.code.ReturnCode;
+import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.osgi.OsgiBundle;
 import com.chua.common.support.osgi.OsgiLauncher;
 import com.chua.common.support.osgi.OsgiServiceDescriptor;
@@ -18,6 +20,10 @@ import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkEvent;
 import org.osgi.framework.FrameworkListener;
+import org.osgi.framework.wiring.BundleCapability;
+import org.osgi.framework.wiring.BundleRequirement;
+import org.osgi.framework.wiring.BundleRevision;
+import org.osgi.framework.wiring.BundleWiring;
 import org.osgi.framework.wiring.FrameworkWiring;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
@@ -48,12 +54,17 @@ import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.Dictionary;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -252,6 +263,12 @@ public class OsgiMonitorController {
     /**
      * 获取单个 bundle 详情。
      *
+     * <p>除基本信息与 Manifest 头外，还给出**未满足依赖**诊断：RESOLVED/INSTALLED
+     * 状态下最常见的运维问题是「依赖没满足导致起不来」，而 state 只告诉你失败了，
+     * 不告诉你缺什么。这里用 {@link BundleWiring#getRequirements} 与
+     * {@code FrameworkWiring.findProviders} 交叉判断，把「哪条 Import-Package /
+     * Require-Bundle / 服务需求找不到提供者」逐条列出来。</p>
+     *
      * @param symbolicName bundle 符号名
      * @return bundle 详情
      * @throws IllegalArgumentException bundle 不存在时抛出（HTTP 400，消息携带符号名）
@@ -262,7 +279,318 @@ public class OsgiMonitorController {
         Map<String, Object> detail = describe(bundle);
         detail.put("headers", bundle.getHeaders());
         detail.put("registeredServiceTypes", bundle.getRegisteredServiceTypes());
+        detail.put("unresolvedRequirements", unresolvedRequirements(symbolicName));
         return detail;
+    }
+
+    /**
+     * 诊断 bundle 的未满足依赖。
+     *
+     * <p>实现说明：只在 bundle 已解析（有 {@link BundleWiring}）时才能拿到
+     * 「已满足/未满足」的判定；未解析的 bundle 一律把所有声明型需求列为未满足，
+     * 此时页面应提示「依赖未解析」而不是「依赖全部缺失」——两者含义不同。
+     * 状态为 ACTIVE 时返回空列表（真正跑起来了就不缺依赖）。</p>
+     *
+     * @param symbolicName bundle 符号名
+     * @return 未满足需求清单；无问题或无法判断时返回空列表
+     */
+    private List<Map<String, Object>> unresolvedRequirements(String symbolicName) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (!(launcher instanceof FelixOsgiLauncher felix)) {
+            return result;
+        }
+        BundleContext context = felix.getFrameworkBundleContext();
+        if (context == null) {
+            return result;
+        }
+        Bundle target = null;
+        for (Bundle candidate : context.getBundles()) {
+            if (symbolicName.equals(candidate.getSymbolicName())) {
+                target = candidate;
+                break;
+            }
+        }
+        if (target == null) {
+            return result;
+        }
+        // 已运行起来的 bundle 不存在未满足依赖
+        if (target.getState() == Bundle.ACTIVE) {
+            return result;
+        }
+        FrameworkWiring frameworkWiring = context.getBundle(0).adapt(FrameworkWiring.class);
+        if (frameworkWiring == null) {
+            return result;
+        }
+        // 关键：依赖缺失的 bundle 永远解析不出来，adapt(BundleWiring) 返回 null。
+        // 若此时直接返回空列表，最需要诊断的场景反而什么都看不到，
+        // 所以退到 BundleRevision 的「声明需求」——它不需要解析成功即可读取。
+        BundleWiring wiring = target.adapt(BundleWiring.class);
+        Set<String> declaredNames = new LinkedHashSet<>();
+        if (wiring != null) {
+            for (BundleRequirement requirement : wiring.getRequirements(null)) {
+                String filter = requirement.getDirectives().get("filter");
+                declaredNames.add(requirement.getNamespace() + "|" + filter);
+                if (!frameworkWiring.findProviders(requirement).isEmpty()) {
+                    continue;
+                }
+                result.add(unresolvedItem(requirement.getNamespace(), filter,
+                        describeRequirement(requirement.getNamespace(), filter)));
+            }
+            return result;
+        }
+        // 未解析：走 Manifest 侧的声明，框架此时不会给出 wiring 需求
+        for (ManifestRequirement requirement : manifestRequirements(target)) {
+            if (!declaredNames.add(requirement.namespace() + "|" + requirement.filter())) {
+                continue;
+            }
+            if (hasProvider(context, requirement)) {
+                continue;
+            }
+            result.add(unresolvedItem(requirement.namespace(), requirement.filter(),
+                    describeRequirement(requirement.namespace(), requirement.filter())));
+        }
+        return result;
+    }
+
+    /**
+     * 组装一条未满足需求。
+     *
+     * @param namespace 需求命名空间
+     * @param filter    LDAP 过滤器
+     * @param reason    人话说明
+     * @return 页面可直接渲染的条目
+     */
+    private Map<String, Object> unresolvedItem(String namespace, String filter, String reason) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("type", namespace == null ? "" : namespace);
+        item.put("filter", filter == null ? "" : filter);
+        item.put("reason", reason);
+        return item;
+    }
+
+    /**
+     * 判断框架中是否已有提供者满足该 Manifest 需求。
+     *
+     * @param context     框架上下文
+     * @param requirement Manifest 侧需求
+     * @return 有提供者返回 {@code true}
+     */
+    private boolean hasProvider(BundleContext context, ManifestRequirement requirement) {
+        String attribute = requirement.attribute();
+        String value = requirement.name();
+        for (Bundle bundle : context.getBundles()) {
+            BundleWiring wiring = bundle.adapt(BundleWiring.class);
+            if (wiring == null) {
+                continue;
+            }
+            for (BundleCapability capability : wiring.getCapabilities(requirement.namespace())) {
+                Object provided = capability.getAttributes().get(attribute);
+                if (provided != null && value.equals(String.valueOf(provided))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 从 Manifest 的 {@code Import-Package} / {@code Require-Bundle} 读取声明需求。
+     *
+     * <p>用于 bundle 尚未解析、框架还没合成 wiring 需求的场景；这里只保留
+     * 「包名 / 模块名 + 版本约束」这一层，足以让运维看出缺什么。</p>
+     *
+     * @param bundle 目标 bundle
+     * @return 由 Manifest 头推导出的需求集合
+     */
+    private List<ManifestRequirement> manifestRequirements(Bundle bundle) {
+        List<ManifestRequirement> result = new ArrayList<>();
+        if (bundle == null) {
+            return result;
+        }
+        try {
+            Map<String, String> headers = rawHeaders(bundle);
+            appendManifestRequirements(result, headers, "Import-Package", "osgi.wiring.package");
+            appendManifestRequirements(result, headers, "Require-Bundle", "osgi.wiring.bundle");
+        } catch (RuntimeException ignored) {
+            // 头解析失败按无需求处理
+        }
+        return result;
+    }
+
+    /**
+     * 读取 bundle 的 Manifest 头。
+     *
+     * <p>走 {@link Bundle#getHeaders()}（返回 {@code Dictionary}，所有 OSGi 版本都有），
+     * 归一化成 Map 便于后续处理；{@link BundleRevision#getHeaders()} 在旧版本里不存在，
+     * 不能用它做兜底。</p>
+     *
+     * @param bundle 目标 bundle
+     * @return 头键值对
+     */
+    private Map<String, String> rawHeaders(Bundle bundle) {
+        Map<String, String> result = new LinkedHashMap<>();
+        Dictionary<String, String> headers = bundle.getHeaders();
+        if (headers == null) {
+            return result;
+        }
+        Enumeration<String> keys = headers.keys();
+        while (keys.hasMoreElements()) {
+            String key = keys.nextElement();
+            result.put(key, headers.get(key));
+        }
+        return result;
+    }
+
+    /**
+     * 解析单条 Manifest 依赖头，追加到需求集合。
+     *
+     * @param sink      目标集合
+     * @param headers   Manifest 头
+     * @param header    头名（Import-Package / Require-Bundle）
+     * @param namespace 对应需求命名空间
+     */
+    private void appendManifestRequirements(List<ManifestRequirement> sink, Map<String, String> headers,
+                                           String header, String namespace) {
+        if (headers == null) {
+            return;
+        }
+        String raw = headers.get(header);
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        for (String clause : splitHeaderClauses(raw)) {
+            String name = clause;
+            int semicolon = clause.indexOf(';');
+            if (semicolon > 0) {
+                name = clause.substring(0, semicolon).trim();
+            }
+            if (name.isEmpty()) {
+                continue;
+            }
+            sink.add(new ManifestRequirement(namespace, name, clause));
+        }
+    }
+
+    /**
+     * 按逗号切分 Manifest 依赖头，但忽略引号内的逗号。
+     *
+     * <p>{@code Import-Package: a;version="[1.0,2)", b} 直接 {@code split(",")} 会把
+     * 版本区间切坏，产出 {@code "[1.0]} 与 {@code 2)"} 两个假包名，
+     * 于是页面上凭空多出一条「缺少导入包 2)」。</p>
+     *
+     * @param raw 头原始值
+     * @return 子句列表
+     */
+    private List<String> splitHeaderClauses(String raw) {
+        List<String> result = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == '"') {
+                quoted = !quoted;
+            }
+            if (ch == ',' && !quoted) {
+                String clause = current.toString().trim();
+                if (!clause.isEmpty()) {
+                    result.add(clause);
+                }
+                current.setLength(0);
+                continue;
+            }
+            current.append(ch);
+        }
+        String tail = current.toString().trim();
+        if (!tail.isEmpty()) {
+            result.add(tail);
+        }
+        return result;
+    }
+
+    /**
+     * 由 Manifest 头推导出的需求（不依赖框架解析结果）。
+     *
+     * @param namespace 需求命名空间（osgi.wiring.package / osgi.wiring.bundle）
+     * @param name      包名或模块名
+     * @param clause    Manifest 里的原始子句，保留版本约束
+     */
+    private record ManifestRequirement(String namespace, String name, String clause) {
+
+        /** 对应的 capability 属性名。 */
+        private String attribute() {
+            return namespace.endsWith("wiring.bundle") ? "osgi.wiring.bundle" : "osgi.wiring.package";
+        }
+
+        /** 合成 LDAP 过滤器，供页面 tooltip 展示。 */
+        private String filter() {
+            return "(" + attribute() + "=" + name + ")";
+        }
+
+        /** 人话描述。 */
+        private String reason() {
+            String prefix = namespace.endsWith("wiring.bundle") ? "缺少依赖模块" : "缺少导入包";
+            return prefix + " " + name + (clause.contains(";") ? "（" + clause.substring(clause.indexOf(';') + 1) + "）" : "");
+        }
+    }
+
+    /**
+     * 把需求转成一句人话，便于在抽屉里直接读。
+     *
+     * @param namespace 需求命名空间
+     * @param filter    LDAP 过滤器，可能为 null
+     * @return 说明文本
+     */
+    private String describeRequirement(String namespace, String filter) {
+        String name = extractFilterValue(filter, "osgi.wiring.package");
+        if (name == null) {
+            name = extractFilterValue(filter, "osgi.wiring.bundle");
+        }
+        if (name == null) {
+            name = extractFilterValue(filter, "objectClass");
+        }
+        String prefix;
+        if (namespace != null && namespace.endsWith("wiring.package")) {
+            prefix = "缺少导入包";
+        } else if (namespace != null && namespace.endsWith("wiring.bundle")) {
+            prefix = "缺少依赖模块";
+        } else if (namespace != null && namespace.contains("service")) {
+            prefix = "缺少服务提供者";
+        } else if (namespace != null && namespace.contains("ee")) {
+            prefix = "运行环境不匹配";
+        } else {
+            prefix = "缺少能力";
+        }
+        return name == null ? prefix + "（" + namespace + "）" : prefix + " " + name;
+    }
+
+    /**
+     * 从 LDAP 过滤器里取某个属性的值。
+     *
+     * @param filter    过滤器文本，可能为 null
+     * @param attribute 属性名
+     * @return 属性值；取不到返回 null
+     */
+    private String extractFilterValue(String filter, String attribute) {
+        if (filter == null) {
+            return null;
+        }
+        // 形如 (&(osgi.wiring.package=com.foo)(version>=1.0.0))
+        String marker = attribute + "=";
+        int idx = filter.indexOf(marker);
+        if (idx < 0) {
+            return null;
+        }
+        int start = idx + marker.length();
+        int end = start;
+        while (end < filter.length()) {
+            char ch = filter.charAt(end);
+            if (ch == ')' || ch == '(') {
+                break;
+            }
+            end++;
+        }
+        String value = filter.substring(start, end).trim();
+        return value.isEmpty() ? null : value;
     }
 
     /**
@@ -348,6 +676,67 @@ public class OsgiMonitorController {
         requireManageEnabled();
         synchronized (lifecycleLock) {
             return doInstall(file, start);
+        }
+    }
+
+    /**
+     * 把部署目录里已有的 jar 直接装进框架。
+     *
+     * <p>「先上传再安装」只覆盖了「本地有文件」的场景；从回收站恢复、卸载后残留、
+     * 运维手工放进部署目录的 jar，此前都必须重新从本机上传一次才能装回来。
+     * 本端点直接按文件名安装同一份文件，不复制、不改名、不重新上传。</p>
+     *
+     * <p>同名插件已存在时按「请使用升级」拒绝，与上传安装的口径一致。</p>
+     *
+     * @param fileName 部署目录中的文件名（只取 basename）
+     * @param start    安装后是否启动，默认 true
+     * @return 安装后的 bundle 描述
+     */
+    @PostMapping("/jars/{fileName}/install")
+    public Map<String, Object> installFromDeployDir(@PathVariable String fileName,
+                                                    @RequestParam(defaultValue = "true") boolean start) {
+        requireManageEnabled();
+        synchronized (lifecycleLock) {
+            String name = Paths.get(fileName).getFileName().toString();
+            if (!name.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+                throw new IllegalArgumentException("只支持安装 .jar 文件: " + name);
+            }
+            Path dir = deployDirectory();
+            Path target = dir.resolve(name).normalize();
+            if (!target.startsWith(dir)) {
+                throw new IllegalArgumentException("非法文件名: " + name);
+            }
+            if (!Files.isRegularFile(target)) {
+                throw new IllegalArgumentException("部署目录中不存在该文件: " + name);
+            }
+            long startedAt = System.currentTimeMillis();
+            logPublisher.publish(OsgiLogEvent.start("install", name));
+            try {
+                String url = target.toUri().toString();
+                OsgiBundle sameLocation = findBundleByLocation(url);
+                if (sameLocation != null) {
+                    throw new IllegalStateException("插件已在框架中: " + sameLocation.getSymbolicName()
+                            + ":" + sameLocation.getVersion() + "，请使用升级操作");
+                }
+                BundleHeaders headers = readBundleHeadersQuietly(target);
+                if (!headers.symbolicName().isBlank()) {
+                    OsgiBundle sameName = findBundleBySymbolicName(headers.symbolicName());
+                    if (sameName != null) {
+                        throw new IllegalStateException("插件已存在: " + headers.symbolicName() + ":"
+                                + sameName.getVersion() + "，请使用升级操作");
+                    }
+                }
+                OsgiBundle installed = launcher.installBundle(url, start);
+                logPublisher.publish(OsgiLogEvent.success("install", name, startedAt,
+                        "安装 " + installed.getSymbolicName() + ":" + installed.getVersion()));
+                Map<String, Object> result = describe(installed);
+                result.put("fileName", name);
+                return result;
+            } catch (RuntimeException ex) {
+                logPublisher.publish(OsgiLogEvent.failure("install", name, startedAt,
+                        "安装失败: " + rootMessage(ex)));
+                throw ex;
+            }
         }
     }
 
@@ -1289,9 +1678,9 @@ public class OsgiMonitorController {
      */
     @ResponseStatus(HttpStatus.GATEWAY_TIMEOUT)
     @ExceptionHandler(LifecycleTimeoutException.class)
-    public Map<String, Object> handleLifecycleTimeout(LifecycleTimeoutException ex) {
+    public ReturnResult<Void> handleLifecycleTimeout(LifecycleTimeoutException ex) {
         log.warn("[OSGi] 生命周期操作超时: {}", ex.getMessage());
-        return Map.of("error", String.valueOf(ex.getMessage()));
+        return ReturnResult.error(ReturnCode.SYSTEM_SERVER_BUSINESS_ERROR.getCode(), String.valueOf(ex.getMessage()));
     }
 
     /**
@@ -1304,9 +1693,9 @@ public class OsgiMonitorController {
      */
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
-    public Map<String, Object> handleBadRequest(RuntimeException ex) {
+    public ReturnResult<Void> handleBadRequest(RuntimeException ex) {
         log.warn("[OSGi] 请求被拒绝: {}", ex.getMessage());
-        return Map.of("error", String.valueOf(ex.getMessage()));
+        return ReturnResult.error(ReturnCode.REQUEST_PARAM_ERROR.getCode(), String.valueOf(ex.getMessage()));
     }
 
     /**
@@ -1731,6 +2120,12 @@ public class OsgiMonitorController {
      * <p>这里直接带上「是否仍在框架中」：页面据此把「删除」按钮置灰并给出原因，
      * 用户不必点了才收到「请先卸载」的报错。</p>
      *
+     * <p><b>未安装的 jar 也要回填符号名与版本</b>：只按 location 匹配时，凡是「已卸载但
+     * 文件仍在部署目录」「从回收站恢复」「手工拷进目录」的 jar 都会拿到 {@code null}，
+     * 页面只能把它们标成「无法识别」并纳入「清理异常」——一键清理会误删合法的待装插件。
+     * 因此这里回退读一次 MANIFEST（读不到才留空），让「是不是合法 bundle」由文件内容
+     * 决定，而不是由它当前是否在框架里决定。</p>
+     *
      * @param path       jar 文件路径
      * @param byLocation 当前 bundle 的 location 索引（见 {@link #indexByLocation()}）
      * @return 描述信息
@@ -1742,9 +2137,19 @@ public class OsgiMonitorController {
         item.put("size", sizeQuietly(path));
         item.put("lastModified", lastModifiedQuietly(path));
         OsgiBundle installed = byLocation.get(path.toUri().toString());
-        item.put("installed", installed != null);
-        item.put("symbolicName", installed == null ? null : installed.getSymbolicName());
-        item.put("state", installed == null ? null : installed.getState());
+        boolean isInstalled = installed != null;
+        item.put("installed", isInstalled);
+        if (isInstalled) {
+            item.put("symbolicName", installed.getSymbolicName());
+            item.put("version", installed.getVersion());
+            item.put("state", installed.getState());
+        } else {
+            // 未安装：以 MANIFEST 为准（缺 manifest 的才是真正无法识别的孤儿文件）
+            BundleHeaders headers = readBundleHeadersQuietly(path);
+            item.put("symbolicName", headers.symbolicName().isBlank() ? null : headers.symbolicName());
+            item.put("version", headers.version().isBlank() ? null : headers.version());
+            item.put("state", null);
+        }
         return item;
     }
 

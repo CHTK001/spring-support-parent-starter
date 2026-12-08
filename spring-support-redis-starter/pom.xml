@@ -42,11 +42,6 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-redis</artifactId>
     </dependency>
-    <!-- 通用功能模块 - 提供基础的工具类和通用功能 -->
-    <dependency>
-      <groupId>com.chua</groupId>
-      <artifactId>spring-support-common-starter</artifactId>
-    </dependency>
     <!-- 缓存功能模块 - 提供缓存常量 CacheConstant -->
     <dependency>
       <groupId>com.chua</groupId>

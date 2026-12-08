@@ -9,6 +9,7 @@ import com.chua.starter.datapool.support.model.MongoTestVO;
 import com.chua.starter.datapool.support.model.dto.MiddlewareTestDTO;
 import com.chua.starter.datapool.support.model.dto.MongoDocumentDTO;
 import com.chua.starter.datapool.support.model.dto.MongoQueryDTO;
+import com.chua.starter.datapool.support.model.dto.MongoWriteDTO;
 import com.chua.starter.datapool.support.service.MongoManageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -107,6 +108,18 @@ public class MongoManageController {
     @PostMapping("/document")
     public ReturnResult<Map<String, Object>> document(@RequestBody MongoDocumentDTO request) {
         return call("读取 MongoDB 文档", () -> mongoManageService.document(request));
+    }
+
+    /**
+     * 执行建集合/写入/更新/删除/删集合/删库。
+     *
+     * @param request 写请求
+     * @return 操作结果
+     */
+    @Operation(summary = "MongoDB 写入/管理操作")
+    @PostMapping("/write")
+    public ReturnResult<Map<String, Object>> write(@RequestBody MongoWriteDTO request) {
+        return call("MongoDB 写操作", () -> mongoManageService.write(request));
     }
 
     /**

@@ -19,10 +19,12 @@
 
 ## 模块归属与合并（2026-12-01 用户最新定版）
 
-- **本条覆盖旧拆分与归属口径**：`eduai / monitor / server / device / account / message / payment / docker / ai` 的完整业务位于 API 仓 `spring-api-support-common-parent`，坐标统一为 `spring-api-support-common-<domain>-starter`。account、server 不再留本仓；依赖 account 的完整 AI 业务同步上移，禁止本仓反向依赖 API。
-- **服务器 MCP 资产适配同步上移**：`spring-api-support-common-server-mcp-starter` 消费 common-server 的业务契约；通用传输与工具契约仍由本仓 `spring-support-mcp-starter` 提供。
+- **本条覆盖旧拆分与归属口径**：`eduai / monitor / server / device / account / message / payment / ai` 的完整业务位于 API 仓 `spring-api-support-common-parent`，坐标统一为 `spring-api-support-common-<domain>-starter`。account、server 不再留本仓；依赖 account 的完整 AI 业务同步上移，禁止本仓反向依赖 API。
+- **docker 归本仓且不反向依赖 API（2026-12-02 定版）**：`spring-support-docker-starter` 自带主机上下文契约（`DockerHostContext` / `DockerHostContextCodec`）、通道判定与 Engine API 客户端；主机地址/端口/凭据由 API 层主机台账签发为短时加密令牌，Docker 接口经 `X-Docker-Host-Token` 携带并自行解密，因此本仓不新增任何 API 依赖。API 层以 `provided` 引用本模块（必要功能），其签发器与 `DockerHostLedger` 实现在 `@ConditionalOnClass` 下注册、缺失降级。SSH 会话装配统一下沉到 `utils-support-ssh-starter` 的 `SshSessions`。
+- **服务器 MCP 资产适配同步上移**：工具适配已并入 `spring-api-support-common-server-starter`（不再保留 server-mcp 独立坐标），消费 common-server 的业务契约；通用传输与工具契约仍由本仓 `spring-support-mcp-starter` 提供。
 - **四个桥接模块合并核心**：server-job 并入 common-server，socket-discovery 并入 `spring-support-socket-starter`，ai-actuator 并入 common-ai，account-socket 并入 common-account。不再保留独立模块坐标、安装步骤或重复自动配置；Java 包名与 SPI/自动配置 FQN 保持不变。
 - **应用壳与重复模块**：删除 `spring-support-ai-application-starter`，本仓不保留该 AI 部署入口；monitor-core 已并入 common-monitor，不恢复独立模块或重复监控实现。`spring-support-datasearch-starter` 有真实公共数据 API 与 credit SPI，保留且不得按名称相近误删。
+- **禁止把一套业务拆成「核心 + 扩展」两个 starter（2026-12-01 用户定版）**：排期、告警、自检等属于该业务自身的规则，随业务模块提供；反例 `spring-support-collect-starter` + `spring-support-collect-job-starter`（后者依赖前者又实现前者的排期/告警），已合并进 `spring-support-collect-starter`（Java 包名 `com.chua.starter.collectjob` 不变）。可独立成模块的只有：SPI/协议实现矩阵（socket 传输、tunnel 提供方、deeplearning 引擎、apm 后端、ffmpeg/webview 实现）与真实可选桥接；同一业务不得再出现第二个坐标。
 
 ## 渠道管理口径（跨仓库硬约束）
 
@@ -73,7 +75,7 @@
 
 ## 消息分发、通知与 Socket 边界（2026-12-01）
 
-- **后端消息分发**使用 utils 的 `Dispatcher` / `DispatcherProvider`，由 `ServiceProvider` 选择实现；实际契约名是 `DispatcherProvider`，不是 `DispatchProvider`。Spring Bean 适配放对应中间件 starter，例如 redis 的 `redis-bean` 复用容器 `RedissonClient`，不另建客户端，关闭分发器不能关闭宿主 Bean。
+- **后端消息分发**使用 utils 的 `Dispatcher` / `DispatcherProvider`，由 `ServiceProvider` 选择实现；实际契约名是 `DispatcherProvider`，不是 `DispatchProvider`。Spring Bean 适配放对应中间件 starter：`redis-bean` 复用宿主 `RedisTemplate`（发布）与 `RedisMessageListenerContainer`（订阅，缺失时用宿主 `RedisConnectionFactory` 建托管容器），`event-bean` 复用 `ApplicationContext` 事件总线；不另建客户端，关闭分发器不能关闭宿主 Bean。线上格式固定 JSON，不依赖宿主模板的 valueSerializer。
 - **消息通知业务**归 `spring-api-support-common-message-starter`：渠道、模板、站内消息与发送编排通过 `MessagePush` 等契约实现，不等同于底层分发总线。
 - **前后端订阅发布**归 `spring-support-socket-starter`：会话、房间、事件与协议适配负责实时传输，不实现通知模板、通知台账或其它业务规则；通知业务可消费 Socket 契约推送，但两者不合并。
 
@@ -151,6 +153,8 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - PS 5.1 驱动探针：`Start-Process` 后 `$proc.ExitCode` 常为空（只判 EXITED/TIMEOUT）；`*>`/`2>&1` 重定向 native 进程输出写成 UTF-16LE（读日志先验 BOM，或用 `-RedirectStandardOutput` 参数）；javac 编译探针必须带依赖 classpath（`classes;<模块>.jar`）。
 - **scatter 探针与鉴权注入口径（2026-11-30 实证）**：`ScatterBuilder` 没有 fluent `authToken(...)`；控制面 HMAC 鉴权要 `new ScatterSetting()` 设 `setAuthToken` 后 `new TcpScatterBuilder(setting)` / `new UdpScatterBuilder(setting)` 注入（jar 已含字段与构造器，无需改 utils）。双节点真实探针若注册的业务端点端口未监听，心跳会按 `fail-remove-count` 把 http 条目剔除——探针把 `heartbeatInterval` 调到 60000 再断言。转发故障转移用真实 JDK `HttpServer`（存活端口）+ 死端口组合验证（`ScatterForwardEngine` 已与 Servlet 解耦），熔断用 `ScatterPeerBreaker` 状态机直测，不 mock。
 - **scatter 可靠性探针发现并修复的四处真实缺陷（2026-12-01）**：① `healthCheck` 曾按发现轮周期执行、`heartbeatIntervalMillis` 仅当开关（配 60s 仍每轮探活、业务条目被快速误剔）——改为按心跳周期时间门控；② `RouteModeDiscovery` 无视 `autoDiscovery=false` 仍扫本机 254 地址，首轮长时间阻塞导致发现轮停摆（rounds 恒 1、心跳不跑）——已加关闭守卫；③ `mergeRemote` 一律用本节点 path 合并远端条目，PUSH 会把不同 service-path 的条目塞进本组——已加 path 守卫；④ 对端公告的旧副本会覆盖本节点自署业务条目的权重（本地更新被打回）——已拒收 self / `nodeId:` 前缀 / `owner-node-id` 匹配的远端副本，starter 注册与改权重同写 `owner-node-id`。探针口径：JDK `HttpServer` 默认单线程执行器，并发测试必须 `setExecutor(pool)`；engine 超时在忙机给 ≥6s；非守护线程池会让探针 JVM 不退出，结尾必须 `System.exit`。
+- **scatter starter 配置口径（2026-12-01 用户定版）**：前缀是 **`plugin.scatter`**（与其它 starter 的 `plugin.*` 一致，`ScatterProperties.PREFIX` 单源，旧 `scatter.*` 不再读取；管理面为 `plugin.scatter.management.*`）；**缺省开启**（`@ConditionalOnProperty(..., matchIfMissing = true)`，显式 `false` 才零装配）；**组网端口缺省 = `server.port + 12345`**（`Project.applicationPort` 优先，推导越界 >65535 才回退空闲端口并告警）。含义：宿主只引依赖不写任何配置即组网，同业务端口的多实例端口天然一致；业务端口不同的实例必须显式统一 `plugin.scatter.port`。默认开启后引入本 starter 的宿主（api/monitor/system 等）会监听该组网端口并做子网 gossip 扫描，不需要的宿主显式 `plugin.scatter.enabled=false`。
+- **scatter 热路径性能定版（2026-12-01，200 成员基准）**：① 服务表读路径改为**按路径不可变快照 + 全局版本校验**（读零分配）：`getServiceAll` 27.2→0.45µs；`getService` weight 41.6→3.7µs、random 36.1→0.19µs、round 32.9→0.14µs。② LB 选择零分配：Weight 去掉每选 `double[]` 分配（真实权重 200 节点：~2.5→0.49µs；CAS 总量缓存 + 衰减阈值归一化，分布 200/200、最大占比 0.5%，不再塌缩到首节点），Random 去掉每次 `Collections.shuffle`（3.8→0.03µs）。③ gossip：announce 按服务版本缓存 JSON 字节（39KB 表：1.1ms→0.1µs），REQ 响应载荷同口径按 path+版本缓存（多 peer 同轮只序列化一次），`mergeRemote` 改批量索引合并并对「仅权重变化」原地 `setWeight`（稳态重复公告不复制整表；200 远端稳态 6.26ms→0.15ms，约 30×），REQ 直接传已编码载荷。④ 心跳只探 tcp/udp 控制面条目（http 业务条目用帧探活必失败会误剔；剔除控制面条目时同步清扫 `nodeId:xxx` 业务条目），探活改 4 线程并行。⑤ getService 在版本未变且查询条件一致时直接复用最近 LB，跳过快照查找与 cacheKey 拼接。⑥ 三轮回：自重权重波动 <1% 跳过 updateService、条目无实质变化不失效快照；转发 `retries=0` 返回 `List.of(selected)`、`Request/Response` 记录去掉重复防御拷贝；本机 echo 交替 A/B（热态）engine p50 406µs vs 裸 HttpClient 269µs（约 1.5×，增量来自请求快照/响应头物化/指标），20×100 并发 4.6k rps。**注意**：快照以全局 `serviceVersion` 失效——任何直接写 `localCache` 的子类必须在写后 `incrementServiceVersion()`（Redis/PeerMesh/Registry 系列已满足）；weight 策略仍是 O(n)/次（权重按选择衰减，无法稳定前缀和），大表热路径推荐 round/random。
 
 - **本地仓上游制品陈旧会伪装成编译错误（2026-11-27 实证）**：`mvn -pl <模块>` 不带 `-am` 时上游依赖取 `D:\maven-repo` 里的 jar；该 jar 比上游源码旧，下游就报「找不到符号」——实例：`eduai` 报 `PaperAiService.QuestionDraft`（嵌套类）/ `generateQuestionDrafts(...)` / `MarkingOutcome.isUnavailable()` 缺失，真因是 `spring-support-ai-starter` 制品停在 11-21，而这三个符号是之后才入源码的。判定：① 报错符号所在文件 `git status` 干净且在 HEAD；② 比对制品 mtime 与上游提交时间；③ 用类字节核对符号（嵌套类条目名是 `PaperAiService$QuestionDraft.class`；`isUnavailable` 由 `@lombok.Data` 生成，在 `PaperAiService$MarkingOutcome.class` 里，主类里搜不到）。修法：先 `mvn -o install -DskipTests -pl <上游模块>` 再装下游；**不要改下游源码去迁就旧 jar**。
 
@@ -159,6 +163,18 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - 同步任务（`ms_sync_task` / `ms_sync_task_run_log`）、`SyncTaskController`/`SyncTaskService`、`support/datasync` 引擎（源读取、字段映射、Sink、CSV 直灌 loader）、`Sync*`/`Bulk*` VO/DTO 全部属于 `spring-support-datapool-starter`；monitor 只依赖它并做宿主装配，不得在自己模块内实现同步业务。
 - 端点路径沿用前端契约 `/ms/monitor/datasync`、`/ms/monitor/bulkimport`（`BulkImportController` 类级 `/ms/monitor`），迁移模块不改 URL。
 - 引擎的 `JdbcCsvLoader`（`mysql` / `postgresql`）走 `META-INF/extensions/<接口 FQN>` 注册；迁包时索引文件名与行内实现 FQN 必须同改，否则整份索引静默失效。
+
+## CDC 能力探测（2026-12-07 定版）
+
+- **同步模式目前三种**：`FULL` 全量、`INCREMENTAL` 增量（按增量字段水位轮询）、`CDC` 变更数据捕获（读数据库日志）。前两种都是「按字段轮询拉取」：捕获不到物理删除、要求存在单调递增字段、延迟受 cron 粒度限制。CDC 顺流读日志没有这三个限制，但**强依赖源库配置**，因此必须探测通过才允许选。
+- **能力探测是独立 SPI**：`CdcCapabilityProbe`（`com.chua.starter.datapool.support.spi.cdc`，SPI 名 `cdc-capability-probe`），实现必须由 `CdcCapabilityRegistry.probe(row, connection)` 按数据源类型路由取用，不得在 Controller/前端硬编码「支持哪些库」。新增数据库支持 = 新增一个实现 + 索引一行。
+- **接口契约是只读探测**：不得建复制连接、不得订阅、不得改源库配置；允许 `SHOW VARIABLES` / `SELECT`。连接失败也**不抛异常**，返回 `available=false` 并把原因放进 `reasons`——界面本就要展示「为什么不可用」。
+- **结果必须同时给原因与修复建议**：`CdcCapability` 的 `reasons`（当前缺什么）与 `hints`（怎么补）分开，`checks` 逐项给实际值/期望值。只说一句「不支持」用户无法自助修复。
+- **MySQL 的判定四项缺一不可**：`log_bin=ON`（没日志可读）、`binlog_format=ROW`（STATEMENT 记录 SQL 语句而非行前后像）、`binlog_row_image=FULL`（MINIMAL 只记被改列，UPDATE 还原不出整行）、账号具 `REPLICATION SLAVE/CLIENT`（binlog 客户端按复制身份注册）。四项查的是 `SHOW VARIABLES` 与 `SHOW GRANTS`，实测 194 全部满足（309ms）。
+- **PostgreSQL 必须诚实标注未实现**：`wal_level=logical` 与 `rolreplication` 能被探测，但仓库**没有 pgoutput/wal2json 解码器**，探测通过也只代表源库具备条件。`PostgresqlCdcCapabilityProbe` 因此恒定返回 `available=false` 并写明「捕获实现待接入」，不得给出乐观结论。
+- **端点**：`GET /ms/monitor/datasync/cdc-capability?datasourceId=`（与同步任务同前缀）。数据源不存在返回业务错误；建连失败也返回 200 + `available=false`，不抛 500。
+- **前端入口在同步向导的「同步模式」下拉**：仅 `sourceType=JDBC` 时出现 CDC 选项；未探测通过时该选项 `disabled`，旁边有「CDC 能力检测」区块展示结论/原因/建议/逐项检查。**换源必须作废旧结论**（不同库 binlog 配置可能完全不同）。
+- **实现类与接口同包时不要重复登记索引**：`ServiceProvider` 会同时经「索引登记」与「SamePackageServiceResolver 同包扫描」两条路径发现实现，导致每个实现被解析多次（实测 `DatasourceConnector` 4 个实现解析成 12 个定义、CDC 2 个实现解析成 6 个）。取用方只取第一个命中项，重复本身无害，但**不要用「解析到的实现数量」做断言**，要按去重后的实现名判定。这是既有现象，不是 CDC 引入的。
 
 ## datapool 中间件客户端口径（2026-11-28 定版）
 
@@ -181,7 +197,8 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 
 - **`spring-support-datasearch-starter` 保留，不冗余**：它提供 `/v2/weather`、`/v2/holiday`、`/v2/exchange-rate`、`/v2/ip`、`/v2/location`、`/v2/typhoon` 六组公共数据接口，以及 `CreditQueryProvider` SPI 和对应 provider；account 等模块有 116 处对其 credit 契约/模型的真实引用，删除会直接破坏余额试查能力。
 - **它与 `DbConsoleController` 不是重复实现**：数据库 Web 管理器归 `spring-support-datapool-starter`（`/ms/monitor/db`），datasearch 不查业务库、不承载 SQL 控制台；两者只是名称相近。
-- monitor 的 `DatasearchConflictResolve` 仅用于「monitor 同时装入 datasearch 与 common-service/common-system 历史控制器」时消解 `/v2/holiday/get`、`/v2/ip/lookup` 的重复映射；单独的历史控制器宿主仍依赖原实现，不能为消除重复而整体删除。
+- **公共查询唯一实现（2026-12-01）**：`/v2/holiday/get`、`/v2/ip/lookup` 统一由 datasearch 提供；common-service 显式依赖 datasearch，历史控制器只删除重复方法，保留节假日同步和 IP 黑白名单管理。monitor 不再保留按 Bean 名删除其它业务控制器的 `DatasearchConflictResolve`。**管理动作不占用公共前缀**：节假日同步在 `GET /v2/holiday-manage/sync`（common-service），IP 黑白名单在 `/v2/policy/ip-bw/**`（common-system，与 `/v2/policy/account-bw` 对齐）。
+- **tshark 存储分层（2026-12-01）**：报文按会话写 SQLite（`TsharkSqliteSourceRegistry` 建表含全部 30 列），MySQL 只存 `ms_tshark_session`；`V1.0__init_all_tshark.sql` 仍创建的 MySQL `ms_tshark_packet` 是遗留表（实体比它多 16 列），任何绕开 `withPacketDb` 的 mapper 调用都会 `Unknown column`，新增代码不得直查 MySQL 报文表。
 
 ## monitor 混入业务归口（2026-11-28）
 
@@ -205,15 +222,15 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 
 ## MCP 服务端模块（2026-11-30 定版）
 
-- **两个模块，职责分离**：本仓 `spring-support-mcp-starter` 只做通用传输与工具契约（进程内 streamable-HTTP 端点、`McpToolContributor` / `McpToolDefinition` / `McpToolArguments` / `McpSchemas`、结果序列化与错误转换）；API 仓 `spring-api-support-common-server-mcp-starter` 只贡献服务器资产工具定义，业务一律经 `ServerManageService` 与 `SipServiceManager`，不得触达 `ServerNodeRegistry`、mapper 或表。
+- **传输与业务适配分层**：本仓 `spring-support-mcp-starter` 只做通用传输与工具契约（进程内 streamable-HTTP 端点、`McpToolContributor` / `McpToolDefinition` / `McpToolArguments` / `McpSchemas`、结果序列化与错误转换）；服务器资产工具定义已并入 API 仓 `spring-api-support-common-server-starter`（`com.chua.starter.server.mcp.support.*`，不再保留独立 server-mcp 坐标），业务一律经 `ServerManageService` 与 `SipServiceManager`，不得触达 `ServerNodeRegistry`、mapper 或表。
 - **不另起进程、不含容器**：传输实现是 SDK 的 `HttpServletStreamableServerTransportProvider`（本身是 `HttpServlet`），用 `ServletRegistrationBean` 挂到宿主容器；库模块因此只声明 `spring-boot-autoconfigure`（会带入 `spring-boot` 的 `ServletRegistrationBean`）与 MCP SDK，不声明 `spring-boot-starter-web`。
 - **默认关闭**：`plugin.mcp.enabled` 默认 false，开启后端点默认 `/mcp`；`plugin.mcp.auth-token` 非空时要求 `Authorization: Bearer <token>` 或 `X-MCP-Token`，校验失败返回 401（`ServerTransportSecurityException`），令牌比较用 `MessageDigest.isEqual`。
 - **JSON 映射器必须显式构造**：`new JacksonMcpJsonMapper(JsonMapper.shared())`。SDK 默认走 `ServiceLoader` 找 `McpJsonMapperSupplier`，在 fat jar 嵌套 jar 结构下枚举不到，端点会直接启动失败。
 - **自动配置条件坑**：`@ConditionalOnBean` 在自动配置解析期读不到用户 `@Bean` 方法定义（会把已存在的业务服务误判为缺失），因此业务服务一律用 `ObjectProvider` 延迟到收集工具清单时再判断，缺失则贡献空列表；不要改回 `@ConditionalOnBean`。
 - **工具清单**（8 个）：`server_node_list` / `server_node_detail` / `server_node_start` / `server_node_stop` / `frp_rule_list` / `frp_rule_push` / `frp_rule_revoke` / `sip_service_status`。查询类标 `readOnlyHint`，撤销标 `destructiveHint`；工具名全局唯一，重名在构建 `McpSyncServer` 时直接抛异常。
 - **结果口径**：`ReturnResult` 成功取 `data` 交给客户端，失败抛带业务码的异常 → `isError=true`；不要返回空壳成功信封。`SipServiceManager` 为只读状态新增了 `getControlPort()` / `getProviderCount()` / `getPendingTunnelCount()` / `getProviderServices()`，只读遥测，不允许扩大为启停入口。
-- **验收探针**：`temp/mcp-accept/host`（Spring Boot + Tomcat + 真实 MCP 客户端 + 真实 FRP/SIP 节点）。`probe.host1.McpAcceptHost` 验证鉴权/握手/工具清单/SIP 中继真实状态（9/9）；`probe.tools2.ServerToolsHost` 验证 H2 + MyBatis-Plus 下节点查询/启停与 FRP 规则下推/撤销全链路（13/13）。探针依赖新模块已 `install` 到本地仓；改代码后先 `mvn -o clean install -pl ...` 再跑。
-- **部署**：端点默认关闭，宿主引入 `spring-api-support-common-server-mcp-starter` 并配置 `plugin.mcp.enabled=true` 即生效；不要把 MCP 端点与既有业务端口绑定，也不要在 194 上新增常驻 JVM。
+- **验收探针**：`temp/mcp-accept/host`（Spring Boot + Tomcat + 真实 MCP 客户端 + 真实 FRP/SIP 节点）。`probe.host1.McpAcceptHost` 验证鉴权/握手/工具清单/SIP 中继真实状态（9/9）；`probe.tools2.ServerToolsHost` 验证 H2 + MyBatis-Plus 下节点查询/启停与 FRP 规则下推/撤销全链路（13/13）。探针依赖 common-server 已 `install` 到本地仓；改代码后先 `mvn -o clean install -pl ...` 再跑。
+- **部署**：端点默认关闭，宿主引入 `spring-api-support-common-server-starter` 并配置 `plugin.mcp.enabled=true` 即生效；不要把 MCP 端点与既有业务端口绑定，也不要在 194 上新增常驻 JVM。
 - **194 部署现状（2026-11-30）**：8082 已切到 `spring-support-monitor-starter-4.0.0.51-exec-mcp-legacy-20261130.jar`，启动日志确认 `/mcp`、7 个工具、Bearer 鉴权；回滚锚点 `D:\monitor\monitor.args.bak-mcp-legacy-20261130`（原 jar 未改动）。该宿主是 2026-11-29 构建：服务器业务仍是 `com.chua.starter.monitor.support.*` 且无 SIP，因此部署的是按旧包布局编译的临时变体（`D:\ops\mcp-deploy\spring-support-server-mcp-starter-4.0.0.51-legacy.jar`，**不在仓库**）；仓库正式模块仍面向 `com.chua.starter.server.support.*`，宿主重建后直接替换。**宿主 OAuth 白名单必须放行 `/mcp`**：命令行 `--plugin.oauth.whitelist[i]` 会整体替换宿主 yml 的列表，必须连同 `/ms/**`、`/v2/setting/default`、`/api/apm/*`、`/v2/setting/sso/providers` 一起给出（当前 monitor.args 已含 7 条）；宿主重建时应把 `/mcp` 直接写进其 yml 白名单，不再用命令行覆盖。
 - **部署验证口径**：`POST /mcp` 无令牌必须 401、带 `Authorization: Bearer <token>` 的 initialize 必须 200；再用真实 MCP 客户端跑工具（`temp/mcp-accept/host` 的 `probe.remote.RemoteMcpProbe`，15/15）：节点列表/详情/启停、真实 `FrpClient` 连上 194 端口、规则下推/撤销、停止释放端口、未知节点返回 `isError`。测试节点用 `ms_server_node` 的 `mcp-probe-frp` 行（启用=0），验后删除；194 的 MySQL 账号文件用完立即删除。
 - **边界场景实测（2026-11-30，`probe.remote.EdgeMcpProbe` 59/59）**：协议层——错误令牌/非 Bearer 401、`X-MCP-Token`、小写 bearer、尾斜杠与大小写路径不命中、非法 JSON 400、未知方法 -32601、未知工具 -32602、会话复用 `tools/list`、GET 无会话 400、DELETE 未知会话 404、OPTIONS 200 且不暴露工具数据、不支持的协议版本回落 `2025-11-25`、`notifications/initialized` 202、`ping` 正常、`tools/call` 缺参数返回 `isError`；工具层——中文/注入关键字、`page/size=0` 归一、size 封顶 500、缺参/非整数/超大 id、HTTP 节点与停止态节点被 FRP 工具拒绝、未知客户端/非法类型/端口 0/越界/缺 targetHost、大写 EXPOSE 归一、错误类型撤销、重复撤销、启停幂等、并发启停无异常；数据面——真实 `FrpExpose` + `FrpTunnelPort` 经该节点回环成功（下推规则本身是控制面：客户端需 `onRulePushed` 后自行注册本地服务，MCP 推送只保证规则送达）。

@@ -346,8 +346,13 @@ public class MybatisJobRepository implements JobRepository {
     }
 
       /**
-       * 将注解扫描出的任务定义同步到 {@code sys_job} 表 (按 {@code sys_job_execute_bean} 唯一。
-       * 已存在则更新调度配置, 不存在则新建触发状态=启用 的本地任务行)。
+       * 将注解扫描出的任务定义同步到 {@code sys_job} 表，按执行处理器唯一定位。
+       *
+       * <p>新任务未指定并发策略时使用安全默认值；已有任务省略策略时保留原值，
+       * 显式策略归一后写入。调度改为无调度时显式清空原调度值，避免旧间隔被误当成表达式。
+       * 仅策略变化时不改变启停状态及已登记的触发时间。</p>
+       *
+       * @param definition 待同步的任务定义
        */
     @Override
     public void upsert(JobDefinition definition) {
@@ -375,25 +380,23 @@ public class MybatisJobRepository implements JobRepository {
                         && !java.util.Objects.equals(candidate.getSysJobConcurrentPolicy(),
                         existing.getSysJobConcurrentPolicy());
                 if (scheduleChanged || groupChanged || concurrentPolicyChanged) {
+                    var update = rowFilterNextVersion(existing);
                     if (scheduleChanged || groupChanged) {
                         if (existing.getSysJobNo() == null || existing.getSysJobNo().isBlank()) {
-                            existing.setSysJobNo(definition.getName());
+                            update.set(JobEntity::getSysJobNo, definition.getName());
                         }
-                        existing.setSysJobScheduleType(candidate.getSysJobScheduleType());
-                        existing.setSysJobScheduleTime(candidate.getSysJobScheduleTime());
-                        existing.setSysJobGroup(candidate.getSysJobGroup());
-                        existing.setSysJobName(definition.getName());
-                        existing.setSysJobDesc(definition.getDesc());
-                        existing.setSysJobTriggerStatus(1);
-                        existing.setSysJobIsDeleted(0);
+                        update.set(JobEntity::getSysJobScheduleType, candidate.getSysJobScheduleType())
+                                .set(JobEntity::getSysJobScheduleTime, candidate.getSysJobScheduleTime())
+                                .set(JobEntity::getSysJobGroup, candidate.getSysJobGroup())
+                                .set(JobEntity::getSysJobName, definition.getName())
+                                .set(definition.getDesc() != null, JobEntity::getSysJobDesc, definition.getDesc())
+                                .set(JobEntity::getSysJobTriggerStatus, 1)
+                                .set(JobEntity::getSysJobIsDeleted, 0);
                     }
                     if (concurrentPolicyChanged) {
-                        existing.setSysJobConcurrentPolicy(candidate.getSysJobConcurrentPolicy());
+                        update.set(JobEntity::getSysJobConcurrentPolicy, candidate.getSysJobConcurrentPolicy());
                     }
-                      // 注解侧改了调度/分组也是"台账被改过"：推进版本，让同时在编辑的人保存时被拦下
-                    existing.setSysJobVersion(
-                            existing.getSysJobVersion() == null ? 1L : existing.getSysJobVersion() + 1);
-                    jobMapper.updateById(existing);
+                    jobMapper.update(null, update);
                     if (scheduleChanged || groupChanged) {
                         syncNextFireTime(definition.getName());
                     }

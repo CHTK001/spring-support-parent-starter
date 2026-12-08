@@ -1,6 +1,6 @@
 # spring-support-collect-starter
 
-采集调度一体化平台：可视化流程编排 + 复用调度平台作业台账，覆盖「数据源 / 目录 / 字段 / 变量 / 函数 → 流程与版本 → 任务执行 / 结果 / 告警通知」的完整采集链路。在 spring-support 体系中，它是被业务系统依赖后即整体生效的业务 starter；采集本体不依赖调度器（`spring-support-job-starter` 为 optional），「AI 生成流程」经 HTTP 调用 `spring-support-ai-starter`，不是 Maven 依赖。Maven 坐标 `com.chua:spring-support-collect-starter:4.0.0.51`；运行基线父 POM `spring-boot-starter-parent:4.1.2`（Spring Boot 4.1.2，Java 25）；自动装配登记于 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（无 `spring.factories`，Boot 4 已移除旧机制）。
+采集调度一体化平台：可视化流程编排 + 复用调度平台作业台账，覆盖「数据源 / 目录 / 字段 / 变量 / 函数 → 流程与版本 → 任务执行 / 结果 / 告警通知」的完整采集链路。在 spring-support 体系中，它是被业务系统依赖后即整体生效的业务 starter；定时排期随本模块提供（依赖 `spring-support-job-starter`，`plugin.job.enable=false` 时回落本地兜底），「AI 生成流程」经 HTTP 调用 `spring-support-ai-starter`，不是 Maven 依赖。Maven 坐标 `com.chua:spring-support-collect-starter:4.0.0.51`；运行基线父 POM `spring-boot-starter-parent:4.1.2`（Spring Boot 4.1.2，Java 25）；自动装配登记于 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（无 `spring.factories`，Boot 4 已移除旧机制）。
 
 ## 1. 架构图
 
@@ -31,12 +31,12 @@ flowchart TB
         GR["utils-support-groovy-starter + groovy（ScriptProvider 的 groovy 实现）"]
     end
 
-    JOB["spring-support-job-starter（optional）"]
+    JOB["spring-support-job-starter（sys_job 台账与派发）"]
     AI["spring-support-ai-starter（仅 HTTP 调用，非 Maven 依赖）"]
 
     APP -->|"加依赖即生效"| COLLECT
     COLLECT --> BASE
-    COLLECT -.->|"需要定时才显式引入"| JOB
+    COLLECT -->|"sys_job 排期"| JOB
     COLLECT -.->|"plugin.collect.ai.base-url"| AI
 ```
 
@@ -74,7 +74,7 @@ flowchart TB
 | 任务与结果观测 | `CollectTaskServiceImpl`、`CollectRecordServiceImpl`、`CollectFieldServiceImpl`、`CollectRecordDedupStore` | `GET /v2/collect/task/page`、`GET /v2/collect/task/logs`、`GET /v2/collect/task/quality`、`GET /v2/collect/record/page` |
 | 通知与告警 | `CollectNoticeServiceImpl`、`CollectNotifyChannel` 三个实现、`CollectAlertRuleServiceImpl` | `GET /v2/collect/notice/channels`、`POST /v2/collect/notice/test`、`POST /v2/collect/alert-rule/toggle` |
 | 运行参数 | `CollectSettingsServiceImpl`（表 `collect_setting` 为唯一可信来源） | `GET /v2/collect/settings/list`、`PUT /v2/collect/settings`、`POST /v2/collect/settings/reset` |
-| 定时排期 | 核心持有 `CollectFlowSchedulePort` / `LocalOnlyFlowSchedulePort`；独立 `spring-support-collect-job-starter` 持有台账适配、流程处理器和自检任务 | `PUT /v2/collect/flow/status`；安装扩展后由调度引擎派发 |
+| 定时排期 | 本模块内 `CollectFlowSchedulePort` / `JobFlowSchedulePort`（sys_job 台账）/ `CollectFlowJobHandler` / `CollectSelfCheckJob`，job 关闭时回落 `LocalOnlyFlowSchedulePort` | `PUT /v2/collect/flow/status`；定时到点由调度引擎派发 |
 | 建表与种子数据 | `db/init/V2.1__init_all_api_collect.sql`（13 张 `collect_*` 表）、`db/init/V2.0__initdata_all_api_collect.sql` | 由 `plugin.datasource.script` 以 `classpath*:db/init/*.sql` 扫描执行（ONCE 语义：空库才建） |
 
 内置节点类型（23 种，shape → 执行器）：来源 `start` / `request` / `link` / `extract` / `sql` / `neo4j-read` / `influxdb-read` / `entry`；加工 `filter` / `dedup` / `exists` / `script` / `ai` / `agent` / `process`；控制 `condition` / `sleep` / `comment`；输出 `database` / `neo4j-write` / `influxdb-write` / `output` / `end`。
@@ -85,7 +85,7 @@ flowchart TB
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 | --- | --- | --- | --- | --- |
-| `collectFlowSchedulePort` | 中立 `CollectFlowSchedulePort` | 调度扩展在 job 核心之后、采集兜底之前注册；没有扩展或 job 关闭时提供 `LocalOnlyFlowSchedulePort` | 用户提供同类型 Bean 即优先，无需开启同名覆盖 | 构造器注入接口；换调度器不改流程 |
+| `collectFlowSchedulePort` | 中立 `CollectFlowSchedulePort` | 排期适配在 job 核心之后、采集兜底之前注册；job 关闭时提供 `LocalOnlyFlowSchedulePort` | 用户提供同类型 Bean 即优先，无需开启同名覆盖 | 构造器注入接口；换调度器不改流程 |
 | `yamlMimeMappings` | `WebServerFactoryCustomizer<TomcatServletWebServerFactory>`（`StaticResourceMimeConfiguration`） | 随组件扫描装配（即 `plugin.collect.enable=true`，缺省 true） | 可再注册自己的 `WebServerFactoryCustomizer`，勿同名 | 为 SPA 的 `.yaml/.yml` 补 `text/yaml` MIME 映射 |
 | `collectProperties` | `CollectProperties`（`plugin.collect.*`） | `@EnableConfigurationProperties(CollectProperties.class)`，随自动装配生效 | 改 yml 即可，无需覆盖 Bean | 读取采集平台全部运行参数 |
 | `collectEngine` | `CollectEngine` | `plugin.collect.enable=true` | 不建议覆盖（任务编排核心） | 流程图执行、超时与并发控制 |
@@ -98,8 +98,8 @@ flowchart TB
 | 14 个 Controller | `CollectFlowController` 等 | 每个类均有 `@ConditionalOnProperty plugin.collect.enable`（缺省 true） | 一般不注入（HTTP 入口） | REST API |
 | `collectEmailNotifyChannel` / `collectWebhookNotifyChannel` | `CollectNotifyChannel` | `plugin.collect.notify.enable=true`；email 未配 `spring.mail.host` 时仍注册，发送返回可读失败原因 | 可扩展新渠道；同 `channel()` 先注册生效（Spring 侧优先于 `@Spi`） | 任务终态通知投递 |
 | `collectStationNotifyChannel` | `CollectNotifyChannel` | `plugin.collect.notify.enable=true` **且** `@ConditionalOnBean(SysMessageService.class)` | 同上 | 站内消息（容器无消息中心时自动不注册） |
-| `collectJobEmailAlarmNotifier` / `collectJobWebhookAlarmNotifier` | `JobAlarmNotifier` | 由独立采集调度扩展导入；采集开启且存在 `JobOperator` | 可追加自己的告警实现 | job 告警转 email/webhook 渠道 |
-| `collectSelfCheckJob` | `@Job("collect.self.check")` 本地自检任务 | 由独立采集调度扩展导入；cron `0 0/30 * * * ?`，分组 `collect-flow` | 不建议覆盖 | 由调度引擎登记，核心不携带任务实现 |
+| `collectJobEmailAlarmNotifier` / `collectJobWebhookAlarmNotifier` | `JobAlarmNotifier` | 随采集模块装配；采集开启且存在 `JobOperator` | 可追加自己的告警实现 | job 告警转 email/webhook 渠道 |
+| `collectSelfCheckJob` | `@Job("collect.self.check")` 本地自检任务 | 随采集模块装配；cron `0 0/30 * * * ?`，分组 `collect-flow` | 不建议覆盖 | 由调度引擎登记 |
 | （非 Bean）`CollectDatabaseSink` | `CollectSink` 的数据库实现 | **不是 Spring Bean**：每次执行由 `CollectExecutionServiceImpl` 按任务创建 | — | 要换落库行为时实现 `CollectSink`（见第 8 节） |
 
 ## 5. 完整配置
@@ -306,12 +306,12 @@ curl -X POST http://localhost:8080/v2/collect/execution/run -H 'Content-Type: ap
 curl 'http://localhost:8080/v2/collect/task/page?current=1&size=10'
 ```
 
-### 6.3 核心依赖与独立扩展
+### 6.3 核心依赖与运行前提
 
 | 依赖 | 是否可选 | 引入 / 不引入的效果 |
 | --- | --- | --- |
-| `spring-support-collect-job-starter` | 独立扩展，核心不依赖 | 安装后传递采集与调度核心，提供完整台账适配；job 关闭或未安装扩展时本地兜底明确提示定时能力未开放 |
-| `spring-support-job-mybatis-starter` | 由数据库调度宿主选择 | 提供任务台账、执行日志、数据库选主及建表资源；只有调度核心时使用内存实现 |
+| `spring-support-job-starter` | 必带（排期台账） | 流程登记进 `sys_job`、cron 派发与任务告警；job 关闭时排期回落本地兜底，定时能力明确提示未开放 |
+| `spring-support-mail-starter` | 必带（告警通道） | 提供 `spring.mail.*` 自动配置与 SMTP 实现；未配置账号时邮件告警通道返回可读错误 |
 | 数据库驱动 | 部署壳选择 runtime | 采集核心不绑定数据库产品，不传递 H2；DDL 仍由现有初始化机制执行 |
 | `utils-support-groovy-starter` + `groovy` | 必带 | 脚本节点与自定义函数的 Groovy 执行运行时 |
 | `utils-support-crawler-starter` / `jsoup` | 必带 | 抓取与 DOM 解析能力 |
@@ -382,7 +382,7 @@ spring:
 - **Agent 节点失败策略按业务选择**：不允许中断流程的场景用 `skip` 或 `defaultValue`（配合节点 `failureValue`），默认 `fail` 中断流程。
 - **`exists-batch-size` 与目标库 `max_allowed_packet` 匹配**：默认 500，目标库包限较小时调小，避免「查已存在」IN 语句超包。
 - **生产建议 MySQL**：pom 自带 h2（runtime）便于免外部库启动，仅适合开发与演示；建表由 `plugin.datasource.script` 扫描 `classpath*:db/init/*.sql` 完成（`CREATE TABLE IF NOT EXISTS`，ONCE 语义）。
-- **需要定时排期时显式引入 `spring-support-job-starter`**：不引入（或 `plugin.job.enable=false`）时排期落到 `LocalOnlyFlowSchedulePort` 兜底，流程可手动执行但无定时触发。
+- **定时排期随本模块提供**：`spring-support-job-starter` 已是编译期依赖；`plugin.job.enable=false` 时排期落到 `LocalOnlyFlowSchedulePort` 兜底，流程可手动执行但无定时触发。
 - **优先用运行参数接口调参**：`GET /v2/collect/settings/list` → `PUT /v2/collect/settings` 写 `collect_setting` 立即生效；直接改 yml 需重启生效。
 - **两级执行容量**：`CollectExecutionAdmission` 在任务建行前占用实例名额，覆盖手动、定时与草稿入口；流程跨节点并发仍由 `CollectFlowMapper.tryAcquireRunning` 原子控制。准备失败、流程名额不足、正常完成、节点失败与收尾异常都释放实例名额。运行态接口新增 `admittedTasks`、`maxConcurrentTasks`、`rejectedTasks`，计量为单实例，拒绝次数自本进程启动累计。
 - **结果写入必须可验证**：`CollectSink.record` 写入失败向引擎抛错，遵循节点异常边与容错策略；未处理的失败使任务失败。失败记录不进入预览、不计产出，超长主键拒绝而非截断。日志与全文索引仍可降级；关闭全文索引后，结果删除和清空继续正常工作。Sink 收尾失败仍尝试写任务终态并释放名额；节点进度串行结算，写库成功后才推进已结算水位。
@@ -408,7 +408,7 @@ spring:
 
 | 相邻模块 | 取舍结论 |
 | --- | --- |
-| `spring-support-job-starter` | 采集本体不依赖调度器，排期收口在 `CollectFlowSchedulePort`；要定时就显式引入 job-starter |
+| `spring-support-job-starter` | 本模块直接依赖：流程排期登记到 `sys_job`，到点由调度引擎派发；`plugin.job.enable=false` 时回落本地兜底 |
 | `spring-support-datapool-starter` | 数据源台账统一读数据源中心 `datasource_info`，本模块不自建台账（老 `collect_datasource` 仅迁移期回落） |
 | `spring-support-ai-starter` | 只在「AI 生成流程」时经 HTTP 调用，不是编译期依赖；AI 节点（`ai` / `agent` shape）按 `@ConditionalOnClass` 自动降级 |
 | `spring-api-support-common-system-starter` 的消息中心 | 站内通知复用 `SysMessageService.broadcast → sys_message`，不引 `spring-api-support-common-message-starter`（两者各带一套同名 `SysMessage*`，共存会 `ConflictingBeanDefinitionException`） |
@@ -421,16 +421,16 @@ spring:
 | `CollectFunctionProvider`（自定义函数来源） | `loadEnabled()` 返回启用函数清单 | Spring Bean 或 `@Spi`；实现要能被采集线程反复调用，代价高请自行缓存；函数名冲突先注册者生效并告警 | `CollectFunctionServiceImpl`（编译校验通过才允许入库） |
 | `CollectFlowProvider`（子流程来源） | `load(flowId)` 返回 `CollectFlowRef` | Spring Bean 或 `@Spi`（例如从 XML 或资源文件加载子流程） | `CollectFlowServiceImpl` |
 | `CollectNotifyChannel`（通知渠道） | `channel()`、`label()`、`targetHint()`、`send(CollectNotifyMessage)`（失败返回 `MessageResponse.failure`，不要抛出） | Spring Bean 或 `@Spi("渠道名")`；注册后直接出现在 `/v2/collect/notice/channels`，Spring 侧优先 | `CollectEmailNotifyChannel` / `CollectWebhookNotifyChannel` / `CollectStationNotifyChannel` |
-| `CollectFlowSchedulePort`（排期端口） | `schedulingAvailable()`、`declare(spec)`、`remove(jobKey)`、`changeStatus(...)`、`runtime(jobKey)`、`listRuntimes()`、`removeLegacyTick()` | 注册同类型 Bean 即优先，方法签名只用中立类型 | 采集调度扩展的 `JobFlowSchedulePort` / 核心 `LocalOnlyFlowSchedulePort` |
+| `CollectFlowSchedulePort`（排期端口） | `schedulingAvailable()`、`declare(spec)`、`remove(jobKey)`、`changeStatus(...)`、`runtime(jobKey)`、`listRuntimes()`、`removeLegacyTick()` | 注册同类型 Bean 即优先，方法签名只用中立类型 | 本模块 `JobFlowSchedulePort`（sys_job 台账）/ `LocalOnlyFlowSchedulePort`（兜底） |
 | `CollectSink`（执行落库通道） | `nodeLog(...)`、`record(entry)`、`trace(message)` | 实现后由服务层在任务启动时注入 `CollectContext`；引擎不依赖 Mapper，便于单测换内存实现 | `CollectDatabaseSink`（非 Bean，每任务一实例） |
 | `CollectDedupStore`（判重存储） | `seen(flowId, global, key)` | 服务层实现；引擎侧只认接口 | `CollectRecordDedupStore`（基于 `collect_record`） |
-| `JobAlarmNotifier`（调度告警适配） | `type()`、`notify(JobAlarmMessage)` | 独立采集调度扩展导入 Spring Bean | 扩展持有 `CollectJobEmailAlarmNotifier` / `CollectJobWebhookAlarmNotifier` |
+| `JobAlarmNotifier`（调度告警适配） | `type()`、`notify(JobAlarmMessage)` | 注册 Spring Bean 即被调度执行器调用 | 本模块 `CollectJobEmailAlarmNotifier` / `CollectJobWebhookAlarmNotifier` |
 
 > 自定义函数在脚本里以 `fn.名字(...)` 调用，在任意节点参数里以 `${'$'}{名字(...)}` 调用，两条路共用同一张函数表；注册表缓存 5 秒过期，写入方调用 `CollectFunctionRegistry.invalidate()` 立即生效，函数递归超过 8 层直接拒绝。
 
 ## 9. 常见问题
 
 - **整个平台没起来 / 接口 404**：先确认 `plugin.collect.enable` 未被置为 `false`（默认 `true`）。自动装配与 14 个 Controller 都挂在这一个开关上。函数管理接口不可用则检查 `plugin.collect.function.enable`（该开关关闭时 `CollectFunctionServiceImpl` 不装配，而函数管理接口强依赖它）；工具箱缺脚本 / 子流程 / AI / Agent 节点分别检查 `plugin.collect.script.enable`、`plugin.collect.process.enable`、`plugin.collect.ai.enable`、`plugin.collect.agent.enable`（`ai` 与 `agent` 还要求类路径存在 ai-starter 的 `AiChatFacadeService` / `AgentRegistry`，缺类时自动不注册）。
-- **定时排期不生效**：检查是否已安装 `spring-support-collect-job-starter` 且 job 未关闭。扩展在 job 自动配置之后、采集本地兜底之前按契约注册，核心不再按实现类名反射查找调度器。持久化宿主另选 job-mybatis 扩展；流程修改后仍在派发时读取最新 DSL。
+- **定时排期不生效**：确认 `plugin.collect.enable` 与 `plugin.job.enable` 未关闭。排期实现随本模块装配，在 job 自动配置之后、采集本地兜底之前按契约注册，核心不再按实现类名反射查找调度器。持久化由 job-starter 内置的 MyBatis 台账实现；流程修改后仍在派发时读取最新 DSL。
 - **表没建**：建表不是本模块自动装配的职责，由 `plugin.datasource.script` 扫描 `classpath*:db/init/*.sql` 执行，ONCE 语义（空库才建，已有库不动结构）。
 - **Boot 4 兼容性**：本模块随父 POM 基于 Spring Boot 4.1.2 / Java 25 构建，宿主需同为 Boot 4 / Jakarta 命名空间；自动装配只走 `AutoConfiguration.imports`，无 `spring.factories`。Tomcat MIME 定制使用 Boot 4 新类型（`org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory`），宿主改用 Undertow 等容器时 `yamlMimeMappings` 不会命中。执行派发使用虚拟线程（Java 21+）。MyBatis-Plus 集成由 `spring-support-mybatis-starter` 统一提供，勿在宿主重复引入旧版 `mybatis-plus-boot-starter` 造成双装配。

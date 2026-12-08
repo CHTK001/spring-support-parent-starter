@@ -5,6 +5,7 @@ import com.chua.common.support.concurrent.dispatcher.message.Acknowledgment;
 import com.chua.common.support.concurrent.dispatcher.message.Message;
 import com.chua.common.support.concurrent.dispatcher.message.MessageHandler;
 import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.MessageQueueTemplates;
 import com.chua.starter.queue.annotation.QueueEventListener;
 import com.chua.starter.queue.annotation.QueueListener;
 import com.chua.starter.queue.properties.QueueProperties;
@@ -41,6 +42,7 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
      * 消息templates
     */
     private final List<MessageQueueTemplate> messageTemplates;
+    private final MessageQueueTemplates registry;
     /**
      * 队列属性
     */
@@ -54,13 +56,16 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
     /**
      * 创建 消息监听器Beanpost处理器 实例
      * @param messageTemplates 消息templates
+     * @param registry 多实例注册表，可为空
      * @param queueProperties 队列属性
      * @param eventPublisher 事件发布
      */
     public MessageListenerBeanPostProcessor(List<MessageQueueTemplate> messageTemplates,
+                                           MessageQueueTemplates registry,
                                            QueueProperties queueProperties,
                                            ApplicationEventPublisher eventPublisher) {
         this.messageTemplates = messageTemplates;
+        this.registry = registry;
         this.queueProperties = queueProperties;
         this.eventPublisher = eventPublisher;
     }
@@ -78,10 +83,15 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
             return bean;
         }
 
- // 缓存消息template
+ // 缓存消息template：实例名优先（多实例不互相覆盖），再按传输类型登记
         if (templateMap.isEmpty()) {
+            if (registry != null) {
+                for (Map.Entry<String, MessageQueueTemplate> entry : registry.all().entrySet()) {
+                    templateMap.put(entry.getKey(), entry.getValue());
+                }
+            }
             for (MessageQueueTemplate template : messageTemplates) {
-                templateMap.put(template.getType(), template);
+                templateMap.putIfAbsent(template.getType(), template);
             }
         }
 
@@ -123,12 +133,13 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
     private void registerListener(Object bean, Method method, QueueListener queueListener) {
         String destination = queueListener.value();
         String group = queueListener.group();
-        String type = (queueListener.type() != null && !queueListener.type().isEmpty()) ? queueListener.type() : queueProperties.getType();
+        String type = (queueListener.type() != null && !queueListener.type().isEmpty())
+                ? queueListener.type() : queueProperties.getType();
         Class<?> payloadType = queueListener.payloadType();
         boolean autoAck = queueListener.autoAck();
         int concurrency = queueListener.concurrency();
 
-        MessageQueueTemplate template = templateMap.get(type);
+        MessageQueueTemplate template = resolveTemplate(type);
         if (template == null) {
             log.warn("No MessageQueueTemplate found for type: {}, skipping listener: {}.{}",
                     type, bean.getClass().getSimpleName(), method.getName());
@@ -160,6 +171,23 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
     }
 
     /**
+     * 按注解值解析模板：优先实例名，其次传输类型，最后回落默认实例。
+     *
+     * @param name 注解声明的实例名或传输类型
+     * @return 模板，未找到返回 null
+     */
+    private MessageQueueTemplate resolveTemplate(String name) {
+        if (StringUtils.isEmpty(name)) {
+            return registry != null ? registry.defaultTemplate() : null;
+        }
+        MessageQueueTemplate template = templateMap.get(name);
+        if (template != null) {
+            return template;
+        }
+        return registry != null ? registry.get(name) : null;
+    }
+
+    /**
      * 创建消息处理器
      * @param bean Bean
      * @param method 方法
@@ -186,17 +214,10 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
                 }
             } catch (Exception e) {
                 log.error("Error handling message: {}", e.getMessage(), e);
-                // 如果自动确认，异常时也确认（避免消息堆积）
-                if (autoAck) {
-                    ack.acknowledge();
-                } else {
- // 手动确认模式下，如果用户没有调用 ACK，自动 nack(true) 重新入队
-                    // 这样可以避免消息堆积，同时给消息重新处理的机会
-                    if (!ack.isAcknowledged()) {
-                        log.warn("[Queue] 消息处理异常且未确认，自动重新入队。目标: {}, 消息ID: {}", 
-                                message.getDestination(), message.getId());
-                        ack.nack(true); // 重新入队，给消息重新处理的机会
-                    }
+                // 处理失败一律 nack(true) 重新入队；autoAck 只是「无需业务手动确认」，
+                // 不代表失败可以吞掉。已确认的（业务自行 ack 后又抛异常）不重复处理。
+                if (!ack.isAcknowledged()) {
+                    ack.nack(true);
                 }
             }
         };
@@ -252,9 +273,9 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
         int concurrency = queueEventListener.concurrency();
         boolean republish = queueEventListener.republish();
 
-        MessageQueueTemplate template = templateMap.get(type);
+        MessageQueueTemplate template = resolveTemplate(type);
         if (template == null) {
-            log.warn("No MessageQueueTemplate found for type: {}, skipping event listener: {}.{}",
+            log.warn("No MessageQueueTemplate found for instance/type: {}, skipping event listener: {}.{}",
                 type, bean.getClass().getSimpleName(), method.getName());
             return;
         }
@@ -326,14 +347,9 @@ public class MessageListenerBeanPostProcessor implements BeanPostProcessor {
                 }
             } catch (Exception e) {
                 log.error("Error handling event message: {}", e.getMessage(), e);
-                if (autoAck) {
-                    ack.acknowledge();
-                } else {
-                    if (!ack.isAcknowledged()) {
-                        log.warn("[Queue] 事件处理异常且未确认，自动重新入队。目标: {}, 消息ID: {}",
-                            message.getDestination(), message.getId());
-                        ack.nack(true);
-                    }
+                // 与 createHandler 同口径：失败一律 nack(true) 重新入队，不因 autoAck 吞掉异常。
+                if (!ack.isAcknowledged()) {
+                    ack.nack(true);
                 }
             }
         };

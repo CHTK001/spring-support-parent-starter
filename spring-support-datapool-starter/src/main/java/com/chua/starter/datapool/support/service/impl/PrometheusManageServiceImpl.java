@@ -30,8 +30,12 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -40,6 +44,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -317,6 +323,9 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
     public PrometheusConfigVO readConfig(Long datasourceId, String path) {
         DataSourceVO ds = requireDatasource(datasourceId);
         String target = isBlank(path) ? mainConfigPath(ds) : resolveUnderConfigRoot(ds, path);
+        if (localConfig(ds)) {
+            return readConfigLocal(target);
+        }
         NginxCommandProvider cmds = commands();
         if (exec(ds, cmds.fileExists(target)).exitCode() != 0) {
             throw new IllegalStateException("配置文件不存在: " + target);
@@ -332,6 +341,9 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
     public List<PrometheusFileVO> listFiles(Long datasourceId) {
         DataSourceVO ds = requireDatasource(datasourceId);
         String main = mainConfigPath(ds);
+        if (localConfig(ds)) {
+            return listFilesLocal(ds, main);
+        }
         List<PrometheusFileVO> files = listYml(ds, configRoot(ds), main);
         // 主配置固定排最前，其余按路径排
         files.sort(Comparator.comparing(PrometheusFileVO::main).reversed()
@@ -352,6 +364,10 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
         boolean backup = request.backup() == null || request.backup();
         boolean validate = request.validate() == null || request.validate();
         boolean reload = request.reload() == null || request.reload();
+
+        if (localConfig(ds) || "local".equalsIgnoreCase(trim(ds.host()))) {
+            return saveConfigLocal(ds, path, request.content(), backup, validate, reload);
+        }
 
         List<String> steps = new ArrayList<>();
         NginxCommandProvider cmds = commands();
@@ -443,6 +459,9 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
     public List<PrometheusFileVO> listBackups(Long datasourceId) {
         DataSourceVO ds = requireDatasource(datasourceId);
         String dir = backupDir(ds);
+        if (localConfig(ds)) {
+            return listBackupsLocal(ds, dir);
+        }
         try {
             NginxExecutor.ExecResult r = exec(ds, commands().listFilesWithMeta(dir, "*.bak", false));
             if (r.exitCode() != 0) {
@@ -466,8 +485,12 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
         DataSourceVO ds = requireDatasource(datasourceId);
         // 只认配置根下备份目录里的文件：接口参数不能变成「读任意文件再写回配置」的通道
         String safePath = resolveUnderConfigRoot(ds, backupPath);
-        if (!safePath.startsWith(backupDir(ds) + "/")) {
-            throw new IllegalArgumentException("备份文件必须位于 " + backupDir(ds) + " 下: " + safePath);
+        String backupRoot = backupDir(ds);
+        boolean insideBackup = safePath.startsWith(backupRoot + "/");
+        boolean legacyRootBackup = safePath.startsWith(normalizePath(configRoot(ds)) + "/")
+                && safePath.endsWith(".bak");
+        if (!insideBackup && !legacyRootBackup) {
+            throw new IllegalArgumentException("备份文件必须位于 " + backupRoot + " 下: " + safePath);
         }
         PrometheusConfigVO backup = readConfig(datasourceId, safePath);
         // 恢复 = 用备份内容走一次完整保存（校验 + 备份当前 + 覆盖 + 重载）：
@@ -644,6 +667,215 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
      *
      * @return 命令文本提供者
      */
+    /**
+     * 是否走本机 Windows 文件模式：主机为 local/回环，且配置根是 Windows 绝对路径/UNC。
+     */
+    private static boolean localConfig(DataSourceVO ds) {
+        String host = trim(ds.host());
+        boolean localHost = NginxExecutor.Target.isLocalMarker(host)
+                || "local".equalsIgnoreCase(host)
+                || "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host);
+        return localHost && windowsPath(configRoot(ds));
+    }
+
+    private static boolean windowsPath(String path) {
+        String value = trim(path);
+        return value.matches("^[A-Za-z]:[\\\\/].*") || value.startsWith("\\\\");
+    }
+
+    private static String normalizePath(String path) {
+        return trim(path).replace('\\', '/');
+    }
+
+    private PrometheusConfigVO readConfigLocal(String target) {
+        Path path = Path.of(normalizePath(target));
+        if (!Files.isRegularFile(path)) {
+            throw new IllegalStateException("配置文件不存在: " + target);
+        }
+        try {
+            return new PrometheusConfigVO(normalizePath(target), Files.readString(path, StandardCharsets.UTF_8), true);
+        } catch (IOException e) {
+            throw new IllegalStateException("读取配置失败: " + e.getMessage(), e);
+        }
+    }
+
+    private List<PrometheusFileVO> listFilesLocal(DataSourceVO ds, String main) {
+        Path root = Path.of(normalizePath(configRoot(ds)));
+        List<PrometheusFileVO> out = new ArrayList<>();
+        if (!Files.isDirectory(root)) {
+            return out;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().toLowerCase().endsWith(".yml"))
+                    .forEach(p -> out.add(toLocalFile(p, main)));
+            out.sort(Comparator.comparing(PrometheusFileVO::main).reversed()
+                    .thenComparing(PrometheusFileVO::path));
+            return out;
+        } catch (IOException e) {
+            log.warn("[prometheus] 本地列出配置失败 root={} err={}", root, e.getMessage());
+            return out;
+        }
+    }
+
+    private List<PrometheusFileVO> listBackupsLocal(DataSourceVO ds, String dir) {
+        Path root = Path.of(normalizePath(dir));
+        List<PrometheusFileVO> out = new ArrayList<>();
+        if (!Files.isDirectory(root)) {
+            return out;
+        }
+        try (Stream<Path> list = Files.list(root)) {
+            list.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().toLowerCase().endsWith(".bak"))
+                    .forEach(p -> out.add(toLocalFile(p, null)));
+            out.sort(Comparator.comparing(PrometheusFileVO::path).reversed());
+            return out;
+        } catch (IOException e) {
+            log.warn("[prometheus] 本地列出备份失败 dir={} err={}", root, e.getMessage());
+            return out;
+        }
+    }
+
+    private PrometheusFileVO toLocalFile(Path path, String main) {
+        long size;
+        String mtime;
+        try {
+            size = Files.size(path);
+            mtime = TIME_FORMAT.format(Files.getLastModifiedTime(path).toInstant()
+                    .atZone(ZoneId.systemDefault()).toLocalDateTime());
+        } catch (IOException e) {
+            size = 0L;
+            mtime = "";
+        }
+        String value = normalizePath(path.toString());
+        boolean isMain = main != null && value.equals(normalizePath(main));
+        return new PrometheusFileVO(value, size, mtime, isMain);
+    }
+
+    private PrometheusApplyResultVO saveConfigLocal(DataSourceVO ds, String path, String content,
+                                                   boolean backup, boolean validate, boolean reload) {
+        Path target = Path.of(normalizePath(path));
+        List<String> steps = new ArrayList<>();
+        steps.add("目标文件: " + normalizePath(path));
+        Path parent = target.getParent();
+        if (parent == null) {
+            throw new IllegalStateException("配置路径无父目录: " + path);
+        }
+        String validateOutput = "";
+        Boolean validated = null;
+        Path tmp = null;
+        try {
+            Files.createDirectories(parent);
+            tmp = Files.createTempFile(parent, ".prometheus-", ".tmp");
+            Files.writeString(tmp, content, StandardCharsets.UTF_8);
+            steps.add("已写入临时文件 " + normalizePath(tmp.toString()));
+
+            if (validate) {
+                String promtool = findPromtoolLocal(ds);
+                if (promtool == null) {
+                    steps.add("未找到 promtool，跳过语法校验");
+                } else {
+                    LocalProcessResult r = runLocal(List.of(promtool, "check", "config", tmp.toString()),
+                            parent, VALIDATE_TIMEOUT_SECONDS);
+                    validateOutput = merge(r.out(), r.err());
+                    if (r.exit() != 0) {
+                        Files.deleteIfExists(tmp);
+                        steps.add("promtool 校验未通过，已放弃写入");
+                        return new PrometheusApplyResultVO(false, "配置校验未通过", null, false,
+                                false, validateOutput, steps);
+                    }
+                    validated = true;
+                    steps.add("promtool 校验通过");
+                }
+            }
+
+            String backupPath = null;
+            if (backup && Files.isRegularFile(target)) {
+                Path dir = Path.of(normalizePath(configRoot(ds))).resolve(BACKUP_DIR_NAME);
+                steps.add("备份目录: " + normalizePath(dir.toString()));
+                Files.createDirectories(dir);
+                Path candidate = dir.resolve(target.getFileName().toString() + "."
+                        + BACKUP_STAMP.format(LocalDateTime.now()) + ".bak");
+                Files.copy(target, candidate, StandardCopyOption.REPLACE_EXISTING);
+                backupPath = normalizePath(candidate.toString());
+                steps.add("已备份原配置到 " + backupPath);
+            } else if (backup) {
+                steps.add("原文件不存在，跳过备份（新建配置）");
+            }
+
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            steps.add("配置已写入 " + normalizePath(path));
+            boolean reloaded = false;
+            String reloadOutput = "";
+            if (reload) {
+                PrometheusCommandVO result = doReload(ds);
+                reloaded = result.success();
+                reloadOutput = result.output();
+                steps.add(result.message());
+            } else {
+                steps.add("未开启重载，改动将在下次重载或重启后生效");
+            }
+            String message = "配置已保存";
+            if (reload) {
+                message += reloaded ? "并已重载" : "，但重载未成功（见输出）";
+            }
+            return new PrometheusApplyResultVO(true, message, backupPath, validated, reloaded,
+                    firstNonBlank(reloadOutput, validateOutput), steps);
+        } catch (IOException e) {
+            if (tmp != null) {
+                try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
+            }
+            throw new IllegalStateException("写入配置失败: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 本机 promtool 查找：配置根、其父目录、PATH。
+     */
+    private String findPromtoolLocal(DataSourceVO ds) {
+        Path root = Path.of(normalizePath(configRoot(ds)));
+        for (Path dir : List.of(root, root.getParent() == null ? root : root.getParent())) {
+            for (String name : List.of("promtool.exe", "promtool")) {
+                Path candidate = dir.resolve(name);
+                if (Files.isRegularFile(candidate)) {
+                    return candidate.toString();
+                }
+            }
+        }
+        String path = System.getenv("PATH");
+        if (path != null) {
+            for (String entry : path.split(";")) {
+                if (entry.isBlank()) continue;
+                for (String name : List.of("promtool.exe", "promtool")) {
+                    Path candidate = Path.of(entry.trim()).resolve(name);
+                    if (Files.isRegularFile(candidate)) return candidate.toString();
+                }
+            }
+        }
+        return null;
+    }
+
+    private LocalProcessResult runLocal(List<String> command, Path workDir, long seconds) {
+        try {
+            Process process = new ProcessBuilder(command)
+                    .directory(workDir.toFile())
+                    .redirectErrorStream(true)
+                    .start();
+            boolean finished = process.waitFor(seconds, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                return new LocalProcessResult(124, "", "命令超时: " + String.join(" ", command));
+            }
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return new LocalProcessResult(process.exitValue(), output, "");
+        } catch (Exception e) {
+            return new LocalProcessResult(127, "", e.getMessage());
+        }
+    }
+
+    private record LocalProcessResult(int exit, String out, String err) {
+    }
+
     private NginxCommandProvider commands() {
         return nginxRuntimeRouter.commandsOf(Platforms.LINUX);
     }
@@ -787,7 +1019,7 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
         if (database.isEmpty() || database.startsWith("http://") || database.startsWith("https://")) {
             return DEFAULT_CONFIG_ROOT;
         }
-        return stripTrailingSlash(database);
+        return normalizePath(stripTrailingSlash(database));
     }
 
     /**
@@ -807,7 +1039,7 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
      * @return 目录
      */
     private static String backupDir(DataSourceVO ds) {
-        return configRoot(ds) + "/" + BACKUP_DIR_NAME;
+        return normalizePath(Path.of(normalizePath(configRoot(ds))).resolve(BACKUP_DIR_NAME).toString());
     }
 
     /**
@@ -823,8 +1055,8 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
      * @return 规范化后的路径
      */
     private static String resolveUnderConfigRoot(DataSourceVO ds, String path) {
-        String root = configRoot(ds);
-        String value = trim(path);
+        String root = normalizePath(configRoot(ds));
+        String value = normalizePath(path);
         if (value.isEmpty()) {
             throw new IllegalArgumentException("文件路径不能为空");
         }

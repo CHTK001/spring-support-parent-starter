@@ -7,6 +7,7 @@ import com.chua.starter.datapool.support.model.MongoTestVO;
 import com.chua.starter.datapool.support.model.dto.MiddlewareTestDTO;
 import com.chua.starter.datapool.support.model.dto.MongoDocumentDTO;
 import com.chua.starter.datapool.support.model.dto.MongoQueryDTO;
+import com.chua.starter.datapool.support.model.dto.MongoWriteDTO;
 import java.util.List;
 import java.util.Map;
 
@@ -61,4 +62,12 @@ public interface MongoManageService {
      * @return 文档内容；不存在时抛 {@link IllegalStateException}
      */
     Map<String, Object> document(MongoDocumentDTO request);
+
+    /**
+     * 执行建集合/写入/更新/删除/删集合/删库。
+     *
+     * @param request 写请求
+     * @return 操作结果
+     */
+    Map<String, Object> write(MongoWriteDTO request);
 }

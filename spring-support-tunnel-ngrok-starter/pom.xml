@@ -11,11 +11,11 @@
     <name>Spring Support Tunnel Ngrok Starter</name>
     <description>Spring Boot 3 集成 ngrok：自动将本机 Spring 服务（server.port）通过 ngrok 暴露为公网 URL。</description>
     <dependencies>
-        <!-- 配置元数据生成（仅构建期，optional） -->
+        <!-- 配置元数据生成（仅构建期） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
         <!-- 内网穿透标准 starter：提供 TunnelProvider SPI 与统一入口 /ms/tunnel -->
         <dependency>

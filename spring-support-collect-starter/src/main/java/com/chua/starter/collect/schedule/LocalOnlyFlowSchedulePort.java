@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 无调度器时的排期兜底实现。
  *
- * <p>部署未引入 job-starter（或 {@code plugin.job.enable=false}）时生效：采集本体照常可用
+ * <p>job 关闭（{@code plugin.job.enable=false}）或 {@code JobOperator} 未装配时生效：采集本体照常可用
  * ——流程设计、手动执行、结果与日志、变量/函数/通知全部不受影响，只是没有定时触发。</p>
  *
  * <p>刻意不做"假装排期成功"：写操作静默跳过、查询一律返回未登记，启用排期时由上层
@@ -68,7 +68,7 @@ public class LocalOnlyFlowSchedulePort implements CollectFlowSchedulePort {
             return;
         }
         warned = true;
-        log.info("[collect] 未引入 job-starter（或 plugin.job.enable=false），"
+        log.info("[collect] job 已关闭（plugin.job.enable=false）或 JobOperator 未装配，"
                 + "流程排期不生效，仅支持手动执行");
     }
 }

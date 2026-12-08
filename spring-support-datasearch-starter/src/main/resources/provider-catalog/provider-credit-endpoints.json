@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-11-21",
-  "source": "HostCreditQueryProvider 的 15 条官方预设迁移为数据；现含 Bearer 官方预设 23 家 + 账户级 AK/SK 签名 6 家（阿里云 / 火山 / 百度 / 七牛 / 腾讯云 / 华为云）",
+  "generated_at": "2026-12-07",
+  "source": "HostCreditQueryProvider 的 15 条官方预设迁移为数据；现含 Bearer 官方预设 23 家 + 账户级 AK/SK 签名 6 家（阿里云 / 火山 / 百度 / 七牛 / 腾讯云 / 华为云）。2026-12-07 用 secrets.html 的 23 把真实 Key + 假令牌做了一次全量复测：国际/受限站统一经代理 127.0.0.1:7897，结果见各条 notes。",
   "note": "只登记官方文档明确写了余额 / 额度接口的厂商；未收录的厂商走 OpenAI 兼容探测（billing / new-api / sub2api / 表达式），不在这里猜地址。openrouter 不在登记表：/api/v1/credits 需管理 Key、普通推理 Key 会 403，且剩余=充值−消费不能按两个独立读数展示，已改为专用实现 OpenRouterCreditQueryProvider（403 时回落 /api/v1/key）。opencode-console 为登记口径的例外：Zen 现金余额官方无 API（upstream #10448），登记的是控制台同源接口（非公开文档 API），已在 notes 注明。2026-11-21 新增 zenmux、bai（b.ai）两条：官方文档均明确写了余额接口，本机直连不可达，假令牌经代理 7897 探活分别返回 403 / 401，路由确认存在，verified=true。DigitalOcean（api.digitalocean.com/v2/customers/my/balance）与 Vultr（api.vultr.com/v2/account）官方也有余额接口，但余额域与模型域（inference.do-ai.run / api.vultrinference.com）不同主域，纯 JSON 登记会被同源兜底拦死，暂不登记。",
-  "count": 41,
+  "count": 53,
   "entries": [
     {
       "id": "deepseek",
@@ -49,8 +49,8 @@
       "expression": "¥data.totalBalance; ¥data.balance",
       "currency": "cny",
       "signType": null,
-      "verified": true,
-      "notes": "国内站 /v1/user/info 已于 2026-08-14 下线（HTTP 410，code 20092，官方无替代）；2026-12-04 复核 api.siliconflow.com 同端点亦 410，国际站同样不可查"
+      "verified": false,
+      "notes": "2026-12-07 直连实测 410：`/v1/user/info` 返回 {\"code\":20092,\"message\":\"This endpoint is deprecated and is no longer available.\"}。另试 8 个候选路径（/v1/user/balance、/v1/account/balance、/v1/user/quota、/v1/billing/balance、/v1/dashboard/billing/subscription 等）全部 404。查 docs.siliconflow.cn「API手册」全文，平台系列只有「获取用户模型列表」，**没有余额查询接口**，「账户相关」只是 FAQ（/docs/userguide/faqs/misc_use）。结论：硅基流动官方已不再提供余额 API，本条保留仅为留档，实际查不到数。 （原登记端点 https://api.siliconflow.cn/v1/user/info 已失效）"
     },
     {
       "id": "siliconflow-intl",
@@ -66,8 +66,8 @@
       "expression": "$data.totalBalance; $data.balance",
       "currency": "usd",
       "signType": null,
-      "verified": true,
-      "notes": "国际站口径：/v1/user/info 与国内站字段一致（data.totalBalance/balance），以美元计费；国内站同端点已 410 下线，勿再指向 .cn"
+      "verified": false,
+      "notes": "2026-12-07 经代理 7897 假令牌实测 410：`/v1/user/info` 同国内站返回同一错误 {\"code\":20092,...deprecated}。与国内站一致，官方已不再提供余额 API，保留仅为留档。"
     },
     {
       "id": "novita-ai",
@@ -489,7 +489,7 @@
       "currency": "usd",
       "signType": null,
       "verified": true,
-      "notes": "官方文档核对：GET /api/v1/management/payg/balance，鉴权只收 Management API Key（标准推理 Key 会返回不支持）；total_credits = top_up_credits + bonus_credits，单位 USD；余额域与模型域 zenmux.ai 同主域；假令牌探活 403 Invalid API key（本机直连不可达，经代理 7897），路由确认存在"
+      "notes": "2026-12-07 真实 Key 经代理 7897 实测：GET /api/v1/management/payg/balance 返回 200，data.currency=usd、total_credits=0、top_up_credits=0、bonus_credits=0。鉴权只收 Management API Key（标准推理 Key 会返回不支持）；total_credits = top_up_credits + bonus_credits，单位 USD。**必须经代理**：直连 zenmux.ai 报 fetch failed/不可达，代理 7897 通。"
     },
     {
       "id": "bai",
@@ -506,9 +506,8 @@
       "currency": "usd",
       "signType": null,
       "verified": true,
-      "notes": "官方文档核对：GET /v1/balance，鉴权 Bearer 或 x-api-key 均可；个人 Key 返回 data.personal_balance，团队管理员 Key 另有 data.team.team_balance（非管理员无此字段）；官方定价页明确 1 USD = 1,000,000 Credits，表达式已除以 1e6 换算为美元；假令牌探活 401 Invalid api_key format（本机直连不可达，经代理 7897），路由确认存在"
-    }
-,
+      "notes": "2026-12-07 真实 Key 经代理 7897 实测：GET /v1/balance 返回 200，data.user_id、api_key_type=personal、personal_balance=0、active_status=active。鉴权 Bearer 或 x-api-key 均可；个人 Key 返回 data.personal_balance，团队管理员 Key 另有 data.team.team_balance（非管理员无此字段）；官方定价页明确 1 USD = 1,000,000 Credits，表达式已除以 1e6 换算为美元。**必须经代理**：直连 api.b.ai 报 fetch failed，代理 7897 通。"
+    },
     {
       "id": "ollama",
       "name": "Ollama Cloud",
@@ -572,7 +571,7 @@
       "currency": "usd",
       "signType": null,
       "verified": true,
-      "notes": "2026-12-04 真实 key 实测：GET /dashboard/billing/remain 返回 200，total_usage=100000000（New API quota），/api/status 的 quota_per_unit=500000，换算 200 USD；/dashboard/billing/usage 返回 2026 年用量 0；/api/user/self 需登录会话（401）。需经代理访问"
+      "notes": "2026-12-07 真实 Key 经代理 7897 实测：GET /dashboard/billing/remain 返回 200，total_usage=100000000（New API quota），/api/status 的 quota_per_unit=500000，换算 200 USD；/dashboard/billing/usage 返回 2026 年用量 0；/api/user/self 需登录会话（401）。**必须经代理**：直连 aihubmix.com 报 fetch failed，代理 7897 通。"
     },
     {
       "id": "trae-cn",
@@ -622,8 +621,7 @@
       "signType": null,
       "verified": false,
       "notes": "需要 Grok CLI 登录会话令牌（非开发者 key）；响应结构未实测，字段按候选探测"
-    }
-,
+    },
     {
       "id": "openrouter",
       "name": "OpenRouter",
@@ -639,8 +637,7 @@
       "signType": null,
       "verified": true,
       "notes": "2026-12-04 真实 key 实测：GET /api/v1/credits 返回 200，data.total_credits=0、data.total_usage=0.774290887；provider 层 ok=true、剩余 0 USD、已用 0.774291 USD；普通推理 Key 可回落 /api/v1/key 的 limit_remaining"
-    }
-,
+    },
     {
       "id": "modelscope",
       "name": "ModelScope 魔搭",
@@ -657,8 +654,7 @@
       "signType": null,
       "verified": true,
       "notes": "2026-12-04 真实 key 实测：GET /api/v1/inference/rate-limit 返回 200，仅 Data.currentUsagePerDay=0（当日已用次数），无 requestLimitPerDay；provider 按 mode=usage 返回（extra.current_usage_per_day），无剩余/余额读数；另有一次最小对话探测响应头 x-quota-* 的兜底口径"
-    }
-,
+    },
     {
       "id": "zai",
       "name": "智谱 AI",
@@ -678,7 +674,7 @@
       "currency": "cny",
       "signType": null,
       "verified": true,
-      "notes": "2026-12-04 真实 key 实测：国内站两把 key 的 /api/monitor/usage/quota/limit 均返回 code=500「当前用户不存在coding plan」；回落到 /api/biz/account/query-customer-account-report 返回 200，balance/availableBalance=0（未充值）；provider 层 ok=true、amount=0 CNY、extra.mode=zai"
+      "notes": "2026-12-04 真实 key 实测：国内站两把 key 的 /api/monitor/usage/quota/limit 均返回 code=500「当前用户不存在coding plan」；回落到 /api/biz/account/query-customer-account-report 返回 200，balance/availableBalance=0（未充值）；provider 层 ok=true、amount=0 CNY、extra.mode=zai。**2026-12-07 复测**：/api/monitor/usage/quota/limit 返回 HTTP 200 但 body code=401「令牌已过期或验证不正确」，说明该子路径确实存在（非 404），余额仍走回落端点。"
     },
     {
       "id": "ppio",
@@ -695,8 +691,7 @@
       "signType": null,
       "verified": true,
       "notes": "2026-12-04 真实 key 实测：GET /openapi/v1/billing/balance/detail 返回 200，availableBalance/cashBalance/creditLimit/pendingCharges/outstandingInvoices 均为 \"0\"；单位为 1/10000 元（10000=1 元），provider 层 ok=true、amount=0.0000 CNY、parts=[可用余额, 现金余额]"
-    }
-,
+    },
     {
       "id": "100milionseek",
       "name": "100milionseek",
@@ -713,6 +708,214 @@
       "signType": null,
       "verified": true,
       "notes": "2026-12-04 三把真实 key 实测：GET /v1/models 返回 200，响应头 x-quota-limit/used/remaining=100000000/0/100000000、x-quota-reset=2026-12-06，fast 组同值；provider 层 ok=true、amount=100000000、parts=[今日剩余, 今日已用]、unit=tokens"
+    },
+    {
+      "id": "agnes",
+      "name": "Agnes AI",
+      "aliases": [
+        "agnes",
+        "agnes-ai"
+      ],
+      "hosts": [
+        "platform-backend.agnes-ai.com",
+        "apihub.agnes-ai.cn"
+      ],
+      "url": "https://platform-backend.agnes-ai.com/api/user/balance",
+      "expression": "$data.available_total_minor; $data.frozen_total_minor",
+      "currency": "usd",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 AgnesCreditQueryProvider（@Spi \"agnes\"）已存在，本条目为登记补齐。Bearer 鉴权，令牌可由「账号登录」流程自动截获（loginPageUrl=platform.agnes-ai.com/login）。金额字段 *_minor 命名、按美元处理（available_total_minor: 0.396 → $0.396）。**2026-12-07 真实 Key 经代理 7897 实测 401**：{\"code\":401,\"message\":\"Not logged in or invalid token\"}——sk- 推理 Key 不能查余额，必须用账号登录后的会话令牌。verified=false。"
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "aliases": [
+        "minimax",
+        "minimax-cn"
+      ],
+      "hosts": [
+        "agent.minimax.cn",
+        "api.minimaxi.com",
+        "api.minimaxi.chat"
+      ],
+      "url": "https://agent.minimax.cn/v1/user/balance",
+      "expression": "$balance; $amount",
+      "currency": "cny",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 MinimaxCreditQueryProvider（@Spi \"minimax\"，位于 ai-starter 的 channel.credit 包）已存在，本条为登记补齐。端点 GET https://agent.minimax.cn/v1/user/balance，Bearer + 客户端标识头。上游余额字段可能是 balance 或 amount，两种都取。MiniMax 无每日签到端点，额度按窗口自动重置。**2026-12-07 假令牌经代理 7897 实测 /v1/user/balance 返回 404**（agent.minimax.cn 与 api.minimax.chat 均 404），该路径疑似已变更或需真实会话；保留原登记待真 Key 复验。**注意**：Coding Plan 配额是另一个实现 @Spi(\"minimax-platform\")、另一个条目，两者不要混。verified=false。"
+    },
+    {
+      "id": "xai",
+      "name": "xAI",
+      "aliases": [
+        "xai",
+        "x-ai"
+      ],
+      "hosts": [
+        "management-api.x.ai"
+      ],
+      "url": "https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance",
+      "expression": "$total.val",
+      "currency": "usd",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 XaiCreditQueryProvider（@Spi \"xai\"）已存在，本条目为登记补齐。需控制台单独创建的「管理密钥」（需 Billing 读取权限），推理 API Key 查不了。team-scoped 密钥的 scopeId 即 team_id；team_id 可预嵌入 URL，也可留空由 GET /auth/management-keys/validation 自动发现。响应 total.val 为美分且符号取反。"
+    },
+    {
+      "id": "github-copilot",
+      "name": "GitHub Copilot",
+      "aliases": [
+        "github-copilot",
+        "copilot",
+        "githubcopilot"
+      ],
+      "hosts": [
+        "api.github.com",
+        "api.githubcopilot.com"
+      ],
+      "url": "https://api.github.com/copilot_internal/v2/token",
+      "expression": "$limited_user_quotas",
+      "currency": "",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 CopilotCreditQueryProvider（@Spi \"copilot\"）已存在，本条目为登记补齐。用设备码授权换来的 GitHub OAuth 令牌（ghu_ 前缀）作 Bearer。只消费 limited_user_quotas（形如 {\"chat\":0,\"completions\":1924}），只有剩余量没有上限——上限只出现在 429 响应。口径是配额次数而非现金余额，currency 留空。SPI 名 copilot，平台名 github-copilot 由 isCopilotProvider 归一匹配。"
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "aliases": [
+        "openai",
+        "chatgpt-api"
+      ],
+      "hosts": [
+        "api.openai.com"
+      ],
+      "url": "https://api.openai.com/v1/dashboard/billing/credit_grants",
+      "expression": "$total_available; $total_granted; $total_used",
+      "currency": "usd",
+      "signType": null,
+      "verified": false,
+      "notes": "2026-12-07 真实账户 Key（sk-proj-…）经代理 7897 实测：/v1/models、/v1/me 返回 200（身份 user-wCA4oHarNkuuzNasuQ3hloKy、org CHTK），但 /v1/dashboard/billing/credit_grants 与 /v1/dashboard/billing/subscription 均 403 「must be made with a session key (only from the browser)」；/v1/organization/usage/completions、/v1/organization/costs 403 「Missing scopes: api.usage.read」。结论：项目 Key 无计费读取权限，OpenAI 已彻底关闭 API-Key 查余额（必须浏览器会话 key 或带 usage.read scope 的 org admin key），本条保留为留档；要查需改用带 api.usage.read 权限的组织 Key。**必须经代理**：直连 api.openai.com 返回 000，代理 7897 通。"
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "aliases": [
+        "anthropic",
+        "claude"
+      ],
+      "hosts": [
+        "platform.claude.com",
+        "api.anthropic.com"
+      ],
+      "url": "https://platform.claude.com/api/organizations/{org_id}/prepaid/credits",
+      "expression": "$balance.credits.amount; $balance.money.amount",
+      "currency": "usd",
+      "signType": null,
+      "verified": false,
+      "notes": "2026-12-07 真实 Key（sk-ant-…）经代理 7897 实测：/v1/models、/v1/organizations/me 返回 200（org CHTK's Individual Org, id 4ec2aaa5-…），确认网络与 Key 均正常；但 /v1/organizations/usage_report/messages、/v1/organizations/cost_report 均 401 「The Admin API requires an Admin API key or an organization-scoped API key」，控制台余额接口 platform.claude.com/api/organizations/{org_id}/prepaid/credits 需浏览器会话 Cookie。结论：普通 Key 查不了余额，与登记口径一致。**必须经代理**：直连 api.anthropic.com 403 地区限制，代理 7897 通。"
+    },
+    {
+      "id": "sensenova",
+      "name": "商汤 SenseNova",
+      "aliases": [
+        "sensenova",
+        "sensenova-cn"
+      ],
+      "hosts": [
+        "platform.sensenova.cn"
+      ],
+      "url": "https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage",
+      "expression": "",
+      "currency": "",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 SenseNovaCreditQueryProvider（@Spi \"sensenova\"）已存在，本条为登记补齐。Bearer 鉴权，但令牌必须是**平台登录 JWT**（登录后写进 localStorage[\"access_token\"]）。**2026-12-07 真实 sk- Key 经代理 7897 实测 401**：code=16、reason=\"Authentication type 'apikey' is not enabled\"、error_key=auth_type_disabled——平台明确不支持 apikey 鉴权，必须用登录 JWT；OAuth /oauth2/token 返回的 biz_data.token 也不可用。响应是「套封 + 资源池数组」，每池带 window_5h / window_7d 的 limit/used/remaining 与 grant_balance，属配额窗口口径，故 currency/expression 留空。"
+    },
+    {
+      "id": "shusheng",
+      "name": "书生 InternAI",
+      "aliases": [
+        "shusheng",
+        "internai",
+        "intern-ai"
+      ],
+      "hosts": [
+        "discovery.intern-ai.org.cn"
+      ],
+      "url": "https://discovery.intern-ai.org.cn/api/tokenplan/v1/credits/balance",
+      "expression": "$data.balance; $data.remaining",
+      "currency": "cny",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 ShushengCreditQueryProvider（@Spi \"shusheng\"）已存在，本条为登记补齐。Bearer 鉴权，令牌是**门户会话 Cookie uaa-token**，不是 discovery-api.intern-ai.org.cn 的 TOKENPLAN_API_KEY（两者不同源，API Key 查不了门户余额）。**2026-12-07 假令牌经代理 7897 实测 401**：{msgCode:\"A0211\",msg:\"user token expired\"}，路由存在。响应为 {code,msg,data} 信封（成功 code===0）。可由「账号登录」流程自动截获 Cookie（loginPageUrl=/token-plan/home）。"
+    },
+    {
+      "id": "moss",
+      "name": "Moss",
+      "aliases": [
+        "moss"
+      ],
+      "hosts": [
+        "platform.moss.cn"
+      ],
+      "url": "https://platform.moss.cn/portal-api/maas/credits/usage-summary",
+      "expression": "$display_available_points",
+      "currency": "cny",
+      "signType": null,
+      "verified": true,
+      "notes": "实现 MossCreditQueryProvider（@Spi \"moss\"）已存在，本条为登记补齐。官方文档未公开余额接口，这是门户页在用的非官方端点。鉴权走浏览器 Cookie 'moss_studio_prod_access_token'（不是 Authorization）。**2026-12-07 真实 sk- Key 实测 401**：{\"code\":\"unauthorized\",\"message\":\"invalid access token\"}——API Key 不能查，必须用门户会话 Cookie。响应扁平（无 data 包裹），display_available_points 是门户展示余额（元），available_points 是积分原始值，1 元 = 20 积分。2026-11 已实测 Cookie 方式。"
+    },
+    {
+      "id": "sub2api",
+      "name": "sub2api",
+      "aliases": [
+        "sub2api"
+      ],
+      "hosts": [
+        "api.8888ok.cc"
+      ],
+      "url": "/v1/usage",
+      "expression": "$balance",
+      "currency": "usd",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 Sub2ApiCreditQueryProvider（@Spi \"sub2api\"）已存在，本条为登记补齐。url 是**相对路径**（/v1/usage），实际拼在渠道 base_url 后面——sub2api 系中转站各自部署，没有统一域名。鉴权 Authorization: Bearer <sk-Key>。响应可能同时带钱包余额 balance、Key 额度 quota（limit/used/remaining）、订阅窗口与速率窗口，按「订阅 > 额度 > 钱包 > 速率」顺序取一组主读数。/v1/usage 不可用时回落 /api/v1/subscriptions（只认登录会话 JWT）。verified=false。"
+    },
+    {
+      "id": "tokenrhythm",
+      "name": "基元律动 TokenRhythm",
+      "aliases": [
+        "tokenrhythm"
+      ],
+      "hosts": [
+        "tokenrhythm.studio"
+      ],
+      "url": "https://tokenrhythm.studio/api/usage-summary",
+      "expression": "$data.availableBalanceCny; $data.frozenBalanceCny",
+      "currency": "cny",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 TokenRhythmCreditQueryProvider（@Spi \"tokenrhythm\"）已存在，本条为登记补齐。鉴权走浏览器登录 Cookie 'tr_session'（不是 Authorization）。注意推理侧的 sk_xxx API Key 不是会话 Cookie，查余额会 401，不要混用。响应为 {code,message,data} 信封，余额字段在 data 里（availableBalanceCny/frozenBalanceCny/expiringBalanceCny/costCny），字段名未在官方文档公开，实现按候选表达式逐条试探。verified=false。"
+    },
+    {
+      "id": "minimax-platform",
+      "name": "MiniMax Coding Plan",
+      "aliases": [
+        "minimax-platform"
+      ],
+      "hosts": [
+        "www.minimaxi.com",
+        "platform.minimax.cn"
+      ],
+      "url": "https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains",
+      "expression": "",
+      "currency": "",
+      "signType": null,
+      "verified": false,
+      "notes": "实现 MinimaxPlatformCreditQueryProvider（@Spi \"minimax-platform\"）已存在。鉴权为平台登录会话 Cookie。**2026-12-07 假令牌经代理 7897 实测**：GET /v1/api/openplatform/coding_plan/remains 返回 200，body 为 {\"base_resp\":{\"status_code\":1004,\"status_msg\":\"cookie is missing, log in again\"}}——路由确认存在，仅缺会话 Cookie（非 API Key 口径）。与 @Spi(\"minimax\")（agent.minimax.cn 账户余额）是两个不同实现。verified=false。"
     }
   ]
 }

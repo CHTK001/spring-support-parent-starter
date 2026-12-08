@@ -1,10 +1,12 @@
 package com.chua.starter.redis.support.dispatcher;
 
+import com.chua.common.support.concurrent.dispatcher.ConsumerDispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
-import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.concurrent.dispatcher.provider.AbstractDispatcherProvider;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.common.support.utils.ArrayUtils;
 import com.chua.spring.support.configuration.SpringBeanUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationContext;
@@ -18,8 +20,10 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -41,17 +45,22 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Slf4j
 @Spi("redis-bean")
-public class RedisBeanDispatcherProvider implements DispatcherProvider {
+public class RedisBeanDispatcherProvider extends AbstractDispatcherProvider {
 
-    private final DispatcherConfig config;
-
+    /** 当前实例注册的监听器，按订阅定义隔离。 */
     private final Map<DispatcherDefinition, List<ListenerRegistration>> registrations = new ConcurrentHashMap<>();
 
+    /** 从宿主借用的发布模板。 */
     private volatile RedisTemplate<String, Object> template;
 
+    /** 借用或由本实例托管的监听容器。 */
     private volatile RedisMessageListenerContainer container;
 
+    /** 是否仅由本实例负责关闭监听容器。 */
     private volatile boolean ownsContainer;
+
+    /** 关闭后拒绝新操作，防止重新注册监听器。 */
+    private volatile boolean closed;
 
     /**
      * 创建分发器。
@@ -59,17 +68,20 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
      * @param config 分发配置
      */
     public RedisBeanDispatcherProvider(DispatcherConfig config) {
-        this.config = config;
+        super(Objects.requireNonNull(config, "分发配置不允许为空"));
     }
 
     @Override
-    public void start() {
+    public synchronized void start() {
+        ensureOpen();
         template();
         container();
     }
 
     @Override
     public void publish(String topic, Object body) {
+        Objects.requireNonNull(topic, "发布主题不允许为空");
+        ensureOpen();
         byte[] payload;
         try {
             payload = Json.getMapper().writeValueAsBytes(body);
@@ -81,31 +93,48 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
     }
 
     @Override
-    public void subscribe(DispatcherDefinition definition) {
-        List<ListenerRegistration> registrationsForDefinition = new ArrayList<>();
-        for (String topic : definition.getTopics()) {
-            MessageListener listener = (message, pattern) -> {
-                try {
-                    definition.dispatch(decode(message));
-                } catch (Exception e) {
-                    log.error("[Dispatcher] redis-bean 分发失败 topic={}", topic, e);
-                }
-            };
-            container().addMessageListener(listener, new ChannelTopic(topic));
-            registrationsForDefinition.add(new ListenerRegistration(topic, listener));
+    public synchronized void subscribe(DispatcherDefinition definition) {
+        Objects.requireNonNull(definition, "订阅定义不允许为空");
+        ensureOpen();
+        if (registrations.containsKey(definition)) {
+            return;
         }
+        List<String> topics = List.copyOf(definition.getTopics());
+        RedisMessageListenerContainer current = container();
+        List<ListenerRegistration> registrationsForDefinition = new ArrayList<>(topics.size());
         registrations.put(definition, registrationsForDefinition);
+        try {
+            for (String topic : new LinkedHashSet<>(topics)) {
+                MessageListener listener = (message, pattern) -> {
+                    if (closed || registrations.get(definition) != registrationsForDefinition) {
+                        return;
+                    }
+                    try {
+                        definition.dispatch(decode(message, definition));
+                    } catch (Exception e) {
+                        log.error("[Dispatcher] redis-bean 分发失败 topic={}", topic, e);
+                    }
+                };
+                registrationsForDefinition.add(new ListenerRegistration(topic, listener));
+                current.addMessageListener(listener, new ChannelTopic(topic));
+            }
+        } catch (RuntimeException exception) {
+            unsubscribe(definition);
+            throw exception;
+        }
     }
 
     @Override
-    public void unsubscribe(DispatcherDefinition definition) {
+    public synchronized void unsubscribe(DispatcherDefinition definition) {
+        Objects.requireNonNull(definition, "订阅定义不允许为空");
         List<ListenerRegistration> removed = registrations.remove(definition);
-        if (removed == null) {
+        RedisMessageListenerContainer current = container;
+        if (removed == null || current == null) {
             return;
         }
         for (ListenerRegistration registration : removed) {
             try {
-                container().removeMessageListener(registration.listener(), new ChannelTopic(registration.topic()));
+                current.removeMessageListener(registration.listener(), new ChannelTopic(registration.topic()));
             } catch (Exception e) {
                 log.warn("[Dispatcher] redis-bean 注销监听失败 topic={}", registration.topic(), e);
             }
@@ -113,7 +142,11 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
         for (DispatcherDefinition definition : List.copyOf(registrations.keySet())) {
             unsubscribe(definition);
         }
@@ -126,6 +159,17 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
             container = null;
         }
         log.info("[Dispatcher] redis-bean 分发器已关闭");
+    }
+
+    /**
+     * 确认实例仍可接收操作。
+     *
+     * @throws IllegalStateException 分发器已经关闭
+     */
+    private void ensureOpen() {
+        if (closed) {
+            throw new IllegalStateException("redis-bean 分发器已关闭");
+        }
     }
 
     /**
@@ -145,9 +189,12 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
             }
             ApplicationContext context = context();
             Map<String, RedisTemplate> beans = context.getBeansOfType(RedisTemplate.class);
-            RedisTemplate candidate = beans.get("redisTemplate");
+            RedisTemplate candidate = context.getBeanProvider(RedisTemplate.class).getIfUnique();
+            if (candidate == null) {
+                candidate = beans.get("redisTemplate");
+            }
             if (candidate == null && !beans.isEmpty()) {
-                candidate = beans.values().iterator().next();
+                throw new IllegalStateException("redis-bean 无法确定发布模板，请指定 @Primary 或名为 redisTemplate 的 Bean");
             }
             if (candidate == null) {
                 RedisTemplate<Object, Object> created = new RedisTemplate<>();
@@ -161,7 +208,7 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
     }
 
     /**
-     * 取宿主监听容器；没有时用宿主的连接工厂创建一个（由本实例托管）。
+     * 取与发布模板使用同一连接工厂的宿主监听容器；没有时基于该工厂创建托管容器。
      *
      * @return 监听容器
      */
@@ -175,14 +222,30 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
                 return container;
             }
             ApplicationContext context = context();
+            RedisConnectionFactory connectionFactory = Objects.requireNonNull(
+                    template().getConnectionFactory(), "redis-bean 发布模板未配置连接工厂");
             Map<String, RedisMessageListenerContainer> beans = context.getBeansOfType(RedisMessageListenerContainer.class);
-            if (!beans.isEmpty()) {
-                container = beans.values().iterator().next();
+            RedisMessageListenerContainer candidate = context.getBeanProvider(RedisMessageListenerContainer.class)
+                    .getIfUnique();
+            if (candidate == null || candidate.getConnectionFactory() != connectionFactory) {
+                candidate = beans.get("redisMessageListenerContainer");
+            }
+            if (candidate == null || candidate.getConnectionFactory() != connectionFactory) {
+                List<RedisMessageListenerContainer> matching = beans.values().stream()
+                        .filter(value -> value.getConnectionFactory() == connectionFactory)
+                        .toList();
+                if (matching.size() > 1) {
+                    throw new IllegalStateException("redis-bean 存在多个匹配的监听容器，请指定 @Primary 或默认 Bean 名称");
+                }
+                candidate = matching.isEmpty() ? null : matching.getFirst();
+            }
+            if (candidate != null) {
+                container = candidate;
                 ownsContainer = false;
                 return container;
             }
             RedisMessageListenerContainer created = new RedisMessageListenerContainer();
-            created.setConnectionFactory(context.getBean(RedisConnectionFactory.class));
+            created.setConnectionFactory(connectionFactory);
             created.afterPropertiesSet();
             created.start();
             container = created;
@@ -196,14 +259,20 @@ public class RedisBeanDispatcherProvider implements DispatcherProvider {
      * 按 JSON 解码订阅消息。
      *
      * @param message Redis 消息
-     * @return 解码后的对象（对象/数组/字符串/数字）
+     * @param definition 订阅定义及消费者声明的负载类型
+     * @return 解码后的对象；消费者未声明类型时使用通用 JSON 类型
+     * @throws Exception 消息不是有效 JSON 或不能还原为声明类型
      */
-    private Object decode(Message message) throws Exception {
+    private Object decode(Message message, DispatcherDefinition definition) throws Exception {
         byte[] body = message.getBody();
-        if (body == null || body.length == 0) {
+        if (ArrayUtils.isEmpty(body)) {
             return null;
         }
-        return Json.getMapper().readValue(body, Object.class);
+        Class<?> bodyType = Object.class;
+        if (definition instanceof ConsumerDispatcherDefinition<?> consumer && consumer.getBodyType() != null) {
+            bodyType = consumer.getBodyType();
+        }
+        return Json.getMapper().readValue(body, bodyType);
     }
 
     /**

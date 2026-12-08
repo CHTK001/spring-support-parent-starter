@@ -71,15 +71,6 @@
             <artifactId>spring-support-logger-starter</artifactId>
         </dependency>
 
-        <!-- OSGi SPI 注册门面（P3）：方向 common -> osgi，osgi 不得反向依赖 common（R1/R2）。
-             宿主依赖 common 即获得 OsgiServicePublisher 门面（Felix 未运行时 no-op）；
-             Felix/SSH 等服务器设施由 plugin.osgi.server.enabled 门控（默认关），
-             不会随 common 强加给宿主（R5） -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>spring-support-osgi-starter</artifactId>
-        </dependency>
-
         <!-- Spring Boot参数验证 - 提供Bean Validation支持 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -8,6 +8,7 @@ import com.chua.datasource.support.middleware.mongodb.MongoManageTarget;
 import com.chua.datasource.support.middleware.mongodb.MongoQueryResult;
 import com.chua.datasource.support.middleware.mongodb.MongoTestResult;
 import com.chua.starter.datapool.support.middleware.MongoManageSupport;
+import com.chua.starter.datapool.support.middleware.MongoWriteSupport;
 import com.chua.starter.datapool.support.model.MongoCollectionVO;
 import com.chua.starter.datapool.support.model.MongoDatabaseVO;
 import com.chua.starter.datapool.support.model.MongoQueryResultVO;
@@ -15,6 +16,7 @@ import com.chua.starter.datapool.support.model.MongoTestVO;
 import com.chua.starter.datapool.support.model.dto.MiddlewareTestDTO;
 import com.chua.starter.datapool.support.model.dto.MongoDocumentDTO;
 import com.chua.starter.datapool.support.model.dto.MongoQueryDTO;
+import com.chua.starter.datapool.support.model.dto.MongoWriteDTO;
 import com.chua.starter.datapool.support.service.MongoManageService;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +48,11 @@ public class MongoManageServiceImpl implements MongoManageService {
      * Mongo 管理面取用入口
      */
     private final MongoManageSupport support;
+
+    /**
+     * MongoDB 写入能力
+     */
+    private final MongoWriteSupport writeSupport;
 
     @Override
     public MongoTestVO test(MiddlewareTestDTO request) {
@@ -123,6 +130,11 @@ public class MongoManageServiceImpl implements MongoManageService {
             throw new IllegalStateException("文档不存在: " + id);
         }
         return doc;
+    }
+
+    @Override
+    public Map<String, Object> write(MongoWriteDTO request) {
+        return guard("MongoDB 写操作", () -> writeSupport.execute(request));
     }
 
     /**

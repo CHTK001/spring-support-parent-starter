@@ -835,7 +835,7 @@ public class FileStorageProperties {
          * 否则 endpoint 为空 → {@code local}；含 {@code oss.aliyuncs} → {@code oss}；
          * 含 {@code myhuaweicloud} 或 {@code obs.} → {@code obs}；
          * 含 {@code cos.} 或 {@code tencentyun} → {@code cos}；
-         * 含 {@code amazonaws} → {@code s3}；其它非空 → {@code minio}（S3 兼容）。</p>
+         * 含 {@code amazonaws} 或 {@code backblazeb2} → {@code s3}；其它非空 → {@code minio}（S3 兼容）。</p>
          *
          * <p>默认值：无（null，自动推断）。</p>
          *

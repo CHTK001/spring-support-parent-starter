@@ -26,7 +26,7 @@ import org.springframework.context.annotation.FilterType;
  * 任务仓储（store），以及随包携带的建表脚本（{@code db/init/**}）。</p>
  *
  * <p>采集模块供其它业务系统整体集成，组件与 Mapper 扫描均由本模块完成。
- * 排期兜底单独通过自动配置登记，保证扩展先注册契约，消费方只需：</p>
+ * 排期兜底单独通过自动配置登记，保证排期适配先注册契约，消费方只需：</p>
  *
  * <pre>
  * 1) 依赖本 starter

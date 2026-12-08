@@ -24,13 +24,7 @@ import java.lang.annotation.*;
  *     }
  * }
  * }
- * </pre>接接收反序列化后的对象
- *     }
  * }
- * }
- * </pre>
- *
- * @since 2025-12-25
  * @author CH
  */
 @Target(ElementType.METHOD)

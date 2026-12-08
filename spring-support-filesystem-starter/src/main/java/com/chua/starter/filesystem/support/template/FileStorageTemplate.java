@@ -150,6 +150,9 @@ public class FileStorageTemplate implements AutoCloseable {
         if (lower.contains("amazonaws")) {
             return "s3";
         }
+        if (lower.contains("backblazeb2")) {
+            return "s3";
+        }
         return "minio";
     }
 

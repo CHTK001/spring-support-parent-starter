@@ -1,1 +1,2 @@
 com.chua.starter.mybatis.MybatisPlusConfiguration
+com.chua.starter.mybatis.datasource.MybatisDatasourceAutoConfiguration

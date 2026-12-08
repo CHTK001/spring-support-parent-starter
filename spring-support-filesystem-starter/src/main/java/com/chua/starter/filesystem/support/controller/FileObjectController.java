@@ -89,68 +89,6 @@ public class FileObjectController {
     private final FileStorageUploadProperties uploadProperties;
 
     /**
-     * 单次上传文件到配置的文件存储。
-     *
-     * @param file       文件内容
-     * @param fileBucket 存储桶，为空时使用 default
-     * @param ossType    存储提供者名称，为空或本地别名时使用默认提供者
-     * @param request    HTTP 请求对象，用于拼接回显地址
-     * @return 上传结果，含回显地址与对象键
-     */
-    @Operation(summary = "上传文件")
-    @RequestMapping(value = "/upload", method = {RequestMethod.PUT, RequestMethod.POST})
-    public ReturnResult<FileUploadResponse> upload(
-            @RequestPart(value = "file", required = false) MultipartFile file,
-            @Parameter(description = "存储桶") @RequestParam(value = "fileBucket", required = false) String fileBucket,
-            @Parameter(description = "存储提供者") @RequestParam(value = "ossType", required = false) String ossType,
-            HttpServletRequest request
-    ) {
-        if (file == null || file.isEmpty()) {
-            return ReturnResult.illegal("文件不能为空");
-        }
-        if (file.getSize() > maxBytes()) {
-            return ReturnResult.illegal("文件大小超过上限 " + (maxBytes() / 1024 / 1024) + "MB");
-        }
-        String provider = resolveProvider(ossType);
-        FileStorage storage = provider == null ? null : fileStorageTemplate.getStorage(provider);
-        if (storage == null) {
-            return ReturnResult.illegal(StringUtils.hasText(ossType)
-                    ? "未配置的存储提供者: " + ossType : "未配置文件存储提供者");
-        }
-        String extension = resolveExtension(file.getOriginalFilename());
-        if (extension == null) {
-            return ReturnResult.illegal("不支持的文件类型");
-        }
-
-        String bucket = FileNaming.normalizeBucket(fileBucket);
-        String fileName = UUID.randomUUID().toString().replace("-", "") + "." + extension;
-        String key = bucket + "/" + fileName;
-        try (InputStream in = file.getInputStream()) {
-            PutObjectResult put = storage.putObject(PutObjectRequest.builder()
-                    .filePath(bucket)
-                    .fileName(fileName)
-                    .inputStream(in)
-                    .build());
-            if (put == null || ObjectResult.ResultCode.FAILURE == put.getResultCode()) {
-                MODULE_LOG.error("文件存储写入失败: provider={} key={}", provider, key);
-                return ReturnResult.error("文件保存失败");
-            }
-            String storedKey = put.getKey() == null ? key : put.getKey();
-            String accessUrl = accessUrl(request, provider, storedKey);
-            return ReturnResult.ok(new FileUploadResponse(
-                    accessUrl,
-                    storedKey,
-                    bucket,
-                    provider,
-                    fileName,
-                    file.getSize()));
-        } catch (IOException e) {
-            MODULE_LOG.error("文件上传失败: provider={} key={}", provider, key, e);
-            return ReturnResult.error("文件保存失败");
-        }
-    }
-
-    /**
      * 回显已上传的文件，供 img 标签匿名加载。
      *
      * <p>路径为 {@code /v2/file/view/{提供者}/{对象键}}。首段不是已注册提供者时，按历史地址

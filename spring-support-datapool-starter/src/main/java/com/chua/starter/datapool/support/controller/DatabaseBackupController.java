@@ -12,6 +12,7 @@ import com.chua.starter.datapool.support.backup.DatabaseToolService;
 import com.chua.starter.datapool.support.entity.MsBackupHistory;
 import com.chua.starter.datapool.support.entity.MsBackupTask;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -133,6 +134,58 @@ public class DatabaseBackupController {
     }
 
     /**
+     * 分页查询备份历史（服务端分页 + 关键字检索）。
+     *
+     * <p>历史表随每次备份增长，前端硬编码条数会让超出的记录不可见、不可删；
+     * 本端点返回当前页与过滤后总数，供前端做真分页。</p>
+     *
+     * @param pageSize     每页条数（1~500，默认 20）
+     * @param pageNum      页码（从 1 起，默认 1）
+     * @param datasourceId 数据源中心 ID（可选）
+     * @param dbName       数据库名（可选，优先于 datasourceId）
+     * @param keyword      关键字（可选；匹配库名 / 备份目录 / 错误信息）
+     * @return 当前页记录与总数
+     */
+    @Operation(summary = "分页查询备份历史")
+    @GetMapping("/history/page")
+    public ReturnResult<BackupHistoryPageVO> historyPage(
+            @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(required = false) Long datasourceId,
+            @RequestParam(required = false) String dbName,
+            @RequestParam(required = false) String keyword) {
+        return call("分页查询备份历史", () -> {
+            int size = Math.min(Math.max(pageSize, 1), 500);
+            int offset = (Math.max(pageNum, 1) - 1) * size;
+            var page = databaseBackupService.historyPage(size, offset, datasourceId, dbName, keyword);
+            return new BackupHistoryPageVO(page.records(), page.total(), pageNum, size);
+        });
+    }
+
+    /**
+     * 批量清理失效历史记录（产物已被保留策略清理）。
+     *
+     * @return 清理的条数
+     */
+    @Operation(summary = "批量清理失效历史记录")
+    @DeleteMapping("/history/unavailable")
+    public ReturnResult<Integer> purgeUnavailableHistory() {
+        return call("批量清理失效历史记录", databaseBackupService::purgeUnavailableHistory);
+    }
+
+    /**
+     * 备份历史分页视图。
+     *
+     * @param records 当前页记录
+     * @param total   过滤后总条数
+     * @param pageNum 页码
+     * @param pageSize 每页条数
+     */
+    @Schema(description = "备份历史分页结果")
+    public record BackupHistoryPageVO(List<MsBackupHistory> records, long total, int pageNum, int pageSize) {
+    }
+
+    /**
      * 数据库客户端工具列表（含检测状态）。
      *
      * @return 每库工具视图
@@ -229,12 +282,38 @@ public class DatabaseBackupController {
     public ReturnResult<List<Map<String, Object>>> queue(@RequestParam(defaultValue = "20") int limit) {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (MsBackupTask task : backupQueueService.list(limit)) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("task", task);
-            row.putAll(backupQueueService.progress(task.getId()));
-            rows.add(row);
+            rows.add(queueRow(task));
         }
         return ReturnResult.ok(rows);
+    }
+
+    /**
+     * 近期失败/取消的队列任务（供页面重试）。
+     *
+     * @param limit 最多返回条数
+     * @return 失败/取消任务列表（含进度计数）
+     */
+    @Operation(summary = "可重试的备份任务")
+    @GetMapping("/queue/retryable")
+    public ReturnResult<List<Map<String, Object>>> retryableQueue(@RequestParam(defaultValue = "10") int limit) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (MsBackupTask task : backupQueueService.retryable(limit)) {
+            rows.add(queueRow(task));
+        }
+        return ReturnResult.ok(rows);
+    }
+
+    /**
+     * 组装队列行（任务 + 表级进度计数），两个队列端点共用同一结构。
+     *
+     * @param task 任务
+     * @return 行数据
+     */
+    private Map<String, Object> queueRow(MsBackupTask task) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("task", task);
+        row.putAll(backupQueueService.progress(task.getId()));
+        return row;
     }
 
     /**

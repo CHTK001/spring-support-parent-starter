@@ -3,6 +3,7 @@ package com.chua.starter.job.support;
 import com.chua.common.support.network.sync.SyncClient;
 import com.chua.common.support.network.server.SyncServer;
 import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.job.support.cluster.LeaderElector;
 import com.chua.starter.job.support.dispatch.InMemoryJobRepository;
 import com.chua.starter.job.support.dispatch.JobDefinition;
@@ -269,13 +270,41 @@ public class JobAutoConfiguration {
     }
 
     /**
-     * 未安装选主实现时，使用进程内 CAS 占位。
-     * @return 入内存 Leader 选举解析器的结果
+     * 按配置解析未被宿主覆盖的选主实现，不允许显式选择静默回退。
+     *
+     * <p>最小安装的单机模式可在未安装数据库运行时时使用内存租约；
+     * 分布式模式缺少数据库实现，或显式选择 Redis、未知扩展却无法装配时立即失败。
+     * 自定义扩展必须与已登记的实现类型一致，不能误收 SPI 的默认回退对象。</p>
+     *
+     * @return 与配置一致的真实选主实现
+     * @throws IllegalStateException 指定实现或所需运行时不可用
      */
     @Bean
     @ConditionalOnMissingBean
     public com.chua.starter.job.support.cluster.LeaderElectionResolver inMemoryLeaderElectionResolver() {
-        return new com.chua.starter.job.support.cluster.InMemoryLeaderElectionResolver();
+        var configured = properties.getCluster().getResolver();
+        var resolverKey = StringUtils.isBlank(configured) ? "mybatis" : configured.trim();
+        if ("mysql".equalsIgnoreCase(resolverKey) || "mybatis".equalsIgnoreCase(resolverKey)) {
+            if (!properties.isSingle()) {
+                throw new IllegalStateException("作业分布式选主需要 MyBatis 运行时、SqlSessionFactory 和数据库，"
+                        + "不能回退内存租约: plugin.job.cluster.resolver=" + resolverKey);
+            }
+            return new com.chua.starter.job.support.cluster.InMemoryLeaderElectionResolver();
+        }
+        if ("redis".equalsIgnoreCase(resolverKey)) {
+            throw new IllegalStateException("作业 Redis 选主需要 spring-data-redis 运行时及唯一的 StringRedisTemplate Bean，"
+                    + "不能回退内存租约: plugin.job.cluster.resolver=redis");
+        }
+        var provider = ServiceProvider.of(com.chua.starter.job.support.cluster.LeaderElectionResolver.class);
+        var expectedType = provider.listType().get(resolverKey.toUpperCase(Locale.ROOT));
+        if (expectedType == null) {
+            throw new IllegalStateException("未注册作业选主实现: plugin.job.cluster.resolver=" + resolverKey);
+        }
+        var resolver = provider.getExtension(resolverKey);
+        if (resolver == null || !expectedType.isInstance(resolver)) {
+            throw new IllegalStateException("无法装配指定的作业选主实现，拒绝 SPI 默认回退: " + resolverKey);
+        }
+        return resolver;
     }
 
     // ====================================================================

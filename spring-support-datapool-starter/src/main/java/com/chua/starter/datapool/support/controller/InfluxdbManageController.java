@@ -58,7 +58,16 @@ public class InfluxdbManageController {
     @Operation(summary = "测试 InfluxDB 连接")
     @PostMapping("/test")
     public ReturnResult<MiddlewareTestVO> test(@RequestBody(required = false) MiddlewareTestDTO request) {
-        return call("测试 InfluxDB 连接", () -> influxdbManageService.test(request));
+        MiddlewareTestVO result = influxdbManageService.test(request);
+        // 外层信封必须反映真实连通性：此前无论 connected=false 都包成 ok，
+        // 调用方只看 code/success 会得到「测试成功」，与管理台读取失败自相矛盾。
+        if (result != null && Boolean.TRUE.equals(result.connected())) {
+            return ReturnResult.ok(result);
+        }
+        String reason = result == null || result.message() == null || result.message().isBlank()
+                ? "测试 InfluxDB 连接失败"
+                : result.message();
+        return ReturnResult.error(reason);
     }
 
     /**

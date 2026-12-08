@@ -160,7 +160,8 @@ void onCreated(Message message, DispatchAcknowledgment ack) { ... }
 | `memory` / `event-bean` / `redis-bean` / 其它 | 逻辑确认（无 broker 语义） | 由模板重新 `publish` 一次 |
 
 - 未声明确认参数的方法保持「消费即完成」；`dispatch(body)` 等价 `dispatchAck(body, AUTO)`。
-- 同一目的地有多个手动确认订阅时，**全部确认后**才向传输层 ack/nack。
+- 同一目的地有多个订阅时，自动确认与手动确认**统一聚合**：全部成功才向传输层 ack，任一 nack 才按 requeue nack；处理器抛异常时兜底 `nack(true)`，不再吞掉。
+- 订阅监听可用 `@QueueListener(type = "<实例名>")` 指定实例；`type` 既匹配 `plugin.queue.instances` 的键，也匹配传输类型（`getType()`），未指定走默认实例。多实例同名传输不再互相覆盖。
 
 
 
@@ -495,7 +496,7 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 
 ## 8. 扩展点
 
-- **替换 `MessageQueueTemplate`（推荐、当前真正生效的方式）**：实现 `send` / `sendAsync` / `send(destination, payload, headers)` / `subscribe(...)` / `unsubscribe` / `getType` / `isConnected` / `close` 并注册为 Spring Bean，即可整体接管收发。`messageTemplate` 带 `@ConditionalOnMissingBean(MessageQueueTemplate.class)` 不会冲突；所有注解监听按 `getType()` 匹配容器中的实现（`getType()` 返回值需与 `plugin.queue.type` 或注解 `type` 一致，如 `"kafka"`）。
+- **替换 `MessageQueueTemplate`（推荐、当前真正生效的方式）**：实现 `send` / `sendAsync` / `send(destination, payload, headers)` / `subscribe(...)` / `unsubscribe` / `getType` / `isConnected` / `close` 并注册为 Spring Bean，即可整体接管收发。`messageTemplate` 带 `@ConditionalOnMissingBean(MessageQueueTemplate.class)` 不会冲突；注解监听按 `type` 解析模板：**优先按实例名**（`plugin.queue.instances.<name>` 或注册的 `queue.<name>`），其次按传输类型（`getType()`，需与 `plugin.queue.type` 一致，如 `"kafka"`），最后回落默认实例。多实例同名传输不再互相覆盖。所有注解监听按 `type` 解析模板；不指定 `type` 时用默认实例。
 - **新增传输实现（推荐）**：实现 utils 的 `com.chua.common.support.concurrent.dispatcher.DispatcherProvider`，以自己的 SPI 名登记到 `META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider`，再把 `plugin.queue.type` 配成该名即可；队列语义（延迟、确认、死信、订阅生命周期）由 `DispatcherTemplate` 统一处理，不必再写一套模板。
 - **Spring Bean 型实现（如 `redis-bean` / `event-bean`）**：放在对应 starter，构造时从容器取宿主已有的能力（`RedisTemplate` / `RedisMessageListenerContainer` / `ApplicationContext` 事件总线），`close()` 只注销自己的订阅、不关闭宿主 Bean；队列侧按 SPI 名选择即可。
 - **横切组件接口**（Bean 已注册，但收发链路不会自动调用，需在自己的 `MessageQueueTemplate` 或业务代码中显式编排）：
@@ -519,7 +520,7 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 会。`@ComponentScan` 无条件装配 `TransactionalMessageTemplate`，其构造器强依赖 `MessageQueueTemplate`；容器没有该 Bean 时抛 `NoSuchBeanDefinitionException` 导致启动失败。解决：设 `type=local` 或自定义 `MessageQueueTemplate` Bean。
 
 **Q3：`@QueueListener` / `@QueueEventListener` 方法没被调用？**
-`MessageListenerBeanPostProcessor` 按「注解 `type`（缺省取 `plugin.queue.type`）」匹配 `getType()`；找不到会打印 `No MessageQueueTemplate found for type` 并跳过注册。另外本地实现**忽略 `group`**（不支持消费组），`concurrency > 1` 通过 `Semaphore` + 虚拟线程包装实现。
+`MessageListenerBeanPostProcessor` 按注解 `type`（缺省取 `plugin.queue.type`）解析模板：**优先实例名**（`plugin.queue.instances` 的键 / `queue.<name>` Bean），其次传输类型（`getType()`），最后回落默认实例。找不到会打印 `No MessageQueueTemplate found for instance/type` 并跳过注册。另外本地实现**忽略 `group`**（不支持消费组），`concurrency > 1` 通过 `Semaphore` + 虚拟线程包装实现。
 
 **Q4：死信队列为什么不生效？**
 ① `plugin.dead-letter.enable` 未设 `true`；② 主开关 `plugin.queue.enable=false`——`DeadLetterAutoConfiguration` 不在 `AutoConfiguration.imports` 里，只靠 `QueueAutoConfiguration` 的 `@ComponentScan` 带入；③ `@DeadLetterListener` 没有解析器，要自己用 `@QueueListener` 订阅 `dlq:` 目标。

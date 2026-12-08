@@ -25,11 +25,11 @@
     <description>Spring Boot 集成 cloudflared：自动将本机 Spring 服务（server.port）通过 Cloudflare Tunnel 暴露为公网 HTTPS 地址。</description>
 
     <dependencies>
-        <!-- 配置元数据生成（仅构建期，optional） -->
+        <!-- 配置元数据生成（仅构建期） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
-            <optional>true</optional>
+              <scope>provided</scope>
         </dependency>
         <!-- 内网穿透标准 starter：提供 TunnelProvider SPI 与统一入口 /ms/tunnel -->
         <dependency>

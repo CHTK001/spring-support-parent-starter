@@ -90,6 +90,8 @@ public class InMemoryJobRepository implements JobRepository {
         if (definition == null || definition.getName() == null) {
             return;
         }
+        definition.setConcurrentPolicy(resolveConcurrentPolicy(definition.getConcurrentPolicy(),
+                table.get(definition.getName())));
         table.put(definition.getName(), definition);
         // 重新初始化该任务的触发器状态, 避免复用旧调度配置
         refresh(definition.getName());
@@ -178,6 +180,7 @@ public class InMemoryJobRepository implements JobRepository {
         definition.setExceptionCallbackBean(spec.getExceptionCallbackBean());
         definition.setAlarmEmail(spec.getAlarmEmail());
         definition.setExecuteParam(spec.getExecuteParam());
+        definition.setConcurrentPolicy(resolveConcurrentPolicy(spec.getConcurrentPolicy(), definition));
         applySchedule(definition, spec.getScheduleType(), spec.getScheduleTime());
         if (spec.getEnabled() != null) {
             definition.setEnabled(spec.getEnabled());
@@ -389,6 +392,7 @@ public class InMemoryJobRepository implements JobRepository {
         runtime.setRetryInterval(spec == null ? null : spec.getRetryInterval());
         runtime.setExecuteTimeout(spec == null ? null : spec.getExecuteTimeout());
         runtime.setMisfireStrategy(spec == null ? null : spec.getMisfireStrategy());
+        runtime.setConcurrentPolicy(definition.getConcurrentPolicy());
         runtime.setGlueType(definition.getGlueType() == null ? JobSpec.GLUE_BEAN : definition.getGlueType());
         runtime.setGlueSource(definition.getGlueSource());
         runtime.setGlueUpdatetimeMs(definition.getGlueUpdatetimeMs());
@@ -400,6 +404,19 @@ public class InMemoryJobRepository implements JobRepository {
         runtime.setNextFireMs(definition.isEnabled() ? computeNextFireMs(definition, clock.millis()) : 0L);
         runtime.setHandlerRegistered(JobHandlerFactory.getInstance().contains(key));
         return runtime;
+    }
+
+    /**
+     * 归一并发策略，更新时省略策略保留已有值，新任务使用安全默认值。
+     *
+     * @param requested 本次指定的策略，可为空或空白
+     * @param existing 已有任务定义，可为空
+     * @return 归一后的 SKIP 或 ALLOW
+     */
+    private String resolveConcurrentPolicy(String requested, JobDefinition existing) {
+        var value = StringUtils.isBlank(requested) && existing != null
+                ? existing.getConcurrentPolicy() : requested;
+        return JobSpec.normalizeConcurrentPolicy(value);
     }
 
     /**

@@ -11,60 +11,6 @@
 --   存量库清理见 V2.0__retire_demo_collect_flows.sql。
 -- =====================================================================
 
--- ---------------------------------------------------------------------
--- 存量数据源迁移：collect_datasource -> datasource_info
---
--- 采集平台的 SQL/入库节点已改为统一读数据源中心（datasource_info），
--- collect_datasource 不再作为台账，仅保留只读以便回溯与对账。
---
--- 字段映射：
---   collect_datasource_id                -> id（ID 语义保持不变，流程参数无需改写）
---   collect_datasource_name              -> datasource_info_name
---   collect_datasource_type              -> datasource_info_type（统一归一为 jdbc）
---   collect_datasource_jdbc_url          -> datasource_info_database（jdbc: 开头的完整 URL）
---   collect_datasource_username          -> datasource_info_username
---   collect_datasource_password          -> datasource_info_password（b64: 前缀原样搬，两侧都能解）
---   collect_datasource_status            -> datasource_info_status
---   collect_datasource_remark            -> datasource_info_remark
---   collect_datasource_driver_class_name -> datasource_info_driver_class_name
---
--- 幂等：以 名称 + JDBC URL 判定已迁则跳过，重复执行不会产生重复行。
--- 旧表保留不删：迁移期 CollectDatasourceRegistry 仍会回落到它，
--- 核对完成、确认无流程仍指向旧 ID 之后再单独下线。
---
--- 排序规则：本条要在 collect_datasource(utf8mb4_unicode_ci) 与
--- datasource_info(utf8mb4_general_ci) 之间做字符串等值比较。H2 的 MySQL 兼容模式
--- 会隐式转换放行，MariaDB/MySQL 直接报 1267
--- (Illegal mix of collations ... for operation '=')，整份 initdata 因此被记为失败。
--- 故显式把 collect 侧收敛到框架侧的 utf8mb4_general_ci 再比较，语义不变。
--- ---------------------------------------------------------------------
-INSERT IGNORE INTO `datasource_info` (`id`, `datasource_info_name`, `datasource_info_type`, `datasource_host`, `datasource_port`,
-                                   `datasource_info_database`, `datasource_info_username`, `datasource_info_password`,
-                                   `datasource_info_remark`, `datasource_info_status`, `datasource_info_driver_class_name`,
-                                   `create_time`, `update_time`)
-SELECT c.`collect_datasource_id`,
-       c.`collect_datasource_name`,
-       'jdbc',
-       '',
-       NULL,
-       c.`collect_datasource_jdbc_url`,
-       c.`collect_datasource_username`,
-       c.`collect_datasource_password`,
-       c.`collect_datasource_remark`,
-       COALESCE(c.`collect_datasource_status`, 1),
-       c.`collect_datasource_driver_class_name`,
-       c.`create_time`,
-       c.`update_time`
-FROM `collect_datasource` c
-WHERE c.`collect_datasource_id` IS NOT NULL
-  AND c.`collect_datasource_name` IS NOT NULL
-  AND c.`collect_datasource_jdbc_url` LIKE 'jdbc:%'
-  AND NOT EXISTS (
-        SELECT 1
-        FROM `datasource_info` m
-        WHERE m.`datasource_info_name` = c.`collect_datasource_name` COLLATE utf8mb4_general_ci
-          AND m.`datasource_info_database` = c.`collect_datasource_jdbc_url` COLLATE utf8mb4_general_ci
-  );
 
 -- =====================================================================
 -- 以下为原增量 SQL 合并（原 V3.0 / V3.1 / V2.0，通道语义并入 INITDATA）：
@@ -136,6 +82,31 @@ SET collect_flow_dsl = '{"name":"示例-GitHub 全部项目","threadCount":2,"ti
     collect_flow_remark = '内置示例：GitHub Search API 二维分片全量（19年 × 6 star档 × 每片10页 = 1140 个分页 URL，单查询上限1000条，理论上限约11.4万条）。匿名 search 限额 10/min，一次全量约 114 分钟；可反复运行（skip 按 repo_name 去重，续跑只补新增）。写入 github_repo',
     update_time = NOW()
 WHERE collect_flow_code = 'github-all-repo';
+
+-- ---------------------------------------------------------------------
+-- 示例-复杂分支并行采集（DAG：条件分支 + 循环并行 + 异常兜底 + 多路汇入）
+-- 默认停用，使用专用测试数据运行后应清理任务与结果。
+-- 循环使用 loopCount/loopParallel，不使用图边回环；异常边使用 exceptionFlow=1。
+-- ---------------------------------------------------------------------
+INSERT INTO `collect_flow`
+    (`collect_flow_name`, `collect_flow_category_id`, `collect_flow_code`, `collect_flow_dsl`, `collect_flow_cron`, `collect_flow_status`, `collect_flow_concurrency`, `collect_flow_running`, `collect_flow_thread_count`, `collect_flow_remark`, `collect_flow_last_exec_time`, `collect_flow_exec_count`, `collect_flow_is_deleted`, `create_time`, `update_time`)
+VALUES
+    ('示例-复杂分支并行采集', '0', 'complex-branch-parallel',
+     '{"name":"示例-复杂分支并行采集","threadCount":3,"timeoutMs":120000,"headers":[],"cookies":[],"variables":[{"name":"okEndpoint1","value":"https://jsonplaceholder.typicode.com/posts/1","description":"可替换为已批准的稳定 JSON 接口"},{"name":"okEndpoint2","value":"https://jsonplaceholder.typicode.com/posts/2","description":"可替换为已批准的稳定 JSON 接口"},{"name":"badEndpoint","value":"https://httpbin.org/status/503","description":"故意失败，用于验证异常分支"}],"nodes":[{"id":"n1","shape":"start","name":"开始：三路种子","x":60,"y":300,"params":[{"name":"urls","value":"${okEndpoint1}\\n${okEndpoint2}\\n${badEndpoint}"},{"name":"outputVariable","value":"seedUrls"}],"fields":[]},{"id":"n2","shape":"entry","name":"录入请求分支","x":260,"y":300,"params":[{"name":"rows","value":"{\\"id\\":\\"ok-1\\",\\"url\\":\\"${okEndpoint1}\\"}\\n{\\"id\\":\\"ok-2\\",\\"url\\":\\"${okEndpoint2}\\"}\\n{\\"id\\":\\"bad-1\\",\\"url\\":\\"${badEndpoint}\\"}"},{"name":"format","value":"jsonl"},{"name":"outputVariable","value":"rows"}],"fields":[]},{"id":"n3","shape":"condition","name":"是否有待处理数据","x":460,"y":300,"params":[{"name":"expression","value":"${rows.size() > 0}"},{"name":"outputVariable","value":"hasRows"}],"fields":[]},{"id":"n4","shape":"request","name":"并行请求每条 URL","x":700,"y":180,"params":[{"name":"loopCount","value":"${rows}"},{"name":"loopVariableName","value":"rowIndex"},{"name":"loopItemVariableName","value":"item"},{"name":"loopParallel","value":"1"},{"name":"url","value":"${item.url}"},{"name":"method","value":"GET"},{"name":"retry","value":"0"},{"name":"outputVariable","value":"resp"},{"name":"saveDocument","value":"1"}],"fields":[]},{"id":"n5","shape":"extract","name":"解析 JSON 结果","x":930,"y":180,"params":[{"name":"source","value":"${respJson}"},{"name":"mode","value":"single"},{"name":"outputVariable","value":"row"}],"fields":[{"name":"id","parserType":"JSONPATH","expression":"id"},{"name":"title","parserType":"JSONPATH","expression":"title"},{"name":"body","parserType":"JSONPATH","expression":"body"}]},{"id":"n6","shape":"condition","name":"标题是否完整","x":1160,"y":180,"params":[{"name":"expression","value":"${row.title != null}"},{"name":"outputVariable","value":"hasTitle"}],"fields":[]},{"id":"n7","shape":"output","name":"正常结果","x":1400,"y":100,"params":[{"name":"cell:source_id","value":"${row.id}"},{"name":"cell:title","value":"${row.title}"},{"name":"cell:body","value":"${row.body}"},{"name":"cell:status","value":"${resp.status}"},{"name":"key","value":"${row.id}"},{"name":"url","value":"${resp.url}"}],"fields":[]},{"id":"n8","shape":"output","name":"缺标题隔离","x":1400,"y":260,"params":[{"name":"cell:source_id","value":"${item.id}"},{"name":"cell:reason","value":"标题为空"},{"name":"cell:status","value":"${resp.status}"},{"name":"key","value":"quarantine-${item.id}"},{"name":"url","value":"${resp.url}"}],"fields":[]},{"id":"n9","shape":"output","name":"请求异常记录","x":930,"y":500,"params":[{"name":"cell:source_id","value":"${item.id}"},{"name":"cell:reason","value":"${ex}"},{"name":"cell:status","value":"FAILURE"},{"name":"key","value":"error-${item.id}"},{"name":"url","value":"${item.url}"}],"fields":[]},{"id":"n10","shape":"output","name":"空数据审计","x":700,"y":500,"params":[{"name":"cell:source_id","value":"empty-input"},{"name":"cell:reason","value":"没有待处理数据"},{"name":"cell:status","value":"SKIPPED"},{"name":"key","value":"empty-input"}],"fields":[]},{"id":"n11","shape":"end","name":"统一结束","x":1640,"y":300,"params":[],"fields":[]}],"edges":[{"id":"e1","from":"n1","to":"n2","condition":"","exceptionFlow":"2","transmitVariable":true},{"id":"e2","from":"n2","to":"n3","condition":"","exceptionFlow":"2","transmitVariable":true},{"id":"e3-true","from":"n3","to":"n4","condition":"${hasRows}","exceptionFlow":"2","transmitVariable":true},{"id":"e3-false","from":"n3","to":"n10","condition":"${!hasRows}","exceptionFlow":"2","transmitVariable":true},{"id":"e4-ok","from":"n4","to":"n5","condition":"","exceptionFlow":"2","transmitVariable":true},{"id":"e4-error","from":"n4","to":"n9","condition":"","exceptionFlow":"1","transmitVariable":true},{"id":"e5","from":"n5","to":"n6","condition":"","exceptionFlow":"2","transmitVariable":true},{"id":"e6-good","from":"n6","to":"n7","condition":"${hasTitle}","exceptionFlow":"2","transmitVariable":true},{"id":"e6-quarantine","from":"n6","to":"n8","condition":"${!hasTitle}","exceptionFlow":"2","transmitVariable":true},{"id":"e7","from":"n7","to":"n11","condition":"","exceptionFlow":"0","transmitVariable":true},{"id":"e8","from":"n8","to":"n11","condition":"","exceptionFlow":"0","transmitVariable":true},{"id":"e9","from":"n9","to":"n11","condition":"","exceptionFlow":"0","transmitVariable":true},{"id":"e10","from":"n10","to":"n11","condition":"","exceptionFlow":"0","transmitVariable":true}]}'
+     , NULL, 0, 1, 0, 3,
+     '内置复杂示例：数据录入→条件分支→loopParallel 并行请求→JSONPath 抽取→成功/隔离分支；请求失败走 exceptionFlow=1 兜底记录；所有分支汇入统一结束节点。默认停用，外部地址需按环境替换。',
+     NULL, 0, 0, NOW(), NOW())
+ON DUPLICATE KEY UPDATE
+    `collect_flow_name` = VALUES(`collect_flow_name`),
+    `collect_flow_dsl` = VALUES(`collect_flow_dsl`),
+    `collect_flow_cron` = VALUES(`collect_flow_cron`),
+    `collect_flow_status` = VALUES(`collect_flow_status`),
+    `collect_flow_concurrency` = VALUES(`collect_flow_concurrency`),
+    `collect_flow_running` = VALUES(`collect_flow_running`),
+    `collect_flow_thread_count` = VALUES(`collect_flow_thread_count`),
+    `collect_flow_remark` = VALUES(`collect_flow_remark`),
+    `collect_flow_is_deleted` = VALUES(`collect_flow_is_deleted`),
+    `update_time` = NOW();
 
 -- ---------------------------------------------------------------------
 -- [并入 V2.0] 下线早期平台演示示例（幂等清理，保留语义）

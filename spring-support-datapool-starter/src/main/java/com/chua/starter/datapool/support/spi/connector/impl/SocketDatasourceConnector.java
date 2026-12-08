@@ -72,7 +72,9 @@ public class SocketDatasourceConnector implements DatasourceConnector {
             return new DatasourceProbeSupport.ProbeOutcome(false, null, null,
                     "缺少主机地址，且该类型无默认端口", null);
         }
-        return DatasourceProbeSupport.probeSocket(type, targetHost.trim(), targetPort, timeoutMs);
+        return DatasourceProbeSupport.probeSocket(type, targetHost.trim(), targetPort, timeoutMs,
+                view == null ? null : view.username(),
+                view == null ? null : view.password());
     }
 
     @Override

@@ -16,12 +16,7 @@
     </description>
 
     <dependencies>
-        <!-- JSON/SPI/NIO Server 与 browser-cdp 引擎 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-common-starter</artifactId>
-        </dependency>
-        <!-- WebSocket MDC 装饰器：当前由 logger-starter 提供 -->
+        <!-- WebSocket MDC 装饰器由 logger-starter 提供，JSON/SPI/NIO 与 browser-cdp 引擎由其传递的 utils-common 提供 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>spring-support-logger-starter</artifactId>

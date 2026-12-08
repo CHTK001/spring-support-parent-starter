@@ -25,16 +25,15 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-osgi-starter</artifactId>
         </dependency>
-        <!-- OSGi 插件契约（BundleApplication / OsgiLauncher 等）唯一定义处，
-             插件侧也应依赖该零依赖契约模块（provided）而非本 starter -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-osgi-bundle-starter</artifactId>
-        </dependency>
         <!-- 自动配置内核：条件装配与属性绑定 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- MVC 契约与标准分发组件；不引入嵌入式 Web 容器。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
         </dependency>
         <!-- 配置元数据生成（仅构建期，optional） -->
         <dependency>

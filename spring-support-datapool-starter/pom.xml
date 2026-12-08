@@ -44,7 +44,7 @@
         <!-- 数据源台账 ORM 与运行时路由：完整保留 Mapper 切库和物化 SQL 拦截器 -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>spring-support-mybatis-datasource-starter</artifactId>
+            <artifactId>spring-support-mybatis-starter</artifactId>
         </dependency>
         <!-- 联邦合并实现：CalciteMergeDataSourceFactory 直接使用 Calcite 转换实现 -->
         <dependency>
@@ -89,6 +89,11 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasync-starter</artifactId>
         </dependency>
+        <!-- CDC 同步模式：binlog 客户端与 TableMap 解析归 datalake-cdc，本模块只做行落库 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-cdc-starter</artifactId>
+        </dependency>
         <!-- 数据同步 FILE/DIR 源：Excel(.xlsx/.xls) 读取依赖 Apache POI -->
         <dependency>
             <groupId>org.apache.poi</groupId>
@@ -98,6 +103,13 @@
         <dependency>
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
+        </dependency>
+        <!-- MongoDB 写操作：驱动由部署壳/OSGi provider 提供，本模块只编译期引用 -->
+        <dependency>
+            <groupId>org.mongodb</groupId>
+            <artifactId>mongodb-driver-sync</artifactId>
+            <version>5.13.0</version>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 
