@@ -342,6 +342,57 @@ public final class SyncJdbcSupport {
     }
 
     /**
+     * 读取数据库表的主键列（按主键内顺序）。
+     *
+     * <p>CDC 捕获到的行前后像是<b>按表列顺序</b>排列的值数组，没有列名。要把
+     * 「删除 / 更新旧行」落到目标库，必须知道哪几列构成唯一标识——这里统一走元数据，
+     * 与 {@link #tableColumns} 同一套表名归一化规则，避免两边解析出不同的表。</p>
+     *
+     * <p>无主键（或表不存在）时返回空列表，由调用方决定语义：CDC 场景下删除事件会被跳过
+     * 并给出可读提示，而不是静默按整行匹配（全列匹配可能误删同值行）。</p>
+     *
+     * @param conn  连接
+     * @param table 表名，可带一段 {@code 库.表} 限定（允许带各家引用符）
+     * @return 主键列名列表；无主键或表不存在时为空列表
+     * @throws SQLException 元数据读取失败
+     */
+    public static List<String> primaryKeyColumns(Connection conn, String table) throws SQLException {
+        String[] parts = splitQualified(table);
+        String resolvedCatalog = resolveCatalog(conn, parts[0]);
+        DatabaseMetaData meta = conn.getMetaData();
+        String realTable = findTableName(meta, resolvedCatalog, parts[1]);
+        if (realTable == null) {
+            return new ArrayList<>();
+        }
+        List<String> keys = new ArrayList<>();
+        List<Integer> seqs = new ArrayList<>();
+        try (ResultSet rs = meta.getPrimaryKeys(resolvedCatalog, null, realTable)) {
+            while (rs.next()) {
+                keys.add(rs.getString("COLUMN_NAME"));
+                seqs.add(rs.getInt("KEY_SEQ"));
+            }
+        }
+        // 复合主键的 KEY_SEQ 决定拼接顺序，不能按驱动返回顺序假定
+        List<String> ordered = new ArrayList<>(keys.size());
+        for (int i = 0; i < keys.size(); i++) {
+            int best = -1;
+            int bestSeq = Integer.MAX_VALUE;
+            for (int j = 0; j < keys.size(); j++) {
+                if (seqs.get(j) != null && seqs.get(j) < bestSeq) {
+                    bestSeq = seqs.get(j);
+                    best = j;
+                }
+            }
+            if (best < 0) {
+                break;
+            }
+            ordered.add(keys.get(best));
+            seqs.set(best, Integer.MAX_VALUE);
+        }
+        return ordered;
+    }
+
+    /**
      * 判断一张表（含 {@code 库.表} 限定）在当前连接里是否存在。
      *
      * <p>存在性判定与 {@link #tableColumns} 同源（同一个 {@link #findTableName}），

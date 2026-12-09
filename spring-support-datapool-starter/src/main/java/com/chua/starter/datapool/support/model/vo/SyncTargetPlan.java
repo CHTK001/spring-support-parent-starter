@@ -41,6 +41,15 @@ public record SyncTargetPlan(
     }
 
     /**
+     * 是否 CDC 变更捕获目标。
+     *
+     * @return CDC 返回 true
+     */
+    public boolean cdc() {
+        return "CDC".equalsIgnoreCase(syncMode);
+    }
+
+    /**
      * 目标展示名（日志 / 结果里用「库.表」，不带数据源）。
      *
      * @return 表名
