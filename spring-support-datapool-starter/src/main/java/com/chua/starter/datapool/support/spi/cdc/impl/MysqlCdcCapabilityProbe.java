@@ -42,6 +42,14 @@ public class MysqlCdcCapabilityProbe implements CdcCapabilityProbe {
      */
     private static final List<String> TYPES = List.of("mysql", "mariadb", "tidb");
 
+    /**
+     * 通用 JDBC 类型：台账里大量 MySQL 连接只登记为 {@code jdbc}，不能因此判成「不支持 CDC」。
+     *
+     * <p>这类数据源必须用连接本身判断产品，不是 MySQL/MariaDB 时返回 {@code null}，
+     * 让注册表继续交给其它探测实现（否则会抢在 PostgreSQL 探测之前给出错误结论）。</p>
+     */
+    private static final List<String> GENERIC_TYPES = List.of("jdbc", "jdbc-mysql", "mysql-jdbc");
+
     @Override
     public String name() {
         return "mysql";
@@ -53,17 +61,33 @@ public class MysqlCdcCapabilityProbe implements CdcCapabilityProbe {
             return false;
         }
         String normalized = datasourceType.trim().toLowerCase(Locale.ROOT);
-        return TYPES.contains(normalized);
+        return TYPES.contains(normalized) || GENERIC_TYPES.contains(normalized);
     }
 
     @Override
     public CdcCapability probe(MsDatasource row, Connection connection) {
+        String type = row == null || row.getDatasourceType() == null
+                ? "" : row.getDatasourceType().trim().toLowerCase(Locale.ROOT);
+        boolean generic = GENERIC_TYPES.contains(type);
         if (connection == null) {
+            if (generic) {
+                // 连不上且只知道「jdbc」，无法判断是哪种库，交给其它探测/兜底文案
+                return null;
+            }
             return CdcCapability.unavailable(
                     "无法建立连接，CDC 可用性未知",
                     List.of("数据源当前不可连接"),
                     List.of("先在数据源管理中通过「测试连接」，再重试探测"),
                     List.of());
+        }
+        if (generic) {
+            Boolean mysqlFamily = mysqlFamily(connection);
+            if (mysqlFamily == null) {
+                return null;
+            }
+            if (!mysqlFamily) {
+                return null;
+            }
         }
 
         List<CdcCapability.Check> checks = new ArrayList<>();
@@ -138,6 +162,26 @@ public class MysqlCdcCapabilityProbe implements CdcCapabilityProbe {
         return CdcCapability.unavailable(
                 "当前不支持 CDC：" + reasons.get(0),
                 reasons, hints, checks);
+    }
+
+    /**
+     * 按连接判断是否是 MySQL 系（MySQL / MariaDB）。
+     *
+     * @param connection 连接
+     * @return true / false；元数据读不到时返回 null（结论未知）
+     */
+    private static Boolean mysqlFamily(Connection connection) {
+        try {
+            String product = connection.getMetaData().getDatabaseProductName();
+            if (product == null || product.isBlank()) {
+                return null;
+            }
+            String normalized = product.toLowerCase(Locale.ROOT);
+            return normalized.contains("mysql") || normalized.contains("mariadb");
+        } catch (SQLException e) {
+            log.debug("[cdc-probe] 读取数据库产品名失败，CDC 类型判定未知: {}", e.getMessage());
+            return null;
+        }
     }
 
     /**

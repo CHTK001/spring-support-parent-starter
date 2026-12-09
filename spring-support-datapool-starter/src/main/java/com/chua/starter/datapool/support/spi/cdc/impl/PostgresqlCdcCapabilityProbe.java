@@ -33,6 +33,12 @@ public class PostgresqlCdcCapabilityProbe implements CdcCapabilityProbe {
 
     private static final List<String> TYPES = List.of("postgresql", "postgres", "pg", "pgsql");
 
+    /**
+     * 通用 JDBC 类型：台账里很多连接只登记为 {@code jdbc}，要用连接本身判断产品；
+     * 不是 PostgreSQL 时返回 {@code null} 让注册表继续交给其它探测实现。
+     */
+    private static final List<String> GENERIC_TYPES = List.of("jdbc");
+
     @Override
     public String name() {
         return "postgresql";
@@ -43,17 +49,30 @@ public class PostgresqlCdcCapabilityProbe implements CdcCapabilityProbe {
         if (datasourceType == null) {
             return false;
         }
-        return TYPES.contains(datasourceType.trim().toLowerCase(Locale.ROOT));
+        String normalized = datasourceType.trim().toLowerCase(Locale.ROOT);
+        return TYPES.contains(normalized) || GENERIC_TYPES.contains(normalized);
     }
 
     @Override
     public CdcCapability probe(MsDatasource row, Connection connection) {
+        String type = row == null || row.getDatasourceType() == null
+                ? "" : row.getDatasourceType().trim().toLowerCase(Locale.ROOT);
+        boolean generic = GENERIC_TYPES.contains(type);
         if (connection == null) {
+            if (generic) {
+                return null;
+            }
             return CdcCapability.unavailable(
                     "无法建立连接，CDC 可用性未知",
                     List.of("数据源当前不可连接"),
                     List.of("先在数据源管理中通过「测试连接」，再重试探测"),
                     List.of());
+        }
+        if (generic) {
+            Boolean postgresFamily = postgresFamily(connection);
+            if (postgresFamily == null || !postgresFamily) {
+                return null;
+            }
         }
 
         List<CdcCapability.Check> checks = new ArrayList<>();
@@ -122,6 +141,25 @@ public class PostgresqlCdcCapabilityProbe implements CdcCapabilityProbe {
             }
         }
         return null;
+    }
+
+    /**
+     * 按连接判断是否是 PostgreSQL 系。
+     *
+     * @param connection 连接
+     * @return true / false；元数据读不到时返回 null（结论未知）
+     */
+    private static Boolean postgresFamily(Connection connection) {
+        try {
+            String product = connection.getMetaData().getDatabaseProductName();
+            if (product == null || product.isBlank()) {
+                return null;
+            }
+            return product.toLowerCase(Locale.ROOT).contains("postgres");
+        } catch (SQLException e) {
+            log.debug("[cdc-probe] 读取数据库产品名失败，CDC 类型判定未知: {}", e.getMessage());
+            return null;
+        }
     }
 
     /**
