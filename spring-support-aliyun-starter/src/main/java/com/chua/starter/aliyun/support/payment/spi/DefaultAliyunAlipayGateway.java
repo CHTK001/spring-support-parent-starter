@@ -312,7 +312,8 @@ public class DefaultAliyunAlipayGateway implements AliyunAlipayGateway {
      */
     public AliyunAlipayPayNotifyPayload verifyAndParsePayNotify(AliyunAlipayProperties properties,
                                                                 AliyunAlipayNotifyRequest request) {
-        Map<String, String> params = request.params();
+        // 支付宝 SDK 的 rsaCheckV1 会原地移除 sign / sign_type，必须传入可修改副本
+        Map<String, String> params = new LinkedHashMap<>(request.params());
         if (CollectionUtils.isEmpty(params)) {
             /**
              * illegal状态异常。
