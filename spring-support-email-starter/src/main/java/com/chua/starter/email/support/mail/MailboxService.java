@@ -1,4 +1,4 @@
-package com.chua.starter.message.support.mail;
+package com.chua.starter.email.support.mail;
 
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.message.MessageEnvironment;
@@ -7,20 +7,9 @@ import com.chua.common.support.task.message.MessageRequest;
 import com.chua.common.support.task.message.MessageResponse;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.email.support.EmailPush;
-import com.chua.starter.account.common.ApiErrorCode;
-import com.chua.starter.account.common.ApiException;
-import com.chua.starter.message.support.mail.impl.EmailInboxProvider;
-import com.chua.starter.message.support.mail.impl.EmailPop3InboxProvider;
-import com.chua.starter.message.support.mail.temp.TempMailService;
-import com.chua.starter.account.manage.service.ManageAccountService;
-import com.chua.starter.account.manage.service.SysAccountSecretService;
-import com.chua.starter.account.manage.store.AccountKind;
-import com.chua.starter.account.manage.store.SysAccount;
-import com.chua.starter.account.manage.store.SysAccountSecret;
-import com.chua.starter.message.support.sendlog.SendLogService;
-import com.chua.starter.message.support.sendlog.store.SysAccountSendLog;
-import com.chua.starter.message.support.mail.AccountInboxProvider;
-import com.chua.starter.account.spi.AccountSelection;
+import com.chua.starter.email.support.mail.impl.EmailInboxProvider;
+import com.chua.starter.email.support.mail.impl.EmailPop3InboxProvider;
+import com.chua.starter.email.support.mail.temp.TempMailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -56,12 +45,12 @@ public class MailboxService {
     /**
      * 邮件账号种类
      */
-    private static final String KIND_EMAIL = AccountKind.EMAIL;
+    private static final String KIND_EMAIL = "EMAIL";
 
     /**
      * 短信账号种类
      */
-    private static final String KIND_SMS = AccountKind.SMS;
+    private static final String KIND_SMS = "SMS";
 
     /**
      * 邮件发送通道的 MessagePush 标识
@@ -89,27 +78,22 @@ public class MailboxService {
     private static final int PORT_MAX = 65535;
 
     /**
-     * 统一账号服务
+     * 账号与凭据解析契约（由上层 account 实现）
      */
-    private final ManageAccountService accountService;
-
-    /**
-     * 账号密钥库（账号 config.secretId 引用时从这里取凭据）
-     */
-    private final SysAccountSecretService secretService;
+    private final MailboxCredentialResolver resolver;
 
     /**
      * 业务配置选定的账号（可选）。
      *
      * <p>配置管理为邮件 / 短信指定了具体账号时优先使用它；没有实现时退回
-     * {@link ManageAccountService#resolveDefault(String)}，不改变既有部署的行为。</p>
+     * {@link MailboxCredentialResolver#resolveDefault(String)}，不改变既有部署的行为。</p>
      */
-    private final ObjectProvider<AccountSelection> accountSelection;
+    private final ObjectProvider<MailboxAccountSelection> accountSelection;
 
     /**
-     * 统一发送日志：每次真实发送（成功或失败）异步落一条通道级日志
+     * 通道级发送日志落库（可选）：宿主未装配时不落日志，不影响发送
      */
-    private final SendLogService sendLogService;
+    private final ObjectProvider<MailboxSendLogSink> sendLogSink;
 
     /**
      * 信箱概览：能否收信 / 发信、可用文件夹。
@@ -118,7 +102,7 @@ public class MailboxService {
      * @return 概览
      */
     public MailboxOverview overview(String accountId) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         MailboxOverview view = new MailboxOverview();
         view.setAccountId(account.getAccountId());
         view.setKind(account.getKind());
@@ -142,7 +126,7 @@ public class MailboxService {
             return view;
         }
         try {
-            view.setFolders(provider.folders(account, accountService.resolveSecret(accountId)));
+            view.setFolders(provider.folders(account, resolver.secret(accountId)));
         } catch (Exception e) {
             view.setMessage("连接收信服务失败：" + rootMessage(e));
         }
@@ -157,13 +141,13 @@ public class MailboxService {
      * @return 消息列表
      */
     public List<MailboxMessage> messages(String accountId, MailboxQuery query) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         MailboxQuery effective = applyReceiveRange(account, query);
         AccountInboxProvider provider = requireProvider(account);
         try {
-            return provider.messages(account, accountService.resolveSecret(accountId), effective);
+            return provider.messages(account, resolver.secret(accountId), effective);
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "收取邮件失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "收取邮件失败：" + rootMessage(e), e);
         }
     }
 
@@ -179,13 +163,13 @@ public class MailboxService {
      * @return 消息列表
      */
     public List<MailboxMessage> messagesInternal(String accountId, MailboxQuery query) {
-        SysAccount account = requireInboxAccountInternal(accountId);
+        MailboxAccountView account = requireInboxAccountInternal(accountId);
         MailboxQuery effective = applyReceiveRange(account, query);
         AccountInboxProvider provider = requireProvider(account);
         try {
-            return provider.messages(account, accountService.resolveSecret(accountId), effective);
+            return provider.messages(account, resolver.secret(accountId), effective);
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "收取邮件失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "收取邮件失败：" + rootMessage(e), e);
         }
     }
 
@@ -197,7 +181,7 @@ public class MailboxService {
      * @param query   调用方传入的取信条件（可为 {@code null}）
      * @return 已落实收取范围的取信条件
      */
-    private MailboxQuery applyReceiveRange(SysAccount account, MailboxQuery query) {
+    private MailboxQuery applyReceiveRange(MailboxAccountView account, MailboxQuery query) {
         MailboxQuery effective = query == null ? new MailboxQuery() : query;
         if (effective.getSince() != null) {
             return effective;
@@ -219,19 +203,19 @@ public class MailboxService {
      * @return 消息详情
      */
     public MailboxMessage message(String accountId, String folder, String messageId) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
             MailboxMessage message = provider.message(
-                    account, accountService.resolveSecret(accountId), folder, messageId);
+                    account, resolver.secret(accountId), folder, messageId);
             if (message == null) {
-                throw new ApiException(ApiErrorCode.NOT_FOUND, "邮件不存在或已删除");
+                throw new MailboxException("NOT_FOUND", "邮件不存在或已删除");
             }
             return message;
-        } catch (ApiException e) {
+        } catch (MailboxException e) {
             throw e;
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "读取邮件失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "读取邮件失败：" + rootMessage(e), e);
         }
     }
 
@@ -245,15 +229,15 @@ public class MailboxService {
      * @return 是否写入成功
      */
     public boolean markSeen(String accountId, String folder, String messageId, boolean seen) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
             return provider.markSeen(
-                    account, accountService.resolveSecret(accountId), folder, messageId, seen);
+                    account, resolver.secret(accountId), folder, messageId, seen);
         } catch (UnsupportedOperationException e) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, e.getMessage());
+            throw new MailboxException("INVALID_PARAM", e.getMessage());
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "设置已读标记失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "设置已读标记失败：" + rootMessage(e), e);
         }
     }
 
@@ -266,14 +250,14 @@ public class MailboxService {
      * @return 是否删除成功
      */
     public boolean delete(String accountId, String folder, String messageId) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
-            return provider.delete(account, accountService.resolveSecret(accountId), folder, messageId);
+            return provider.delete(account, resolver.secret(accountId), folder, messageId);
         } catch (UnsupportedOperationException e) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, e.getMessage());
+            throw new MailboxException("INVALID_PARAM", e.getMessage());
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "删除邮件失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "删除邮件失败：" + rootMessage(e), e);
         }
     }
 
@@ -287,21 +271,21 @@ public class MailboxService {
      * @return 附件内容
      */
     public byte[] attachment(String accountId, String folder, String messageId, int index) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
             byte[] data = provider.attachment(
-                    account, accountService.resolveSecret(accountId), folder, messageId, index);
+                    account, resolver.secret(accountId), folder, messageId, index);
             if (data == null) {
-                throw new ApiException(ApiErrorCode.NOT_FOUND, "附件不存在或已被清理");
+                throw new MailboxException("NOT_FOUND", "附件不存在或已被清理");
             }
             return data;
-        } catch (ApiException e) {
+        } catch (MailboxException e) {
             throw e;
         } catch (UnsupportedOperationException e) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, e.getMessage());
+            throw new MailboxException("INVALID_PARAM", e.getMessage());
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "下载附件失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "下载附件失败：" + rootMessage(e), e);
         }
     }
 
@@ -315,14 +299,14 @@ public class MailboxService {
      * @return 是否移动成功
      */
     public boolean move(String accountId, String folder, String messageId, String targetFolder) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
-            return provider.move(account, accountService.resolveSecret(accountId), folder, messageId, targetFolder);
+            return provider.move(account, resolver.secret(accountId), folder, messageId, targetFolder);
         } catch (UnsupportedOperationException e) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, e.getMessage());
+            throw new MailboxException("INVALID_PARAM", e.getMessage());
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "移动邮件失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "移动邮件失败：" + rootMessage(e), e);
         }
     }
 
@@ -336,15 +320,15 @@ public class MailboxService {
      * @return 是否写入成功
      */
     public boolean setFlagged(String accountId, String folder, String messageId, boolean flagged) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
             return provider.setFlagged(
-                    account, accountService.resolveSecret(accountId), folder, messageId, flagged);
+                    account, resolver.secret(accountId), folder, messageId, flagged);
         } catch (UnsupportedOperationException e) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, e.getMessage());
+            throw new MailboxException("INVALID_PARAM", e.getMessage());
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "设置标星失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "设置标星失败：" + rootMessage(e), e);
         }
     }
 
@@ -357,20 +341,20 @@ public class MailboxService {
      * @return 原始字节
      */
     public byte[] raw(String accountId, String folder, String messageId) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
-            byte[] data = provider.raw(account, accountService.resolveSecret(accountId), folder, messageId);
+            byte[] data = provider.raw(account, resolver.secret(accountId), folder, messageId);
             if (data == null) {
-                throw new ApiException(ApiErrorCode.NOT_FOUND, "邮件不存在或已删除");
+                throw new MailboxException("NOT_FOUND", "邮件不存在或已删除");
             }
             return data;
-        } catch (ApiException e) {
+        } catch (MailboxException e) {
             throw e;
         } catch (UnsupportedOperationException e) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, e.getMessage());
+            throw new MailboxException("INVALID_PARAM", e.getMessage());
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "导出原始邮件失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "导出原始邮件失败：" + rootMessage(e), e);
         }
     }
 
@@ -382,14 +366,14 @@ public class MailboxService {
      * @return 是否写入成功
      */
     public boolean saveDraft(String accountId, MailboxSendRequest request) {
-        SysAccount account = requireInboxAccount(accountId);
+        MailboxAccountView account = requireInboxAccount(accountId);
         AccountInboxProvider provider = requireProvider(account);
         try {
-            return provider.saveDraft(account, accountService.resolveSecret(accountId), request);
+            return provider.saveDraft(account, resolver.secret(accountId), request);
         } catch (UnsupportedOperationException e) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, e.getMessage());
+            throw new MailboxException("INVALID_PARAM", e.getMessage());
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "保存草稿失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "保存草稿失败：" + rootMessage(e), e);
         }
     }
 
@@ -416,9 +400,9 @@ public class MailboxService {
      * @return 发送结果（{@code success} / {@code provider} / {@code messageId} / {@code message}）
      */
     public Map<String, Object> sendByKind(String kind, MailboxSendRequest request) {
-        SysAccount account = defaultAccount(kind);
+        MailboxAccountView account = defaultAccount(kind);
         if (account == null) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, missingAccountMessage(kind));
+            throw new MailboxException("INVALID_PARAM", missingAccountMessage(kind));
         }
         return doSend(account, request);
     }
@@ -432,9 +416,9 @@ public class MailboxService {
      * @param kind 账号种类
      * @return 默认账号（敏感字段已清空）；没有可用账号返回 {@code null}
      */
-    public SysAccount defaultAccount(String kind) {
-        SysAccount selected = selectedAccount(kind);
-        return selected != null ? selected : accountService.resolveDefault(kind);
+    public MailboxAccountView defaultAccount(String kind) {
+        MailboxAccountView selected = selectedAccount(kind);
+        return selected != null ? selected : resolver.resolveDefault(kind);
     }
 
     /**
@@ -443,8 +427,8 @@ public class MailboxService {
      * @param kind 账号种类
      * @return 账号（敏感字段已清空）；未配置或不可用返回 {@code null}
      */
-    private SysAccount selectedAccount(String kind) {
-        AccountSelection selection = accountSelection.getIfAvailable();
+    private MailboxAccountView selectedAccount(String kind) {
+        MailboxAccountSelection selection = accountSelection.getIfAvailable();
         if (selection == null) {
             return null;
         }
@@ -458,15 +442,14 @@ public class MailboxService {
         if (StringUtils.isBlank(accountId)) {
             return null;
         }
-        SysAccount account = accountService.getInternal(accountId.trim());
+        MailboxAccountView account = resolver.find(accountId.trim());
         if (account == null
                 || !StringUtils.equalsIgnoreCase(kind, account.getKind())
-                || !Integer.valueOf(1).equals(account.getStatus())) {
+                || !account.enabled()) {
             log.warn("[mailbox] 配置选定的账号不可用，回退默认账号: kind={}, accountId={}", kind, accountId);
             return null;
         }
-        // getInternal 返回的是原始实体（含密文），对外只给清空敏感字段的视图
-        account.setSecret(null);
+        // 视图本身不携带明文口令（MailboxAccountView 无 secret 字段），无需清空
         return account;
     }
 
@@ -480,7 +463,7 @@ public class MailboxService {
      * @return 可发信返回 {@code true}
      */
     public boolean sendable(String kind) {
-        SysAccount account = defaultAccount(kind);
+        MailboxAccountView account = defaultAccount(kind);
         return account != null && isSendable(account);
     }
 
@@ -493,7 +476,7 @@ public class MailboxService {
      * @return 探测目标；没有可用的邮件默认账号返回 {@code null}
      */
     public MailProbeTarget mailProbeTarget() {
-        SysAccount account = defaultAccount(KIND_EMAIL);
+        MailboxAccountView account = defaultAccount(KIND_EMAIL);
         if (account == null) {
             return null;
         }
@@ -504,7 +487,7 @@ public class MailboxService {
         target.setPort(smtpPort(account));
         target.setUsername(account.getUsername());
         target.setPassword(StringUtils.defaultString(
-                accountService.resolveSecret(account.getAccountId()), ""));
+                resolver.secret(account.getAccountId()), ""));
         target.setSsl(ssl(account));
         // 与 emailPush 同一口径：只有非隐式 TLS 的端口才谈得上 STARTTLS 升级
         target.setStarttls(!ssl(account));
@@ -522,32 +505,32 @@ public class MailboxService {
      * @param request 发信内容
      * @return 发送结果
      */
-    private Map<String, Object> doSend(SysAccount account, MailboxSendRequest request) {
+    private Map<String, Object> doSend(MailboxAccountView account, MailboxSendRequest request) {
         String accountId = account.getAccountId();
         if (request == null) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "发信内容不能为空");
+            throw new MailboxException("INVALID_PARAM", "发信内容不能为空");
         }
         if (StringUtils.isBlank(request.getTo())) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "收件人不能为空");
+            throw new MailboxException("INVALID_PARAM", "收件人不能为空");
         }
         if (TempMailService.isTempMail(account)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "临时邮箱是只读收信来源，不支持发信");
+            throw new MailboxException("INVALID_PARAM", "临时邮箱是只读收信来源，不支持发信");
         }
         boolean email = KIND_EMAIL.equalsIgnoreCase(account.getKind());
         boolean sms = KIND_SMS.equalsIgnoreCase(account.getKind());
         if (!email && !sms) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "该账号种类没有发信箱");
+            throw new MailboxException("INVALID_PARAM", "该账号种类没有发信箱");
         }
         // 通道级完整日志：成功与失败都异步落一条（sys_account_send_log），不阻塞发送主流程
         long start = System.currentTimeMillis();
         try {
             Map<String, Object> result = email
-                    ? sendMail(account, accountService.resolveSecret(accountId), request)
-                    : sendSms(account, accountService.resolveSecret(accountId), request);
-            sendLogService.record(sendLog(account, request, start, result, null));
+                    ? sendMail(account, resolver.secret(accountId), request)
+                    : sendSms(account, resolver.secret(accountId), request);
+            recordSendLog(sendLog(account, request, start, result, null));
             return result;
         } catch (RuntimeException e) {
-            sendLogService.record(sendLog(account, request, start, null, e));
+            recordSendLog(sendLog(account, request, start, null, e));
             throw e;
         }
     }
@@ -562,35 +545,33 @@ public class MailboxService {
      * @param error   发送异常；正常返回时为 {@code null}
      * @return 待异步写入的日志实体
      */
-    private SysAccountSendLog sendLog(SysAccount account, MailboxSendRequest request, long start,
-                                      Map<String, Object> result, RuntimeException error) {
-        SysAccountSendLog entity = new SysAccountSendLog();
-        entity.setSendLogTime(LocalDateTime.now());
-        entity.setSendLogKind(String.valueOf(account.getKind()).toUpperCase());
-        entity.setSendLogAccountId(account.getAccountId());
-        entity.setSendLogAccountName(truncate(
-                StringUtils.defaultString(account.getName(), account.getUsername()), 128));
-        entity.setSendLogProvider(providerOf(account));
-        entity.setSendLogTarget(truncate(request.getTo(), 255));
-        entity.setSendLogCc(request.getCc() == null ? null : truncate(String.join(",", request.getCc()), 512));
-        entity.setSendLogSubject(truncate(request.getSubject(), 512));
-        entity.setSendLogContent(request.getContent());
-        entity.setSendLogTemplateCode(truncate(request.getTemplateCode(), 128));
-        entity.setSendLogCostMs(System.currentTimeMillis() - start);
-        entity.setSendLogSource(truncate(request.getSource(), 64));
+    private MailboxSendLogSink.MailboxSendLogEntry sendLog(MailboxAccountView account, MailboxSendRequest request,
+                                                           long start, Map<String, Object> result,
+                                                           RuntimeException error) {
+        boolean success = error == null && result != null && Boolean.TRUE.equals(result.get("success"));
+        String failure;
         if (error != null) {
-            entity.setSendLogSuccess(false);
-            entity.setSendLogError(truncate(rootMessage(error), 2000));
-            return entity;
+            failure = truncate(rootMessage(error), 2000);
+        } else if (!success) {
+            failure = truncate(result == null ? "通道无返回" : asString(result.get("message")), 2000);
+        } else {
+            failure = null;
         }
-        boolean success = result != null && Boolean.TRUE.equals(result.get("success"));
-        entity.setSendLogSuccess(success);
-        entity.setSendLogMessageId(truncate(asString(result == null ? null : result.get("messageId")), 255));
-        if (!success) {
-            entity.setSendLogError(truncate(
-                    result == null ? "通道无返回" : asString(result.get("message")), 2000));
-        }
-        return entity;
+        return new MailboxSendLogSink.MailboxSendLogEntry(
+                String.valueOf(account.getKind()).toUpperCase(),
+                account.getAccountId(),
+                truncate(StringUtils.defaultString(account.getName(), account.getUsername()), 128),
+                providerOf(account),
+                truncate(request.getTo(), 255),
+                request.getCc() == null ? null : truncate(String.join(",", request.getCc()), 512),
+                truncate(request.getSubject(), 512),
+                request.getContent(),
+                truncate(request.getTemplateCode(), 128),
+                System.currentTimeMillis() - start,
+                truncate(request.getSource(), 64),
+                success,
+                truncate(asString(result == null ? null : result.get("messageId")), 255),
+                failure);
     }
 
     /**
@@ -599,7 +580,7 @@ public class MailboxService {
      * @param account 发信账号
      * @return {@code email} / {@code alibaba-sms} 等通道别名
      */
-    private String providerOf(SysAccount account) {
+    private String providerOf(MailboxAccountView account) {
         if (KIND_EMAIL.equalsIgnoreCase(account.getKind())) {
             return EMAIL_PROVIDER;
         }
@@ -650,7 +631,7 @@ public class MailboxService {
      * @param request 发信内容
      * @return 发送结果
      */
-    private Map<String, Object> sendMail(SysAccount account, String secret, MailboxSendRequest request) {
+    private Map<String, Object> sendMail(MailboxAccountView account, String secret, MailboxSendRequest request) {
         MessagePush push = emailPush(account, secret);
         MessageRequest message = MessageRequest.builder()
                 .to(request.getTo().trim())
@@ -662,7 +643,7 @@ public class MailboxService {
         try {
             return result(push.getProvider(), push.send(message));
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "邮件发送失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "邮件发送失败：" + rootMessage(e), e);
         }
     }
 
@@ -673,15 +654,15 @@ public class MailboxService {
      * @param secret  明文凭据
      * @return 已注入该账号 SMTP 配置的通道
      */
-    private MessagePush emailPush(SysAccount account, String secret) {
+    private MessagePush emailPush(MailboxAccountView account, String secret) {
         String host = smtpHost(account);
         if (StringUtils.isBlank(host)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "邮箱账号缺少 SMTP 主机（服务地址）");
+            throw new MailboxException("INVALID_PARAM", "邮箱账号缺少 SMTP 主机（服务地址）");
         }
         int port = smtpPort(account);
         String username = account.getUsername();
         if (StringUtils.isBlank(username)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "邮箱账号缺少邮箱地址（登录名）");
+            throw new MailboxException("INVALID_PARAM", "邮箱账号缺少邮箱地址（登录名）");
         }
         String from = configString(account, "from");
         if (StringUtils.isBlank(from)) {
@@ -717,14 +698,14 @@ public class MailboxService {
      * @param request 发信内容
      * @return 发送结果
      */
-    private Map<String, Object> sendSms(SysAccount account, String secret, MailboxSendRequest request) {
+    private Map<String, Object> sendSms(MailboxAccountView account, String secret, MailboxSendRequest request) {
         String alias = smsAlias(account.getVendor());
         if (alias == null) {
             throw unsupportedVendor(account.getVendor());
         }
         MessagePush push = createSmsPush(alias, account, secret);
         if (push == null) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "当前部署未安装短信通道：" + alias);
+            throw new MailboxException("UPSTREAM_ERROR", "当前部署未安装短信通道：" + alias);
         }
         // 运营商模板码：请求显式指定优先，其次取账号配置的默认模板
         String templateCode = StringUtils.trimToNull(request.getTemplateCode());
@@ -743,7 +724,7 @@ public class MailboxService {
             // 实现已注册模板元数据，运营商实现多数没有，会误报「模板不存在」）
             return result(push.getProvider(), push.send(message));
         } catch (Exception e) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "短信发送失败：" + rootMessage(e), e);
+            throw new MailboxException("UPSTREAM_ERROR", "短信发送失败：" + rootMessage(e), e);
         }
     }
 
@@ -754,17 +735,17 @@ public class MailboxService {
      * @return 已注入该账号密钥 / 签名 / 模板码的通道
      */
     public MessagePush smsPush(String accountId) {
-        SysAccount account = resolveAccount(accountId, KIND_SMS);
+        MailboxAccountView account = resolveAccount(accountId, KIND_SMS);
         if (!KIND_SMS.equalsIgnoreCase(account.getKind())) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "该账号不是短信账号");
+            throw new MailboxException("INVALID_PARAM", "该账号不是短信账号");
         }
         String alias = smsAlias(account.getVendor());
         if (alias == null) {
             throw unsupportedVendor(account.getVendor());
         }
-        MessagePush push = createSmsPush(alias, account, accountService.resolveSecret(account.getAccountId()));
+        MessagePush push = createSmsPush(alias, account, resolver.secret(account.getAccountId()));
         if (push == null) {
-            throw new ApiException(ApiErrorCode.UPSTREAM_ERROR, "当前部署未安装短信通道：" + alias);
+            throw new MailboxException("UPSTREAM_ERROR", "当前部署未安装短信通道：" + alias);
         }
         return push;
     }
@@ -779,11 +760,11 @@ public class MailboxService {
      * @return 已注入该账号 SMTP 配置的通道
      */
     public MessagePush mailPush(String accountId) {
-        SysAccount account = resolveAccount(accountId, KIND_EMAIL);
+        MailboxAccountView account = resolveAccount(accountId, KIND_EMAIL);
         if (!KIND_EMAIL.equalsIgnoreCase(account.getKind())) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "该账号不是邮件账号");
+            throw new MailboxException("INVALID_PARAM", "该账号不是邮件账号");
         }
-        return emailPush(account, accountService.resolveSecret(account.getAccountId()));
+        return emailPush(account, resolver.secret(account.getAccountId()));
     }
 
     /**
@@ -796,13 +777,13 @@ public class MailboxService {
      * @param kind      账号种类
      * @return 账号
      */
-    private SysAccount resolveAccount(String accountId, String kind) {
+    private MailboxAccountView resolveAccount(String accountId, String kind) {
         if (StringUtils.isNotBlank(accountId)) {
             return requireAccount(accountId);
         }
-        SysAccount account = defaultAccount(kind);
+        MailboxAccountView account = defaultAccount(kind);
         if (account == null) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, missingAccountMessage(kind));
+            throw new MailboxException("INVALID_PARAM", missingAccountMessage(kind));
         }
         return account;
     }
@@ -829,7 +810,7 @@ public class MailboxService {
      * @param account 账号
      * @return 可发信返回 {@code true}
      */
-    private boolean isSendable(SysAccount account) {
+    private boolean isSendable(MailboxAccountView account) {
         if (TempMailService.isTempMail(account)) {
             return false;
         }
@@ -858,7 +839,7 @@ public class MailboxService {
      * @param account 账号
      * @return 收信实现；未安装返回 {@code null}
      */
-    private AccountInboxProvider resolveProvider(SysAccount account) {
+    private AccountInboxProvider resolveProvider(MailboxAccountView account) {
         Map<String, AccountInboxProvider> providers =
                 ServiceProvider.of(AccountInboxProvider.class).list();
         String kind = String.valueOf(account.getKind()).toUpperCase();
@@ -900,7 +881,7 @@ public class MailboxService {
      * @param account 账号
      * @return 收信实现标识
      */
-    private String preferredProvider(SysAccount account) {
+    private String preferredProvider(MailboxAccountView account) {
         Object mode = account.getConfig() == null ? null : account.getConfig().get("inboxMode");
         return "pop3".equals(String.valueOf(mode)) ? "email-pop3" : "email-imap";
     }
@@ -912,12 +893,12 @@ public class MailboxService {
      * @return 收信实现
      * @throws ApiException 未安装时抛出
      */
-    private AccountInboxProvider requireProvider(SysAccount account) {
+    private AccountInboxProvider requireProvider(MailboxAccountView account) {
         AccountInboxProvider provider = resolveProvider(account);
         if (provider != null) {
             return provider;
         }
-        throw new ApiException(ApiErrorCode.INVALID_PARAM, unavailableReason(account));
+        throw new MailboxException("INVALID_PARAM", unavailableReason(account));
     }
 
     /**
@@ -926,7 +907,7 @@ public class MailboxService {
      * @param account 账号
      * @return 人类可读原因
      */
-    private String unavailableReason(SysAccount account) {
+    private String unavailableReason(MailboxAccountView account) {
         if (KIND_EMAIL.equalsIgnoreCase(account.getKind())) {
             if (StringUtils.isBlank(account.getUsername())) {
                 return "邮箱账号缺少邮箱地址，无法登录收信服务";
@@ -944,7 +925,7 @@ public class MailboxService {
      * @param account 账号
      * @return 主机；无法解析返回 {@code null}
      */
-    private String imapHostHint(SysAccount account) {
+    private String imapHostHint(MailboxAccountView account) {
         String explicit = configString(account, "imapHost");
         return explicit != null ? explicit : StringUtils.trimToNull(account.getEndpoint());
     }
@@ -981,7 +962,7 @@ public class MailboxService {
      */
     private ApiException unsupportedVendor(String vendor) {
         String shown = StringUtils.isBlank(vendor) ? "（未填写）" : vendor.trim();
-        return new ApiException(ApiErrorCode.INVALID_PARAM,
+        return new MailboxException("INVALID_PARAM",
                 "短信账号的服务商「" + shown + "」不受支持；请填写阿里云 / 腾讯云 / 百度云（aliyun / tencent / baidu）");
     }
 
@@ -996,7 +977,7 @@ public class MailboxService {
      * @param secret  明文凭据
      * @return 通道实例；未安装返回 {@code null}
      */
-    private MessagePush createSmsPush(String alias, SysAccount account, String secret) {
+    private MessagePush createSmsPush(String alias, MailboxAccountView account, String secret) {
         MessagePush push;
         try {
             push = MessagePush.create(alias);
@@ -1015,9 +996,9 @@ public class MailboxService {
         String region = StringUtils.defaultString(configString(account, "region"), "");
         String secretId = configString(account, "secretId");
         if (StringUtils.isNotBlank(secretId)) {
-            SysAccountSecret ref = secretService.requireVisible(secretId);
+            MailboxSecretRef ref = resolver.secretRef(secretId);
             accessKey = StringUtils.defaultString(ref.getAccessKey(), accessKey);
-            secretKey = StringUtils.defaultString(secretService.resolveSecret(secretId), secretKey);
+            secretKey = StringUtils.defaultString(resolver.secretRefSecret(secretId), secretKey);
             region = StringUtils.defaultString(ref.getRegion(), region);
         }
         MessageEnvironment environment = new MessageEnvironment()
@@ -1041,18 +1022,18 @@ public class MailboxService {
      * @param accountId 账号标识
      * @return 账号（邮件 / 短信）
      */
-    private SysAccount requireInboxAccountInternal(String accountId) {
+    private MailboxAccountView requireInboxAccountInternal(String accountId) {
         if (StringUtils.isBlank(accountId)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "账号标识不能为空");
+            throw new MailboxException("INVALID_PARAM", "账号标识不能为空");
         }
-        SysAccount account = accountService.getInternal(accountId);
+        MailboxAccountView account = resolver.find(accountId);
         if (account == null) {
-            throw new ApiException(ApiErrorCode.NOT_FOUND, "账号不存在");
+            throw new MailboxException("NOT_FOUND", "账号不存在");
         }
         String kind = String.valueOf(account.getKind()).toUpperCase();
         if (!KIND_EMAIL.equals(kind) && !KIND_SMS.equals(kind) && !AccountKind.TEMP_PHONE.equals(kind)
                 && !AccountKind.PHONE.equals(kind)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "该账号种类没有收信箱");
+            throw new MailboxException("INVALID_PARAM", "该账号种类没有收信箱");
         }
         return account;
     }
@@ -1063,13 +1044,13 @@ public class MailboxService {
      * @param accountId 账号标识
      * @return 账号（邮件 / 短信）
      */
-    private SysAccount requireInboxAccount(String accountId) {
-        SysAccount account = requireAccount(accountId);
+    private MailboxAccountView requireInboxAccount(String accountId) {
+        MailboxAccountView account = requireAccount(accountId);
         String kind = String.valueOf(account.getKind()).toUpperCase();
         // 临时手机号是只读收信来源（本地目录轮询），与邮件 / 短信共用信箱入口
         if (!KIND_EMAIL.equals(kind) && !KIND_SMS.equals(kind) && !AccountKind.TEMP_PHONE.equals(kind)
                 && !AccountKind.PHONE.equals(kind)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "该账号种类没有收信箱");
+            throw new MailboxException("INVALID_PARAM", "该账号种类没有收信箱");
         }
         return account;
     }
@@ -1080,13 +1061,13 @@ public class MailboxService {
      * @param accountId 账号标识
      * @return 账号
      */
-    private SysAccount requireAccount(String accountId) {
+    private MailboxAccountView requireAccount(String accountId) {
         if (StringUtils.isBlank(accountId)) {
-            throw new ApiException(ApiErrorCode.INVALID_PARAM, "账号标识不能为空");
+            throw new MailboxException("INVALID_PARAM", "账号标识不能为空");
         }
-        SysAccount account = accountService.get(accountId);
+        MailboxAccountView account = resolver.find(accountId);
         if (account == null) {
-            throw new ApiException(ApiErrorCode.NOT_FOUND, "账号不存在或无权访问");
+            throw new MailboxException("NOT_FOUND", "账号不存在或无权访问");
         }
         return account;
     }
@@ -1097,7 +1078,7 @@ public class MailboxService {
      * @param account 账号
      * @return 主机；未配置返回 {@code null}
      */
-    private String smtpHost(SysAccount account) {
+    private String smtpHost(MailboxAccountView account) {
         String explicit = configString(account, "smtpHost");
         if (explicit != null) {
             return explicit;
@@ -1116,7 +1097,7 @@ public class MailboxService {
      * @param account 账号
      * @return 端口
      */
-    private int smtpPort(SysAccount account) {
+    private int smtpPort(MailboxAccountView account) {
         Object value = account.getConfig() == null ? null : account.getConfig().get("port");
         if (value != null) {
             try {
@@ -1137,7 +1118,7 @@ public class MailboxService {
      * @param account 账号
      * @return 未配置时默认 {@code true}
      */
-    private boolean ssl(SysAccount account) {
+    private boolean ssl(MailboxAccountView account) {
         Object value = account.getConfig() == null ? null : account.getConfig().get("ssl");
         return value == null || Boolean.parseBoolean(String.valueOf(value));
     }
@@ -1149,7 +1130,7 @@ public class MailboxService {
      * @param key     配置键
      * @return 非空字符串；不存在返回 {@code null}
      */
-    private String configString(SysAccount account, String key) {
+    private String configString(MailboxAccountView account, String key) {
         Object value = account.getConfig() == null ? null : account.getConfig().get(key);
         return value == null ? null : StringUtils.trimToNull(String.valueOf(value));
     }

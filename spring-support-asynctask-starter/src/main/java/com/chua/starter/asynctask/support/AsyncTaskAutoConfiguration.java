@@ -59,8 +59,12 @@ public class AsyncTaskAutoConfiguration {
         if (store != null) {
             engine.setStore(store);
         }
-        registerAnnotated(engine, context);
+        java.util.Set<Object> registered = registerAnnotated(engine, context);
         extra.stream().forEach(handler -> {
+            if (registered.contains(handler)) {
+                // 注解扫描已注册同一个 Bean 实例，跳过（不是冲突）
+                return;
+            }
             try {
                 engine.register(handler);
             } catch (IllegalStateException duplicated) {
@@ -93,17 +97,23 @@ public class AsyncTaskAutoConfiguration {
      *
      * @param engine  引擎
      * @param context 应用上下文
+     * @return 已注册的 Bean 实例（用于与 {@code ObjectProvider} 收集结果去重）
      */
-    private void registerAnnotated(TaskEngine engine, ApplicationContext context) {
-        Map<String, Object> beans = context.getBeansWithAnnotation(AsyncTaskHandler.class);
-        for (Object bean : beans.values()) {
+    private java.util.Set<Object> registerAnnotated(TaskEngine engine, ApplicationContext context) {
+        java.util.Set<Object> beans = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Map<String, Object> annotated = context.getBeansWithAnnotation(AsyncTaskHandler.class);
+        for (Object bean : annotated.values()) {
             if (!(bean instanceof TaskHandler handler)) {
-                continue;
+                throw new IllegalStateException("@AsyncTaskHandler 标注的类型必须实现 TaskHandler: "
+                        + bean.getClass().getName());
             }
-            AsyncTaskHandler meta = bean.getClass().getAnnotation(AsyncTaskHandler.class);
+            AsyncTaskHandler meta = org.springframework.core.annotation.AnnotationUtils
+                    .findAnnotation(org.springframework.aop.support.AopUtils.getTargetClass(bean), AsyncTaskHandler.class);
             String name = meta != null && !meta.value().isBlank() ? meta.value() : handler.name();
             engine.register(new NamedTaskHandler(name, handler));
+            beans.add(bean);
         }
+        return beans;
     }
 
     /**

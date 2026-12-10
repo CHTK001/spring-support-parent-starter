@@ -86,6 +86,9 @@
 - **job 默认 `plugin.job.executor-backend=legacy`**：执行下沉（`task`）已接线（`JobTaskAdapter` + `JobExecutor.setTaskBackend`），切默认值前必须用 payment 8 个 `@Job` + collect 自检跑「日志落库、SKIP、手动触发、告警」四条回归；EXECUTOR 模式的跨节点取消/进度未做。
 - **过滤器链的调用语义**：引擎必须调 `filter.doFilter(ctx, chain)`，由过滤器自己决定是否 `chain.doFilter`；只调 `before` 再递归会让**所有过滤器静默失效**（实测踩到，探针 p5 才暴露）。
 - **进度帧不落库**：台账只存实例快照（`sys_async_task`），进度与日志在内存事件流里，重启后只能拿终态。
+- **台账 DDL 用内联 `KEY`，不要写 `CREATE INDEX IF NOT EXISTS`**：后者在 MySQL 8 上不是通用语法（`common-service` 用过但未跨版本验证），内联 `KEY` 与 job 的 `V2.0__init_all_job.sql` 同口径；H2 MySQL 模式实测可执行（探针 `temp/asynctask-store-probe` 9/9）。
+- **注解扫描与 `ObjectProvider<TaskHandler>` 会拿到同一批 Bean**：装配时必须按 **Bean 实例身份**去重（`IdentityHashMap`），否则每个处理器被注册两次、启动必失败（本轮真实上下文探针抓到的装配缺陷）。
+- **`@AsyncTaskHandler` 的类必须实现 `TaskHandler`**：标注在不相关类型上直接启动失败，不做静默跳过。
 - **三层闸门的语义别混**：`exclusiveKey` 只挡「运行中」（排队可同时存在）；`idempotencyKey` 跨「排队+冷却+运行」且完成即放行；`handlerConcurrency` 按处理器名计数。三者任一冲突都按 `onConflict` 走 SKIP/REJECT，SKIP 记 `SKIPPED` 不计入失败率。
 
 ## 交付闸门

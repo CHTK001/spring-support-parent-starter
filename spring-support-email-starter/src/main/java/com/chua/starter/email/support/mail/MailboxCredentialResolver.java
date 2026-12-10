@@ -76,6 +76,28 @@ public interface MailboxCredentialResolver {
     }
 
     /**
+     * 取密钥库条目的公开字段（短信通道引用 {@code config.secretId} 时用）。
+     *
+     * <p>明文密钥仍走 {@link #secretRefSecret(String)}；两个方法分开，避免调用方顺手把明文带进日志。</p>
+     *
+     * @param secretId 密钥条目标识
+     * @return 条目视图；不存在或实现不支持返回 {@code null}
+     */
+    default MailboxSecretRef secretRef(String secretId) {
+        return null;
+    }
+
+    /**
+     * 取密钥库条目的明文密钥。
+     *
+     * @param secretId 密钥条目标识
+     * @return 明文；不存在或实现不支持返回 {@code null}
+     */
+    default String secretRefSecret(String secretId) {
+        return null;
+    }
+
+    /**
      * 新账号登记入参。
      *
      * @param code     账号编码（业务唯一）

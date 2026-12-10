@@ -69,3 +69,4 @@ com.chua.starter.datasearch.credit.spi.impl.GrokCliCreditQueryProvider
 com.chua.starter.datasearch.credit.spi.impl.StepFunCreditQueryProvider
 # Coarena 每日额度与付费余额(GET /api/v1/limits 取每日美元额度与今日已用,/api/v1/credits 取付费余额,/api/v1/key 兜底,Bearer coa_ Key,无浏览器)
 com.chua.starter.datasearch.credit.spi.impl.CoarenaCreditQueryProvider
+com.chua.starter.datasearch.credit.spi.impl.RuncrateCreditQueryProvider

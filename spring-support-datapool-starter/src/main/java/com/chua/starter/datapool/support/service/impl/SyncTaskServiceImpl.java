@@ -7,15 +7,15 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datasync.agent.support.source.JdbcDataSyncAgentSource;
-import com.chua.datalake.support.cdc.capture.CdcCapture;
-import com.chua.datalake.support.cdc.capture.CdcCaptureSpec;
-import com.chua.datalake.support.cdc.capture.CdcChangeEvent;
+import com.chua.datalake.support.model.DataEnvelope;
+import com.chua.datalake.support.spi.collection.PassiveCollector;
 import com.chua.starter.datapool.support.datasync.CdcRowApplier;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.mapper.MsDatasourceMapper;
 import com.chua.starter.datapool.support.spi.cdc.CdcCapability;
 import com.chua.starter.datapool.support.spi.cdc.CdcCapabilityRegistry;
-import com.chua.starter.datapool.support.spi.cdc.CdcCaptureRegistry;
+import com.chua.starter.datapool.support.spi.cdc.CdcChangeEvent;
+import com.chua.starter.datapool.support.spi.cdc.DebeziumCdcSupport;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
 import com.chua.starter.datapool.support.service.DatasourceService;
 import com.chua.starter.datasync.mapping.DataSyncFieldMapping;
@@ -84,6 +84,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
@@ -196,11 +197,6 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * CDC 能力探测路由：执行 CDC 任务前再确认一次源库条件，避免带着无效配置空跑
        */
     private final CdcCapabilityRegistry cdcCapabilityRegistry;
-
-      /**
-       * CDC 采集器路由：按数据库产品名选实现（MySQL / PostgreSQL …），业务侧不感知具体库
-       */
-    private final CdcCaptureRegistry cdcCaptureRegistry;
 
       /**
        * JSON 读写（字段映射）
@@ -1714,31 +1710,21 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             throw new IllegalStateException("没有配置任何目标表，请编辑任务补全");
         }
         List<SyncColumnVO> sourceColumns;
-        String databaseProduct;
         try (Connection connection = datasourceService.connection(sourceDatasourceId)) {
             sourceColumns = SyncJdbcSupport.tableColumns(connection, sourceTable);
-            // 采集器按「数据库产品名」路由（台账类型统一是 jdbc，分不出 MySQL/PG）
-            databaseProduct = cdcCaptureRegistry.productName(connection);
         }
         if (sourceColumns.isEmpty()) {
             throw new IllegalStateException("源表不存在或没有可读列: " + sourceTable);
         }
-        CdcCapture capture = cdcCaptureRegistry.resolve(databaseProduct);
-        if (capture == null) {
-            throw new IllegalStateException("当前数据库产品（"
-                      + (databaseProduct == null || databaseProduct.isBlank() ? "未知" : databaseProduct)
-                      + "）没有实现 CDC 采集器；已注册采集器: "
-                      + cdcCaptureRegistry.ordered().stream().map(CdcCapture::name).toList());
-        }
         runLogBuffer.info(task.getId(), "CDC 源表 " + sourceTable + "（" + sourceColumns.size()
-                  + " 列），采集器 " + capture.name() + "（探测方式 " + kind + "）；按表捕获，源 SQL 的 WHERE 不参与");
+                  + " 列，探测方式 " + kind + "）；按表捕获，源 SQL 的 WHERE 不参与");
         List<String> columnNames = sourceColumns.stream().map(SyncColumnVO::name).toList();
         String startPosition = task.getSyncTaskLastSeq();
         if (startPosition == null || startPosition.isBlank()) {
-            return bootstrapCdc(task, targets, sourceColumns, sourceDatasourceId, capture, runTime, startNanos);
+            return bootstrapCdc(task, targets, sourceColumns, sourceDatasourceId, runTime, startNanos);
         }
         return catchUpCdc(task, targets, sourceColumns, columnNames, sourceDatasourceId,
-                capture, startPosition, runTime, startNanos);
+                startPosition, runTime, startNanos);
     }
 
       /**
