@@ -28,8 +28,7 @@ flowchart LR
         DS["spring-support-datasource-starter<br/>应用主数据源"]
         MBP["spring-support-mybatis-starter<br/>Ms*Mapper 持久层"]
         UTILS["utils-support-*<br/>calcite / datasource(SPI契约) / kafka<br/>influxdb / zookeeper / skywalking / ssh / redis / common"]
-        DL["utils-support-datalake-sink-starter<br/>PassiveCollector 契约"]
-        DBZ["utils-support-debezium-starter<br/>DebeziumPassiveCollector（SPI debezium）"]
+        DBZ["utils-support-debezium-starter<br/>DebeziumPolledDirectory / DebeziumPassiveCollector"]
     end
 
     subgraph targets["被管理的数据源"]
@@ -44,8 +43,7 @@ flowchart LR
     HUB --> DS
     HUB --> MBP
     HUB --> UTILS
-    HUB -->|"CDC 同步：PassiveCollector SPI"| DBZ
-    DBZ -.->|"optional"| DL
+    HUB -->|"CDC 同步：PolledDirectory SPI"| DBZ
     HUB -->|"台账登记 / 探活 / SQL 控制台 / 指标"| DB
     HUB -->|"TCP 探活 + 专用管理页"| MW
 ```

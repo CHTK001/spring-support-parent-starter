@@ -19,7 +19,7 @@ import java.util.Properties;
 /**
  * 数据同步 CDC 的 Debezium 适配工具。
  *
- * <p>把 datapool 的 JDBC 台账信息翻译成 Debezium 属性、把 {@link DataEnvelope}
+ * <p>把 datapool 的 JDBC 台账信息翻译成 Debezium 属性、把 Debezium JSON
  * 翻译成 {@link CdcChangeEvent}、从采集器状态里取出位点。这样
  * {@code SyncTaskServiceImpl} 不直接依赖 Debezium 的类。</p>
  *
@@ -168,28 +168,6 @@ public final class DebeziumCdcSupport {
         // 首轮全量由 datapool 自己快照，这里只同步 schema，避免重复全量
         props.setProperty("snapshot.mode", "schema_only");
         return props;
-    }
-
-    /**
-     * DataEnvelope → 变更事件。
-     *
-     * @param envelope 信封
-     * @return 变更事件
-     */
-    @SuppressWarnings("unchecked")
-    public static CdcChangeEvent toEvent(DataEnvelope envelope) {
-        Map<String, Object> data = envelope == null ? null : envelope.getParsed();
-        if (data == null) {
-            return null;
-        }
-        String op = String.valueOf(data.getOrDefault("_cdc_op", ""));
-        Object before = data.get("before");
-        Object after = data.get("after");
-        return new CdcChangeEvent(op,
-                data.get("_cdc_db") == null ? null : String.valueOf(data.get("_cdc_db")),
-                data.get("_cdc_table") == null ? null : String.valueOf(data.get("_cdc_table")),
-                before instanceof Map<?, ?> map ? (Map<String, Object>) map : null,
-                after instanceof Map<?, ?> map ? (Map<String, Object>) map : null);
     }
 
     /**

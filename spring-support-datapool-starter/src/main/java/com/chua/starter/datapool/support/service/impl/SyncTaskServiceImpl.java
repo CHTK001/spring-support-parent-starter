@@ -88,7 +88,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
@@ -1794,9 +1793,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
       /**
        * CDC 续读：从位点打开变更流，在窗口内消费变更并写入全部目标。
        *
-       * <p>采集器由 {@code PassiveCollector} SPI（{@code debezium}）提供，本方法不感知
-       * MySQL/PostgreSQL 日志格式：采集器把 Debezium 事件归一化成 {@link DataEnvelope}，
-       * 这里再转成 {@link CdcChangeEvent} 落库。</p>
+       * <p>轮询器由 {@code PolledDirectory} SPI（{@code debezium}）提供，本方法不感知
+       * MySQL/PostgreSQL 日志格式：{@link PolledListener} 把 Debezium JSON 交给
+       * {@link DebeziumCdcSupport#toEvent(String)} 归一化后再落库。</p>
        *
        * @param task               任务
        * @param targets            目标列表
@@ -1901,7 +1900,8 @@ public class SyncTaskServiceImpl implements SyncTaskService {
      */
     private void handleCdcEvent(EventObserver observer, List<CdcRowApplier> appliers,
                                 AtomicLong eventCount, AtomicLong lastEventNanos) {
-        CdcChangeEvent event = DebeziumCdcSupport.toEvent(observer == null ? null : observer.getSource());
+        Object source = observer == null ? null : observer.getSource();
+        CdcChangeEvent event = source instanceof String json ? DebeziumCdcSupport.toEvent(json) : null;
         if (event != null) {
             try {
                 applyCdcEvent(event, appliers);

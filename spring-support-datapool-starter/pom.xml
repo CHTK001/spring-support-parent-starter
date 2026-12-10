@@ -95,11 +95,6 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-debezium-starter</artifactId>
         </dependency>
-        <!-- PassiveCollector / DataEnvelope 契约：采集器由 debezium 提供，契约由本模块直接引用 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-datalake-sink-starter</artifactId>
-        </dependency>
         <!-- 数据同步 FILE/DIR 源：Excel(.xlsx/.xls) 读取依赖 Apache POI -->
         <dependency>
             <groupId>org.apache.poi</groupId>
