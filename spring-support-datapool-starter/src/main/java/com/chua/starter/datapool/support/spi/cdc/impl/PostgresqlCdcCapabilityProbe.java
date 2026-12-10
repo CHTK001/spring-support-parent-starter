@@ -59,9 +59,7 @@ public class PostgresqlCdcCapabilityProbe implements CdcCapabilityProbe {
                 ? "" : row.getDatasourceType().trim().toLowerCase(Locale.ROOT);
         boolean generic = GENERIC_TYPES.contains(type);
         if (connection == null) {
-            if (generic) {
-                return null;
-            }
+            // 与 MySQL 实现同口径：连不上时不猜产品，如实给「未知」
             return CdcCapability.unavailable(
                     "无法建立连接，CDC 可用性未知",
                     List.of("数据源当前不可连接"),

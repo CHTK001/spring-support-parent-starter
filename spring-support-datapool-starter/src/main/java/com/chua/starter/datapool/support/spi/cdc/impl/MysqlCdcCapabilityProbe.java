@@ -70,10 +70,8 @@ public class MysqlCdcCapabilityProbe implements CdcCapabilityProbe {
                 ? "" : row.getDatasourceType().trim().toLowerCase(Locale.ROOT);
         boolean generic = GENERIC_TYPES.contains(type);
         if (connection == null) {
-            if (generic) {
-                // 连不上且只知道「jdbc」，无法判断是哪种库，交给其它探测/兜底文案
-                return null;
-            }
+            // 只知道是 jdbc、又连不上时无法判断具体产品；消息按「未知」如实给出，
+            // 不能落到兜底文案「当前数据库类型（jdbc）暂不支持 CDC」——那会把「连不上」说成「不支持」。
             return CdcCapability.unavailable(
                     "无法建立连接，CDC 可用性未知",
                     List.of("数据源当前不可连接"),
