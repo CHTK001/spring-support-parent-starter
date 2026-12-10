@@ -176,6 +176,13 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- 免登录渠道门户测试（KeylessChannelTest）：JUnit 5，版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         
 
     
