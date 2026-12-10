@@ -142,7 +142,7 @@ public class TempMailIoClient {
                 return objectMapper.createObjectNode();
             }
             return objectMapper.readTree(text);
-        } catch (ApiException e) {
+        } catch (MailboxException e) {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

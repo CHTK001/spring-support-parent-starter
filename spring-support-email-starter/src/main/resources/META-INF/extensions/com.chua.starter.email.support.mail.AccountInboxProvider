@@ -1,0 +1,5 @@
+com.chua.starter.email.support.mail.impl.EmailInboxProvider
+com.chua.starter.email.support.mail.impl.EmailPop3InboxProvider
+com.chua.starter.email.support.mail.impl.TempMailInboxProvider
+com.chua.starter.email.support.mail.impl.GuerrillaMailInboxProvider
+com.chua.starter.email.support.mail.impl.TempMailIoInboxProvider

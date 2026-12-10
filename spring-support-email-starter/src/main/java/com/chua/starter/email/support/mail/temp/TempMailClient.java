@@ -140,8 +140,8 @@ public class TempMailClient {
     public JsonNode message(String token, String messageId) {
         try {
             return get("/messages/" + messageId, token);
-        } catch (ApiException e) {
-            if (e.getErrorCode() == ApiErrorCode.NOT_FOUND) {
+        } catch (MailboxException e) {
+            if ("NOT_FOUND".equals(e.getCode())) {
                 return null;
             }
             throw e;
@@ -157,8 +157,8 @@ public class TempMailClient {
     public void deleteAccount(String token, String accountId) {
         try {
             request("DELETE", "/accounts/" + accountId, null, token);
-        } catch (ApiException e) {
-            if (e.getErrorCode() != ApiErrorCode.NOT_FOUND) {
+        } catch (MailboxException e) {
+            if (!"NOT_FOUND".equals(e.getCode())) {
                 throw e;
             }
         }
@@ -245,7 +245,7 @@ public class TempMailClient {
                 return objectMapper.createObjectNode();
             }
             return objectMapper.readTree(text);
-        } catch (ApiException e) {
+        } catch (MailboxException e) {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

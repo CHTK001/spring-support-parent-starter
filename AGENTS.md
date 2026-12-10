@@ -83,7 +83,8 @@
 
 - **asynctask 负责「一次任务怎么跑」，job 负责「何时跑、谁跑」**：核心在 `utils-support-datatask-parent/utils-support-asynctask-starter`（包 `com.chua.asynctask`，纯 Java + reactor + 虚拟线程），装配在 `spring-support-asynctask-starter`（`plugin.asynctask`）。状态机、取消、进度、超时、重播、冷却、任务链属 asynctask；cron/选主/SCHEDULER-EXECUTOR/misfire/告警/`sys_job` 台账属 job。
 - **两条硬闸门**：asynctask 里出现 `@Job` / `CronTrigger` / `sys_job` / `Misfire` / `JobAlarm` → 违规；job 里出现自建执行池（`newVirtualThreadPerTaskExecutor`）或自己 `interrupt()` → 违规。改完 grep 必须为 0。
-- **job 默认 `plugin.job.executor-backend=legacy`**：执行下沉（`task`）已接线（`JobTaskAdapter` + `JobExecutor.setTaskBackend`），切默认值前必须用 payment 8 个 `@Job` + collect 自检跑「日志落库、SKIP、手动触发、告警」四条回归；EXECUTOR 模式的跨节点取消/进度未做。
+- **job 默认 `plugin.job.executor-backend=legacy`**：执行下沉（`task`）已接线（`JobTaskAdapter` + `JobExecutor.setTaskBackend`），切默认值前必须用 payment 8 个 `@Job` + collect 自检跑「日志落库、SKIP、手动触发、告警」四条回归；EXECUTOR 模式的跨节点取消/进度未做。**这四条已由 `temp/asynctask-job-probe`（10/10）在进程内验证**：legacy/task 两后端都能执行并上行日志、task 后端 SKIP 记 `SKIPPED`（不是 FAILURE）、`JobDispatchContext.isManual()` 透传、失败告警送达；剩余风险只在真实宿主装配。
+- **`task` 后端下「跳过」不能记失败**：底座抛 `TaskRejectedException`（互斥/幂等/配额/队列满）时，`JobExecutor.invoke` 必须发 `JobLogEvent.skipped` 并跳过异常回调与告警，与 legacy 的 `concurrentPolicy=SKIP` 保持同一语义；否则上一次成功、下一次被跳过会把失败率打脏。
 - **过滤器链的调用语义**：引擎必须调 `filter.doFilter(ctx, chain)`，由过滤器自己决定是否 `chain.doFilter`；只调 `before` 再递归会让**所有过滤器静默失效**（实测踩到，探针 p5 才暴露）。
 - **进度帧不落库**：台账只存实例快照（`sys_async_task`），进度与日志在内存事件流里，重启后只能拿终态。
 - **台账 DDL 用内联 `KEY`，不要写 `CREATE INDEX IF NOT EXISTS`**：后者在 MySQL 8 上不是通用语法（`common-service` 用过但未跨版本验证），内联 `KEY` 与 job 的 `V2.0__init_all_job.sql` 同口径；H2 MySQL 模式实测可执行（探针 `temp/asynctask-store-probe` 9/9）。

@@ -263,7 +263,7 @@ public class TempMailService {
         if (StringUtils.isBlank(remoteId) || StringUtils.isBlank(address)) {
             return;
         }
-        String password = resolver.resolveSecret(account.getAccountId());
+        String password = resolver.secret(account.getAccountId());
         if (StringUtils.isBlank(password)) {
             return;
         }

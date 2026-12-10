@@ -157,7 +157,7 @@ public class TempMailIoService {
     private void destroyRemoteQuietly(MailboxAccountView account) {
         try {
             String address = account.getUsername();
-            String token = resolver.resolveSecret(account.getAccountId());
+            String token = resolver.secret(account.getAccountId());
             if (StringUtils.isBlank(address) || StringUtils.isBlank(token)) {
                 return;
             }
