@@ -15,6 +15,7 @@ import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.datalake.support.spi.stage.StageProcessor;
 import com.chua.datalake.support.subscriber.Subscriber;
 import com.chua.datalake.support.subscriber.WebhookSubscriber;
+import com.chua.starter.datalake.collector.HttpInboundCollector;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -62,12 +64,37 @@ public class DatalakeManageController {
     private final DatalakeServer server;
 
     /**
-     * 构造管理端点。
+     * HTTP 入站采集器（可能为 null：宿主未装配时入站端点返回明确错误）
+     */
+    private final HttpInboundCollector inboundCollector;
+
+    /**
+     * 入站令牌：非空时要求 {@code X-Datalake-Token} 一致，避免公网裸奔
+     */
+    private final String inboundToken;
+
+    /**
+     * 构造管理端点（无入站采集器，兼容手工装配）。
      *
      * @param server 数据湖服务端
      */
     public DatalakeManageController(DatalakeServer server) {
+        this(server, null, "");
+    }
+
+    /**
+     * 构造管理端点。
+     *
+     * @param server          数据湖服务端
+     * @param inboundCollector HTTP 入站采集器，可为 null
+     * @param inboundToken    入站令牌，为空表示不校验
+     */
+    public DatalakeManageController(DatalakeServer server,
+                                    HttpInboundCollector inboundCollector,
+                                    String inboundToken) {
         this.server = server;
+        this.inboundCollector = inboundCollector;
+        this.inboundToken = inboundToken;
     }
 
     /**
@@ -407,6 +434,67 @@ public class DatalakeManageController {
         result.put("subscriberId", id);
         result.put("deleted", true);
         return result;
+    }
+
+    /**
+     * 入站接口：外部系统 POST 数据，按「源 → 管线」映射进入管线编排。
+     *
+     * <p>配置 {@code datalake.inbound.token} 后必须带 {@code X-Datalake-Token}，
+     * 否则 400；未绑定管线或队列满同样返回可读原因，不静默吞掉数据。</p>
+     *
+     * @param source  源标识（如 {@code device.events}）
+     * @param token   入站令牌（可选）
+     * @param payload 业务数据
+     * @return 受理结果
+     */
+    @PostMapping("/ingest/{source}")
+    public Map<String, Object> ingest(@PathVariable("source") String source,
+                                      @RequestHeader(value = "X-Datalake-Token", required = false) String token,
+                                      @RequestBody Map<String, Object> payload) {
+        if (inboundToken != null && !inboundToken.isBlank()) {
+            boolean matched = token != null && java.security.MessageDigest.isEqual(
+                    inboundToken.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!matched) {
+                throw new IllegalArgumentException("入站令牌无效");
+            }
+        }
+        HttpInboundCollector collector = inboundCollector();
+        if (collector == null) {
+            throw new IllegalStateException("HTTP 入站采集器未装配");
+        }
+        if (!collector.isRunning()) {
+            throw new IllegalStateException("HTTP 入站采集器未启动");
+        }
+        if (!collector.getMappings().containsKey(source)) {
+            throw new IllegalArgumentException("源未绑定管线: " + source);
+        }
+        if (payload == null || payload.isEmpty()) {
+            throw new IllegalArgumentException("payload 不能为空");
+        }
+        if (!collector.offer(source, payload)) {
+            throw new IllegalStateException("入站队列已满或源映射失效，请稍后重试");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("accepted", true);
+        result.put("source", source);
+        result.put("pipelineId", collector.getMappings().get(source));
+        return result;
+    }
+
+    /**
+     * 取 HTTP 入站采集器；宿主未装配时返回 null。
+     */
+    private HttpInboundCollector inboundCollector() {
+        if (inboundCollector != null) {
+            return inboundCollector;
+        }
+        for (PassiveCollector collector : collectorManager().collectors()) {
+            if (collector instanceof HttpInboundCollector http) {
+                return http;
+            }
+        }
+        return null;
     }
 
     /**

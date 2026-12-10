@@ -5,6 +5,7 @@ import com.chua.datalake.support.lookup.ServiceLookup;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.server.DatalakeServerBuilder;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
+import com.chua.starter.datalake.collector.HttpInboundCollector;
 import com.chua.starter.datalake.controller.DatalakeManageController;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -124,17 +125,37 @@ public class DatalakeManageAutoConfiguration {
     }
 
     /**
+     * HTTP 入站采集器：作为 Spring Bean 供 {@code CollectorManager} 经
+     * {@link SpringServiceLookup} 发现；不装配 HTTP 端口，数据经
+     * {@code POST /v2/datalake/ingest/{source}} 进入。
+     *
+     * @return 采集器
+     */
+    @Bean
+    @ConditionalOnMissingBean(HttpInboundCollector.class)
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public HttpInboundCollector httpInboundCollector() {
+        log.info("[datalake-manage] 装配 HTTP 入站采集器（/v2/datalake/ingest/**）");
+        return new HttpInboundCollector();
+    }
+
+    /**
      * 数据中台管理端点：{@code datalake.enabled=true} 时生效（此时 DatalakeServer
      * 由本配置装配或宿主提供）；未启用时端点整体 404，
      * 前端据此呈现未启用空态。鉴权沿用宿主统一接口鉴权体系，不设免鉴权白名单。
      *
-     * @param server 数据湖服务端
+     * @param server          数据湖服务端
+     * @param inboundCollector HTTP 入站采集器
+     * @param environment     环境（读取入站令牌）
      * @return 管理端点
      */
     @Bean
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
-    public DatalakeManageController datalakeManageController(DatalakeServer server) {
-        return new DatalakeManageController(server);
+    public DatalakeManageController datalakeManageController(DatalakeServer server,
+                                                             ObjectProvider<HttpInboundCollector> inboundCollector,
+                                                             org.springframework.core.env.Environment environment) {
+        String token = environment.getProperty("datalake.inbound.token", "");
+        return new DatalakeManageController(server, inboundCollector.getIfAvailable(), token);
     }
 
     /**

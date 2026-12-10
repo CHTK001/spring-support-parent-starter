@@ -73,11 +73,15 @@ plugin:
 | GET | `/v2/asynctask/recent?limit=20` | 最近记录 |
 | GET | `/v2/asynctask/handlers` | 已注册处理器 |
 | GET | `/v2/asynctask/metrics` | 按处理器的耗时直方图与成功率 |
-| GET | `/v2/asynctask/stats` | 引擎统计 |
+| GET | `/v2/asynctask/stats` | 引擎统计（受理/成功/失败/超时/取消/跳过/拒收/在跑/排队） |
+| GET | `/v2/asynctask/{taskId}/stored` | 台账历史快照（内存里没有的记录） |
+| POST | `/v2/asynctask/submit` | 通用提交（`@Permission("admin")`）；`handler` 与 `scriptType`+`scriptSource` 二选一 |
 | POST | `/v2/asynctask/{taskId}/cancel` | 请求取消 |
 | GET | `/v2/asynctask/stream?taskId=` | SSE：`snapshot` → `start/execute/progress/log` → `complete`，15s 一次 `ping` |
 
-**提交入口不在本模块**：业务模块各有归属、鉴权与参数校验，提交由它们自己做（`TaskEngine.submit(...)`），本模块只提供通用查询与取消。
+**提交入口按业务分流**：业务模块各自封装面向用户的提交（归属、参数校验、幂等键差异大）；这里的 `submit` 是给运维/控制台的通用入口，带管理员权限。
+
+**脚本任务**：`{"scriptType":"groovy","scriptSource":"return [success:true]","param":"..."}`。引擎经公共 SPI 解析，宿主需引入对应引擎 starter（如 `utils-support-groovy-starter`）；`GET /v2/asynctask/handlers` 只列注册处理器，脚本引擎清单见 core 的 `ScriptTaskHandler.engines()`（**大写**）。
 
 ## 6. SSE 语义
 

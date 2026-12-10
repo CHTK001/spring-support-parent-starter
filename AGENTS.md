@@ -90,6 +90,7 @@
 - **台账 DDL 用内联 `KEY`，不要写 `CREATE INDEX IF NOT EXISTS`**：后者在 MySQL 8 上不是通用语法（`common-service` 用过但未跨版本验证），内联 `KEY` 与 job 的 `V2.0__init_all_job.sql` 同口径；H2 MySQL 模式实测可执行（探针 `temp/asynctask-store-probe` 9/9）。
 - **注解扫描与 `ObjectProvider<TaskHandler>` 会拿到同一批 Bean**：装配时必须按 **Bean 实例身份**去重（`IdentityHashMap`），否则每个处理器被注册两次、启动必失败（本轮真实上下文探针抓到的装配缺陷）。
 - **`@AsyncTaskHandler` 的类必须实现 `TaskHandler`**：标注在不相关类型上直接启动失败，不做静默跳过。
+- **脚本任务走公共 SPI，引擎名是大写**：`ScriptTaskHandler.engines()` 返回 `GROOVY`/`JAVA`/`PYTHON` 等（`ServiceProvider#getExtensions` 的约定），`resolve` 大小写不敏感；宿主要装引擎 starter 才有该引擎。**脚本正文不落台账**（只存 `script:groovy`），所以脚本任务不可重启恢复。
 - **三层闸门的语义别混**：`exclusiveKey` 只挡「运行中」（排队可同时存在）；`idempotencyKey` 跨「排队+冷却+运行」且完成即放行；`handlerConcurrency` 按处理器名计数。三者任一冲突都按 `onConflict` 走 SKIP/REJECT，SKIP 记 `SKIPPED` 不计入失败率。
 
 ## 交付闸门
