@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
@@ -70,7 +70,7 @@ public class PostgresqlCsvLoader implements JdbcCsvLoader {
         String columnList = String.join(", ", columns);
         String copySql = "COPY " + targetTable + " (" + columnList + ") FROM STDIN WITH (FORMAT csv, HEADER true)";
         log.info("[bulk-import] PostgreSQL COPY 直灌表 {}，文件 {}，列 {} 个", targetTable, csvFile, columns.size());
-        try (Connection connection = DriverManager.getConnection(target.url(), props)) {
+        try (Connection connection = JdbcUtils.getConnection(target.url(), props)) {
             Object copyManager = copyManagerConstructor.newInstance(baseConnectionType.cast(connection));
             try (Reader reader = Files.newBufferedReader(csvFile, StandardCharsets.UTF_8)) {
                 try {

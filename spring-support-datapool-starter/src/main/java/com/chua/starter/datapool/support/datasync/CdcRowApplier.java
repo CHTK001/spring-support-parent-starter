@@ -5,7 +5,7 @@ import com.chua.starter.datapool.support.model.SyncFieldMappingVO;
 import lombok.extern.slf4j.Slf4j;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -372,7 +372,7 @@ public class CdcRowApplier implements AutoCloseable {
             Properties props = new Properties();
             props.setProperty("user", target.username() == null ? "" : target.username());
             props.setProperty("password", target.password() == null ? "" : target.password());
-            connection = DriverManager.getConnection(target.url(), props);
+            connection = JdbcUtils.getConnection(target.url(), props);
         }
         return connection;
     }

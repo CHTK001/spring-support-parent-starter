@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 import jakarta.annotation.PreDestroy;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.SQLException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -142,7 +142,7 @@ public class JdbcDatasourceSupport {
         }
         java.io.File driverJar = driverJarOf(row);
         Connection fresh = driverJar == null
-                ? DriverManager.getConnection(url, props)
+                ? JdbcUtils.getConnection(url, props)
                 : JdbcDriverSupport.connect(driverJar, requireDriverClassName(row), url, props);
         log.debug("[datapool] 新建独立 JDBC 连接: id={} url={}", row.getId(), url);
         return fresh;
@@ -151,7 +151,7 @@ public class JdbcDatasourceSupport {
     /**
      * JDBC 探活：连接延迟 = 完整握手耗时，会话延迟 = {@code SELECT 1} 往返耗时。
      *
-     * <p>刻意走 {@link DriverManager} 直连而不用复用连接：后者命中缓存时
+     * <p>刻意走 {@link JdbcUtils} 直连而不用复用连接：后者命中缓存时
      * 返回的是已有连接，计时会得到接近 0 的假值。探活连接用完即关，不进缓存。</p>
      *
      * @param row       台账记录
@@ -182,7 +182,7 @@ public class JdbcDatasourceSupport {
         Properties props = buildJdbcProps(row, url);
         long start = System.nanoTime();
         try (Connection conn = driverJar == null
-                ? DriverManager.getConnection(url, props)
+                ? JdbcUtils.getConnection(url, props)
                 : JdbcDriverSupport.connect(driverJar, requireDriverClassName(row), url, props)) {
             long connectMs = (System.nanoTime() - start) / 1_000_000L;
             if (!conn.isValid(Math.max(1, timeoutMs / 1000))) {
@@ -295,7 +295,7 @@ public class JdbcDatasourceSupport {
      * 不校验就等于台账能指挥应用读写任意文件。探活、建连、事务三条路都从这里过。</p>
      *
      * @param row 数据源配置
-     * @return 可直接交给 {@link DriverManager} 的连接串
+     * @return 可直接交给 {@link JdbcUtils} 的连接串
      * @throws IllegalStateException 文件库路径越界
      */
     public String resolveJdbcUrl(MsDatasource row) {
@@ -413,7 +413,7 @@ public class JdbcDatasourceSupport {
             @Override
             public Connection create() throws Exception {
                 Connection connection = driverJar == null
-                        ? DriverManager.getConnection(url, props)
+                        ? JdbcUtils.getConnection(url, props)
                         : JdbcDriverSupport.connect(driverJar, requireDriverClassName(row), url, props);
                 try {
                     log.debug("[datapool] 建立 JDBC 物理连接: id={} driverJar={}",

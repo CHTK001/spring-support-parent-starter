@@ -22,7 +22,7 @@ import org.springframework.context.ApplicationContext;
 import javax.sql.DataSource;
 import java.io.PrintWriter;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.time.Duration;
@@ -274,7 +274,7 @@ public class MultiDataSource implements DataSource {
             */
             public Connection create() throws Exception {
                 try {
-                    Connection connection = DriverManager.getConnection("jdbc:calcite:", info).unwrap(CalciteConnection.class);
+                    Connection connection = JdbcUtils.getConnection("jdbc:calcite:", info).unwrap(CalciteConnection.class);
                     CalciteConnection calciteConnection = connection.unwrap(CalciteConnection.class);
                     /**
                      * refresh数据源。

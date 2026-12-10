@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
@@ -64,7 +64,7 @@ public class MysqlCsvLoader implements JdbcCsvLoader {
         String sql = "LOAD DATA LOCAL INFILE '" + csvFile.toString().replace("'", "\\'") + "' "
                 + "INTO TABLE " + table + " " + FIELDS_CLAUSE + " IGNORE 1 LINES (" + columnList + ")";
         log.info("[bulk-import] MySQL LOAD 直灌 {} 表 {}，文件 {}，列 {} 个", table, targetTable, csvFile, columns.size());
-        try (Connection connection = DriverManager.getConnection(url, props);
+        try (Connection connection = JdbcUtils.getConnection(url, props);
              Statement statement = connection.createStatement()) {
             statement.execute(sql);
             return statement.getUpdateCount();

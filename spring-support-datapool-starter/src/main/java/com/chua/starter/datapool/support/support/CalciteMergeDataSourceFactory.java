@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 import javax.sql.DataSource;
 import java.io.PrintWriter;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.SQLException;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -197,7 +197,7 @@ public class CalciteMergeDataSourceFactory {
         Properties props = new Properties();
         props.setProperty("lex", "MYSQL_ANSI");
         props.setProperty("fun", "mysql");
-        Connection connection = DriverManager.getConnection("jdbc:calcite:", props);
+        Connection connection = JdbcUtils.getConnection("jdbc:calcite:", props);
         try {
             CalciteConnection calciteConn = connection.unwrap(CalciteConnection.class);
             SchemaPlus rootSchema = calciteConn.getRootSchema();

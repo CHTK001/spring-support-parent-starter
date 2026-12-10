@@ -8,7 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Flux;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -155,7 +155,7 @@ public class MonitorJdbcSyncSink implements DataSyncAgentSink, Directional {
         props.setProperty("user", target.username() == null ? "" : target.username());
         props.setProperty("password", target.password() == null ? "" : target.password());
         long written = 0L;
-        try (Connection conn = DriverManager.getConnection(target.url(), props)) {
+        try (Connection conn = JdbcUtils.getConnection(target.url(), props)) {
             conn.setAutoCommit(false);
             if (overwriteFirst && cleared.compareAndSet(false, true)) {
                 try (Statement statement = conn.createStatement()) {

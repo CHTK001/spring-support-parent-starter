@@ -14,7 +14,7 @@ import org.springframework.util.StringUtils;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -236,9 +236,9 @@ public class DatabaseSettingEnvironmentPostProcessor implements EnvironmentPostP
             ReflectUtils.forName(connectionInfo.driverClassName());
         }
         if (connectionInfo.username() == null) {
-            return DriverManager.getConnection(connectionInfo.url());
+            return JdbcUtils.getConnection(connectionInfo.url());
         }
-        return DriverManager.getConnection(
+        return JdbcUtils.getConnection(
                 connectionInfo.url(),
                 connectionInfo.username(),
                 connectionInfo.password() == null ? "" : connectionInfo.password());

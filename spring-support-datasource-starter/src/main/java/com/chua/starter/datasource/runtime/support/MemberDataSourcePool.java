@@ -1,5 +1,6 @@
 package com.chua.starter.datasource.runtime.support;
 
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.starter.datasource.runtime.model.FederationMember;
 import com.chua.starter.datasource.runtime.model.ShardingDbMember;
 import com.zaxxer.hikari.HikariConfig;
@@ -184,9 +185,9 @@ public class MemberDataSourcePool {
             Class.forName(driverClassName);
         }
         if (isBlank(username)) {
-            return java.sql.DriverManager.getConnection(url);
+            return JdbcUtils.getConnection(url);
         }
-        return java.sql.DriverManager.getConnection(url, username, password);
+        return JdbcUtils.getConnection(url, username, password);
     }
 
     private void closeQuietly(String key, HikariDataSource ds) {

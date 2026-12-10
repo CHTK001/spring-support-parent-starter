@@ -1,5 +1,6 @@
 package com.chua.starter.datasource.runtime.support;
 
+import com.chua.common.support.database.JdbcUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -59,8 +60,8 @@ public class DsConnectionTestService {
                 }
             }
             Connection conn = (username == null || username.isBlank())
-                    ? DriverManager.getConnection(trimmed)
-                    : DriverManager.getConnection(trimmed, username.trim(), password == null ? "" : password);
+                    ? JdbcUtils.getConnection(trimmed)
+                    : JdbcUtils.getConnection(trimmed, username.trim(), password == null ? "" : password);
             try {
                 fillSuccess(result, conn, System.currentTimeMillis() - start);
             } finally {
