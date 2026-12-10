@@ -6,9 +6,13 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.lang.directory.EventObserver;
+import com.chua.common.support.lang.directory.PolledDirectory;
+import com.chua.common.support.lang.directory.PolledListener;
+import com.chua.common.support.lang.directory.WatcherEvent;
+import com.chua.common.support.lang.directory.environment.DirectoryPollerEnvironment;
 import com.chua.datasync.agent.support.source.JdbcDataSyncAgentSource;
-import com.chua.datalake.support.model.DataEnvelope;
-import com.chua.datalake.support.spi.collection.PassiveCollector;
+import com.chua.debezium.support.environment.DebeziumEnvironment;
 import com.chua.starter.datapool.support.datasync.CdcRowApplier;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.mapper.MsDatasourceMapper;
@@ -1821,38 +1825,51 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         String database = cdcDatabaseOf(sourceTable);
         String table = cdcTableOf(sourceTable);
         String listenPath = "cdc-" + task.getId();
-        Properties properties = DebeziumCdcSupport.properties(sourceInfo, database, table, listenPath);
-        PassiveCollector collector;
+        DirectoryPollerEnvironment environment = DebeziumEnvironment.mysql(listenPath)
+                .host(DebeziumCdcSupport.host(sourceInfo.url()))
+                .port(DebeziumCdcSupport.port(sourceInfo.url()))
+                .username(sourceInfo.username())
+                .password(sourceInfo.password())
+                .database(database == null ? "" : database)
+                .build();
+        PolledDirectory directory;
         try {
-            collector = ServiceProvider.of(PassiveCollector.class)
-                    .getNewExtension("debezium", "DEBEZIUM", listenPath, properties, startPosition, null);
+            directory = ServiceProvider.of(PolledDirectory.class)
+                    .getNewExtension("debezium", listenPath, environment, startPosition);
         } catch (Exception e) {
-            throw new IllegalStateException("加载 Debezium CDC 采集器失败（debezium-starter 是否在类路径）", e);
+            throw new IllegalStateException("加载 Debezium CDC 轮询器失败（debezium-starter 是否在类路径）", e);
         }
-        if (collector == null) {
-            throw new IllegalStateException("未找到 Debezium CDC 采集器（SPI 名 debezium）");
+        if (directory == null) {
+            throw new IllegalStateException("未找到 Debezium CDC 轮询器（SPI 名 debezium）");
         }
-        String tableRef = database == null || database.isBlank() ? table : database + "." + table;
-        collector.setHandler((pipelineId, envelope) -> {
-            CdcChangeEvent event = DebeziumCdcSupport.toEvent(envelope);
-            if (event != null) {
-                try {
-                    applyCdcEvent(event, appliers);
-                } catch (Exception e) {
-                    throw new IllegalStateException(rootMessage(e), e);
-                }
+        directory.addListener(new PolledListener() {
+            @Override
+            public void onCreate(WatcherEvent event, EventObserver observer) {
+                handleCdcEvent(observer, appliers, eventCount, lastEventNanos);
             }
-            eventCount.incrementAndGet();
-            lastEventNanos.set(System.nanoTime());
+
+            @Override
+            public void onModify(WatcherEvent event, EventObserver observer) {
+                handleCdcEvent(observer, appliers, eventCount, lastEventNanos);
+            }
+
+            @Override
+            public void onDelete(WatcherEvent event, EventObserver observer) {
+                handleCdcEvent(observer, appliers, eventCount, lastEventNanos);
+            }
+
+            @Override
+            public void onError(WatcherEvent event, EventObserver observer, Throwable error) {
+                runLogBuffer.warn(task.getId(), "CDC 监听异常：" + rootMessage(error));
+            }
         });
-        collector.registerMapping(tableRef, "cdc");
         try {
-            collector.start();
-            cdcAwaitQuiet(collector, eventCount, lastEventNanos);
-            collector.drain(2000L);
+            directory.start(environment);
+            cdcAwaitQuiet(directory, eventCount, lastEventNanos);
+            directory.drain(2000L);
         } finally {
             try {
-                collector.stop();
+                directory.close();
             } catch (Exception e) {
                 runLogBuffer.warn(task.getId(), "CDC 流停止异常：" + rootMessage(e));
             }
@@ -1863,7 +1880,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         long written = appliers.stream().mapToLong(CdcRowApplier::getWrittenRows).sum();
         long deleted = appliers.stream().mapToLong(CdcRowApplier::getDeletedRows).sum();
         long skipped = appliers.stream().mapToLong(CdcRowApplier::getSkippedDeletes).sum();
-        String latest = DebeziumCdcSupport.position(collector.getStatus());
+        String latest = directory.currentPosition();
         if (latest != null) {
             saveCdcCheckpoint(task, latest);
         }
@@ -1874,21 +1891,43 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         return SyncTaskRunVO.success(eventCount.get(), written, costMs(startNanos), runTime);
     }
 
+    /**
+     * 处理一条 Debezium 变更事件。
+     *
+     * @param observer       事件观察者（source 为 Debezium JSON）
+     * @param appliers       行写入器
+     * @param eventCount     事件计数
+     * @param lastEventNanos 最近事件时刻
+     */
+    private void handleCdcEvent(EventObserver observer, List<CdcRowApplier> appliers,
+                                AtomicLong eventCount, AtomicLong lastEventNanos) {
+        CdcChangeEvent event = DebeziumCdcSupport.toEvent(observer == null ? null : observer.getSource());
+        if (event != null) {
+            try {
+                applyCdcEvent(event, appliers);
+            } catch (Exception e) {
+                throw new IllegalStateException(rootMessage(e), e);
+            }
+        }
+        eventCount.incrementAndGet();
+        lastEventNanos.set(System.nanoTime());
+    }
+
       /**
        * 等待 CDC 窗口结束：无事件静默、达到单轮上限或收到上限条数后停止。
        *
        * <p>停止条件刻意不依赖「追上当前位点」——变更流客户端没有「已追上」回调，
        * 用静默窗口判定更稳：有事件就一直读，安静一小段时间说明积压已消化。</p>
        *
-       * @param collector      被动采集器
+       * @param directory      CDC 轮询器
        * @param eventCount     已处理事件数
        * @param lastEventNanos 最近一次事件时刻（纳秒）
        * @throws InterruptedException 等待被中断
        */
-    private void cdcAwaitQuiet(PassiveCollector collector, AtomicLong eventCount,
+    private void cdcAwaitQuiet(PolledDirectory directory, AtomicLong eventCount,
                                AtomicLong lastEventNanos) throws InterruptedException {
         long startedAt = System.nanoTime();
-        while (collector.isRunning()) {
+        while (directory.isRunning()) {
             Thread.sleep(100L);
             long now = System.nanoTime();
             if (eventCount.get() == 0) {

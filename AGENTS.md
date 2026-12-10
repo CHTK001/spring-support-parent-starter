@@ -271,6 +271,7 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
   - **SPI 索引按域拆分**：原 `...message.support.mail.AccountInboxProvider` 索引含 5 个邮件 + 2 个手机号实现；现邮件 5 条落 email-starter 索引，message 侧索引**改名为 `com.chua.starter.email.support.mail.AccountInboxProvider`** 只留 2 个 phone 实现（索引文件名必须等于接口当前 FQN，改名会静默失效）。
   - **API 根 POM 必须补 `dependencyManagement`**：API 仓不参与 parent reactor，`spring-support-email-starter` 缺版本条目会让 account / message 直接 `dependencies.dependency.version is missing` 构建失败。
   - **`clean` 会暴露历史缺失源码**：account 的 `SysLoginAccountServiceImpl`、message 的 `support/api`+`support/validation`（共 10 个文件）从未入库；`mvn clean compile` 必失败，恢复办法是按 AGENTS 口径从 `D:\maven-repo` 同名 jar `jar xf` 回 `target/classes` 建立增量基线后再 `compile`。
+  - **同批补齐的还有两个丢失文件**：`com.chua.starter.common.support.message.AccountRealtimeEvent`（common-starter 的共享事件 record，account 监听器与 message 两个轮询器都引用；工作区与所有 jar 均无，仅 `temp/gw-prompt-accept/host` 有探针桩）已按契约签名恢复到 `spring-support-common-starter`；`com.chua.starter.common.support.user.{UserQuery,UserContact}` 仍缺失（仅 `SysMessageServiceImpl` 引用），属既有缺口，未臆造。
 - **踩坑**：`spring-support-tshark-starter` / `spring-support-osgi-bundle-starter` / `spring-support-docker-starter` 三个目录的 `pom.xml` 曾缺失（只剩 `.flattened-pom.xml`），根 POM 报 `Child module ... does not exist` 导致任何 mvn 命令都失败；已用 `.flattened-pom.xml` 复回。
 
 ## 提交

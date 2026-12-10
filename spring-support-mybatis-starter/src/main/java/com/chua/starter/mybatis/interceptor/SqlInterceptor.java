@@ -120,7 +120,7 @@ public class SqlInterceptor implements Interceptor {
             String sql = getSql(configuration, boundSql, sqlId, time, returnValue, name);
             log.info(sql);
         } catch (Exception e) {
-            log.error("拦截sql处理出错，出错原因：" + e.getMessage());
+            log.error("拦截sql处理出错，出错原因：{}", e.getMessage());
             log.error("", e);
         }
         return returnValue;

@@ -1,7 +1,7 @@
 package com.chua.starter.datapool.support.spi.cdc;
 
-import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.net.URI;
@@ -83,6 +83,59 @@ public final class DebeziumCdcSupport {
             }
         }
         return null;
+    }
+
+    /**
+     * Debezium JSON → 变更事件。
+     *
+     * @param json Debezium 原始 JSON
+     * @return 变更事件；解析失败返回 null
+     */
+    @SuppressWarnings("unchecked")
+    public static CdcChangeEvent toEvent(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = MAPPER.readTree(json);
+            String op = switch (root.path("op").asText("")) {
+                case "c" -> CdcChangeEvent.OP_INSERT;
+                case "u" -> CdcChangeEvent.OP_UPDATE;
+                case "d" -> CdcChangeEvent.OP_DELETE;
+                default -> root.path("op").asText("");
+            };
+            JsonNode source = root.path("source");
+            Map<String, Object> before = root.hasNonNull("before")
+                    ? MAPPER.convertValue(root.get("before"), Map.class) : null;
+            Map<String, Object> after = root.hasNonNull("after")
+                    ? MAPPER.convertValue(root.get("after"), Map.class) : null;
+            return new CdcChangeEvent(op,
+                    source.path("db").asText(null),
+                    source.path("table").asText(null),
+                    before, after);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 从 JDBC URL 解析主机。
+     *
+     * @param jdbcUrl JDBC URL
+     * @return 主机
+     */
+    public static String host(String jdbcUrl) {
+        return parse(jdbcUrl).host();
+    }
+
+    /**
+     * 从 JDBC URL 解析端口。
+     *
+     * @param jdbcUrl JDBC URL
+     * @return 端口
+     */
+    public static int port(String jdbcUrl) {
+        return parse(jdbcUrl).port();
     }
 
     /**

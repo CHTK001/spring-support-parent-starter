@@ -174,7 +174,7 @@ public abstract class AbstractAnnotationBeanPostProcessor implements MergedBeanD
                 }
                 if (Modifier.isStatic(field.getModifiers())) {
                     if (log.isWarnEnabled()) {
-                        log.warn("@" + annotationType.getName() + " is not supported on static fields: " + field);
+                        log.warn("@{} is not supported on static fields: {}", annotationType.getName(), field);
                     }
                     return;
                 }
