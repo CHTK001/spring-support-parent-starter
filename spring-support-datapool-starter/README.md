@@ -28,6 +28,8 @@ flowchart LR
         DS["spring-support-datasource-starter<br/>应用主数据源"]
         MBP["spring-support-mybatis-starter<br/>Ms*Mapper 持久层"]
         UTILS["utils-support-*<br/>calcite / datasource(SPI契约) / kafka<br/>influxdb / zookeeper / skywalking / ssh / redis / common"]
+        DL["utils-support-datalake-sink-starter<br/>PassiveCollector 契约"]
+        DBZ["utils-support-debezium-starter<br/>DebeziumPassiveCollector（SPI debezium）"]
     end
 
     subgraph targets["被管理的数据源"]
@@ -42,9 +44,13 @@ flowchart LR
     HUB --> DS
     HUB --> MBP
     HUB --> UTILS
+    HUB -->|"CDC 同步：PassiveCollector SPI"| DBZ
+    DBZ -.->|"optional"| DL
     HUB -->|"台账登记 / 探活 / SQL 控制台 / 指标"| DB
     HUB -->|"TCP 探活 + 专用管理页"| MW
 ```
+
+> 完整类级架构、数据同步/备份/中间件分域图见 [`架构图.md`](架构图.md)。
 
 text2sql 只消费 common 的 `TextChatService` Bean；租户库连接只消费 common 的 `TenantDatasourceLookup` 契约，本模块不依赖 AI 或 API 租户实现。Word 文档导出直接使用 Word 模型，因此保留 `utils-support-word-starter` 必需依赖；PDF 渲染按 `DocumentProvider` SPI 取用，本模块不声明 PDF 实现依赖。
 
