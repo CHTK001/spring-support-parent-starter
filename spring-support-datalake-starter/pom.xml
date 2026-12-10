@@ -13,6 +13,12 @@
     <artifactId>spring-support-datalake-starter</artifactId>
     <description>数据中台管理 Starter：为 DatalakeServer 暴露管线 CRUD / 运行统计 / 订阅器 / Sink 管理端点，并提供管线配置落库</description>
 
+    <!-- 门户单元测试随模块执行：对外入口是 HttpInboundCollector.offer 与 DatalakeManageController -->
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
+
     <dependencies>
         <!-- 数据中台核心（DatalakeServer / SinkManager / SubscriberManager）与管线执行/落库
              （DefaultPipelineManager / JdbcPipelineManager / StatisticSink）。
@@ -42,6 +48,13 @@
             <artifactId>spring-web</artifactId>
         </dependency>
         <!-- 配置元数据生成（仅构建期） -->
+        <!-- 门户单元测试：只验证 HttpInboundCollector 的对外入口（offer → handler） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>

@@ -175,6 +175,17 @@ public class AsyncTaskController {
     }
 
     /**
+     * 脚本引擎清单（宿主实际装了的）。
+     *
+     * @return 引擎名列表（大写，SPI 约定）
+     */
+    @Operation(summary = "脚本引擎清单")
+    @GetMapping("/engines")
+    public ReturnResult<List<String>> engines() {
+        return ReturnResult.ok(List.copyOf(com.chua.asynctask.script.ScriptTaskHandler.engines()));
+    }
+
+    /**
      * 处理器指标。
      *
      * @return 按处理器聚合的指标快照

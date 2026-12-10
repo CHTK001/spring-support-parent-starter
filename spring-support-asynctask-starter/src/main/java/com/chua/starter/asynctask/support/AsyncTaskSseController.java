@@ -76,11 +76,22 @@ public class AsyncTaskSseController {
      * @return SSE 流
      */
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@RequestParam(required = false) String taskId) {
+    public SseEmitter stream(@RequestParam(required = false) String taskId,
+                             @RequestParam(required = false) String lastEventId) {
         SseEmitter emitter = new SseEmitter(0L);
         sendSnapshot(emitter, taskId);
+        long after = parseSeq(lastEventId);
+        long replayed = after;
+        if (taskId != null) {
+            for (TaskEvent event : taskEngine.eventsSince(taskId, after)) {
+                push(emitter, event, taskId);
+                replayed = Math.max(replayed, event.seq());
+            }
+        }
+        final long cursor = replayed;
         var subscription = taskEngine.events()
                 .filter(event -> taskId == null || taskId.equals(event.taskId()))
+                .filter(event -> event.seq() > cursor)
                 .subscribe(event -> push(emitter, event, taskId),
                         error -> complete(emitter, error),
                         () -> complete(emitter, null));
@@ -99,6 +110,23 @@ public class AsyncTaskSseController {
             heartbeat.cancel(false);
         });
         return emitter;
+    }
+
+    /**
+     * 解析续传游标。
+     *
+     * @param lastEventId 客户端带回的事件序号，可空
+     * @return 序号，非法或空返回 -1（全量补发）
+     */
+    private static long parseSeq(String lastEventId) {
+        if (lastEventId == null || lastEventId.isBlank()) {
+            return -1L;
+        }
+        try {
+            return Long.parseLong(lastEventId.trim());
+        } catch (NumberFormatException error) {
+            return -1L;
+        }
     }
 
     /**
@@ -156,7 +184,7 @@ public class AsyncTaskSseController {
                 case LOG -> "log";
                 case COMPLETE -> "complete";
             };
-            emitter.send(SseEmitter.event().id(String.valueOf(event.timestamp())).name(name)
+            emitter.send(SseEmitter.event().id(String.valueOf(event.seq())).name(name)
                     .data(event, MediaType.APPLICATION_JSON));
             if (taskId != null && event.type() == TaskEventType.COMPLETE) {
                 complete(emitter, null);
