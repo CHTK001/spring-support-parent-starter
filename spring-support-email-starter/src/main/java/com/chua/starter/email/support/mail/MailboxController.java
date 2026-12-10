@@ -1,6 +1,6 @@
-package com.chua.starter.message.support.mail;
+package com.chua.starter.email.support.mail;
 
-import com.chua.starter.account.common.ApiResult;
+
 import com.chua.starter.common.support.api.annotations.ApiReturnFormatIgnore;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -54,8 +54,8 @@ public class MailboxController {
      * @return 概览（含可用文件夹与不可用原因）
      */
     @GetMapping
-    public ApiResult<MailboxOverview> overview(@PathVariable("accountId") String accountId) {
-        return ApiResult.ok(mailboxService.overview(accountId));
+    public MailboxResult<MailboxOverview> overview(@PathVariable("accountId") String accountId) {
+        return MailboxResult.ok(mailboxService.overview(accountId));
     }
 
     /**
@@ -71,7 +71,7 @@ public class MailboxController {
      * @return 消息列表（不含正文，只带摘要）
      */
     @GetMapping("/messages")
-    public ApiResult<List<MailboxMessage>> messages(
+    public MailboxResult<List<MailboxMessage>> messages(
             @PathVariable("accountId") String accountId,
             @RequestParam(value = "folder", required = false) String folder,
             @RequestParam(value = "limit", required = false) Integer limit,
@@ -88,7 +88,7 @@ public class MailboxController {
         query.setUnreadOnly(unreadOnly);
         query.setPreferUnread(preferUnread);
         query.setKeyword(keyword);
-        return ApiResult.ok(mailboxService.messages(accountId, query));
+        return MailboxResult.ok(mailboxService.messages(accountId, query));
     }
 
     /**
@@ -100,11 +100,11 @@ public class MailboxController {
      * @return 消息详情（含正文与附件名）
      */
     @GetMapping("/messages/{messageId}")
-    public ApiResult<MailboxMessage> message(
+    public MailboxResult<MailboxMessage> message(
             @PathVariable("accountId") String accountId,
             @PathVariable("messageId") String messageId,
             @RequestParam(value = "folder", required = false) String folder) {
-        return ApiResult.ok(mailboxService.message(accountId, folder, messageId));
+        return MailboxResult.ok(mailboxService.message(accountId, folder, messageId));
     }
 
     /**
@@ -117,12 +117,12 @@ public class MailboxController {
      * @return 是否写入成功
      */
     @PostMapping("/messages/{messageId}/seen")
-    public ApiResult<Boolean> markSeen(
+    public MailboxResult<Boolean> markSeen(
             @PathVariable("accountId") String accountId,
             @PathVariable("messageId") String messageId,
             @RequestParam(value = "folder", required = false) String folder,
             @RequestParam(value = "seen", required = false, defaultValue = "true") Boolean seen) {
-        return ApiResult.ok(mailboxService.markSeen(accountId, folder, messageId, Boolean.TRUE.equals(seen)));
+        return MailboxResult.ok(mailboxService.markSeen(accountId, folder, messageId, Boolean.TRUE.equals(seen)));
     }
 
     /**
@@ -136,11 +136,11 @@ public class MailboxController {
      * @return 是否删除成功
      */
     @PostMapping("/messages/{messageId}/delete")
-    public ApiResult<Boolean> delete(
+    public MailboxResult<Boolean> delete(
             @PathVariable("accountId") String accountId,
             @PathVariable("messageId") String messageId,
             @RequestParam(value = "folder", required = false) String folder) {
-        return ApiResult.ok(mailboxService.delete(accountId, folder, messageId));
+        return MailboxResult.ok(mailboxService.delete(accountId, folder, messageId));
     }
 
     /**
@@ -153,12 +153,12 @@ public class MailboxController {
      * @return 是否移动成功
      */
     @PostMapping("/messages/{messageId}/move")
-    public ApiResult<Boolean> move(
+    public MailboxResult<Boolean> move(
             @PathVariable("accountId") String accountId,
             @PathVariable("messageId") String messageId,
             @RequestParam(value = "folder", required = false) String folder,
             @RequestParam("target") String target) {
-        return ApiResult.ok(mailboxService.move(accountId, folder, messageId, target));
+        return MailboxResult.ok(mailboxService.move(accountId, folder, messageId, target));
     }
 
     /**
@@ -171,12 +171,12 @@ public class MailboxController {
      * @return 是否写入成功
      */
     @PostMapping("/messages/{messageId}/flagged")
-    public ApiResult<Boolean> flagged(
+    public MailboxResult<Boolean> flagged(
             @PathVariable("accountId") String accountId,
             @PathVariable("messageId") String messageId,
             @RequestParam(value = "folder", required = false) String folder,
             @RequestParam(value = "flagged", required = false, defaultValue = "true") Boolean flagged) {
-        return ApiResult.ok(mailboxService.setFlagged(accountId, folder, messageId, Boolean.TRUE.equals(flagged)));
+        return MailboxResult.ok(mailboxService.setFlagged(accountId, folder, messageId, Boolean.TRUE.equals(flagged)));
     }
 
     /**
@@ -187,10 +187,10 @@ public class MailboxController {
      * @return 是否写入成功
      */
     @PostMapping("/draft")
-    public ApiResult<Boolean> draft(
+    public MailboxResult<Boolean> draft(
             @PathVariable("accountId") String accountId,
             @RequestBody MailboxSendRequest request) {
-        return ApiResult.ok(mailboxService.saveDraft(accountId, request));
+        return MailboxResult.ok(mailboxService.saveDraft(accountId, request));
     }
 
     /**
@@ -253,9 +253,9 @@ public class MailboxController {
      * @return 发送结果（success / provider / messageId / message）
      */
     @PostMapping("/send")
-    public ApiResult<Map<String, Object>> send(
+    public MailboxResult<Map<String, Object>> send(
             @PathVariable("accountId") String accountId,
             @RequestBody MailboxSendRequest request) {
-        return ApiResult.ok(mailboxService.send(accountId, request));
+        return MailboxResult.ok(mailboxService.send(accountId, request));
     }
 }

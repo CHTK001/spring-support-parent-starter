@@ -1744,15 +1744,14 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        */
     private SyncTaskRunVO bootstrapCdc(MsSyncTask task, List<SyncTargetPlan> targets,
                                        List<SyncColumnVO> sourceColumns, Long sourceDatasourceId,
-                                       CdcCapture capture, LocalDateTime runTime, long startNanos) throws Exception {
+                                       LocalDateTime runTime, long startNanos) throws Exception {
         String position;
         try (Connection connection = datasourceService.connection(sourceDatasourceId)) {
-            // 位点读取也走采集器：MySQL 是 SHOW MASTER STATUS，别的库是各自的日志位点
-            position = capture.readPosition(connection);
+            position = DebeziumCdcSupport.readPosition(connection);
         }
         if (position == null || position.isBlank()) {
-            throw new IllegalStateException(capture.name()
-                      + " 采集器未提供位点读取，无法做首轮引导（快照期间会丢变更）；请改用全量/增量模式或补该实现");
+            throw new IllegalStateException("源库未提供 CDC 位点读取，无法做首轮引导"
+                      + "（快照期间会丢变更）；请改用全量/增量模式或补该库实现");
         }
         runLogBuffer.info(task.getId(), "首轮 CDC 引导：起始位点 " + position
                   + "，随后执行一次全量快照");
@@ -1791,16 +1790,16 @@ public class SyncTaskServiceImpl implements SyncTaskService {
       /**
        * CDC 续读：从位点打开变更流，在窗口内消费变更并写入全部目标。
        *
-       * <p>捕获器由 {@link CdcCaptureRegistry} 按数据库产品路由，本方法不感知具体数据库：
-       * 拿到的已经是「有列名的行像 + 位点」。</p>
+       * <p>采集器由 {@code PassiveCollector} SPI（{@code debezium}）提供，本方法不感知
+       * MySQL/PostgreSQL 日志格式：采集器把 Debezium 事件归一化成 {@link DataEnvelope}，
+       * 这里再转成 {@link CdcChangeEvent} 落库。</p>
        *
        * @param task               任务
        * @param targets            目标列表
        * @param sourceColumns      源列
-       * @param columnNames        源列名（按表顺序）
+       * @param columnNames        源列名（按表顺序，Debezium 按列名给值，保留参数兼容）
        * @param sourceDatasourceId 源数据源 ID
-       * @param capture            CDC 采集器（按产品名解析）
-       * @param startPosition      续读起点（采集器自己的位点格式）
+       * @param startPosition      续读起点（{@code file:pos} / {@code lsn}）
        * @param runTime            本次执行时间
        * @param startNanos         起始纳秒
        * @return 执行结果
@@ -1808,42 +1807,52 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        */
     private SyncTaskRunVO catchUpCdc(MsSyncTask task, List<SyncTargetPlan> targets,
                                      List<SyncColumnVO> sourceColumns, List<String> columnNames,
-                                     Long sourceDatasourceId, CdcCapture capture, String startPosition,
+                                     Long sourceDatasourceId, String startPosition,
                                      LocalDateTime runTime, long startNanos) throws Exception {
         String sourceTable = cdcSourceTable(task);
         DatasourceJdbcInfo sourceInfo = datasourceService.jdbcInfo(sourceDatasourceId);
         List<CdcRowApplier> appliers = buildCdcAppliers(task, targets, sourceColumns);
         AtomicLong eventCount = new AtomicLong();
         AtomicLong lastEventNanos = new AtomicLong(System.nanoTime());
-        AtomicReference<String> checkpoint = new AtomicReference<>();
         int batch = batchSizeOf(task.getSyncTaskIncBatchSize());
         runLogBuffer.info(task.getId(), "CDC 续读：从 " + startPosition
                   + " 开始，窗口上限 " + CDC_MAX_ROUND_MILLIS + "ms / 静默 " + CDC_IDLE_STOP_MILLIS
                   + "ms / 每批 " + batch + " 条");
         String database = cdcDatabaseOf(sourceTable);
         String table = cdcTableOf(sourceTable);
-        CdcCaptureSpec spec = new CdcCaptureSpec(
-                sourceInfo.url(), sourceInfo.username(), sourceInfo.password(),
-                database, table, columnNames, startPosition, cdcServerId(task),
-                CDC_CONNECT_TIMEOUT_MILLIS,
-                event -> {
-                    // 抛异常即代表该事件没落库：采集器不推进位点，下轮从这一条重放
-                    try {
-                        applyCdcEvent(event, appliers);
-                    } catch (Exception e) {
-                        throw new IllegalStateException(rootMessage(e), e);
-                    }
-                    eventCount.incrementAndGet();
-                    lastEventNanos.set(System.nanoTime());
-                },
-                checkpoint::set);
-        CdcCapture.CdcCaptureSession session = capture.open(spec);
+        String listenPath = "cdc-" + task.getId();
+        Properties properties = DebeziumCdcSupport.properties(sourceInfo, database, table, listenPath);
+        PassiveCollector collector;
         try {
-            session.start();
-            cdcAwaitQuiet(session, eventCount, lastEventNanos);
+            collector = ServiceProvider.of(PassiveCollector.class)
+                    .getNewExtension("debezium", "DEBEZIUM", listenPath, properties, startPosition, null);
+        } catch (Exception e) {
+            throw new IllegalStateException("加载 Debezium CDC 采集器失败（debezium-starter 是否在类路径）", e);
+        }
+        if (collector == null) {
+            throw new IllegalStateException("未找到 Debezium CDC 采集器（SPI 名 debezium）");
+        }
+        String tableRef = database == null || database.isBlank() ? table : database + "." + table;
+        collector.setHandler((pipelineId, envelope) -> {
+            CdcChangeEvent event = DebeziumCdcSupport.toEvent(envelope);
+            if (event != null) {
+                try {
+                    applyCdcEvent(event, appliers);
+                } catch (Exception e) {
+                    throw new IllegalStateException(rootMessage(e), e);
+                }
+            }
+            eventCount.incrementAndGet();
+            lastEventNanos.set(System.nanoTime());
+        });
+        collector.registerMapping(tableRef, "cdc");
+        try {
+            collector.start();
+            cdcAwaitQuiet(collector, eventCount, lastEventNanos);
+            collector.drain(2000L);
         } finally {
             try {
-                session.close();
+                collector.stop();
             } catch (Exception e) {
                 runLogBuffer.warn(task.getId(), "CDC 流停止异常：" + rootMessage(e));
             }
@@ -1854,7 +1863,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         long written = appliers.stream().mapToLong(CdcRowApplier::getWrittenRows).sum();
         long deleted = appliers.stream().mapToLong(CdcRowApplier::getDeletedRows).sum();
         long skipped = appliers.stream().mapToLong(CdcRowApplier::getSkippedDeletes).sum();
-        String latest = checkpoint.get();
+        String latest = DebeziumCdcSupport.position(collector.getStatus());
         if (latest != null) {
             saveCdcCheckpoint(task, latest);
         }
@@ -1871,15 +1880,15 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * <p>停止条件刻意不依赖「追上当前位点」——变更流客户端没有「已追上」回调，
        * 用静默窗口判定更稳：有事件就一直读，安静一小段时间说明积压已消化。</p>
        *
-       * @param session        捕获会话（各数据库实现）
+       * @param collector      被动采集器
        * @param eventCount     已处理事件数
        * @param lastEventNanos 最近一次事件时刻（纳秒）
        * @throws InterruptedException 等待被中断
        */
-    private void cdcAwaitQuiet(CdcCapture.CdcCaptureSession session, AtomicLong eventCount,
+    private void cdcAwaitQuiet(PassiveCollector collector, AtomicLong eventCount,
                                AtomicLong lastEventNanos) throws InterruptedException {
         long startedAt = System.nanoTime();
-        while (session.isRunning()) {
+        while (collector.isRunning()) {
             Thread.sleep(100L);
             long now = System.nanoTime();
             if (eventCount.get() == 0) {

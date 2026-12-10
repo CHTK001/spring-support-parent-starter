@@ -7,6 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -33,6 +37,52 @@ public final class DebeziumCdcSupport {
      * 工具类。
      */
     private DebeziumCdcSupport() {
+    }
+
+    /**
+     * 读取源库当前 CDC 位点（首轮引导用）。
+     *
+     * <p>首轮引导必须先记位点再做全量快照，否则快照期间提交的变更会永久丢失。
+     * MySQL 用 {@code SHOW MASTER STATUS}（8.4 起为 {@code SHOW BINARY LOG STATUS}）；
+     * PostgreSQL 用 {@code pg_current_wal_lsn()}。其它库返回 null，由调用方给出可读错误。</p>
+     *
+     * @param connection 源库连接
+     * @return 位点串；不支持返回 null
+     * @throws SQLException 查询失败
+     */
+    public static String readPosition(Connection connection) throws SQLException {
+        if (connection == null) {
+            return null;
+        }
+        String product = connection.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
+        if (product.contains("mysql") || product.contains("mariadb")) {
+            SQLException last = null;
+            for (String sql : new String[]{"SHOW MASTER STATUS", "SHOW BINARY LOG STATUS"}) {
+                try (Statement statement = connection.createStatement();
+                     ResultSet rs = statement.executeQuery(sql)) {
+                    if (rs.next()) {
+                        String file = rs.getString(1);
+                        long pos = rs.getLong(2);
+                        if (file != null && !file.isBlank()) {
+                            return file + ":" + pos;
+                        }
+                    }
+                } catch (SQLException e) {
+                    last = e;
+                }
+            }
+            if (last != null) {
+                throw last;
+            }
+            return null;
+        }
+        if (product.contains("postgres")) {
+            try (Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery("SELECT pg_current_wal_lsn()")) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+        return null;
     }
 
     /**

@@ -392,7 +392,7 @@ public class MailboxService {
      * 用指定种类的<b>默认账号</b>发信（系统级发送入口）。
      *
      * <p>验证码、通知、调度告警这些场景既没有「用户选中的账号」，也常常没有登录态：
-     * 由 {@link ManageAccountService#resolveDefault(String)} 解析该种类的默认账号
+     * 由 {@link MailboxCredentialResolver#resolveDefault(String)} 解析该种类的默认账号
      * （部署级优先），再走同一套发信实现。账号模块因此成为这些发送业务唯一的口径。</p>
      *
      * @param kind    账号种类（{@code EMAIL} / {@code SMS}）
@@ -410,7 +410,7 @@ public class MailboxService {
     /**
      * 取指定种类的默认账号（部署级优先，不校验当前用户归属）。
      *
-     * <p>配置管理里为该种类指定了账号（经 {@link AccountSelection} 读取）时优先用它；
+     * <p>配置管理里为该种类指定了账号（经 {@link MailboxAccountSelection} 读取）时优先用它；
      * 指定值缺失、已停用或种类不匹配时回退默认解析，避免配置失效导致发送整体不可用。</p>
      *
      * @param kind 账号种类
@@ -572,6 +572,23 @@ public class MailboxService {
                 success,
                 truncate(asString(result == null ? null : result.get("messageId")), 255),
                 failure);
+    }
+
+    /**
+     * 把发送日志交给宿主装配的落库实现（未装配时静默跳过，不影响发送）。
+     *
+     * @param entry 日志内容
+     */
+    private void recordSendLog(MailboxSendLogSink.MailboxSendLogEntry entry) {
+        MailboxSendLogSink sink = sendLogSink == null ? null : sendLogSink.getIfAvailable();
+        if (sink == null) {
+            return;
+        }
+        try {
+            sink.record(entry);
+        } catch (RuntimeException e) {
+            log.warn("[mailbox] 发送日志落库失败（忽略）: {}", e.getMessage());
+        }
     }
 
     /**
@@ -771,7 +788,7 @@ public class MailboxService {
      * 解析发信账号：显式指定标识优先，未指定时取该种类的默认账号。
      *
      * <p>显式指定的账号仍走归属可见性断言；默认账号来自
-     * {@link ManageAccountService#resolveDefault(String)}，用于无用户上下文的系统级发送。</p>
+     * {@link MailboxCredentialResolver#resolveDefault(String)}，用于无用户上下文的系统级发送。</p>
      *
      * @param accountId 账号标识（可空）
      * @param kind      账号种类
@@ -815,8 +832,8 @@ public class MailboxService {
             return false;
         }
         // 手机号两类（临时 / 常规）只收不发：即使 vendor 误配成短信厂商也不放开发送
-        if (AccountKind.PHONE.equalsIgnoreCase(account.getKind())
-                || AccountKind.TEMP_PHONE.equalsIgnoreCase(account.getKind())) {
+        if ("PHONE".equalsIgnoreCase(account.getKind())
+                || "TEMP_PHONE".equalsIgnoreCase(account.getKind())) {
             return false;
         }
         if (KIND_EMAIL.equalsIgnoreCase(account.getKind())) {
@@ -891,7 +908,7 @@ public class MailboxService {
      *
      * @param account 账号
      * @return 收信实现
-     * @throws ApiException 未安装时抛出
+     * @throws MailboxException 未安装时抛出
      */
     private AccountInboxProvider requireProvider(MailboxAccountView account) {
         AccountInboxProvider provider = resolveProvider(account);
@@ -960,7 +977,7 @@ public class MailboxService {
      * @param vendor 账号填写的厂商
      * @return 可直接抛出的异常
      */
-    private ApiException unsupportedVendor(String vendor) {
+    private MailboxException unsupportedVendor(String vendor) {
         String shown = StringUtils.isBlank(vendor) ? "（未填写）" : vendor.trim();
         return new MailboxException("INVALID_PARAM",
                 "短信账号的服务商「" + shown + "」不受支持；请填写阿里云 / 腾讯云 / 百度云（aliyun / tencent / baidu）");
@@ -1031,8 +1048,8 @@ public class MailboxService {
             throw new MailboxException("NOT_FOUND", "账号不存在");
         }
         String kind = String.valueOf(account.getKind()).toUpperCase();
-        if (!KIND_EMAIL.equals(kind) && !KIND_SMS.equals(kind) && !AccountKind.TEMP_PHONE.equals(kind)
-                && !AccountKind.PHONE.equals(kind)) {
+        if (!KIND_EMAIL.equals(kind) && !KIND_SMS.equals(kind) && !"TEMP_PHONE".equals(kind)
+                && !"PHONE".equals(kind)) {
             throw new MailboxException("INVALID_PARAM", "该账号种类没有收信箱");
         }
         return account;
@@ -1048,8 +1065,8 @@ public class MailboxService {
         MailboxAccountView account = requireAccount(accountId);
         String kind = String.valueOf(account.getKind()).toUpperCase();
         // 临时手机号是只读收信来源（本地目录轮询），与邮件 / 短信共用信箱入口
-        if (!KIND_EMAIL.equals(kind) && !KIND_SMS.equals(kind) && !AccountKind.TEMP_PHONE.equals(kind)
-                && !AccountKind.PHONE.equals(kind)) {
+        if (!KIND_EMAIL.equals(kind) && !KIND_SMS.equals(kind) && !"TEMP_PHONE".equals(kind)
+                && !"PHONE".equals(kind)) {
             throw new MailboxException("INVALID_PARAM", "该账号种类没有收信箱");
         }
         return account;
