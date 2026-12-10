@@ -7,12 +7,15 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datasync.agent.support.source.JdbcDataSyncAgentSource;
-import com.chua.datalake.support.cdc.MysqlCdcListener;
+import com.chua.datalake.support.cdc.capture.CdcCapture;
+import com.chua.datalake.support.cdc.capture.CdcCaptureSpec;
+import com.chua.datalake.support.cdc.capture.CdcChangeEvent;
 import com.chua.starter.datapool.support.datasync.CdcRowApplier;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.mapper.MsDatasourceMapper;
 import com.chua.starter.datapool.support.spi.cdc.CdcCapability;
 import com.chua.starter.datapool.support.spi.cdc.CdcCapabilityRegistry;
+import com.chua.starter.datapool.support.spi.cdc.CdcCaptureRegistry;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
 import com.chua.starter.datapool.support.service.DatasourceService;
 import com.chua.starter.datasync.mapping.DataSyncFieldMapping;
@@ -67,10 +70,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.io.Serializable;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.time.LocalDateTime;
@@ -195,6 +196,11 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * CDC 能力探测路由：执行 CDC 任务前再确认一次源库条件，避免带着无效配置空跑
        */
     private final CdcCapabilityRegistry cdcCapabilityRegistry;
+
+      /**
+       * CDC 采集器路由：按数据库产品名选实现（MySQL / PostgreSQL …），业务侧不感知具体库
+       */
+    private final CdcCaptureRegistry cdcCaptureRegistry;
 
       /**
        * JSON 读写（字段映射）
@@ -1701,31 +1707,38 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             throw new IllegalStateException("源库当前不满足 CDC 条件："
                       + (reasons.isBlank() ? capability.detail() : reasons));
         }
-        String kind = capability.kind() == null ? "" : capability.kind().toLowerCase(Locale.ROOT);
-        if (!kind.contains("mysql")) {
-            throw new IllegalStateException("当前仅实现 MySQL binlog 变更捕获，源库探测结果为: " + capability.kind());
-        }
+        String kind = capability.kind() == null ? "" : capability.kind();
         String sourceTable = cdcSourceTable(task);
         List<SyncTargetPlan> targets = resolveTargets(task);
         if (targets.isEmpty()) {
             throw new IllegalStateException("没有配置任何目标表，请编辑任务补全");
         }
         List<SyncColumnVO> sourceColumns;
+        String databaseProduct;
         try (Connection connection = datasourceService.connection(sourceDatasourceId)) {
             sourceColumns = SyncJdbcSupport.tableColumns(connection, sourceTable);
+            // 采集器按「数据库产品名」路由（台账类型统一是 jdbc，分不出 MySQL/PG）
+            databaseProduct = cdcCaptureRegistry.productName(connection);
         }
         if (sourceColumns.isEmpty()) {
             throw new IllegalStateException("源表不存在或没有可读列: " + sourceTable);
         }
+        CdcCapture capture = cdcCaptureRegistry.resolve(databaseProduct);
+        if (capture == null) {
+            throw new IllegalStateException("当前数据库产品（"
+                      + (databaseProduct == null || databaseProduct.isBlank() ? "未知" : databaseProduct)
+                      + "）没有实现 CDC 采集器；已注册采集器: "
+                      + cdcCaptureRegistry.ordered().stream().map(CdcCapture::name).toList());
+        }
         runLogBuffer.info(task.getId(), "CDC 源表 " + sourceTable + "（" + sourceColumns.size()
-                  + " 列），捕获方式 " + capability.kind() + "；按表捕获，源 SQL 的 WHERE 不参与");
+                  + " 列），采集器 " + capture.name() + "（探测方式 " + kind + "）；按表捕获，源 SQL 的 WHERE 不参与");
         List<String> columnNames = sourceColumns.stream().map(SyncColumnVO::name).toList();
-        String[] checkpoint = cdcParseCheckpoint(task.getSyncTaskLastSeq());
-        if (checkpoint == null) {
-            return bootstrapCdc(task, targets, sourceColumns, sourceDatasourceId, runTime, startNanos);
+        String startPosition = task.getSyncTaskLastSeq();
+        if (startPosition == null || startPosition.isBlank()) {
+            return bootstrapCdc(task, targets, sourceColumns, sourceDatasourceId, capture, runTime, startNanos);
         }
         return catchUpCdc(task, targets, sourceColumns, columnNames, sourceDatasourceId,
-                checkpoint[0], Long.parseLong(checkpoint[1]), runTime, startNanos);
+                capture, startPosition, runTime, startNanos);
     }
 
       /**
@@ -1745,12 +1758,17 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        */
     private SyncTaskRunVO bootstrapCdc(MsSyncTask task, List<SyncTargetPlan> targets,
                                        List<SyncColumnVO> sourceColumns, Long sourceDatasourceId,
-                                       LocalDateTime runTime, long startNanos) throws Exception {
-        String[] status;
+                                       CdcCapture capture, LocalDateTime runTime, long startNanos) throws Exception {
+        String position;
         try (Connection connection = datasourceService.connection(sourceDatasourceId)) {
-            status = cdcMasterStatus(connection);
+            // 位点读取也走采集器：MySQL 是 SHOW MASTER STATUS，别的库是各自的日志位点
+            position = capture.readPosition(connection);
         }
-        runLogBuffer.info(task.getId(), "首轮 CDC 引导：起始位点 " + status[0] + ":" + status[1]
+        if (position == null || position.isBlank()) {
+            throw new IllegalStateException(capture.name()
+                      + " 采集器未提供位点读取，无法做首轮引导（快照期间会丢变更）；请改用全量/增量模式或补该实现");
+        }
+        runLogBuffer.info(task.getId(), "首轮 CDC 引导：起始位点 " + position
                   + "，随后执行一次全量快照");
         long readTotal = 0L;
         long writeTotal = 0L;
@@ -1778,22 +1796,25 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             return new SyncTaskRunVO(SyncTaskRunVO.STATUS_FAILED, readTotal, writeTotal,
                     costMs(startNanos), String.join("；", targetMessages), runTime);
         }
-        saveCdcCheckpoint(task, status[0], status[1]);
-        runLogBuffer.info(task.getId(), "首轮 CDC 引导完成，位点已记录为 " + status[0] + ":" + status[1]
+        saveCdcCheckpoint(task, position);
+        runLogBuffer.info(task.getId(), "首轮 CDC 引导完成，位点已记录为 " + position
                   + "（下一轮起按变更日志续读）");
         return SyncTaskRunVO.success(readTotal, writeTotal, costMs(startNanos), runTime);
     }
 
       /**
-       * CDC 续读：从位点打开 binlog 流，在窗口内消费变更并写入全部目标。
+       * CDC 续读：从位点打开变更流，在窗口内消费变更并写入全部目标。
+       *
+       * <p>捕获器由 {@link CdcCaptureRegistry} 按数据库产品路由，本方法不感知具体数据库：
+       * 拿到的已经是「有列名的行像 + 位点」。</p>
        *
        * @param task               任务
        * @param targets            目标列表
        * @param sourceColumns      源列
-       * @param columnNames        源列名（按表顺序，用于解释 binlog 行数组）
+       * @param columnNames        源列名（按表顺序）
        * @param sourceDatasourceId 源数据源 ID
-       * @param binlogFile         续读起点：binlog 文件
-       * @param binlogPosition     续读起点：位点
+       * @param capture            CDC 采集器（按产品名解析）
+       * @param startPosition      续读起点（采集器自己的位点格式）
        * @param runTime            本次执行时间
        * @param startNanos         起始纳秒
        * @return 执行结果
@@ -1801,46 +1822,42 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        */
     private SyncTaskRunVO catchUpCdc(MsSyncTask task, List<SyncTargetPlan> targets,
                                      List<SyncColumnVO> sourceColumns, List<String> columnNames,
-                                     Long sourceDatasourceId, String binlogFile, long binlogPosition,
+                                     Long sourceDatasourceId, CdcCapture capture, String startPosition,
                                      LocalDateTime runTime, long startNanos) throws Exception {
         String sourceTable = cdcSourceTable(task);
         DatasourceJdbcInfo sourceInfo = datasourceService.jdbcInfo(sourceDatasourceId);
-        String[] hostPort = cdcHostPort(sourceInfo.url());
         List<CdcRowApplier> appliers = buildCdcAppliers(task, targets, sourceColumns);
         AtomicLong eventCount = new AtomicLong();
         AtomicLong lastEventNanos = new AtomicLong(System.nanoTime());
         AtomicReference<String> checkpoint = new AtomicReference<>();
         int batch = batchSizeOf(task.getSyncTaskIncBatchSize());
-        runLogBuffer.info(task.getId(), "CDC 续读：从 " + binlogFile + ":" + binlogPosition
+        runLogBuffer.info(task.getId(), "CDC 续读：从 " + startPosition
                   + " 开始，窗口上限 " + CDC_MAX_ROUND_MILLIS + "ms / 静默 " + CDC_IDLE_STOP_MILLIS
                   + "ms / 每批 " + batch + " 条");
-        MysqlCdcListener listener = MysqlCdcListener.builder()
-                .host(hostPort[0])
-                .port(Integer.parseInt(hostPort[1]))
-                .username(sourceInfo.username())
-                .password(sourceInfo.password())
-                .serverId(cdcServerId(task))
-                .tableFilter(sourceTable)
-                .connectTimeout(CDC_CONNECT_TIMEOUT_MILLIS)
-                .resumeFrom(binlogFile, binlogPosition)
-                .eventConsumer(event -> {
-                    // 抛异常即代表该事件没落库：监听器不推进断点，下轮从这一条重放
+        String database = cdcDatabaseOf(sourceTable);
+        String table = cdcTableOf(sourceTable);
+        CdcCaptureSpec spec = new CdcCaptureSpec(
+                sourceInfo.url(), sourceInfo.username(), sourceInfo.password(),
+                database, table, columnNames, startPosition, cdcServerId(task),
+                CDC_CONNECT_TIMEOUT_MILLIS,
+                event -> {
+                    // 抛异常即代表该事件没落库：采集器不推进位点，下轮从这一条重放
                     try {
-                        applyCdcEvent(event, appliers, columnNames);
+                        applyCdcEvent(event, appliers);
                     } catch (Exception e) {
                         throw new IllegalStateException(rootMessage(e), e);
                     }
                     eventCount.incrementAndGet();
                     lastEventNanos.set(System.nanoTime());
-                })
-                .checkpoint((file, position) -> checkpoint.set(file + ":" + position))
-                .build();
+                },
+                checkpoint::set);
+        CdcCapture.CdcCaptureSession session = capture.open(spec);
         try {
-            listener.start();
-            cdcAwaitQuiet(listener, eventCount, lastEventNanos);
+            session.start();
+            cdcAwaitQuiet(session, eventCount, lastEventNanos);
         } finally {
             try {
-                listener.stop();
+                session.close();
             } catch (Exception e) {
                 runLogBuffer.warn(task.getId(), "CDC 流停止异常：" + rootMessage(e));
             }
@@ -1853,7 +1870,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         long skipped = appliers.stream().mapToLong(CdcRowApplier::getSkippedDeletes).sum();
         String latest = checkpoint.get();
         if (latest != null) {
-            saveCdcCheckpoint(task, cdcSplitCheckpoint(latest)[0], cdcSplitCheckpoint(latest)[1]);
+            saveCdcCheckpoint(task, latest);
         }
         String message = "CDC 捕获 " + eventCount.get() + " 个变更事件，写入 " + written
                   + " 行 / 删除 " + deleted + " 行" + (skipped > 0 ? " / 跳过删除 " + skipped + " 行" : "")
@@ -1865,18 +1882,18 @@ public class SyncTaskServiceImpl implements SyncTaskService {
       /**
        * 等待 CDC 窗口结束：无事件静默、达到单轮上限或收到上限条数后停止。
        *
-       * <p>停止条件刻意不依赖「追上当前位点」——binlog 客户端没有「已追上」回调，
+       * <p>停止条件刻意不依赖「追上当前位点」——变更流客户端没有「已追上」回调，
        * 用静默窗口判定更稳：有事件就一直读，安静一小段时间说明积压已消化。</p>
        *
-       * @param listener       监听器
+       * @param session        捕获会话（各数据库实现）
        * @param eventCount     已处理事件数
        * @param lastEventNanos 最近一次事件时刻（纳秒）
        * @throws InterruptedException 等待被中断
        */
-    private void cdcAwaitQuiet(MysqlCdcListener listener, AtomicLong eventCount,
+    private void cdcAwaitQuiet(CdcCapture.CdcCaptureSession session, AtomicLong eventCount,
                                AtomicLong lastEventNanos) throws InterruptedException {
         long startedAt = System.nanoTime();
-        while (listener.isRunning()) {
+        while (session.isRunning()) {
             Thread.sleep(100L);
             long now = System.nanoTime();
             if (eventCount.get() == 0) {
@@ -1940,51 +1957,39 @@ public class SyncTaskServiceImpl implements SyncTaskService {
     }
 
       /**
-       * 把一条 CDC 事件写到全部目标。
+       * 把一条归一化的变更事件写到全部目标。
        *
-       * @param event       事件（含 {@code _cdc_op} 与行前后像）
-       * @param appliers    行写入器
-       * @param columnNames 源列名（按表顺序）
-       * @throws Exception 写入失败（未落库的事件不会推进断点）
+       * <p>行像已由采集器按源列名解析好，这里不再关心数据库日志格式。</p>
+       *
+       * @param event    变更事件
+       * @param appliers 行写入器
+       * @throws Exception 写入失败（未落库的事件不会推进位点）
        */
-    private void applyCdcEvent(Map<String, Object> event, List<CdcRowApplier> appliers,
-                               List<String> columnNames) throws Exception {
-        String op = String.valueOf(event.get("_cdc_op"));
-        if ("INSERT".equals(op)) {
-            applyCdcRow(appliers, columnNames, event.get("row"), false);
-        } else if ("UPDATE".equals(op)) {
-            // 先删旧像再写新像：主键变更时不会留下旧主键的幽灵行；主键未变时删 0 行也安全
-            applyCdcRow(appliers, columnNames, event.get("before"), true);
-            applyCdcRow(appliers, columnNames, event.get("after"), false);
-        } else if ("DELETE".equals(op)) {
-            applyCdcRow(appliers, columnNames, event.get("row"), true);
-        } else {
-            throw new IllegalStateException("无法识别的 CDC 事件类型: " + op);
+    private void applyCdcEvent(CdcChangeEvent event, List<CdcRowApplier> appliers) throws Exception {
+        switch (event.op()) {
+            case CdcChangeEvent.OP_INSERT -> applyCdcRow(appliers, event.after(), false);
+            case CdcChangeEvent.OP_UPDATE -> {
+                // 先删旧像再写新像：主键变更时不会留下旧主键的幽灵行；主键未变时删 0 行也安全
+                applyCdcRow(appliers, event.before(), true);
+                applyCdcRow(appliers, event.after(), false);
+            }
+            case CdcChangeEvent.OP_DELETE -> applyCdcRow(appliers, event.before(), true);
+            default -> throw new IllegalStateException("无法识别的 CDC 事件类型: " + event.op());
         }
     }
 
       /**
-       * 把 binlog 行数组按源表列顺序展开成「列名 → 值」并写入全部目标。
+       * 把一行按「写 / 删」投给全部目标。
        *
-       * @param appliers    行写入器
-       * @param columnNames 源列名（按表顺序，与 binlog 行像顺序一致）
-       * @param image       行像（binlog 的 Serializable[]）
-       * @param delete      true 表示删除，false 表示写入
-       * @throws Exception 写入失败，或行像列数与表结构不一致
+       * @param appliers 行写入器
+       * @param row      行像（列名 → 值），可为 null
+       * @param delete   true 表示删除，false 表示写入
+       * @throws Exception 写入失败
        */
-    private void applyCdcRow(List<CdcRowApplier> appliers, List<String> columnNames,
-                             Object image, boolean delete) throws Exception {
-        if (!(image instanceof Serializable[] values)) {
+    private void applyCdcRow(List<CdcRowApplier> appliers, Map<String, Object> row, boolean delete)
+            throws Exception {
+        if (row == null || row.isEmpty()) {
             return;
-        }
-        if (values.length != columnNames.size()) {
-            // binlog 行像按表定义列数给出；对不上说明源表结构在执行期间变了，继续按列名猜会写错列
-            throw new IllegalStateException("binlog 行像列数（" + values.length + "）与源表当前列数（"
-                      + columnNames.size() + "）不一致，请重新执行以刷新表结构");
-        }
-        Map<String, Object> row = new LinkedHashMap<>(Math.max(8, columnNames.size() * 2));
-        for (int i = 0; i < columnNames.size(); i++) {
-            row.put(columnNames.get(i), values[i]);
         }
         for (CdcRowApplier applier : appliers) {
             if (delete) {
@@ -2022,121 +2027,49 @@ public class SyncTaskServiceImpl implements SyncTaskService {
       }
 
       /**
-       * 从 JDBC URL 解析主机与端口。
+       * 从「库.表」限定名里取库名。
        *
-       * @param url JDBC URL
-       * @return [host, port]
+       * @param tableRef 表定位串，可为裸表名
+       * @return 库名；裸表名时返回空串
        */
-    private static String[] cdcHostPort(String url) {
-        String value = url == null ? "" : url.trim();
-        int scheme = value.indexOf("://");
-        String rest = scheme >= 0 ? value.substring(scheme + 3) : value;
-        int slash = rest.indexOf('/');
-        String authority = slash >= 0 ? rest.substring(0, slash) : rest;
-        int at = authority.lastIndexOf('@');
-        if (at >= 0) {
-            authority = authority.substring(at + 1);
+    private static String cdcDatabaseOf(String tableRef) {
+        if (tableRef == null) {
+            return "";
         }
-        if (authority.startsWith("[")) {
-            int close = authority.indexOf(']');
-            String host = close > 0 ? authority.substring(1, close) : "127.0.0.1";
-            String port = close > 0 && authority.length() > close + 2
-                    ? authority.substring(close + 2) : "3306";
-            return new String[]{host, port};
-        }
-        int colon = authority.lastIndexOf(':');
-        if (colon > 0) {
-            return new String[]{authority.substring(0, colon), authority.substring(colon + 1)};
-        }
-        return new String[]{authority.isEmpty() ? "127.0.0.1" : authority, "3306"};
-    }
+        int dot = tableRef.indexOf('.');
+        return dot > 0 ? tableRef.substring(0, dot) : "";
+      }
 
       /**
-       * 读取源库当前 binlog 位点。
+       * 从「库.表」限定名里取表名。
        *
-       * @param connection 源库连接
-       * @return [文件名, 位点]
-       * @throws SQLException 语句执行失败
+       * @param tableRef 表定位串
+       * @return 裸表名
        */
-    private String[] cdcMasterStatus(Connection connection) throws SQLException {
-        SQLException last = null;
-        // MySQL 8.4 起 SHOW MASTER STATUS 更名为 SHOW BINARY LOG STATUS，两个都试
-        for (String sql : new String[]{"SHOW MASTER STATUS", "SHOW BINARY LOG STATUS"}) {
-            try (Statement statement = connection.createStatement();
-                 java.sql.ResultSet rs = statement.executeQuery(sql)) {
-                if (rs.next()) {
-                    String file = rs.getString(1);
-                    long position = rs.getLong(2);
-                    if (file != null && !file.isBlank()) {
-                        return new String[]{file, String.valueOf(position)};
-                    }
-                }
-            } catch (SQLException e) {
-                last = e;
-            }
+    private static String cdcTableOf(String tableRef) {
+        if (tableRef == null) {
+            return "";
         }
-        throw new IllegalStateException("无法读取源库 binlog 位点（SHOW MASTER STATUS），"
-                  + "请确认账号具备 REPLICATION 权限", last);
-    }
-
-      /**
-       * 解析 CDC 位点串（{@code binlog文件名:位点}）。
-       *
-       * @param value 位点串，可为空
-       * @return [文件名, 位点]；无位点或格式不合法时返回 null
-       */
-    private static String[] cdcParseCheckpoint(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        String[] parts = cdcSplitCheckpoint(value);
-        if (parts == null) {
-            return null;
-        }
-        try {
-            if (Long.parseLong(parts[1]) <= 0) {
-                return null;
-            }
-        } catch (NumberFormatException e) {
-            return null;
-        }
-        return parts;
-    }
-
-      /**
-       * 按最后一个冒号拆分位点串（Windows 路径式文件名也不会被误拆）。
-       *
-       * @param value 位点串
-       * @return [文件名, 位点]；格式不合法返回 null
-       */
-    private static String[] cdcSplitCheckpoint(String value) {
-        if (value == null) {
-            return null;
-        }
-        int idx = value.lastIndexOf(':');
-        if (idx <= 0 || idx == value.length() - 1) {
-            return null;
-        }
-        return new String[]{value.substring(0, idx), value.substring(idx + 1)};
-    }
+        int dot = tableRef.indexOf('.');
+        return dot > 0 ? tableRef.substring(dot + 1) : tableRef;
+      }
 
       /**
        * 回写 CDC 位点到任务。
        *
-       * <p>与增量水位共用 {@code ms_sync_task_last_seq}：两者互斥（一个任务只有一种同步模式），
-       * 共用一列避免再加字段；切模式时旧值在保存阶段按目标字段变化清空。</p>
+       * <p>位点格式由采集器决定（MySQL 是 {@code binlog文件名:位点}，其它库可以是 LSN 串），
+       * 这里只做原样存取。与增量水位共用 {@code ms_sync_task_last_seq}：两者互斥
+       * （一个任务只有一种同步模式），共用一列避免再加字段。</p>
        *
        * @param task     任务
-       * @param binlogFile binlog 文件名
-       * @param position   位点
+       * @param position 位点串（采集器给出）
        */
-    private void saveCdcCheckpoint(MsSyncTask task, String binlogFile, String position) {
-        String value = binlogFile + ":" + position;
-        task.setSyncTaskLastSeq(value);
+    private void saveCdcCheckpoint(MsSyncTask task, String position) {
+        task.setSyncTaskLastSeq(position);
         taskMapper.update(null, new LambdaUpdateWrapper<MsSyncTask>()
                 .eq(MsSyncTask::getId, task.getId())
-                .set(MsSyncTask::getSyncTaskLastSeq, value));
-        runLogBuffer.info(task.getId(), "CDC 位点回写：" + value);
+                .set(MsSyncTask::getSyncTaskLastSeq, position));
+        runLogBuffer.info(task.getId(), "CDC 位点回写：" + position);
     }
 
       /**
