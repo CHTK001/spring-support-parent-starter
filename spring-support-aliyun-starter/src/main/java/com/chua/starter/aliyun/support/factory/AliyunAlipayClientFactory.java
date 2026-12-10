@@ -15,6 +15,14 @@ import com.chua.starter.aliyun.support.properties.AliyunAlipayProperties;
 public class AliyunAlipayClientFactory {
 
     /**
+     * 支付宝 SDK 允许的最大连接保活时长（毫秒）。
+     *
+     * <p>{@code AbstractAlipayClient#setKeepAliveDuration} 对大于该值直接抛
+     * {@code AlipayApiException(KEEPALIVE_DURATION_ERROR)}，配置层无法绕过，必须在工厂钳制。</p>
+     */
+    private static final long MAX_KEEP_ALIVE_DURATION = 60000L;
+
+    /**
      * 创建客户端
      *
      * @param properties 属性
@@ -74,7 +82,8 @@ public class AliyunAlipayClientFactory {
             config.setMaxIdleConnections(properties.getMaxIdleConnections());
         }
         if (properties.getKeepAliveDuration() != null) {
-            config.setKeepAliveDuration(properties.getKeepAliveDuration());
+            // SDK 对 >60000ms 抛 KEEPALIVE_DURATION_ERROR，显式配置也可能配错，这里钳制兜底
+            config.setKeepAliveDuration(Math.min(properties.getKeepAliveDuration(), MAX_KEEP_ALIVE_DURATION));
         }
         return config;
     }

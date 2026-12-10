@@ -179,10 +179,14 @@ public class AliyunAlipayProperties {
     /**
      * HTTP 连接保活时长（毫秒），仅在该值非 {@code null} 时写入 {@code AlipayConfig#setKeepAliveDuration}。
      *
-     * <p>默认值：{@code 300000}（5 分钟）；配置为 {@code null} 时不设置，回落支付宝 SDK 默认值。
-     * <p>YAML：{@code plugin.aliyun.alipay.keep-alive-duration: 300000}
+     * <p><b>上限 60000ms</b>：支付宝 SDK {@code AbstractAlipayClient#setKeepAliveDuration} 对大于
+     * 60000 的值直接抛 {@code AlipayApiException(KEEPALIVE_DURATION_ERROR)}；工厂会钳制到该上限。
+     * 历史默认 300000（5 分钟）会让客户端创建必然失败，已改为 30000。</p>
+     *
+     * <p>默认值：{@code 30000}（30 秒）；配置为 {@code null} 时不设置，回落支付宝 SDK 默认值。
+     * <p>YAML：{@code plugin.aliyun.alipay.keep-alive-duration: 30000}
      */
-    private Long keepAliveDuration = 300000L;
+    private Long keepAliveDuration = 30000L;
 
     /**
      * 解析支付宝网关地址：显式 {@code serverUrl} 优先；为空时按 {@code sandbox}
