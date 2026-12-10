@@ -14,12 +14,17 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 异步任务 SSE 端点。
@@ -81,20 +86,49 @@ public class AsyncTaskSseController {
         SseEmitter emitter = new SseEmitter(0L);
         sendSnapshot(emitter, taskId);
         long after = parseSeq(lastEventId);
-        long replayed = after;
-        if (taskId != null) {
-            for (TaskEvent event : taskEngine.eventsSince(taskId, after)) {
-                push(emitter, event, taskId);
-                replayed = Math.max(replayed, event.seq());
-            }
-        }
-        final long cursor = replayed;
+        Object replayLock = new Object();
+        AtomicLong cursor = new AtomicLong(after);
+        AtomicBoolean replaying = new AtomicBoolean(taskId != null);
+        List<TaskEvent> pending = new ArrayList<>();
         var subscription = taskEngine.events()
                 .filter(event -> taskId == null || taskId.equals(event.taskId()))
-                .filter(event -> event.seq() > cursor)
-                .subscribe(event -> push(emitter, event, taskId),
+                .subscribe(event -> {
+                    synchronized (replayLock) {
+                        if (replaying.get()) {
+                            pending.add(event);
+                            return;
+                        }
+                        if (event.seq() <= cursor.get()) {
+                            return;
+                        }
+                        cursor.set(event.seq());
+                        push(emitter, event, taskId);
+                    }
+                },
                         error -> complete(emitter, error),
                         () -> complete(emitter, null));
+        if (taskId != null) {
+            synchronized (replayLock) {
+                for (TaskEvent event : taskEngine.eventsSince(taskId, after)) {
+                    if (event.seq() <= cursor.get()) {
+                        continue;
+                    }
+                    cursor.set(event.seq());
+                    push(emitter, event, taskId);
+                }
+                replaying.set(false);
+                pending.sort(Comparator.comparingLong(TaskEvent::seq));
+                for (TaskEvent event : pending) {
+                    if (event.seq() <= cursor.get()) {
+                        continue;
+                    }
+                    cursor.set(event.seq());
+                    push(emitter, event, taskId);
+                }
+            }
+        } else {
+            replaying.set(false);
+        }
         ScheduledFuture<?> heartbeat = pinger.scheduleAtFixedRate(() -> ping(emitter),
                 PING_INTERVAL_MS, PING_INTERVAL_MS, TimeUnit.MILLISECONDS);
         emitter.onCompletion(() -> {

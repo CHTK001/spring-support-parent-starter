@@ -91,6 +91,7 @@
 - **注解扫描与 `ObjectProvider<TaskHandler>` 会拿到同一批 Bean**：装配时必须按 **Bean 实例身份**去重（`IdentityHashMap`），否则每个处理器被注册两次、启动必失败（本轮真实上下文探针抓到的装配缺陷）。
 - **`@AsyncTaskHandler` 的类必须实现 `TaskHandler`**：标注在不相关类型上直接启动失败，不做静默跳过。
 - **脚本任务走公共 SPI，引擎名是大写**：`ScriptTaskHandler.engines()` 返回 `GROOVY`/`JAVA`/`PYTHON` 等（`ServiceProvider#getExtensions` 的约定），`resolve` 大小写不敏感；宿主要装引擎 starter 才有该引擎。**脚本正文不落台账**（只存 `script:groovy`），所以脚本任务不可重启恢复。
+- **SSE 续传的窗口是环形的**：每任务只保留最近 200 帧，`eventsSince` 超出窗口只补保留段；断线超过窗口的任务别指望全量补帧，用快照 + 新帧即可。
 - **三层闸门的语义别混**：`exclusiveKey` 只挡「运行中」（排队可同时存在）；`idempotencyKey` 跨「排队+冷却+运行」且完成即放行；`handlerConcurrency` 按处理器名计数。三者任一冲突都按 `onConflict` 走 SKIP/REJECT，SKIP 记 `SKIPPED` 不计入失败率。
 
 ## 交付闸门
@@ -261,6 +262,15 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - **方向铁律**：email-starter 属 parent 层，**不得依赖任何 API 模块**。因此它不认识 `SysAccount`、`ManageAccountService`、`ApiResult/ApiException`；账号与凭据经 `MailboxCredentialResolver`（`find/list/resolveDefault/secret`）与 `MailboxAccountView` 取得，错误抛 `MailboxException(code,message)` 由上层翻译。
 - **已落地（第一阶段，编译通过）**：模块 pom、根 POM `<module>` 与 `dependencyManagement` 条目、三个契约类（`MailboxAccountView` / `MailboxCredentialResolver` / `MailboxException`）。`mvn -o -q compile -pl spring-support-email-starter` EXIT=0，根 POM `validate` EXIT=0。
 - **未完成（第二阶段，必须整批做，禁止半迁移）**：28 个实现文件（253 KB）的搬迁与 `SysAccount → MailboxAccountView`、`ApiException → MailboxException`、`ManageAccountService → MailboxCredentialResolver` 替换；`EmailKindProvider` / `EmailAccountVerifier` 是 account SPI 适配器，留在 account 侧不搬；`SmsTemplateSync*` 属短信域，留在 message。
+- **第二阶段已完成（2026-12-10，28 文件已整批搬迁，编译 `clean` 通过）**：
+  - 全部邮件实现（`MailboxService` / `MailboxController` / 5 个 `AccountInboxProvider` 实现 / 3 个临时邮箱服务与客户端 / `TempMailController` / 数据类和 `EmailProbe`）已迁入 `com.chua.starter.email.support.mail`，message 侧只留 `EmailKindProvider`、`EmailAccountVerifier`（account SPI 适配器）与 `SmsTemplateSync*`。
+  - **契约共 6 个**（都在 email-starter，全部由 account 侧实现）：`MailboxCredentialResolver`（`find/list/resolveDefault/secret` + 可选 `create/delete/secretRef/secretRefSecret`）、`MailboxAccountView`（record，附带 JavaBean `getXxx()` 以便既有调用点与序列化框架）、`MailboxException`（业务码替代 `ApiException`）、`MailboxResult`（`{success,data,msg}` 信封替代 `ApiResult`，前端 `unwrapResult` 两形状都认）、`MailboxAccountSelection`（替代 account 的 `AccountSelection` SPI）、`MailboxSendLogSink`（发送日志**落库归 message**，邮件侧只产出 `MailboxSendLogEntry`）。
+  - **两条跨域写被拦下**：① 临时邮箱 `claim/destroy` 原直接调 `accountService.create/delete` 写 `sys_account` → 改为经 `MailboxCredentialResolver.create(MailboxAccountDraft)/delete` 表达意图，由 account 实现落库；② `sys_account_send_log` 写入原在 `MailboxService` 内直写实体 → 改为 `MailboxSendLogSink` 契约，实现 `MailboxSendLogSinkAdapter` 在 message 的 `sendlog` 包。
+  - **account 侧新增两个适配器**：`manage/mailbox/MailboxCredentialResolverAdapter`（`SysAccount → MailboxAccountView` 映射、`getInternal` 系统级读取）与 `MailboxAccountSelectionAdapter`；`AccountAutoConfiguration` 是**白名单式扫描**（`includeFilters` + `useDefaultFilters=false`），新组件必须显式登记，否则静默不装配。
+  - **email-starter 需要自己的自动配置**：宿主只扫自己的包（monitor 是 `com.chua.starter.monitor.host`），业务模块必须经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册 `EmailAutoConfiguration`（内含 `@ComponentScan` 本模块包），否则 `MailboxController` 静默丢端点。
+  - **SPI 索引按域拆分**：原 `...message.support.mail.AccountInboxProvider` 索引含 5 个邮件 + 2 个手机号实现；现邮件 5 条落 email-starter 索引，message 侧索引**改名为 `com.chua.starter.email.support.mail.AccountInboxProvider`** 只留 2 个 phone 实现（索引文件名必须等于接口当前 FQN，改名会静默失效）。
+  - **API 根 POM 必须补 `dependencyManagement`**：API 仓不参与 parent reactor，`spring-support-email-starter` 缺版本条目会让 account / message 直接 `dependencies.dependency.version is missing` 构建失败。
+  - **`clean` 会暴露历史缺失源码**：account 的 `SysLoginAccountServiceImpl`、message 的 `support/api`+`support/validation`（共 10 个文件）从未入库；`mvn clean compile` 必失败，恢复办法是按 AGENTS 口径从 `D:\maven-repo` 同名 jar `jar xf` 回 `target/classes` 建立增量基线后再 `compile`。
 - **踩坑**：`spring-support-tshark-starter` / `spring-support-osgi-bundle-starter` / `spring-support-docker-starter` 三个目录的 `pom.xml` 曾缺失（只剩 `.flattened-pom.xml`），根 POM 报 `Child module ... does not exist` 导致任何 mvn 命令都失败；已用 `.flattened-pom.xml` 复回。
 
 ## 提交

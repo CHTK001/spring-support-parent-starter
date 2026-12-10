@@ -77,7 +77,8 @@ plugin:
 | GET | `/v2/asynctask/{taskId}/stored` | 台账历史快照（内存里没有的记录） |
 | POST | `/v2/asynctask/submit` | 通用提交（`@Permission("admin")`）；`handler` 与 `scriptType`+`scriptSource` 二选一 |
 | POST | `/v2/asynctask/{taskId}/cancel` | 请求取消 |
-| GET | `/v2/asynctask/stream?taskId=` | SSE：`snapshot` → `start/execute/progress/log` → `complete`，15s 一次 `ping` |
+| GET | `/v2/asynctask/stream?taskId=&lastEventId=` | SSE：`snapshot` → 补发 `lastEventId` 之后 → 实时 `start/execute/progress/log` → `complete`，15s 一次 `ping` |
+| GET | `/v2/asynctask/engines` | 脚本引擎清单（大写） |
 
 **提交入口按业务分流**：业务模块各自封装面向用户的提交（归属、参数校验、幂等键差异大）；这里的 `submit` 是给运维/控制台的通用入口，带管理员权限。
 
@@ -86,8 +87,8 @@ plugin:
 ## 6. SSE 语义
 
 - 首帧 `snapshot`：当前状态、attempt、进度、结果，前端不必等下一次进度
+- **续传**：事件带 `id`（全局单调 seq），断线后重连带 `?lastEventId=<seq>`，服务端从环形缓冲补发该序号之后的帧（每任务保留最近 200 帧，超出窗口只补保留段）
 - 终态后服务端主动结束流（带 `taskId` 时），避免连接泄漏
-- 进度帧不补发历史：下一次进度或终态会校正视图
 - 心跳 `ping` 防代理掐流
 
 ## 7. Socket 推送
