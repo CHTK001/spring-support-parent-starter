@@ -160,7 +160,7 @@ public class IpLookupDataServiceImpl implements IpLookupDataService {
         try {
             IpPosition loaded = ServiceProvider.of(IpPosition.class)
                     .getNewExtension(DEFAULT_IP_TYPE, setting);
-            if (loaded != null) {
+            if (isRealPosition(loaded)) {
                 return loaded;
             }
         } catch (Exception e) {
@@ -168,7 +168,7 @@ public class IpLookupDataServiceImpl implements IpLookupDataService {
         }
         try {
             for (IpPosition candidate : ServiceProvider.of(IpPosition.class).collect()) {
-                if (candidate != null) {
+                if (isRealPosition(candidate)) {
                     log.info("[ip-lookup] 改用可用解析器: {}", candidate.getClass().getSimpleName());
                     return candidate;
                 }
@@ -176,8 +176,22 @@ public class IpLookupDataServiceImpl implements IpLookupDataService {
         } catch (Exception e) {
             log.warn("[ip-lookup] IP 解析器装载失败: {}", e.getMessage());
         }
-        log.warn("[ip-lookup] 无可用 IP 归属地数据源（请引入 ip2region 或 geoip2 依赖）");
+        log.warn("[ip-lookup] 无可用 IP 归属地数据源（请引入 ip2region / geoip2 及对应数据资源）");
         return null;
+    }
+
+    /**
+     * 是否为真实数据源实现（排除 SPI 默认空实现）。
+     *
+     * <p>按名取 {@code ip2region} 未命中时 SPI 会回落 {@code @SpiDefault} 的空实现
+     * （{@link IpPosition#NONE}），它永远返回空结果；把它当成「可用解析器」会让后面
+     * 真正的实现（geoip2 等）永远轮不到，页面归属地恒空。</p>
+     *
+     * @param position 待判定的实现
+     * @return 真实数据源返回 {@code true}，空实现 / 空返回 {@code false}
+     */
+    private static boolean isRealPosition(IpPosition position) {
+        return position != null && !IpPosition.NONE.equalsIgnoreCase(position.getType());
     }
 
     /**
