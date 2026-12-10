@@ -79,6 +79,15 @@
 - **消息通知业务**归 `spring-api-support-common-message-starter`：渠道、模板、站内消息与发送编排通过 `MessagePush` 等契约实现，不等同于底层分发总线。
 - **前后端订阅发布**归 `spring-support-socket-starter`：会话、房间、事件与协议适配负责实时传输，不实现通知模板、通知台账或其它业务规则；通知业务可消费 Socket 契约推送，但两者不合并。
 
+## 异步任务底座与 job 的边界（2026-12-10 定版）
+
+- **asynctask 负责「一次任务怎么跑」，job 负责「何时跑、谁跑」**：核心在 `utils-support-datatask-parent/utils-support-asynctask-starter`（包 `com.chua.asynctask`，纯 Java + reactor + 虚拟线程），装配在 `spring-support-asynctask-starter`（`plugin.asynctask`）。状态机、取消、进度、超时、重播、冷却、任务链属 asynctask；cron/选主/SCHEDULER-EXECUTOR/misfire/告警/`sys_job` 台账属 job。
+- **两条硬闸门**：asynctask 里出现 `@Job` / `CronTrigger` / `sys_job` / `Misfire` / `JobAlarm` → 违规；job 里出现自建执行池（`newVirtualThreadPerTaskExecutor`）或自己 `interrupt()` → 违规。改完 grep 必须为 0。
+- **job 默认 `plugin.job.executor-backend=legacy`**：执行下沉（`task`）已接线（`JobTaskAdapter` + `JobExecutor.setTaskBackend`），切默认值前必须用 payment 8 个 `@Job` + collect 自检跑「日志落库、SKIP、手动触发、告警」四条回归；EXECUTOR 模式的跨节点取消/进度未做。
+- **过滤器链的调用语义**：引擎必须调 `filter.doFilter(ctx, chain)`，由过滤器自己决定是否 `chain.doFilter`；只调 `before` 再递归会让**所有过滤器静默失效**（实测踩到，探针 p5 才暴露）。
+- **进度帧不落库**：台账只存实例快照（`sys_async_task`），进度与日志在内存事件流里，重启后只能拿终态。
+- **三层闸门的语义别混**：`exclusiveKey` 只挡「运行中」（排队可同时存在）；`idempotencyKey` 跨「排队+冷却+运行」且完成即放行；`handlerConcurrency` 按处理器名计数。三者任一冲突都按 `onConflict` 走 SKIP/REJECT，SKIP 记 `SKIPPED` 不计入失败率。
+
 ## 交付闸门
 
 `grep` 跨模块持久层引用 = 0；无反向依赖、无重复实现；`mvn -o -q compile -DskipTests` EXIT=0；编码 `BOM=0 / U+FFFD=0`。任一项不满足不得声称完成。
@@ -168,6 +177,9 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 
 - **同步模式目前三种**：`FULL` 全量、`INCREMENTAL` 增量（按增量字段水位轮询）、`CDC` 变更数据捕获（读数据库日志）。前两种都是「按字段轮询拉取」：捕获不到物理删除、要求存在单调递增字段、延迟受 cron 粒度限制。CDC 顺流读日志没有这三个限制，但**强依赖源库配置**，因此必须探测通过才允许选。
 - **能力探测是独立 SPI**：`CdcCapabilityProbe`（`com.chua.starter.datapool.support.spi.cdc`，SPI 名 `cdc-capability-probe`），实现必须由 `CdcCapabilityRegistry.probe(row, connection)` 按数据源类型路由取用，不得在 Controller/前端硬编码「支持哪些库」。新增数据库支持 = 新增一个实现 + 索引一行。
+- **台账开关先于库能力（2026-12-10 定版）**：`datasource_info.datasource_info_cdc_supported` 是数据源负责人对该库的**显式授权**（愿不愿意让它被读变更日志），与「源库 binlog 条件是否满足」是两件事。`CdcCapabilityRegistry.probe` 在 `row == null` 判定之后**先查这个开关**：未为 1 直接返回 `unavailable("该数据源未开启 CDC 支持")` + 修复建议（去数据源中心勾选）。因为探测与执行都走同一个 `probe`，这一个门同时拦住「配置」与「运行」两条路径；不要在前端或 SyncTaskService 里另写判断。台账开关由 `POST /ms/datasource/{id}/cdc-supported`（`DatasourceService.toggleCdcSupported`，Calcite 合并源拒绝）与数据源表单的「支持 CDC 变更捕获」开关维护；`DataSourceVO/DTO` 用 `cdcSupported` 字段，`DataSourceServiceImpl` 保存时归一为 0/1。
+- **补列必须递进 init 版本**：`CREATE TABLE IF NOT EXISTS` 对已存在的表不加列，所以加 `datasource_info_cdc_supported` 这类列时，除写进建表语句外还要在 init 文件里加 `information_schema` 守卫 + `PREPARE/EXECUTE` 动态 DDL，**并把文件改名递进版本**（V3.2 → V3.3）让存量库重跑；只改文件内容不改名时，FlywayLike 按「脚本名 + 版本」记账会直接跳过。
+- **界面文案不要写「实时」**：CDC 执行是「有界窗口」（见下节），不是常驻监听；同步向导的选项/提示一律写「按轮续读变更日志」。前端另有一条「未勾选台账开关」的前置警示（`cdcNotEnabledOnSource`，按探测 detail 文案判定），保存校验里对同一情形给出去哪开启的具体指引。
 - **接口契约是只读探测**：不得建复制连接、不得订阅、不得改源库配置；允许 `SHOW VARIABLES` / `SELECT`。连接失败也**不抛异常**，返回 `available=false` 并把原因放进 `reasons`——界面本就要展示「为什么不可用」。
 - **结果必须同时给原因与修复建议**：`CdcCapability` 的 `reasons`（当前缺什么）与 `hints`（怎么补）分开，`checks` 逐项给实际值/期望值。只说一句「不支持」用户无法自助修复。
 - **MySQL 的判定四项缺一不可**：`log_bin=ON`（没日志可读）、`binlog_format=ROW`（STATEMENT 记录 SQL 语句而非行前后像）、`binlog_row_image=FULL`（MINIMAL 只记被改列，UPDATE 还原不出整行）、账号具 `REPLICATION SLAVE/CLIENT`（binlog 客户端按复制身份注册）。四项查的是 `SHOW VARIABLES` 与 `SHOW GRANTS`，实测 194 全部满足（309ms）。
@@ -175,6 +187,27 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - **端点**：`GET /ms/monitor/datasync/cdc-capability?datasourceId=`（与同步任务同前缀）。数据源不存在返回业务错误；建连失败也返回 200 + `available=false`，不抛 500。
 - **前端入口在同步向导的「同步模式」下拉**：仅 `sourceType=JDBC` 时出现 CDC 选项；未探测通过时该选项 `disabled`，旁边有「CDC 能力检测」区块展示结论/原因/建议/逐项检查。**换源必须作废旧结论**（不同库 binlog 配置可能完全不同）。
 - **实现类与接口同包时不要重复登记索引**：`ServiceProvider` 会同时经「索引登记」与「SamePackageServiceResolver 同包扫描」两条路径发现实现，导致每个实现被解析多次（实测 `DatasourceConnector` 4 个实现解析成 12 个定义、CDC 2 个实现解析成 6 个）。取用方只取第一个命中项，重复本身无害，但**不要用「解析到的实现数量」做断言**，要按去重后的实现名判定。这是既有现象，不是 CDC 引入的。
+- **台账类型是 `jdbc` 不是 `mysql`**：线上数据源基本都登记为通用 `jdbc`，探测实现必须放行 `jdbc` 并用**连接本身**（`DatabaseMetaData.getDatabaseProductName()`）判断产品族；不属于自己那一族时返回 `null`，让注册表继续交给下一个实现（返回 `unavailable` 会抢答，导致 PostgreSQL 之类的数据源被误判成「不支持 CDC」）。2026-12-09 实测：只认 `mysql` 时页面上任何真实 MySQL 源都永远探测不到 CDC。
+- **「连不上」不能说成「不支持」**：`connection == null` 时直接返回 `unavailable("无法建立连接，CDC 可用性未知")` + 「先测试连接」的建议；不要为了「让下一个实现接手」而返回 `null`，否则兜底文案会变成「当前数据库类型（jdbc）暂不支持 CDC」，用户会去查 binlog 而不是先修连接。
+- **向导第①步会先真读一次源**：源不可达时 `validate-source` 直接拦在第①步，进不到第②步的 CDC 检测区，所以「探测不可用时的警示面板」无法用死数据源在浏览器里造出来；该分支以接口证据为准（`/cdc-capability?datasourceId=` 返回 `available=false` + reasons + hints），别声称已做浏览器验收。
+
+### CDC 执行语义（2026-12-09 定版，2026-12-10 SPI 化）
+
+- **执行是「有界窗口」而不是常驻监听**：本服务的执行模型是定时触发一次、跑完出结果（要写运行日志、发 Hook、回写状态），常驻线程没有归属的执行记录与停止入口。CDC 每轮从上次位点续读，**静默 1.2s / 单轮 15s / 无事件 4s** 任一满足即停并回写位点，下一轮（cron 或手动）继续。
+- **首轮引导顺序不可颠倒**：先 `capture.readPosition(conn)` 记位点、再做全量快照、最后回写位点。反过来（先快照后取位点）会把快照期间提交的变更落在位点之前，永久丢失。快照未全部成功时不回写位点，下一轮重新引导（重复快照安全，不会漏）。位点读不到时（实现返回 null）明确报「该采集器无法做首轮引导」，不静默跑。
+- **位点复用 `ms_sync_task_last_seq`**，格式由采集器决定（MySQL 是 `binlog文件名:位点`，其它库可以是 LSN 串）；与增量水位互斥（一个任务只有一种模式），跨模式切换必须清空，否则会把一方进度当成另一方起点。
+- **删除按目标主键**：DELETE 事件只有旧像，必须用目标表主键精确删除；UPDATE 一律「先删旧像再写新像」，主键变更不会留下幽灵行。目标表无主键或主键列不在字段映射里 → 保存/执行直接拒绝，不产生重复行。
+- **写入必须幂等**：CDC 是至少一次投递（断点按事件成功后回写，重启最坏重复消费），只能配 `UPSERT`/`REPLACE`；`INSERT` 会写重复行、`OVERWRITE` 会毁数据。
+- **缓冲必须保持事件原序**：`CdcRowApplier` 用有序操作列表、只把**相邻同类**合并成批量提交。若把删除和写入分成两轮（先删后写），同批里的 DELETE 会因行还没写进去而匹配 0 行，最终留下本该删掉的行（2026-12-09 194 真实 binlog 端到端探针实测捕获并已修复）。
+- **按表捕获，源 SQL 的 WHERE 不参与**：变更日志只有行变更、没有查询语义；需要条件同步时用增量模式。源 SQL 必须能解析出唯一主表（只认 `FROM 库.表`），子查询/UNION 直接报可读错误，不猜表。
+- **采集器按 SPI 路由（2026-12-10 定版）**：`CdcCaptureRegistry.resolve(产品名)` 走 `CdcCapture` SPI（`com.chua.datalake.support.cdc.capture`，在 utils datalake-cdc 模块），**业务代码不感知具体数据库**。路由键是 `DatabaseMetaData.getDatabaseProductName()`（台账类型统一是 `jdbc`，分不出 MySQL/PG）。`MysqlCdcCapture`（order 100）复用 `MysqlCdcListener`；`PostgresqlCdcCapture`（order 200）诚实抛「待接入」。新增库 = 新增实现 + 索引一行，datapool 零改动。
+- **不要把 CDC 塞进 `PolledDirectory`**：它是「常驻监听目录/数据源、事件回调」的 SPI（FTP/SFTP/syslog），CDC 要的是「起点 + 窗口 + 落库 + 位点回写」的批处理语义，行像格式/位点模型/生命周期都不同，硬套双方都变形。
+- **端口侧依赖两个 jar**：`utils-support-datalake-cdc-starter` 与 `mysql-binlog-connector-java`；部署壳缺它们时执行 CDC 会 `NoClassDefFoundError`（能力探测不受影响，所以「探测通过」不等于「能执行」）。
+
+## 联动下拉加载反馈（2026-12-10 用户反馈定版）
+
+- **选择数据源后表清单要连库拉取（几秒），必须有加载反馈**：同步向导早先没 loading 也没提示，用户以为没数据反复点开。定版：源/目标两下拉**各自独立** loading 计数（`sourceTablesLoading` / `targetTablesLoading`，不能共用），`el-select` 补 `:loading` + `:no-data-text`，并在**输入框 `#prefix` 放 `ReIcon Loading` spinner**（`:loading` 的空态文案会被下拉盖住，输入框侧的旋转图标才是「看得见的动画」）、下方 `.st-hint-loading` 文字提示；`prefers-reduced-motion` 下关动画。
+- **取证踩坑（真实踩过）**：Playwright `click` 默认等元素稳定，spinner 一直在转 → 探针必须 `force: true`；截「加载中」帧只延迟**表清单**请求（`/ms/monitor/db/tables`），延迟 `/ms/monitor/db/*` 会连 databases 一起拖住；且只延迟「第一个请求」会被页面加载期其它 `/db/*` 吃掉——按 URL 精确匹配 `/db/tables` 并每次都延迟。
 
 ## datapool 中间件客户端口径（2026-11-28 定版）
 
@@ -216,9 +249,57 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - 运行态 `GET /api/providers/concurrency` 与 `/api/providers/{provider_id}/concurrency` 仅管理员可读，返回 `active` / `limit` / `waiting` / `unlimited` / `observedAt` / `scope`；`scope=process` 表示本 JVM 计数，不跨实例聚合。前端模型管理列表与详情按 15s 轮询，失败保留上次读数并标过期，不用 0 覆盖真实值。
 - 生命周期契约在 utils：`ChatCall` 完成 / 失败 / 取消只结算一次，`ConcurrentChatClient` 对五参数流式入口与 `openCall()` 都负责准入与幂等释放；`SwitchingChatClient` 以成员 STOP / onComplete 为终态，返回方法不代表完成。
 
+## 邮件域模块归属（2026-12-10 用户定版：邮件接口归 email-starter）
+
+- **目标结构**：新建 `spring-support-email-starter`（parent 层，`com.chua.starter.email.support.mail`）承载邮件域全部能力（IMAP/POP3/MIME、附件与内联图、草稿/移动/标星/原文导出、临时邮箱、MailboxService 编排、`/api/accounts/{id}/mailbox/**` 端点）；`spring-api-support-common-account-starter` 以 **optional** 依赖引用并实现凭据契约；`common-message-starter` 移出 mail 包，只保留站内信/短信/模板/推送。
+- **方向铁律**：email-starter 属 parent 层，**不得依赖任何 API 模块**。因此它不认识 `SysAccount`、`ManageAccountService`、`ApiResult/ApiException`；账号与凭据经 `MailboxCredentialResolver`（`find/list/resolveDefault/secret`）与 `MailboxAccountView` 取得，错误抛 `MailboxException(code,message)` 由上层翻译。
+- **已落地（第一阶段，编译通过）**：模块 pom、根 POM `<module>` 与 `dependencyManagement` 条目、三个契约类（`MailboxAccountView` / `MailboxCredentialResolver` / `MailboxException`）。`mvn -o -q compile -pl spring-support-email-starter` EXIT=0，根 POM `validate` EXIT=0。
+- **未完成（第二阶段，必须整批做，禁止半迁移）**：28 个实现文件（253 KB）的搬迁与 `SysAccount → MailboxAccountView`、`ApiException → MailboxException`、`ManageAccountService → MailboxCredentialResolver` 替换；`EmailKindProvider` / `EmailAccountVerifier` 是 account SPI 适配器，留在 account 侧不搬；`SmsTemplateSync*` 属短信域，留在 message。
+- **踩坑**：`spring-support-tshark-starter` / `spring-support-osgi-bundle-starter` / `spring-support-docker-starter` 三个目录的 `pom.xml` 曾缺失（只剩 `.flattened-pom.xml`），根 POM 报 `Child module ... does not exist` 导致任何 mvn 命令都失败；已用 `.flattened-pom.xml` 复回。
+
 ## 提交
 
 只提交自己的文件，避开其它会话的在途改动；`_tmp_cleanup/` 不参与构建。
+
+## 模型指标：Artificial Analysis 富指标接入（2026-12-09）
+
+- **两套 SPI 名字不同，不要混**：utils 层的 `com.chua.common.support.datasearch.pricing.spi.ModelMetricsProvider`（AA/modelsdev/openrouter/vercel，产出 `ModelDefinition`，此前只喂价格表）；spring 层的 `ProviderModelMetricsProvider`（产出 `ProviderModelInfo`，`SysAiModelMetricsService.syncAll()` 消费并落 `sys_ai_model_metrics`）。AA 的智能指数/基准分此前只进价格同步、没进指标表，导致模型雷达「推理/工具调用/多模态」维度全空。
+- **桥接实现**：`spring-support-datasearch-starter` 的 `ArtificialAnalysisMetricProvider`（`@Spi` 名 `artificialanalysis`，同包扫描无需索引）按 SPI 名从 utils 取 AA 的 `ModelMetricsProvider`，把 `ModelDefinition` 转成 `ProviderModelInfo`（新增的 AA 字段见下）；首次查询触发 `syncFromOnline()`，之后走内存缓存，线上不可达回落 utils 内置快照。
+- **`ProviderModelInfo` 已扩 AA 字段**：`intelligenceIndex` / `gpqaScore` / `aime25Score` / `mmmuProScore` / `tau2Score` / `lcrScore` / `elo` / `costPerTask` / `outputSpeedTps` / `latencyFirstTokenSeconds` 等（全部 Double，缺项 null 不当 0）。`ProviderModelInfos.merge` 与 `ProviderModelMetrics.metricsOf` 已同步补齐；`SysAiModelMetricsService` 的 `toEntity`/`buildSyncUpdate` 已写入这些列。
+- **`ProviderModelMetrics.all()` 改为按折叠键合并**（原 `putIfAbsent` 原始 id 去重会把 AA 与 models.dev 的同模型拆成两行、丢弃 AA 富指标）。实测：`all()` 3318 模型，其中 **87 个带 AA 智能指数**。
+- **AA 页面结构 2026-12 已变，旧正则全失效**：锚点由 `\"model\":{\"slug\":\"` 改为 `\"model\":{\"`（新结构 `"model":{"release":{"slug":...}`）；基准分在 `"scores":{"mmmu-pro":..,"aa-briefcase":..}` 用连字符键（不是 `mmmuPro` 驼峰）；速度/延迟在 `"performance":{"outputSpeed":..,"timeToFirstToken":..}`（不是 `medianOutputTokensPerSecond`）；`creator` 在模型记录内部、无 `id`（`"creator":{"name":"MiniMax","logo":...}`）。解析走「先 `replace("\\\"", "\"")` 反转义再普通 JSON 键匹配」最稳。
+- **必须经代理**：本机直连 `artificialanalysis.ai` 不通，`syncFromOnline` 前设 `HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:7897`。
+
+## Inferbase（api.inferbase.ai）：余额与价格均无 API（2026-12-10 实证）
+
+- **形态**：OpenAI 兼容路由网关（`/v1/chat/completions`、`/v1/models`、`/v1/responses`、`/v1/messages`，`inf_` 前缀 Key），模型 153 个、`auto` 智能路由真实可用（实测路由到 `zai-glm-5-3-flash:fp4`）。
+- **余额：文档承诺的端点在本部署不存在**。官方文档（`/docs/api/keys-and-usage`）列了 `GET /credits` / `GET /credits/transactions` / `GET /usage`（"API key or session"），但 `api.inferbase.ai` 上 `/v1/credits`、`/v1/usage`、`/credits`、`/keys` 及十余个变体**全部 404**（FastAPI 风格 `{"detail":"Not Found"}`）；站点 `inferbase.ai/usage` 200 但是营销页。**不要按文档口径写余额实现**——等它真正上线或走会话 Cookie（Portal）才能读。
+- **价格：无任何机器可读来源**。`/v1/models` 条目只有 `id/name/owned_by/supported_parameters`，加 `include=pricing` 等参数无效也不报错；模型页/对比页/定价页（RSC 数据）**不含 per-model 价格字段**（站点只有 plan 定价：Free 每月 5000 请求、Pro $25/月含 $10 额度）。
+- **唯一真实价格线索在 chat 响应里**：`routing.alternatives[].price_per_1m`（实测 `zai-glm-5-3-flash` = 0.308 USD/1M），但它只覆盖该请求路由考虑过的候选（本次仅 2 个），不是价目表；文档的 `max_cost_per_1m_tokens` / `model_pool` / `optimize` 参数在当前部署**全被 422 `extra_forbidden` 拒绝**（部署落后于文档一代），不要按新参数写客户端。
+- **接入结论**：余额与价格两栏只能标「上游未提供」——不猜、不用 `routing.alternatives` 的抽样价当价目表灌库。
+- **渠道已建（194 实测）**：`provider_id=inferbase`、`platform=inferbase`（无模板、无专属 SPI，走通用 openai 协议）、`base_url=https://api.inferbase.ai/v1`、`auth_scheme=api_key`、`extra.protocol=openai`；`POST /api/providers/{id}/models/import-all` 真实回拉 153 个模型（证明凭据与地址可用）。
+- **坑：该站不能用 `import-all` 的落库结果**。非 web 目录的模型键走 `batchModelName`（`name` 优先、`id` 兜底），而 inferbase 的 `/v1/models` 恰好 `id`=可调用名（`auto` / `baai-bge-m3` / `bfl-flux-1-dev`）、`name`=展示名（`Inferbase Auto - Smart Routing`）——一键导入会把展示名写进 `model` 列，153 条全部不可调用；更麻烦的是去重键也是 `model`，重复点导入只会再插一批同义垃圾行。
+- **正确落库口径**：逐条 `PUT /api/provider-models`，`model=<上游 id>`、`alias=<上游 name>`（前端 `displayName = alias || 模型 id`，`ModelSelectorPanel` / `ChatInput` / `ModelInfoCard` 都优先 alias）；`enabled` 的默认语义与 `import-all` 一致，仅开 `auto`，其余留给用户在模型开关里挑。194 现状：153 行、`WITH_ALIAS=153`、`FINAL_ENABLED=1`。
+- **未实测项**：控制台里用 `inferbase:auto` 发起真实对话（会往共享实例写会话数据，未执行）；余额/价格面板在该渠道按无数据展示。
+
+- **`/api/usage/token` 必须带尾斜杠**：无尾斜杠回 **301** 跳 `/api/usage/token/`，而 `CreditHttp` 不跟随重定向、按 3xx 直接判失败。`NewApiCreditQueryProvider` 的路径固定写成 `/api/usage/token/`。
+- **令牌层额度 ≠ 账户余额**：令牌开了「无限额度」时 `data.total_available` 恒为 0，真实余额在**同一响应的账户层** `data.user_quota.total_available`（实测某站 token 层 0 / 账户层 10000000）。只读令牌层会把有余额的站点显示成 0 元。定版：**优先账户层**，账户层缺失才回落令牌层；`extra.scope` 记 `user` / `token` 以便排障。
+- **换算比例取站点自己的 `quota_per_unit`**（`GET /api/status` → `data.quota_per_unit`，缺省 500000 = 1 USD），不是固定常量；比例读不到只回落默认值、不阻断余额读数。
+- **base_url 三种写法都要能用**：站点根地址、带 `/v1`、带 `/api` 都会被剥掉后缀再拼接口路径（`/api/usage`、`/api`、`/v1` 依次剥），因此渠道里填 `https://host`、`https://host/v1`、`https://host/api` 都落到同一读数。
+- **站点识别**：new-api/one-api 系走 `/api/status` 指纹（`success=true` + `data.version`）自动认出，或渠道 platform 直接写 `newapi` / `new-api` / `oneapi` / `one-api` 跳过探测。
+
+- **价格（2026-12-09 补）**：`NewApiPricingSource` + `NewApiPricingProvider`（SPI 名 `new-api`，`provider.spi.impl`）+ `META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderPricingProvider` 一行登记。价目表在 `GET /api/pricing`（**无需 Key**），换算比例在 `GET /api/status` 的 `data.quota_per_unit`（缺省 500000）。公式（new-api 额度模型推导，已用合成样本核验）：`每百万输入 = model_ratio × group_ratio × 1e6 ÷ quota_per_unit`、`每百万输出 = model_ratio × completion_ratio × group_ratio × 1e6 ÷ quota_per_unit`；`quota_type=1` 且 `model_price>0` 的产出 `unit=request`（USD/次）。`query()` 恒空——中转站价格是每站一份的倍率表，无跨站通用规则，只在「同步价格」时 `refresh()` 实时抓。
+- **占位价必须拒绝写入**：中转站价目表是站主自填的，可能整表未配置。实测某站 14 个按量模型**共用同一倍率 37.5**（折算全部 $75/百万 token，连标的「免费」模型也是）、164 个按次模型全 0。`parse` 检测「按量模型 ≥3 且倍率只有 1 种」即返回失败原因（`ProviderPricingRefresh.fail`），宁可不写也不写假价；该失败在同步结果里以 `pricing_error` 原样透出。
+
+## Coarena 接入：每日额度口径 + 布尔 capabilities（2026-12-09）
+- **Coarena（coarena.ai）不是现金钱包，是「每日美元额度」**：Model API 为 OpenAI 兼容网关（`https://coarena.ai/api/v1`，同一把 `coa_` Key 也可走 Anthropic 兼容的 `/api`）。免费档每天给固定美元额度（实测 1 USD/天），用满回 **402 `payment_required`**，报文点名免费档四款模型（GPT-6 Luna / Gemini 3.8 Flash / DeepSeek V4.1 Flash 1017 / Ergo 1.0）；买 credits 后全部模型可用，余额在 `/api/v1/credits`。
+- **额度读数聚合三个官方端点**（真实 Key 实测全部 200）：`/api/v1/limits` 取 `data.usd_per_day`（每日额度）、`data.today.left_usd`（当日剩余）、`data.today.used_usd`（今日已用）、`data.today.resets_at`、`data.requests_per_minute_key` / `data.concurrency`；`/api/v1/credits` 取 `available_usd` 与 `plan`；`/api/v1/key` 是本 Key 用量兜底。实现 `CoarenaCreditQueryProvider`（`@Spi("coarena")`，datasearch 的 `credit/spi/impl`）。**`parts[0]` 必须是「剩余」语义**（页面按 剩余÷(剩余+已用) 画进度条）；算不出剩余时走 `CreditResult.okData` + extra 专属视图，**不能把「已用」当余额**。
+- **候选链与官方站点判定**：`isCoarenaProvider`（platform 含 coarena/coasty 或域名 coarena.ai）→ 候选链前置 `coarena`；`creditLevel` 的「已收录」分支要带上它，否则会被「官方站点未收录」拦下、面板永远不发请求。
+- **Coarena 的 `/api/v1/models` 用布尔形态的 `capabilities`**（`tools` / `vision` / `reasoning_text` / `json_schema` 是真布尔，不是字符串数组），旧的 `containsText(capabilities, …)` 数组口径读不到，工具调用与图片输入能力会整片漏。已在 `HttpChatClientIndicator#parseModelMetrics` 补布尔口径，用 `markTrue`（只在 true 时置位，false 与「上游没给」同义，不用它覆盖别处已置的 true）。
+- **Coarena 价格是「每 Token 美元」**（如 `prompt: "0.00000018"`），`perMillionHeuristic` 的阈值 0.0001 会正确换算成每百万 0.18 USD——通用启发式即可覆盖，无需平台特例。
+- **目录元数据**：`context_length` / `max_completion_tokens` / `max_input_tokens` 都被通用口径识别；`ergo-1-0` 的 `capabilities.vision=false` 是真实值（该模型不支持读图），断言「图片输入全量命中」必假红。
+- **前端**：模板 `model.constants.ts` 的 `coarena` 条目（协议 openai、地址 `https://coarena.ai/api/v1`、Key 页 `https://coarena.ai/account/api/keys`）、分类归「聚合中转」；图标 `providerIcons.ts` 的 `coarena: 'coarena.png'`（官方 PWA `icon-512` 裁切去白底，深色主题靠 `MONO_DARK_ICONS` 反色）+ 域名/名称品牌解析；余额面板 `ProviderCreditPanel.vue` 的 `coarenaView`（extra.mode=coarena）分开展示「每日额度」与「付费余额」，不混成一个余额。
+- **探针**：`temp/coarena-probe/`（`CoarenaChainProbe` 5 项链路断言、`CoarenaModelsProbe` 目录断言、`CoarenaMetricsProbe` 指标解析断言），真实 Key 全 PASS。
 
 ## MCP 服务端模块（2026-11-30 定版）
 

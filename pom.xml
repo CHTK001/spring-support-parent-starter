@@ -73,6 +73,7 @@
         <module>spring-support-datasource-starter</module>
         <module>spring-support-common-starter</module>          <!-- 通用功能和工具类 -->
         <module>spring-support-mail-starter</module>            <!-- SMTP 邮件发送实现，独立按需安装 -->
+        <module>spring-support-email-starter</module>           <!-- 邮件域完整能力（收发/附件/草稿/临时邮箱），与账号经契约解耦 -->
         <module>spring-support-oauth-third-starter</module>              <!-- 第三方登录/绑定/回调编排共享能力 -->
         <module>spring-support-collect-starter</module>         <!-- 采集平台 /v2/collect/**（eduai 依赖） -->
         <module>spring-support-cache-starter</module>           <!-- 缓存功能模块 -->
@@ -116,6 +117,7 @@
         <module>spring-support-ssh-starter</module>
         <!-- 定时任务模块（MyBatis/Redis 实现已合并，依赖为 provided） -->
         <module>spring-support-job-starter</module>             <!-- 定时任务调度、持久化与选主 -->
+        <module>spring-support-asynctask-starter</module>      <!-- 异步任务执行底座装配（job 默认依赖） -->
         <!-- 内网穿透标准 starter（SPI + 统一入口 /ms/tunnel），
              下列 ngrok / cloudflared / tailscale 模块均为其提供方实现 -->
         <module>spring-support-tunnel-starter</module>
@@ -502,6 +504,12 @@
                 <artifactId>spring-support-mail-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 邮件域完整能力：account 以 optional 依赖引用，未装配时邮件端点整体降级 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-email-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-oauth-third-starter</artifactId>
@@ -713,7 +721,21 @@
                 <artifactId>spring-support-job-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            
+
+            <!-- 异步任务执行底座装配：状态机/虚拟线程/进度推送/取消 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-asynctask-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- 异步任务执行底座核心（纯 Java） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-asynctask-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
+
             <!-- MCP 服务端通用传输：进程内 streamable-HTTP 端点与工具注册契约 -->
             <dependency>
                 <groupId>com.chua</groupId>

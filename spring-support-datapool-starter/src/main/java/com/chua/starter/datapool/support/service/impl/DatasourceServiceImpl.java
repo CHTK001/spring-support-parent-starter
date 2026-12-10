@@ -169,6 +169,28 @@ public class DatasourceServiceImpl implements DatasourceService {
     }
 
     @Override
+    public ReturnResult<DataSourceVO> toggleCdcSupported(Long id, boolean enabled) {
+        if (id == null) {
+            return ReturnResult.error("数据源 ID 不能为空");
+        }
+        MsDatasource row = datasourceMapper.selectById(id);
+        if (row == null) {
+            return ReturnResult.error("数据源不存在");
+        }
+        // CDC 读的是数据库变更日志（binlog），Calcite 合并源背后是多个物理库、
+        // 没有单一日志流可读，开了也没有实现能接
+        if (DatapoolConstants.isCalciteType(row.getDatasourceType())) {
+            return ReturnResult.error("合并数据源不支持 CDC 变更捕获");
+        }
+        MsDatasource update = new MsDatasource();
+        update.setId(id);
+        update.setDatasourceCdcSupported(enabled ? 1 : 0);
+        datasourceMapper.updateById(update);
+        row.setDatasourceCdcSupported(enabled ? 1 : 0);
+        return ReturnResult.ok(toVO(row));
+    }
+
+    @Override
     public ReturnResult<DataSourceVO> get(Long id) {
         if (id == null) {
             return ReturnResult.error("数据源 ID 不能为空");
@@ -798,6 +820,9 @@ public class DatasourceServiceImpl implements DatasourceService {
         entity.setDatasourceTopFlag(data.topFlag() == null ? 0 : (data.topFlag() == 1 ? 1 : 0));
         // 共享给采集平台：null 按未注册处理；其余值归一为 0/1
         entity.setDatasourceSharedCollect(data.sharedCollect() == null ? 0 : (data.sharedCollect() == 1 ? 1 : 0));
+        // CDC 开关：null 按未开启处理；归一为 0/1。开了 CDC 的库应该同时也对采集共享，
+        // 但这里不做强绑定——共享是「列在下拉里」，CDC 是「允许读变更日志」，语义各自独立
+        entity.setDatasourceCdcSupported(data.cdcSupported() == null ? 0 : (data.cdcSupported() == 1 ? 1 : 0));
     }
 
     /**
@@ -824,7 +849,8 @@ public class DatasourceServiceImpl implements DatasourceService {
                 nullToEmpty(row.getDatasourceControlTarget()), nullToEmpty(row.getDatasourceVersion()),
                 !nullToEmpty(stored).isEmpty(), fastLoadOf(row),
                 row.getDatasourceTopFlag() == null ? 0 : row.getDatasourceTopFlag(),
-                row.getDatasourceSharedCollect() == null ? 0 : row.getDatasourceSharedCollect());
+                row.getDatasourceSharedCollect() == null ? 0 : row.getDatasourceSharedCollect(),
+                row.getDatasourceCdcSupported() == null ? 0 : row.getDatasourceCdcSupported());
     }
 
     /**

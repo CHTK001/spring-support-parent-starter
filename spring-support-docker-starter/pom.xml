@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>spring-support-docker-starter</artifactId>
+    <description>
+        Docker 管理模块：容器 / 镜像 / 网络 / 卷 / 模板。
+        全部操作经 SSH 加密口令执行 docker CLI，或经 Docker Engine HTTP API 访问；
+        主机地址、端口与凭据由主机台账签发的短时上下文令牌传入，本模块不依赖主机业务模块。
+    </description>
+
+    <properties>
+        <!-- 作为内部 starter 库被其它模块引用，禁止 fat-jar repackage，保持标准 jar 结构 -->
+        <spring-boot.repackage.skip>true</spring-boot.repackage.skip>
+    </properties>
+
+    <dependencies>
+        <!-- JSON 解析：docker CLI 的 json 输出、主机上下文令牌载荷与镜像库响应 -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <!-- 通用返回体与本机地址判定（ReturnResult / NetUtils）：本模块源码直接引用 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- SSH 会话工厂：远程 CMD 通道直接复用通用客户端装配，不再依赖主机业务的连接池 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-ssh-starter</artifactId>
+        </dependency>
+        <!-- 日志 MDC 包装（SSE 异步任务保留请求上下文），寄宿在 logger-starter -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-logger-starter</artifactId>
+        </dependency>
+        <!-- 鉴权契约（AuthService / CurrentUser）：校验令牌用户与当前登录用户一致 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+        <!-- 自动配置内核：@AutoConfiguration 注册本模块控制器/服务 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+
+        <!-- WebMVC 契约（RestController / SseEmitter）：容器由宿主提供 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- 接口文档注解（@Tag / @Operation）：统一由 swagger-starter 以 provided 提供，不进运行时 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <skip>${spring-boot.repackage.skip}</skip>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <source>25</source>
+                    <target>25</target>
+                    <fork>false</fork>
+                    <release/>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

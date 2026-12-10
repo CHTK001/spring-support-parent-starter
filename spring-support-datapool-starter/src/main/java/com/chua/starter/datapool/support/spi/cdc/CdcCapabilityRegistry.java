@@ -60,6 +60,10 @@ public class CdcCapabilityRegistry {
     /**
      * 探测指定数据源的 CDC 可用性。
      *
+     * <p><b>先看台账开关再看库</b>：{@code datasourceCdcSupported} 是数据源负责人对这个库的显式授权
+     * （愿不愿意让它被读变更日志），与「源库 binlog 条件是否满足」是两回事。未勾选的库直接返回
+     * 不可用并说明去哪开启——探测和执行都走这里，因此两条路径同时被这个开关拦住。</p>
+     *
      * @param row        数据源台账记录
      * @param connection 已建立的连接，可为 null
      * @return 探测结果；没有任何实现接管该类型时返回「不支持」
@@ -68,6 +72,13 @@ public class CdcCapabilityRegistry {
         if (row == null) {
             return CdcCapability.unavailable(
                     "数据源不存在", List.of("未找到数据源记录"), List.of(), List.of());
+        }
+        if (row.getDatasourceCdcSupported() == null || row.getDatasourceCdcSupported() != 1) {
+            return CdcCapability.unavailable(
+                    "该数据源未开启 CDC 支持",
+                    List.of("数据源台账里没有勾选「支持 CDC 变更捕获」"),
+                    List.of("到数据源中心编辑该数据源，勾选「支持 CDC 变更捕获」后重试"),
+                    List.of());
         }
         String type = row.getDatasourceType();
         for (CdcCapabilityProbe probe : ordered()) {

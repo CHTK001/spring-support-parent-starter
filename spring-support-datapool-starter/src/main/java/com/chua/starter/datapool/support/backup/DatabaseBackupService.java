@@ -42,9 +42,11 @@ import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -91,6 +93,7 @@ public class DatabaseBackupService {
     private static final String ARCHIVE_DIR = "archive";
 
     private final DatabaseBackupProperties properties;
+    private final BackupDirSettings backupDirSettings;
     private final MsBackupHistoryMapper backupHistoryMapper;
     private final DbBackupHistoryStore dbBackupHistoryStore;
     private final BackupEventStreamRegistry eventStreamRegistry;
@@ -262,6 +265,8 @@ public class DatabaseBackupService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("enabled", properties.isEnabled());
         view.put("backupDir", backupDir().toString());
+        view.put("defaultBackupDir", backupDirSettings.defaultDir());
+        view.put("backupDirOverridden", backupDirSettings.overrideDir() != null);
         view.put("retentionDays", properties.getRetentionDays());
         view.put("maxBackupCount", properties.getMaxBackupCount());
         view.put("consistentSnapshot", properties.isConsistentSnapshot());
@@ -1227,17 +1232,74 @@ public class DatabaseBackupService {
         return resolveTargetName(datasourceId);
     }
 
-    private Path backupDir() {        String configured = properties.getBackupDir();
-        Path dir = (configured == null || configured.isBlank())
-                ? Paths.get(System.getProperty("user.home"), "monitor-backup", "database")
-                : Paths.get(configured);
-        dir = dir.toAbsolutePath().normalize();
+    private Path backupDir() {
+        // 页面可覆盖备份根目录（BackupDirSettings）；未覆盖时回落启动参数与默认目录。
+        String configured = backupDirSettings.effectiveDir();
+        Path dir = Paths.get(configured).toAbsolutePath().normalize();
         try {
             Files.createDirectories(dir);
         } catch (IOException e) {
             throw new IllegalStateException("备份目录不可创建: " + dir + " (" + e.getMessage() + ")");
         }
         return dir;
+    }
+
+    /**
+     * 列出指定目录下的子目录（备份目录选择器用）。
+     *
+     * <p>只返回目录、不返回文件：选择器的语义是「选一个存放备份的目录」，
+     * 把文件混进来只会让用户误选。路径为空时以当前生效的备份目录为起点。</p>
+     *
+     * @param path 目录绝对路径（空 = 当前备份目录）
+     * @return {@code current / parent / items} 三段视图
+     */
+    public Map<String, Object> listDirectories(String path) {
+        Path base;
+        if (path == null || path.isBlank()) {
+            base = backupDir();
+        } else {
+            Path raw = Paths.get(path.trim());
+            if (!raw.isAbsolute()) {
+                throw new IllegalArgumentException("目录必须是绝对路径: " + path);
+            }
+            base = raw.toAbsolutePath().normalize();
+        }
+        if (!Files.isDirectory(base)) {
+            throw new IllegalArgumentException("目录不存在: " + base);
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        try (Stream<Path> children = Files.list(base)) {
+            children.filter(Files::isDirectory)
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)))
+                    .forEach(child -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("key", child.toAbsolutePath().normalize().toString());
+                        item.put("name", child.getFileName().toString());
+                        item.put("isDir", true);
+                        items.add(item);
+                    });
+        } catch (IOException e) {
+            throw new IllegalStateException("读取目录失败: " + base + "（" + e.getMessage() + "）");
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("current", base.toString());
+        Path parent = base.getParent();
+        view.put("parent", parent == null ? null : parent.toString());
+        view.put("items", items);
+        return view;
+    }
+
+    /**
+     * 保存备份根目录（页面「配置」用）。
+     *
+     * @param path 目标绝对路径；空白表示清除覆盖、回落默认目录
+     * @return 保存后的配置视图（与 {@link #config()} 同源）
+     */
+    public Map<String, Object> saveBackupDir(String path) {
+        backupDirSettings.save(path);
+        // 目录切换后确保新目录可创建（BackupDirSettings 已校验，这里再跑一次 backupDir() 兜住默认目录）
+        backupDir();
+        return config();
     }
 
     private String[] resolveConnection(Long datasourceId) {

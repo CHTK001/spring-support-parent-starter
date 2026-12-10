@@ -93,7 +93,7 @@ public class DsPartitionAutoCreateService {
             return;
         }
         long intervalMinutes = Math.max(1, properties.getCheckIntervalMinutes());
-        scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "ds-partition-auto-create");
             thread.setDaemon(true);
             return thread;

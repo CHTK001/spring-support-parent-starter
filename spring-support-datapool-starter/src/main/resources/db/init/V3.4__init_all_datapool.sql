@@ -1,11 +1,15 @@
 -- =====================================================================
--- V3.2__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
+-- V3.4__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
 -- 2026-12-01 合并: 原 V3.1__init_all_datapool.sql（建表基线）与
 --   V3.2__init_backup_and_sync.sql（备份历史 / 同步任务 / 运行日志）
 --   按原顺序并入本文件并删除原文件；换新文件名以便存量库补跑新增内容。
 -- 通道: INIT 同步建表（表结构先于种子数据就位）
--- 版本递进原因: FlywayLike 按「脚本名 + 版本」记账，命中成功记录即跳过，
---   故本次「清除动态 DDL、收敛建表入口」必须递进版本号（V2.0/V3.0 -> V3.1）。
+-- 版本递进原因: FlywayLike 按「脚本名 + 版本」记账，命中成功记录即跳过。
+--   V3.3 -> V3.4 = 补 datasource_info_cdc_supported（CDC 变更捕获开关）。
+--   注意：V3.3 在部分存量库已于 2026-12-02 记过账（当时文件名便已是 V3.3），
+--   只改 V3.3 内容不会重跑，必须再递进一个版本；文件内的补列语句本身带
+--   information_schema 守卫，重复执行安全。
+--   更早的递进：V2.0/V3.0 -> V3.1 = 清除动态 DDL、收敛建表入口。
 -- 迁移口径: 本文件是该模块唯一的建表入口，收敛并取代
 --   V2.0__init_all_datapool.sql（建表基线）与
 --   V3.0__rename_datasource_hub_tables.sql（存量库改名迁移）。
@@ -55,6 +59,7 @@ CREATE TABLE IF NOT EXISTS `datasource_info`
     `datasource_info_top_flag` INT NULL DEFAULT 0 COMMENT '置顶标记 - 1:置顶, 0:普通',
     `datasource_info_driver_class_name` VARCHAR(255) NULL DEFAULT '' COMMENT 'JDBC 驱动类名，jdbc 类型非 MySQL 时可显式指定',
     `datasource_info_shared_collect` INT NULL DEFAULT 0 COMMENT '共享给采集平台 - 1:已注册, 0:未注册；采集台数据源下拉只列已注册行',
+    `datasource_info_cdc_supported` INT NULL DEFAULT 0 COMMENT '支持 CDC 变更捕获 - 1:已开启, 0:未开启；未开启的库不允许配置 CDC 同步任务（探测与执行都先看此开关）',
     `create_name`            VARCHAR(64)  NULL DEFAULT NULL COMMENT '创建人姓名',
     `create_by`              INT          NULL DEFAULT NULL COMMENT '创建人',
     `create_time`            DATETIME     NULL DEFAULT NULL COMMENT '创建时间',
@@ -66,6 +71,24 @@ CREATE TABLE IF NOT EXISTS `datasource_info`
     KEY `idx_datasource_info_type` (`datasource_info_type`)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT = '数据源台账';
+
+-- ------------------------------------------------------------
+-- 存量库补列：datasource_info_cdc_supported（CDC 变更捕获开关）
+--   CREATE TABLE IF NOT EXISTS 对已存在的表不会加列，因此存量库必须单独补。
+--   守卫写法与 device/account 一致：先查 information_schema 再动态执行，
+--   反复执行安全（列已存在时退化为 DO 0），H2 侧由转换器保留 ADD COLUMN IF NOT EXISTS 语义。
+-- ------------------------------------------------------------
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'datasource_info')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'datasource_info'
+             AND COLUMN_NAME = 'datasource_info_cdc_supported'),
+    'ALTER TABLE `datasource_info` ADD COLUMN `datasource_info_cdc_supported` INT NULL DEFAULT 0 COMMENT ''支持 CDC 变更捕获 - 1:已开启, 0:未开启'' AFTER `datasource_info_shared_collect`',
+    'DO 0'));
+PREPARE align_cdc_stmt FROM @ddl;
+EXECUTE align_cdc_stmt;
+DEALLOCATE PREPARE align_cdc_stmt;
 
 -- ------------------------------------------------------------
 -- 动态接口定义（全仓此前从未建过表，本表为首次落地。

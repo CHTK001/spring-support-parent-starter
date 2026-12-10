@@ -1,0 +1,95 @@
+# spring-support-asynctask-starter
+
+异步任务底座的 Spring 装配层：**处理器扫描、事件桥、SSE 进度流、查询接口**。
+
+核心在 `utils-support-asynctask-starter`（纯 Java）；本模块只做装配，不实现执行语义。
+
+- 前缀 `plugin.asynctask`
+- 自动配置：`AsyncTaskAutoConfiguration` / `AsyncTaskBridgeConfiguration` / `AsyncTaskConfiguration`（`META-INF/spring/...AutoConfiguration.imports`）
+- 依赖：`utils-support-asynctask-starter`（compile）、`spring-support-common-starter`、`spring-support-socket-starter`（Socket 契约，可空）、`spring-webmvc`（provided）
+
+## 1. 装配了什么
+
+| Bean | 类型 | 条件 | 说明 |
+|---|---|---|---|
+| `taskEngine` | `TaskEngine` | `@ConditionalOnMissingBean` | 宿主可整体替换 |
+| `asyncTaskEventBridge` | `AsyncTaskEventBridge` | 引擎在位 | 引擎事件 → Spring 事件 + Socket 广播 |
+| `asyncTaskListenerBinder` | 内部 | 引擎在位 | 把容器里的 `TaskListener` 挂到引擎 |
+| `AsyncTaskController` | REST | Servlet Web | 查询 / 取消 / 处理器清单 / 统计 |
+| `AsyncTaskSseController` | SSE | Servlet Web + `push.sse=true` | `GET /v2/asynctask/stream?taskId=` |
+
+## 2. 注册处理器
+
+```java
+@Component
+@AsyncTaskHandler("export-orders")     // value 优先，留空取 handler.name()
+public class ExportOrdersHandler implements TaskHandler {
+    @Override
+    public String name() { return "export-orders"; }
+
+    @Override
+    public TaskResult execute(TaskContext ctx) {
+        ctx.progress(10, "query");
+        ctx.log("已开始");
+        ctx.throwIfCancelled();        // 长循环里要检查
+        return TaskResult.ok();
+    }
+}
+```
+
+同一名称重复注册**启动即失败**（不做后者覆盖前者的静默替换）。
+
+## 3. 配置
+
+```yaml
+plugin:
+  asynctask:
+    enabled: true
+    node-id: ""                # 留空按 spring.application.name 推导
+    max-running: 16
+    queue-capacity: 1024
+    default-timeout-ms: 0      # 0 = 不限
+    retain-completed: 1000
+    store-type: mybatis        # mybatis（宿主有 MyBatis 时默认）/ memory
+    push:
+      sse: true                # /v2/asynctask/stream
+      socket: true             # SocketSessionTemplate 广播
+      event: "asynctask:progress"
+```
+
+## 4. 台账与重启恢复
+
+- 建表脚本：`db/init/V1.0__init_all_asynctask.sql`（表 `sys_async_task`，由 FlywayLike 启动时创建）
+- 宿主持有 MyBatis 时默认落台账（`store-type: memory` 可关）；缺失 MyBatis 时整块配置不装配，引擎回落内存
+- **重启恢复**：`AsyncTaskRecoveryRunner` 在启动后把 `RUNNING` 收口为 `FAILED("节点重启，执行已中断")`，并把 `QUEUED`（含延迟未到点，按绝对 `planAt` 算剩余）按原 taskId / 链路重新入队；处理器未注册的记录跳过并告警，不阻塞启动
+
+## 5. 接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v2/asynctask/{taskId}` | 任务快照 |
+| GET | `/v2/asynctask/{taskId}/state` | 仅状态 |
+| GET | `/v2/asynctask/trace/{taskTraceId}` | 按链路列出（含 next 派生任务） |
+| GET | `/v2/asynctask/recent?limit=20` | 最近记录 |
+| GET | `/v2/asynctask/handlers` | 已注册处理器 |
+| GET | `/v2/asynctask/metrics` | 按处理器的耗时直方图与成功率 |
+| GET | `/v2/asynctask/stats` | 引擎统计 |
+| POST | `/v2/asynctask/{taskId}/cancel` | 请求取消 |
+| GET | `/v2/asynctask/stream?taskId=` | SSE：`snapshot` → `start/execute/progress/log` → `complete`，15s 一次 `ping` |
+
+**提交入口不在本模块**：业务模块各有归属、鉴权与参数校验，提交由它们自己做（`TaskEngine.submit(...)`），本模块只提供通用查询与取消。
+
+## 6. SSE 语义
+
+- 首帧 `snapshot`：当前状态、attempt、进度、结果，前端不必等下一次进度
+- 终态后服务端主动结束流（带 `taskId` 时），避免连接泄漏
+- 进度帧不补发历史：下一次进度或终态会校正视图
+- 心跳 `ping` 防代理掐流
+
+## 7. Socket 推送
+
+`ObjectProvider<SocketSessionTemplate>` 延迟取用：宿主装了 socket-io / SSE 实现就广播 `asynctask:progress`，没装就静默跳过（轮询与 REST 不受影响）。**广播 + 前端按 taskId 过滤**，不做 userId→sessionId 定向（模块不持有会话归属映射）。
+
+## 8. 与 job 的关系
+
+`spring-support-job-starter` 依赖本模块：`@Job` 的执行可经 `JobTaskAdapter` 提交为异步任务，从而获得取消、进度与统一超时；`@Job` 方法、`JobHandler` Bean、治理 UI 均不变。多实例「同一周期任务只跑一次」仍由 job 的选主负责。

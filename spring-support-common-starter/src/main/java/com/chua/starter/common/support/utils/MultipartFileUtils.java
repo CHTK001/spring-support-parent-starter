@@ -1,7 +1,6 @@
 package com.chua.starter.common.support.utils;
 
 import com.chua.common.support.lang.code.ReturnResult;
-import com.chua.common.support.utils.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -163,7 +162,7 @@ public class MultipartFileUtils {
         ) {
             is.transferTo(os);
         } catch (IOException e) {
-            return ReturnResult.illegal("保存驱动失败, " + StringUtils.subAfter(e.getCause().getMessage(), ":", true));
+            return ReturnResult.illegal("保存驱动失败, " + e.getMessage());
         }
 
         return ReturnResult.ok(driverFile.getAbsolutePath());

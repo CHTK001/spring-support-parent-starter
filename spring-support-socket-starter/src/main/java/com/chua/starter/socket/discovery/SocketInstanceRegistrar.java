@@ -240,7 +240,7 @@ public class SocketInstanceRegistrar {
      */
     private void scheduleRetry(long delaySeconds) {
         if (retryExecutor == null || retryExecutor.isShutdown()) {
-            retryExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            retryExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                 Thread thread = new Thread(r, "socket-instance-register-retry");
                 thread.setDaemon(true);
                 return thread;
@@ -339,7 +339,7 @@ public class SocketInstanceRegistrar {
         if (heartbeatExecutor != null) {
             return;
         }
-        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+        ScheduledExecutorService executor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
             Thread thread = new Thread(r, "socket-instance-heartbeat");
             thread.setDaemon(true);
             return thread;

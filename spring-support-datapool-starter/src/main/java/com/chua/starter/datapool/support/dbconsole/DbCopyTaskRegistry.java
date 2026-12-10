@@ -79,7 +79,9 @@ public class DbCopyTaskRegistry {
      * <p>固定两条：复制是重 IO 操作，同时跑太多会把目标库的连接数与磁盘打满；
      * 两个并发足够覆盖「顺手再复制一张」的场景，超出排队。</p>
      */
-    private final ExecutorService executor = Executors.newFixedThreadPool(2, runnable -> {
+    private final ExecutorService executor = new java.util.concurrent.ThreadPoolExecutor(
+            2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
         Thread thread = new Thread(runnable, "db-copy-task");
         thread.setDaemon(true);
         return thread;

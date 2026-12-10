@@ -153,6 +153,21 @@ public class DatasourceController {
     }
 
     /**
+     * 切换数据源的「支持 CDC 变更捕获」标记。
+     *
+     * @param id      数据源 ID
+     * @param enabled true 开启、false 关闭
+     * @return 更新后的数据源
+     */
+    @SysLog(name = "开启/关闭数据源 CDC 变更捕获")
+    @Operation(summary = "开启/关闭数据源 CDC 变更捕获")
+    @PostMapping("/{id}/cdc-supported")
+    public ReturnResult<DataSourceVO> toggleCdcSupported(
+            @PathVariable Long id, @RequestParam(defaultValue = "true") boolean enabled) {
+        return datasourceService.toggleCdcSupported(id, enabled);
+    }
+
+    /**
      * 测试数据源连通性。
      *
      * @param id 数据源 ID

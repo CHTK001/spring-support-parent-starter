@@ -141,4 +141,173 @@ public class ProviderModelInfo implements Serializable {
      * 最后更新日期
      */
     private String lastUpdated;
+
+    // ======================== Artificial Analysis 指标体系 ========================
+    // 说明：这些字段只由 Artificial Analysis 指标源（官方公开榜单）提供，供模型管理
+    // 雷达图与模型统计页使用；目录（models.dev）没有的项保持 null（未知），不当 0 用。
+
+    /**
+     * 智能指数（Artificial Analysis Intelligence Index，0-100）
+     */
+    private Double intelligenceIndex;
+
+    /**
+     * 智能指数是否为估算值
+     */
+    private Boolean intelligenceIndexEstimated;
+
+    /**
+     * HLE（Humanity's Last Exam）得分
+     */
+    private Double hleScore;
+
+    /**
+     * 全知指数（知识准确-幻觉，可为负）
+     */
+    private Double omniscienceIndex;
+
+    /**
+     * 全知指数-准确率
+     */
+    private Double omniscienceAccuracy;
+
+    /**
+     * 全知指数-非幻觉率
+     */
+    private Double omniscienceNonHallucination;
+
+    /**
+     * GPQA 得分
+     */
+    private Double gpqaScore;
+
+    /**
+     * AIME 2025 数学基准得分
+     */
+    private Double aime25Score;
+
+    /**
+     * LiveCodeBench 编程基准得分
+     */
+    private Double livecodebenchScore;
+
+    /**
+     * SciCode 科学编程基准得分
+     */
+    private Double scicodeScore;
+
+    /**
+     * IFBench 指令遵循基准得分
+     */
+    private Double ifbenchScore;
+
+    /**
+     * CritPt 物理基准得分
+     */
+    private Double critptScore;
+
+    /**
+     * MMMU-Pro 多模态基准得分
+     */
+    private Double mmmuProScore;
+
+    /**
+     * Tau2-Bench 工具调用基准得分
+     */
+    private Double tau2Score;
+
+    /**
+     * Tau-Banking 银行场景基准得分
+     */
+    private Double tauBankingScore;
+
+    /**
+     * LCR 长上下文推理得分
+     */
+    private Double lcrScore;
+
+    /**
+     * Terminal-Bench Hard 得分
+     */
+    private Double terminalbenchHardScore;
+
+    /**
+     * Terminal-Bench 2.1 得分
+     */
+    private Double terminalBench21Score;
+
+    /**
+     * Terminal-Bench 4.0 得分
+     */
+    private Double terminalBench40Score;
+
+    /**
+     * AutomationBench 自动化基准得分
+     */
+    private Double automationBenchScore;
+
+    /**
+     * GDPval 归一化得分
+     */
+    private Double gdpvalNormalizedScore;
+
+    /**
+     * Briefcase 专业任务基准得分
+     */
+    private Double briefcaseScore;
+
+    /**
+     * Harvey Lab 法律任务基准得分
+     */
+    private Double harveyLabScore;
+
+    /**
+     * Apex Agents 基准得分
+     */
+    private Double apexAgentsScore;
+
+    /**
+     * ITBench SRE 运维基准得分
+     */
+    private Double itbenchSreScore;
+
+    /**
+     * Artificial Analysis Elo 评分
+     */
+    private Double elo;
+
+    /**
+     * 单任务平均成本（USD）
+     */
+    private Double costPerTask;
+
+    /**
+     * 输出速度（token/秒）
+     */
+    private Double outputSpeedTps;
+
+    /**
+     * 首 token 延迟（秒）
+     */
+    private Double latencyFirstTokenSeconds;
+
+    /**
+     * 端到端响应时间（秒）
+     */
+    private Double endToEndResponseTimeSeconds;
+
+    /**
+     * 是否支持 JSON 输出模式
+     */
+    private Boolean jsonMode;
+
+    /**
+     * 是否兼容 OpenAI 协议
+     */
+    private Boolean openaiCompatible;
+
+    /**
+     * 图标地址
+     */
+    private String iconUrl;
 }

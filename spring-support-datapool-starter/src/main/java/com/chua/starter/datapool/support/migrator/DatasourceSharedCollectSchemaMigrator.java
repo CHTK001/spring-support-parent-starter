@@ -157,7 +157,7 @@ public class DatasourceSharedCollectSchemaMigrator implements ApplicationRunner 
      */
     private synchronized void scheduleRetry() {
         if (retryExecutor == null || retryExecutor.isShutdown()) {
-            retryExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            retryExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
                 Thread thread = new Thread(runnable, "datasource-shared-collect-migrator");
                 thread.setDaemon(true);
                 return thread;

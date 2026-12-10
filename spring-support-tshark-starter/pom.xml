@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>spring-support-tshark-starter</artifactId>
+    <description>网络抓包完整业务：会话、报文持久化、协议分析、安装进度、实时事件与保留清理</description>
+    <properties>
+        <spring-boot.repackage.skip>true</spring-boot.repackage.skip>
+    </properties>
+    <dependencies>
+        <!-- 平台返回值、鉴权与日志契约，同时提供 Jackson 报文解析类型 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+        <!-- 日志上下文 MdcWrap 契约（common.support.log 子包寄宿在 logger-starter） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-logger-starter</artifactId>
+        </dependency>
+        <!-- 抓包会话与报文实体、Mapper 和分页查询 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-mybatis-starter</artifactId>
+        </dependency>
+        <!-- 会话级 SQLite 动态数据源登记，同时提供 Hikari 与 JDBC；数据库驱动由部署壳选择 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-datasource-starter</artifactId>
+        </dependency>
+        <!-- 实时订阅发布契约，不绑定 Socket.IO 或 SSE 的部署实现 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-socket-starter</artifactId>
+        </dependency>
+        <!-- 唯一底层 TShark 执行、CLI 置备与协议解析能力 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-tshark-starter</artifactId>
+        </dependency>
+
+        <!-- 本模块自动配置入口与安装属性绑定 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- REST 与 SseEmitter 编译契约，运行时 Web 容器由部署壳提供 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 控制器与实体文档注解，不传递运行时文档 UI -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 抓包网卡枚举直接使用 SystemInfo 与 HardwareAbstractionLayer -->
+        <dependency>
+            <groupId>com.github.oshi</groupId>
+            <artifactId>oshi-core</artifactId>
+        </dependency>
+    </dependencies>
+</project>

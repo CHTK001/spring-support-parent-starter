@@ -450,9 +450,10 @@ public class CollectEngine {
                     "循环集合为空，本节点与下游不执行", detail.isEmpty() ? null : detail);
             return;
         }
-        if (items.size() > 1 && node.boolParam(PARAM_LOOP_PARALLEL, false)) {
+        if (items.size() > 1) {
             AtomicInteger next = new AtomicInteger();
-            int lanes = Math.min(items.size(), ((ThreadPoolExecutor) context.getPool()).getMaximumPoolSize());
+            int lanes = node.boolParam(PARAM_LOOP_PARALLEL, false)
+                    ? Math.min(items.size(), ((ThreadPoolExecutor) context.getPool()).getMaximumPoolSize()) : 1;
             for (int lane = 0; lane < lanes; lane++) {
                 scheduleIteration(context, executor, node, vars, items, next);
             }

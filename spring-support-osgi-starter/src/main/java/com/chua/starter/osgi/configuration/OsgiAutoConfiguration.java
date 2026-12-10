@@ -244,6 +244,8 @@ public class OsgiAutoConfiguration {
                 shell.getHost(), port, shell.getUsername(), shell.getPassword(),
                 osgiLauncher.getFrameworkBundleContext(), shell.getHostKey(),
                 shell.isAllowEmptyCredential());
+        // SSH 与 REST 共用同一套生命周期实现：补 manifest / 查重 / 操作日志 / 串行锁全部生效
+        server.setOsgiLauncher(osgiLauncher);
         server.setMaxAuthAttempts(shell.getMaxAuthAttempts());
         server.setIdleTimeoutSeconds(shell.getIdleTimeoutSeconds());
         server.setMaxSessions(shell.getMaxSessions());

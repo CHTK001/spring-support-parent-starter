@@ -87,10 +87,10 @@ public class FileAssetServiceImpl implements FileAssetService {
 
     @Override
     public FileAssetItemVO upload(String bucket, String path, String fileName, InputStream content, long size) {
-        String name = requireFileName(fileName);
-        FileStorage storage = storage(bucket);
-        String dir = normalize(path);
         try (InputStream in = content) {
+            String name = requireFileName(fileName);
+            FileStorage storage = storage(bucket);
+            String dir = normalize(path);
             PutObjectResult result = storage.putObject(PutObjectRequest.builder()
                     .filePath(dir)
                     .fileName(name)

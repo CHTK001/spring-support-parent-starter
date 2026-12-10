@@ -2,7 +2,7 @@
   "generated_at": "2026-12-07",
   "source": "HostCreditQueryProvider 的 15 条官方预设迁移为数据；现含 Bearer 官方预设 23 家 + 账户级 AK/SK 签名 6 家（阿里云 / 火山 / 百度 / 七牛 / 腾讯云 / 华为云）。2026-12-07 用 secrets.html 的 23 把真实 Key + 假令牌做了一次全量复测：国际/受限站统一经代理 127.0.0.1:7897，结果见各条 notes。",
   "note": "只登记官方文档明确写了余额 / 额度接口的厂商；未收录的厂商走 OpenAI 兼容探测（billing / new-api / sub2api / 表达式），不在这里猜地址。openrouter 不在登记表：/api/v1/credits 需管理 Key、普通推理 Key 会 403，且剩余=充值−消费不能按两个独立读数展示，已改为专用实现 OpenRouterCreditQueryProvider（403 时回落 /api/v1/key）。opencode-console 为登记口径的例外：Zen 现金余额官方无 API（upstream #10448），登记的是控制台同源接口（非公开文档 API），已在 notes 注明。2026-11-21 新增 zenmux、bai（b.ai）两条：官方文档均明确写了余额接口，本机直连不可达，假令牌经代理 7897 探活分别返回 403 / 401，路由确认存在，verified=true。DigitalOcean（api.digitalocean.com/v2/customers/my/balance）与 Vultr（api.vultr.com/v2/account）官方也有余额接口，但余额域与模型域（inference.do-ai.run / api.vultrinference.com）不同主域，纯 JSON 登记会被同源兜底拦死，暂不登记。",
-  "count": 53,
+  "count": 54,
   "entries": [
     {
       "id": "deepseek",
@@ -916,6 +916,23 @@
       "signType": null,
       "verified": false,
       "notes": "实现 MinimaxPlatformCreditQueryProvider（@Spi \"minimax-platform\"）已存在。鉴权为平台登录会话 Cookie。**2026-12-07 假令牌经代理 7897 实测**：GET /v1/api/openplatform/coding_plan/remains 返回 200，body 为 {\"base_resp\":{\"status_code\":1004,\"status_msg\":\"cookie is missing, log in again\"}}——路由确认存在，仅缺会话 Cookie（非 API Key 口径）。与 @Spi(\"minimax\")（agent.minimax.cn 账户余额）是两个不同实现。verified=false。"
+    },
+    {
+      "id": "coarena",
+      "name": "Coarena",
+      "aliases": [
+        "coarena",
+        "coasty"
+      ],
+      "hosts": [
+        "coarena.ai"
+      ],
+      "url": "https://coarena.ai/api/v1/limits",
+      "expression": "",
+      "currency": "usd",
+      "signType": null,
+      "verified": true,
+      "notes": "实现 CoarenaCreditQueryProvider（@Spi \"coarena\"）已存在，本条为登记补齐。Coarena 的额度不是现金钱包而是**每日美元额度**：GET /api/v1/limits 返回 data.usd_per_day（每日额度）、data.today.left_usd（当日剩余）、data.today.used_usd（今日已用）、data.today.resets_at（重置时刻）、data.requests_per_minute_key / data.concurrency；GET /api/v1/credits 返回付费余额 available_usd 与套餐 plan；GET /api/v1/key 是本 Key 用量兜底。三个端点合并读数，登记表表达式装不下（多端点聚合 + 付费余额另算），故 expression 留空由专属实现处理。**2026-12-09 真实 Key（coa_ 前缀）实测**：/limits、/key、/usage、/credits 四个端点均 200；免费档 usd_per_day=1、today.used_usd=0.000394、left_usd=0.999606、plan=free、credits.available_usd=0；付费档模型（如 gpt-6-1-sol）调用回 402 payment_required，报文点名免费档四款模型（GPT-6 Luna / Gemini 3.8 Flash / DeepSeek V4.1 Flash 1017 / Ergo 1.0）。verified=true。"
     }
   ]
 }

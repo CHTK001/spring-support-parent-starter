@@ -27,6 +27,12 @@
             <artifactId>utils-support-rsocket-starter</artifactId>
         </dependency>
 
+        <!-- 执行底座装配：@Job 可经 jobAsync 提交为异步任务，获得取消与进度能力 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-asynctask-starter</artifactId>
+        </dependency>
+
         <!-- MyBatis 持久化实现：台账、日志、数据库选主与扫描缓存。
              仅编译期 provided，消费方按需提供 MyBatis/数据源；默认选主为数据库实现。 -->
         <dependency>

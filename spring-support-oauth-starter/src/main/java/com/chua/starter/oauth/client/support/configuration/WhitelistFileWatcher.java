@@ -210,7 +210,9 @@ public class WhitelistFileWatcher {
                     StandardWatchEventKinds.ENTRY_CREATE);
             
             running.set(true);
-            watchExecutor = Executors.newSingleThreadExecutor(r -> {
+            watchExecutor = new java.util.concurrent.ThreadPoolExecutor(
+                    1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
                 Thread t = new Thread(r, "oauth-whitelist-watcher");
                 t.setDaemon(true);
                 return t;

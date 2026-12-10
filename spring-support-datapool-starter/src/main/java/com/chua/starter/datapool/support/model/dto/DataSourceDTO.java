@@ -22,6 +22,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param version        服务端大版本（当前 influxdb 使用：2/3）
  * @param topFlag        置顶标记：1 置顶、0 普通；为空按不置顶处理
  * @param sharedCollect  共享给采集平台：1 已注册、0 未注册；为空按未注册处理
+ * @param cdcSupported   支持 CDC 变更捕获：1 开启、0 未开启；为空按未开启处理。
+ *                       未开启的库即使源库 binlog 条件满足也不允许配置 CDC 同步任务
  * @author CH
  * @since 4.0.0.42
  */
@@ -42,6 +44,7 @@ public record DataSourceDTO(
         String controlTarget,
         String version,
         Integer topFlag,
-        Integer sharedCollect
+        Integer sharedCollect,
+        Integer cdcSupported
 ) {
 }

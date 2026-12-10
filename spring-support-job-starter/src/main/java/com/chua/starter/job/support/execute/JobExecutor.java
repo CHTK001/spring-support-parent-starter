@@ -133,6 +133,16 @@ public class JobExecutor {
     private final ApplicationContext applicationContext;
 
     /**
+     * 异步任务适配器（{@code executor-backend=task} 时使用，可空）
+     */
+    private volatile JobTaskAdapter taskAdapter;
+
+    /**
+     * 是否把单次执行下沉到异步任务底座
+     */
+    private volatile boolean taskBackend;
+
+    /**
      * CMD 监听器引用 (持有, 用于注销)
      */
     private final java.util.function.BiConsumer<String, Object> cmdListener = (topic, payload) -> onCommand(topic, payload);
@@ -564,6 +574,47 @@ public class JobExecutor {
     }
 
     /**
+     * 单次尝试：{@code executor-backend=task} 时下沉到异步任务底座。
+     *
+     * <p>超时、中断、日志收集与并发互斥由底座负责；本方法只把结果翻译成 job 的
+     * {@link Attempt}，重试轮次仍由 {@link #invoke} 控制（重试是调度语义，不下沉）。</p>
+     *
+     * @param jobName      job 名
+     * @param manual       是否手动触发
+     * @param timeoutSec   单次超时秒数，0 为不限
+     * @param executeParam 台账执行参数
+     * @return 单次结果
+     */
+    private Attempt runAttemptOnTaskBackend(String jobName, boolean manual, int timeoutSec, String executeParam) {
+        long start = System.currentTimeMillis();
+        try {
+            com.chua.asynctask.spi.TaskResult result =
+                    taskAdapter.execute(jobName, manual, executeParam, timeoutSec);
+            return new Attempt(true, System.currentTimeMillis() - start, null, result.payload());
+        } catch (Throwable error) {
+            return new Attempt(false, System.currentTimeMillis() - start, error, null);
+        }
+    }
+
+    /**
+     * 设置异步任务适配器。
+     *
+     * @param adapter 适配器，可空
+     */
+    public void setTaskAdapter(JobTaskAdapter adapter) {
+        this.taskAdapter = adapter;
+    }
+
+    /**
+     * 是否把单次执行下沉到异步任务底座。
+     *
+     * @param value true 表示走底座
+     */
+    public void setTaskBackend(boolean value) {
+        this.taskBackend = value;
+    }
+
+    /**
      * 单次尝试：timeoutSec>0 时在独立虚拟线程中执行并按秒等待，超时中断；否则当前线程直跑。
      *
      * <p>日志收集（{@link JobLogHelper}）与派发上下文（{@link JobDispatchContext}）都是线程私有的，
@@ -578,6 +629,9 @@ public class JobExecutor {
      */
     private Attempt runAttempt(String jobName, JobHandler handler, boolean manual, int timeoutSec,
                                String executeParam) {
+        if (taskBackend && taskAdapter != null && taskAdapter.available()) {
+            return runAttemptOnTaskBackend(jobName, manual, timeoutSec, executeParam);
+        }
         if (timeoutSec <= 0) {
             long start = System.currentTimeMillis();
             JobDispatchContext.begin(manual, executeParam);

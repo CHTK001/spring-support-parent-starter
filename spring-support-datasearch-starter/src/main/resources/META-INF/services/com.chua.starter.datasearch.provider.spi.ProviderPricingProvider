@@ -2,3 +2,5 @@
 com.chua.starter.datasearch.provider.spi.impl.RegistryProviderPricingProvider
 # 基元律动(TokenRhythm)定价(控制台公开模型目录实时抓取,CNY/百万token;未被models.dev收录)
 com.chua.starter.datasearch.provider.spi.impl.TokenRhythmPricingProvider
+# new-api / one-api 系中转站定价(站点 /api/pricing 倍率表,按 /api/status 的 quota_per_unit 换算成 USD/百万token)
+com.chua.starter.datasearch.provider.spi.impl.NewApiPricingProvider

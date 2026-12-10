@@ -52,6 +52,19 @@ public interface DatasourceService {
     ReturnResult<DataSourceVO> toggleSharedCollect(Long id, boolean shared);
 
     /**
+     * 切换数据源的「支持 CDC 变更捕获」标记。
+     *
+     * <p>未开启的库不允许配置 CDC 同步任务：能力探测与执行都先在
+     * {@code CdcCapabilityRegistry} 里看这个开关。开启本身不等于可用，
+     * 源库 binlog 条件仍要探测通过。</p>
+     *
+     * @param id      数据源 ID
+     * @param enabled true 开启、false 关闭
+     * @return 更新后的数据源
+     */
+    ReturnResult<DataSourceVO> toggleCdcSupported(Long id, boolean enabled);
+
+    /**
      * 查询数据源详情。
      *
      * @param id 数据源 ID

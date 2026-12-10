@@ -10,6 +10,7 @@ import com.chua.starter.job.support.dispatch.JobDefinition;
 import com.chua.starter.job.support.dispatch.JobRepository;
 import com.chua.starter.job.support.dispatch.JobSpec;
 import com.chua.starter.job.support.execute.JobExecutor;
+import com.chua.starter.job.support.execute.JobTaskAdapter;
 import com.chua.starter.job.support.handler.JobAnnotationScanner;
 import com.chua.starter.job.support.handler.JobHandlerFactory;
 import com.chua.starter.job.support.log.JobLogRepository;
@@ -596,9 +597,28 @@ public class JobAutoConfiguration {
                                    JobSyncBus jobSyncBus,
                                    String jobNodeId,
                                    ObjectProvider<com.chua.starter.job.support.notify.JobAlarmNotifier> alarmNotifierProvider,
-                                   ApplicationContext applicationContext) {
-        return new JobExecutor(jobHandlerFactory, jobSyncBus, jobNodeId, buildExecutor(),
+                                   ApplicationContext applicationContext,
+                                   JobTaskAdapter jobTaskAdapter,
+                                   JobProperties jobProperties) {
+        JobExecutor executor = new JobExecutor(jobHandlerFactory, jobSyncBus, jobNodeId, buildExecutor(),
                 aggregateAlarmNotifiers(alarmNotifierProvider), JobSpec.CONCURRENT_ALLOW, applicationContext);
+        executor.setTaskAdapter(jobTaskAdapter);
+        executor.setTaskBackend("task".equalsIgnoreCase(jobProperties.getExecutorBackend()));
+        return executor;
+    }
+
+    /**
+     * job 执行到异步任务底座的适配器。
+     *
+     * @param jobHandlerFactory 作业处理器工厂
+     * @param taskEngine        任务引擎提供者（未装配 asynctask 时为空）
+     * @return 适配器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public JobTaskAdapter jobTaskAdapter(JobHandlerFactory jobHandlerFactory,
+                                         ObjectProvider<com.chua.asynctask.TaskEngine> taskEngine) {
+        return new JobTaskAdapter(jobHandlerFactory, taskEngine);
     }
 
     /**
@@ -707,9 +727,14 @@ public class JobAutoConfiguration {
                                           JobSyncBus jobSyncBus,
                                           String jobNodeId,
                                           ObjectProvider<com.chua.starter.job.support.notify.JobAlarmNotifier> alarmNotifierProvider,
-                                          ApplicationContext applicationContext) {
-        return new JobExecutor(jobHandlerFactory, jobSyncBus, jobNodeId, buildExecutor(),
+                                          ApplicationContext applicationContext,
+                                          JobTaskAdapter jobTaskAdapter,
+                                          JobProperties jobProperties) {
+        JobExecutor executor = new JobExecutor(jobHandlerFactory, jobSyncBus, jobNodeId, buildExecutor(),
                 aggregateAlarmNotifiers(alarmNotifierProvider), JobSpec.CONCURRENT_ALLOW, applicationContext);
+        executor.setTaskAdapter(jobTaskAdapter);
+        executor.setTaskBackend("task".equalsIgnoreCase(jobProperties.getExecutorBackend()));
+        return executor;
     }
 
     /**

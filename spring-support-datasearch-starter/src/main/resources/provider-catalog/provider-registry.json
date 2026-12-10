@@ -2,7 +2,7 @@
   "generated_at": "2026-11-18",
   "source": "pages/ai/src/components/models/model.constants.ts（PROVIDER_TEMPLATES 144 家唯一 id）+ https://models.dev/api.json + provider-limit-docs.json",
   "note": "统一供应商登记表：一家一条，供限制 / 目录 / 定价 / 余额 / 能力（流式、异步）各 SPI 共用，避免每个 SPI 各维护一份匹配逻辑。credit.mode：official=官方余额接口已登记；probe=OpenAI 兼容探测；none=无远端账户。capabilities 口径 A′（2026-11-16 定版）：streaming 按协议判定（openai / anthropic / gemini 的 SSE 是协议必备行为，来源 protocol）；async 只认官方批量端点实测过的厂商（openai / anthropic / google，来源 probe），其余 null=未收录（不把未知写成不支持）。",
-  "count": 232,
+  "count": 234,
   "providers": [
     {
       "id": "openai",
@@ -453,6 +453,40 @@
       },
       "limits": {
         "verified": false,
+        "source": "registry"
+      }
+    },
+    {
+      "id": "coarena",
+      "name": "Coarena",
+      "description": "电脑 / 手机操作竞技场 Coarena 的 Model API，OpenAI 兼容，免费档每天有美元额度",
+      "protocol": "openai",
+      "baseUrl": "https://coarena.ai/api/v1",
+      "hosts": [
+        "coarena.ai"
+      ],
+      "doc": "https://coarena.ai/docs",
+      "website": "https://coarena.ai",
+      "modelsDevId": null,
+      "aliases": [
+        "coarena",
+        "coasty"
+      ],
+      "capabilities": {
+        "streaming": true,
+        "streamingSource": "protocol",
+        "async": null,
+        "asyncSource": null,
+        "source": "registry"
+      },
+      "credit": {
+        "mode": "official",
+        "kind": "coarena",
+        "providerId": "coarena",
+        "currency": "usd"
+      },
+      "limits": {
+        "verified": true,
         "source": "registry"
       }
     },

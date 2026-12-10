@@ -308,7 +308,7 @@ public class NdjsonSocketSessionTemplate implements SocketSessionTemplate {
      */
     public void start() {
         if (heartbeatExecutor == null || heartbeatExecutor.isShutdown()) {
-            heartbeatExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            heartbeatExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                 Thread thread = new Thread(r, "ndjson-heartbeat");
                 thread.setDaemon(true);
                 return thread;

@@ -97,7 +97,7 @@ public class JdbcDispatcherProvider implements DispatcherProvider {
             return;
         }
         running = true;
-        poller = Executors.newSingleThreadScheduledExecutor(r -> {
+        poller = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
             Thread thread = new Thread(r, "queue-jdbc-poller-" + instanceId);
             thread.setDaemon(true);
             return thread;

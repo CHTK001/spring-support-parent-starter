@@ -87,7 +87,9 @@ public class CollectNoticeServiceImpl extends ServiceImpl<CollectNoticeMapper, C
     /**
      * 发送线程，单线程串行即可，通知不需要并发。
      */
-    private final ExecutorService sender = Executors.newSingleThreadExecutor(runnable -> {
+    private final ExecutorService sender = new java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
         Thread thread = new Thread(runnable, "collect-notify");
         thread.setDaemon(true);
         return thread;

@@ -149,7 +149,9 @@ public class CollectAgentExecutor implements CollectShapeExecutor {
      * <p>{@code Agent#run} 是阻塞调用，超时控制需要「另开线程执行、当前线程限时等待」；
      * 用独立池避免占用公共池。守护线程不阻止宿主退出。</p>
      */
-    private final ExecutorService agentPool = Executors.newCachedThreadPool(runnable -> {
+    private final ExecutorService agentPool = new java.util.concurrent.ThreadPoolExecutor(
+            0, Integer.MAX_VALUE, 60L, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.SynchronousQueue<>(), runnable -> {
         Thread thread = new Thread(runnable, "collect-agent-call");
         thread.setDaemon(true);
         return thread;

@@ -216,7 +216,7 @@ public class ExecutorSyncBinder {
          */
         tryConnectAndRegister();
 
-        reconnectExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        reconnectExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
             Thread t = new Thread(r, "job-executor-reconnect");
             t.setDaemon(true);
             return t;

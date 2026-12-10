@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-asynctask-starter</artifactId>
+    <description>异步任务装配: 处理器扫描、事件桥、SSE/Socket 进度推送、管理接口</description>
+
+    <dependencies>
+
+        <!-- 执行底座：状态机 / 任务链 / reactor 受理 / 虚拟线程 / 冷却重播 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-asynctask-starter</artifactId>
+        </dependency>
+
+        <!-- @Permission 注解与平台鉴权契约 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- MVC API：SSE 端点与进度流（web 容器由宿主提供） -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- SocketSessionTemplate 契约：宿主装了 socket-io / SSE 实现时按契约广播，缺失静默跳过 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-socket-starter</artifactId>
+        </dependency>
+
+        <!-- 台账实现：宿主持有 MyBatis 时持久化，缺失回落内存 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-mybatis-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- 接口文档注解（只编译期需要，运行时由宿主提供 knife4j） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+    </dependencies>
+</project>

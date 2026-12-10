@@ -117,6 +117,36 @@ public class DatabaseBackupController {
     }
 
     /**
+     * 浏览服务器目录（备份目录选择器）。
+     *
+     * <p>只列子目录，不列文件；路径为空时以当前生效的备份目录为起点。</p>
+     *
+     * @param path 目录绝对路径（可选）
+     * @return {@code current / parent / items}
+     */
+    @Operation(summary = "浏览备份目录")
+    @GetMapping("/config/dirs")
+    public ReturnResult<Map<String, Object>> configDirs(
+            @RequestParam(required = false) String path) {
+        return call("浏览目录", () -> databaseBackupService.listDirectories(path));
+    }
+
+    /**
+     * 切换备份根目录（页面「配置」）。
+     *
+     * <p>目录不存在会创建、不可写直接拒绝；传空串表示清除覆盖、回落启动配置的目录。</p>
+     *
+     * @param body {@code {"path": "绝对路径"}}
+     * @return 保存后的配置视图
+     */
+    @Operation(summary = "保存备份根目录")
+    @PutMapping("/config/backup-dir")
+    public ReturnResult<Map<String, Object>> saveBackupDir(@RequestBody Map<String, String> body) {
+        String path = body == null ? null : body.get("path");
+        return call("保存备份目录", () -> databaseBackupService.saveBackupDir(path));
+    }
+
+    /**
      * 备份历史（按落库时间倒序，支持按数据源 ID 或库名过滤）。
      *
      * @param limit        最多返回条数（1~500，默认 50）

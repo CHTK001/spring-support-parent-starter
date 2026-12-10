@@ -297,7 +297,7 @@ public class SseSocketSessionTemplate implements SocketSessionTemplate {
     */
     public void start() {
         if (heartbeatExecutor == null || heartbeatExecutor.isShutdown()) {
-            heartbeatExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            heartbeatExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                 Thread thread = new Thread(r, "sse-heartbeat");
                 thread.setDaemon(true);
                 return thread;

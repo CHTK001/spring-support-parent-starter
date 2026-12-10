@@ -100,7 +100,7 @@ public class ClusterElectionHeartbeat implements SmartLifecycle {
             return;
         }
         long periodSeconds = Math.max(leaseSeconds / HEARTBEAT_DIVISOR, 1L);
-        executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        executor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
             Thread t = new Thread(runnable, "job-cluster-heartbeat");
             t.setDaemon(true);
             return t;

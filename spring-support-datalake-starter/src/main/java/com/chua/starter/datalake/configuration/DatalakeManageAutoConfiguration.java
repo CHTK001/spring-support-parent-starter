@@ -1,17 +1,20 @@
 package com.chua.starter.datalake.configuration;
 
 import com.chua.datalake.support.pipeline.JdbcPipelineManager;
+import com.chua.datalake.support.lookup.ServiceLookup;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.server.DatalakeServerBuilder;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
 import com.chua.starter.datalake.controller.DatalakeManageController;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 
 import javax.sql.DataSource;
@@ -72,17 +75,52 @@ public class DatalakeManageAutoConfiguration {
     @Bean(destroyMethod = "stop")
     @ConditionalOnMissingBean(DatalakeServer.class)
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
-    public DatalakeServer datalakeServer(ObjectProvider<PipelineManager> pipelineManagerProvider) {
+    public DatalakeServer datalakeServer(ObjectProvider<PipelineManager> pipelineManagerProvider,
+                                         ObjectProvider<ServiceLookup> serviceLookupProvider) {
         DatalakeServerBuilder builder = DatalakeServerBuilder.builder();
         PipelineManager pipelineManager = pipelineManagerProvider.getIfAvailable();
         if (pipelineManager != null) {
             builder.pipelineManager(pipelineManager);
             log.info("[datalake-manage] 已注入外部 PipelineManager: {}", pipelineManager.getClass().getSimpleName());
         }
+        ServiceLookup lookup = serviceLookupProvider.getIfAvailable();
+        if (lookup != null) {
+            builder.serviceLookup(lookup);
+        }
         DatalakeServer server = builder.build();
-        server.start();
-        log.info("[datalake-manage] 数据中台已启动（未注入 API 服务端，不开设独立 HTTP 端口）");
+        log.info("[datalake-manage] 数据中台已构建，等待容器就绪后启动（SmartLifecycle）");
         return server;
+    }
+
+    /**
+     * Spring 采集器查找：从容器取 {@code PassiveCollector} Bean。
+     *
+     * <p>只在 CollectorManager 启动时调用，不会在 Bean 创建阶段提前实例化。</p>
+     *
+     * @param beanFactory Bean 工厂
+     * @return 查找器
+     */
+    @Bean
+    @ConditionalOnMissingBean(ServiceLookup.class)
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public ServiceLookup datalakeServiceLookup(ListableBeanFactory beanFactory) {
+        return new SpringServiceLookup(beanFactory);
+    }
+
+    /**
+     * 数据中台生命周期：容器就绪后启动，关闭前停止。
+     *
+     * <p>不能在 {@link #datalakeServer} 的 {@code @Bean} 方法里直接 {@code start()}：
+     * 此时采集器/Sink 等 Bean 可能尚未初始化，服务端启动期会漏掉它们。交给
+     * {@link SmartLifecycle} 在上下文刷新完成后启动，销毁阶段先于 Bean 销毁停止。</p>
+     *
+     * @param server 数据中台服务端
+     * @return 生命周期
+     */
+    @Bean
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public SmartLifecycle datalakeServerLifecycle(DatalakeServer server) {
+        return new DatalakeServerLifecycle(server);
     }
 
     /**
@@ -97,5 +135,73 @@ public class DatalakeManageAutoConfiguration {
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
     public DatalakeManageController datalakeManageController(DatalakeServer server) {
         return new DatalakeManageController(server);
+    }
+
+    /**
+     * 数据中台生命周期：容器就绪后启动，关闭前停止。
+     *
+     * <p>放在这里而不是直接在 {@code @Bean} 方法里 {@code start()}，是为了等
+     * Sink / Collector / Subscriber 等 Bean 全部初始化完成；否则服务端启动期
+     * 扫描不到它们，表现为「装了扩展但没生效」。</p>
+     *
+     * @author CH
+     * @since 4.0.0.51
+     */
+    static final class DatalakeServerLifecycle implements SmartLifecycle {
+
+        /**
+         * 数据中台服务端。
+         */
+        private final DatalakeServer server;
+
+        /**
+         * 运行标记。
+         */
+        private volatile boolean running;
+
+        /**
+         * 构造生命周期。
+         *
+         * @param server 数据中台服务端
+         */
+        DatalakeServerLifecycle(DatalakeServer server) {
+            this.server = server;
+        }
+
+        @Override
+        public void start() {
+            if (running) {
+                return;
+            }
+            server.start();
+            running = true;
+            log.info("[datalake-manage] 数据中台已启动（SmartLifecycle，未注入 API 服务端）");
+        }
+
+        @Override
+        public void stop() {
+            if (!running) {
+                return;
+            }
+            running = false;
+            server.stop();
+            log.info("[datalake-manage] 数据中台已停止（SmartLifecycle）");
+        }
+
+        @Override
+        public boolean isRunning() {
+            return running;
+        }
+
+        @Override
+        public boolean isAutoStartup() {
+            return true;
+        }
+
+        @Override
+        public int getPhase() {
+            // 晚于普通 Bean 初始化，早于容器关闭时的默认销毁
+            return Integer.MAX_VALUE - 100;
+        }
     }
 }

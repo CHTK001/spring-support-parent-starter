@@ -32,6 +32,8 @@ import com.chua.common.support.utils.StringUtils;
  *                        方言自动计算：MySQL / PostgreSQL 为 true，其余类型或无法判断为 null
  * @param topFlag 置顶标记：1 置顶、0 普通；列表按置顶优先排序
  * @param sharedCollect 共享给采集平台：1 已注册、0 未注册；采集台数据源下拉只列已注册行
+ * @param cdcSupported 支持 CDC 变更捕获：1 已开启、0 未开启。CDC 能力探测与执行都会先看这个开关，
+ *                     未开启的库即使源库 binlog 条件满足也不允许配 CDC 任务
  * @author CH
  * @since 4.0.0.42
  */
@@ -60,7 +62,8 @@ public record DataSourceVO(
         Boolean passwordSet,
         Boolean fastLoadEnabled,
         Integer topFlag,
-        Integer sharedCollect
+        Integer sharedCollect,
+        Integer cdcSupported
 ) {
 
     /**
@@ -98,7 +101,7 @@ public record DataSourceVO(
                         String controlMode, String controlTarget, String version) {
         this(id, name, type, host, port, database, username, password, remark, status,
                 driverClassName, driverJarId, createTime, updateTime, connectLatencyMs, sessionLatencyMs,
-                lastTestTime, lastTestOk, controlMode, controlTarget, version, null, null, null, 0);
+                lastTestTime, lastTestOk, controlMode, controlTarget, version, null, null, null, 0, 0);
     }
 
     /**
@@ -118,6 +121,6 @@ public record DataSourceVO(
         return new DataSourceVO(id, name, type, host, port, database, username, "", remark, status,
                 driverClassName, driverJarId, createTime, updateTime, connectLatencyMs, sessionLatencyMs,
                 lastTestTime, lastTestOk, controlMode, controlTarget, version, passwordSet, fastLoadEnabled,
-                topFlag, sharedCollect);
+                topFlag, sharedCollect, cdcSupported);
     }
 }

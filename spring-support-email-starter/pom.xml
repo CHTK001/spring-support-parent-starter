@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-email-starter</artifactId>
+    <packaging>jar</packaging>
+    <name>spring-support-email-starter</name>
+    <description>
+        邮件域能力（收信 / 发信 / 附件 / 草稿 / 文件夹 / 临时邮箱）。
+        与账号解耦：只认 MailboxAccountView + MailboxCredentialResolver 契约，
+        由上层（account）实现并注入；本模块不依赖任何 API 模块。
+    </description>
+
+    <dependencies>
+        <!-- 鉴权契约（@Permission / AuthService / CurrentUser）与统一异常基类 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- SMTP 发信实现（EmailPush）与 IMAP/POP3 底层客户端 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-email-starter</artifactId>
+        </dependency>
+
+        <!-- Servlet 契约：MailboxController 需要 HttpServletResponse 流式写附件 -->
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Lombok -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>

@@ -161,6 +161,42 @@ public final class ProviderModelMetrics {
         if (info.getLastUpdated() != null && !info.getLastUpdated().isBlank()) {
             metrics.put("last_updated", info.getLastUpdated());
         }
+        // Artificial Analysis 指标体系（键名与 sys_ai_model_metrics 列语义对齐）
+        putIfNotNull(metrics, "intelligence_index", info.getIntelligenceIndex());
+        putIfNotNull(metrics, "intelligence_index_estimated", info.getIntelligenceIndexEstimated());
+        putIfNotNull(metrics, "hle_score", info.getHleScore());
+        putIfNotNull(metrics, "omniscience_index", info.getOmniscienceIndex());
+        putIfNotNull(metrics, "omniscience_accuracy", info.getOmniscienceAccuracy());
+        putIfNotNull(metrics, "omniscience_non_hallucination", info.getOmniscienceNonHallucination());
+        putIfNotNull(metrics, "gpqa_score", info.getGpqaScore());
+        putIfNotNull(metrics, "aime25_score", info.getAime25Score());
+        putIfNotNull(metrics, "livecodebench_score", info.getLivecodebenchScore());
+        putIfNotNull(metrics, "scicode_score", info.getScicodeScore());
+        putIfNotNull(metrics, "ifbench_score", info.getIfbenchScore());
+        putIfNotNull(metrics, "critpt_score", info.getCritptScore());
+        putIfNotNull(metrics, "mmmu_pro_score", info.getMmmuProScore());
+        putIfNotNull(metrics, "tau2_score", info.getTau2Score());
+        putIfNotNull(metrics, "tau_banking_score", info.getTauBankingScore());
+        putIfNotNull(metrics, "lcr_score", info.getLcrScore());
+        putIfNotNull(metrics, "terminalbench_hard_score", info.getTerminalbenchHardScore());
+        putIfNotNull(metrics, "terminal_bench21_score", info.getTerminalBench21Score());
+        putIfNotNull(metrics, "terminal_bench40_score", info.getTerminalBench40Score());
+        putIfNotNull(metrics, "automation_bench_score", info.getAutomationBenchScore());
+        putIfNotNull(metrics, "gdpval_normalized_score", info.getGdpvalNormalizedScore());
+        putIfNotNull(metrics, "briefcase_score", info.getBriefcaseScore());
+        putIfNotNull(metrics, "harvey_lab_score", info.getHarveyLabScore());
+        putIfNotNull(metrics, "apex_agents_score", info.getApexAgentsScore());
+        putIfNotNull(metrics, "itbench_sre_score", info.getItbenchSreScore());
+        putIfNotNull(metrics, "elo", info.getElo());
+        putIfNotNull(metrics, "cost_per_task", info.getCostPerTask());
+        putIfNotNull(metrics, "output_speed_tps", info.getOutputSpeedTps());
+        putIfNotNull(metrics, "latency_first_token_seconds", info.getLatencyFirstTokenSeconds());
+        putIfNotNull(metrics, "end_to_end_response_time_seconds", info.getEndToEndResponseTimeSeconds());
+        putIfNotNull(metrics, "json_mode", info.getJsonMode());
+        putIfNotNull(metrics, "openai_compatible", info.getOpenaiCompatible());
+        if (info.getIconUrl() != null && !info.getIconUrl().isBlank()) {
+            metrics.put("icon_url", info.getIconUrl());
+        }
         return metrics;
     }
 
@@ -203,10 +239,36 @@ public final class ProviderModelMetrics {
                 if (item == null || item.getId() == null || item.getId().isBlank()) {
                     continue;
                 }
-                byId.putIfAbsent(item.getId(), item);
+                // 按折叠键合并：models.dev 的 minimax/m4 与 AA 的 minimax-m4 归一后是同一模型，
+                // 直接 putIfAbsent 会让后到的 AA 富指标（智能指数/基准分）被丢弃。
+                String key = fold(item.getId());
+                ProviderModelInfo existing = byId.get(key);
+                byId.put(key, existing == null ? item : ProviderModelInfos.merge(existing, item));
             }
         }
         return new ArrayList<>(byId.values());
+    }
+
+    /**
+     * 折叠模型键：小写、只保留字母数字（与 {@code AiModelMetricKeys.normalizeKey} 同口径的轻量版）。
+     *
+     * @param value 模型 id
+     * @return 折叠值；空值返回空串
+     */
+    private static String fold(String value) {
+        if (value == null) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+                builder.append(ch);
+            } else if (ch >= 'A' && ch <= 'Z') {
+                builder.append((char) (ch + ('a' - 'A')));
+            }
+        }
+        return builder.toString();
     }
 
     /**
@@ -273,6 +335,19 @@ public final class ProviderModelMetrics {
             log.debug("[provider-metrics] 实现[{}]查询失败 model={} cause={}",
                     provider.name(), model, e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 非空才写入（Artificial Analysis 指标体系用；缺项保留「未知」语义）。
+     *
+     * @param metrics 目标 Map
+     * @param key     键
+     * @param value   值
+     */
+    private static void putIfNotNull(Map<String, Object> metrics, String key, Object value) {
+        if (value != null) {
+            metrics.put(key, value);
         }
     }
 

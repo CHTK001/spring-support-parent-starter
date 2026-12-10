@@ -70,11 +70,11 @@ public class LoggerSseBroker implements SmartLifecycle {
             return;
         }
         running = true;
-        heartbeat = Executors.newSingleThreadScheduledExecutor(task ->
+        heartbeat = new java.util.concurrent.ScheduledThreadPoolExecutor(1, task ->
                 Thread.ofPlatform().name("logger-sse-heartbeat").daemon(true).unstarted(task));
         heartbeat.scheduleAtFixedRate(this::beat, heartbeatSeconds, heartbeatSeconds, TimeUnit.SECONDS);
         if (store != null) {
-            statsWorker = Executors.newSingleThreadScheduledExecutor(task ->
+            statsWorker = new java.util.concurrent.ScheduledThreadPoolExecutor(1, task ->
                     Thread.ofPlatform().name("logger-sse-stats").daemon(true).unstarted(task));
             statsWorker.scheduleWithFixedDelay(() -> refreshStats(System.currentTimeMillis()),
                     0L, 1L, TimeUnit.SECONDS);

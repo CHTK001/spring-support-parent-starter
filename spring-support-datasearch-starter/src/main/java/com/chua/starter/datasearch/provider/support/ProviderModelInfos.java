@@ -104,6 +104,42 @@ public final class ProviderModelInfos {
         if (isEmpty(out.getLastUpdated())) {
             out.setLastUpdated(src.getLastUpdated());
         }
+        // Artificial Analysis 指标体系：先到为主，后源只补空（目录源没有这些字段）
+        out.setIntelligenceIndex(firstNonNull(out.getIntelligenceIndex(), src.getIntelligenceIndex()));
+        out.setIntelligenceIndexEstimated(firstNonNull(out.getIntelligenceIndexEstimated(), src.getIntelligenceIndexEstimated()));
+        out.setHleScore(firstNonNull(out.getHleScore(), src.getHleScore()));
+        out.setOmniscienceIndex(firstNonNull(out.getOmniscienceIndex(), src.getOmniscienceIndex()));
+        out.setOmniscienceAccuracy(firstNonNull(out.getOmniscienceAccuracy(), src.getOmniscienceAccuracy()));
+        out.setOmniscienceNonHallucination(firstNonNull(out.getOmniscienceNonHallucination(), src.getOmniscienceNonHallucination()));
+        out.setGpqaScore(firstNonNull(out.getGpqaScore(), src.getGpqaScore()));
+        out.setAime25Score(firstNonNull(out.getAime25Score(), src.getAime25Score()));
+        out.setLivecodebenchScore(firstNonNull(out.getLivecodebenchScore(), src.getLivecodebenchScore()));
+        out.setScicodeScore(firstNonNull(out.getScicodeScore(), src.getScicodeScore()));
+        out.setIfbenchScore(firstNonNull(out.getIfbenchScore(), src.getIfbenchScore()));
+        out.setCritptScore(firstNonNull(out.getCritptScore(), src.getCritptScore()));
+        out.setMmmuProScore(firstNonNull(out.getMmmuProScore(), src.getMmmuProScore()));
+        out.setTau2Score(firstNonNull(out.getTau2Score(), src.getTau2Score()));
+        out.setTauBankingScore(firstNonNull(out.getTauBankingScore(), src.getTauBankingScore()));
+        out.setLcrScore(firstNonNull(out.getLcrScore(), src.getLcrScore()));
+        out.setTerminalbenchHardScore(firstNonNull(out.getTerminalbenchHardScore(), src.getTerminalbenchHardScore()));
+        out.setTerminalBench21Score(firstNonNull(out.getTerminalBench21Score(), src.getTerminalBench21Score()));
+        out.setTerminalBench40Score(firstNonNull(out.getTerminalBench40Score(), src.getTerminalBench40Score()));
+        out.setAutomationBenchScore(firstNonNull(out.getAutomationBenchScore(), src.getAutomationBenchScore()));
+        out.setGdpvalNormalizedScore(firstNonNull(out.getGdpvalNormalizedScore(), src.getGdpvalNormalizedScore()));
+        out.setBriefcaseScore(firstNonNull(out.getBriefcaseScore(), src.getBriefcaseScore()));
+        out.setHarveyLabScore(firstNonNull(out.getHarveyLabScore(), src.getHarveyLabScore()));
+        out.setApexAgentsScore(firstNonNull(out.getApexAgentsScore(), src.getApexAgentsScore()));
+        out.setItbenchSreScore(firstNonNull(out.getItbenchSreScore(), src.getItbenchSreScore()));
+        out.setElo(firstNonNull(out.getElo(), src.getElo()));
+        out.setCostPerTask(firstNonNull(out.getCostPerTask(), src.getCostPerTask()));
+        out.setOutputSpeedTps(firstNonNull(out.getOutputSpeedTps(), src.getOutputSpeedTps()));
+        out.setLatencyFirstTokenSeconds(firstNonNull(out.getLatencyFirstTokenSeconds(), src.getLatencyFirstTokenSeconds()));
+        out.setEndToEndResponseTimeSeconds(firstNonNull(out.getEndToEndResponseTimeSeconds(), src.getEndToEndResponseTimeSeconds()));
+        out.setJsonMode(firstNonNull(out.getJsonMode(), src.getJsonMode()));
+        out.setOpenaiCompatible(firstNonNull(out.getOpenaiCompatible(), src.getOpenaiCompatible()));
+        if (isEmpty(out.getIconUrl())) {
+            out.setIconUrl(src.getIconUrl());
+        }
         return out;
     }
 
@@ -227,6 +263,17 @@ public final class ProviderModelInfos {
      * @return 目标或候选
      */
     private static Boolean firstNonNull(Boolean target, Boolean value) {
+        return target != null ? target : value;
+    }
+
+    /**
+     * 目标为空时取源值（数值版）。
+     *
+     * @param target 已有值
+     * @param value  候选值
+     * @return 目标或候选
+     */
+    private static Double firstNonNull(Double target, Double value) {
         return target != null ? target : value;
     }
 

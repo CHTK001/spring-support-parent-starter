@@ -117,7 +117,7 @@ public class OsgiStatsCollector {
             log.info("[OSGi] 框架体征采样未开启（plugin.osgi.stats.enabled=false），趋势接口返回空列表");
             return;
         }
-        scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "osgi-stats-collector");
             thread.setDaemon(true);
             return thread;

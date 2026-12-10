@@ -204,4 +204,16 @@ public class MsDatasource extends SysBase {
     @TableField("datasource_info_shared_collect")
     @Schema(description = "共享给采集平台 1已注册 0未注册", example = "0")
     private Integer datasourceSharedCollect;
+
+    /**
+     * 支持 CDC 变更捕获：1 已开启、0 未开启。
+     *
+     * <p>CDC 依赖源库 binlog，能不能读由 {@code CdcCapabilityProbe} 探测决定；
+     * 而「愿不愿意让这个库被 CDC 读」是另一回事——生产库往往给了复制权限也不想让
+     * 同步任务默认就能读日志。因此单独给一个开关：只有显式勾选的库才允许配置 CDC 任务，
+     * 探测与执行两条路径都会先看它。未勾选时探测结果同样返回不可用并说明原因。</p>
+     */
+    @TableField("datasource_info_cdc_supported")
+    @Schema(description = "支持 CDC 变更捕获 1已开启 0未开启", example = "0")
+    private Integer datasourceCdcSupported;
 }

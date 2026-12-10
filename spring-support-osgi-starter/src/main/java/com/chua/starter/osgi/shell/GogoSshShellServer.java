@@ -1,5 +1,7 @@
 package com.chua.starter.osgi.shell;
 
+import com.chua.common.support.osgi.OsgiBundle;
+import com.chua.common.support.osgi.OsgiLauncher;
 import com.chua.common.support.reflection.ReflectUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.sshd.core.CoreModuleProperties;
@@ -118,6 +120,15 @@ public class GogoSshShellServer {
     private final BundleContext bundleContext;
 
     /**
+     * osgi 启动器（与 REST 端点共用同一套生命周期实现）。
+     *
+     * <p>存在时，SSH 的 install / update / uninstall 一律转走 {@code OsgiLauncher}，
+     * 从而与 HTTP 通道共享补 manifest、查重、操作日志与串行锁等业务规则；
+     * 为空时退回直接操作 {@link BundleContext} 的原生写法（仅用于无 launcher 的宿主）。</p>
+     */
+    private OsgiLauncher launcher;
+
+    /**
      * 认证失败次数上限（同一连接认证请求达到该次数即断开）。
      */
     private int maxAuthAttempts = 3;
@@ -173,6 +184,15 @@ public class GogoSshShellServer {
         this.bundleContext = bundleContext;
         this.allowEmptyCredential = allowEmptyCredential;
         this.hostKeyPath = hostKeyPath == null || hostKeyPath.isBlank() ? DEFAULT_HOST_KEY : hostKeyPath;
+    }
+
+    /**
+     * 注入 osgi 启动器，SSH 的 bundle 生命周期命令即与 HTTP 通道共用同一实现。
+     *
+     * @param launcher osgi 启动器
+     */
+    public void setOsgiLauncher(OsgiLauncher launcher) {
+        this.launcher = launcher;
     }
 
     /**
@@ -595,35 +615,61 @@ public class GogoSshShellServer {
                 }
                 if (command.startsWith("bundle:install ")) {
                     String location = command.substring("bundle:install ".length()).trim();
-                    Bundle bundle = bundleContext.installBundle(location);
-                    console.println("Bundle ID: " + bundle.getBundleId()
-                            + " | " + bundle.getSymbolicName()
-                            + " | " + bundle.getVersion());
+                    if (launcher != null) {
+                        // 与 REST 通道一致：走 OsgiLauncher，共享补 manifest / 查重 / 操作日志 / 串行锁
+                        OsgiBundle installed = launcher.installBundle(location, false);
+                        console.println("Bundle ID: " + installed.getBundleId()
+                                + " | " + installed.getSymbolicName()
+                                + " | " + installed.getVersion()
+                                + " | " + installed.getState());
+                    } else {
+                        Bundle bundle = bundleContext.installBundle(location);
+                        console.println("Bundle ID: " + bundle.getBundleId()
+                                + " | " + bundle.getSymbolicName()
+                                + " | " + bundle.getVersion());
+                    }
                     return true;
                 }
                 if (command.startsWith("bundle:update ")) {
                     String symbolicName = command.substring("bundle:update ".length()).trim();
-                    Bundle bundle = findBundle(symbolicName);
-                    if (bundle == null) {
-                        console.println("Bundle " + symbolicName + " not found");
+                    if (launcher != null) {
+                        // 与 REST 通道一致：优先原位置热升级，升级成功后自动恢复到升级前的运行状态
+                        OsgiBundle updated = launcher.updateBundle(symbolicName, null);
+                        console.println("Bundle " + updated.getSymbolicName()
+                                + " updated to version " + updated.getVersion()
+                                + " | " + updated.getState());
                     } else {
-                        boolean wasActive = bundle.getState() == Bundle.ACTIVE;
-                        bundle.update();
-                        if (wasActive && bundle.getState() != Bundle.ACTIVE) {
-                            bundle.start();
+                        Bundle bundle = findBundle(symbolicName);
+                        if (bundle == null) {
+                            console.println("Bundle " + symbolicName + " not found");
+                        } else {
+                            boolean wasActive = bundle.getState() == Bundle.ACTIVE;
+                            bundle.update();
+                            if (wasActive && bundle.getState() != Bundle.ACTIVE) {
+                                bundle.start();
+                            }
+                            console.println("Bundle " + symbolicName + " updated to version " + bundle.getVersion());
                         }
-                        console.println("Bundle " + symbolicName + " updated to version " + bundle.getVersion());
                     }
                     return true;
                 }
                 if (command.startsWith("bundle:uninstall ")) {
                     String symbolicName = command.substring("bundle:uninstall ".length()).trim();
-                    Bundle bundle = findBundle(symbolicName);
-                    if (bundle == null) {
-                        console.println("Bundle " + symbolicName + " not found");
+                    if (launcher != null) {
+                        boolean removed = launcher.uninstallBundle(symbolicName);
+                        if (removed) {
+                            console.println("Bundle " + symbolicName + " uninstalled");
+                        } else {
+                            console.println("Bundle " + symbolicName + " not found");
+                        }
                     } else {
-                        bundle.uninstall();
-                        console.println("Bundle " + symbolicName + " uninstalled");
+                        Bundle bundle = findBundle(symbolicName);
+                        if (bundle == null) {
+                            console.println("Bundle " + symbolicName + " not found");
+                        } else {
+                            bundle.uninstall();
+                            console.println("Bundle " + symbolicName + " uninstalled");
+                        }
                     }
                     return true;
                 }

@@ -97,6 +97,17 @@ public class JobProperties {
     private Role role = Role.SINGLE;
 
     /**
+     * 执行后端: legacy(job 自持线程池) / task(下沉到 asynctask)。
+     *
+     * <p>默认 legacy：改造期间保证存量 {@code @Job} 行为逐字不变。切到 {@code task} 后
+     * 单次执行由异步任务底座承担（获得统一超时、可取消、进度事件与互斥键），
+     * 调度、重试、告警、日志落库仍在本模块。</p>
+     *
+     * <p>YAML 示例: {@code plugin.job.executor-backend: task}</p>
+     */
+    private String executorBackend = "legacy";
+
+    /**
      * 当前节点唯一标识,留空时自动按 主机名称-pid-随机后缀 推导。
      *
      * <p>留空时每次重启都会生成新的随机后缀; 需要跨重启稳定的节点身份时请显式配置, 并保证集群内唯一。</p>

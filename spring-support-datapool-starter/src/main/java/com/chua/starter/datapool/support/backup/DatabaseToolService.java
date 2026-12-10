@@ -85,7 +85,9 @@ public class DatabaseToolService {
     /**
      * 下载执行器。
      */
-    private final ExecutorService downloadExecutor = Executors.newFixedThreadPool(2, runnable -> {
+    private final ExecutorService downloadExecutor = new java.util.concurrent.ThreadPoolExecutor(
+            2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
         Thread thread = new Thread(runnable, "db-tool-download");
         thread.setDaemon(true);
         return thread;

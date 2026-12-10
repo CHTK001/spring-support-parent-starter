@@ -115,7 +115,9 @@ public class BackupQueueService {
      * 入队唤醒线程：新任务入队后立刻跑一轮扫描，不必等定时扫描周期。
      * 守护线程，宿主关闭即随 JVM 退出；单线程保证队列全串行。
      */
-    private final ExecutorService wakeup = Executors.newSingleThreadExecutor(runnable -> {
+    private final ExecutorService wakeup = new java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
         Thread thread = new Thread(runnable, "backup-queue-wakeup");
         thread.setDaemon(true);
         return thread;
