@@ -204,9 +204,10 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - **写入必须幂等**：CDC 是至少一次投递（断点按事件成功后回写，重启最坏重复消费），只能配 `UPSERT`/`REPLACE`；`INSERT` 会写重复行、`OVERWRITE` 会毁数据。
 - **缓冲必须保持事件原序**：`CdcRowApplier` 用有序操作列表、只把**相邻同类**合并成批量提交。若把删除和写入分成两轮（先删后写），同批里的 DELETE 会因行还没写进去而匹配 0 行，最终留下本该删掉的行（2026-12-09 194 真实 binlog 端到端探针实测捕获并已修复）。
 - **按表捕获，源 SQL 的 WHERE 不参与**：变更日志只有行变更、没有查询语义；需要条件同步时用增量模式。源 SQL 必须能解析出唯一主表（只认 `FROM 库.表`），子查询/UNION 直接报可读错误，不猜表。
-- **采集器按 SPI 路由（2026-12-10 定版）**：`CdcCaptureRegistry.resolve(产品名)` 走 `CdcCapture` SPI（`com.chua.datalake.support.cdc.capture`，在 utils datalake-cdc 模块），**业务代码不感知具体数据库**。路由键是 `DatabaseMetaData.getDatabaseProductName()`（台账类型统一是 `jdbc`，分不出 MySQL/PG）。`MysqlCdcCapture`（order 100）复用 `MysqlCdcListener`；`PostgresqlCdcCapture`（order 200）诚实抛「待接入」。新增库 = 新增实现 + 索引一行，datapool 零改动。
-- **不要把 CDC 塞进 `PolledDirectory`**：它是「常驻监听目录/数据源、事件回调」的 SPI（FTP/SFTP/syslog），CDC 要的是「起点 + 窗口 + 落库 + 位点回写」的批处理语义，行像格式/位点模型/生命周期都不同，硬套双方都变形。
-- **端口侧依赖两个 jar**：`utils-support-datalake-cdc-starter` 与 `mysql-binlog-connector-java`；部署壳缺它们时执行 CDC 会 `NoClassDefFoundError`（能力探测不受影响，所以「探测通过」不等于「能执行」）。
+- **采集器统一走 `PassiveCollector`（2026-12-10 定版）**：CDC/MQ 实现 `com.chua.datalake.support.spi.collection.PassiveCollector`（在 `datalake-sink-starter`），SPI 名分别是 `debezium` / `mqtt-v5`；`CollectorManager`（`datalake-starter`）通过 `ServiceLookup`（SPI/OSGi/ObjectContext/Spring）发现、去重、启停，业务代码不 import 具体实现。**`CdcCapture` 已删除**，不要再新增按数据库产品路由的采集 SPI。
+- **CDC 用 Debezium 多库实现**：`utils-support-debezium-starter` 的 `DebeziumPassiveCollector` 基于 Debezium Engine，MySQL 需 `debezium-connector-mysql` 与 `FileSchemaHistory`；位点由 `DebeziumOffsetStore`（Kafka Connect `OffsetBackingStore`）管理，`getStatus().get("offset")` 可取当前位点。`datalake-cdc` / `datalake-mqtt` 已删除，datapool 只依赖 `PassiveCollector` 契约与 debezium-starter。
+- **不要把 CDC/MQ 塞进 `PolledDirectory`**：它是「常驻监听目录/数据源、事件回调」的 SPI（FTP/SFTP/syslog），CDC/MQ 用 `PassiveCollector`（start/stop + handler + mapping）。
+- **部署侧依赖**：`utils-support-debezium-starter` + `debezium-connector-mysql`（以及实际数据库对应的 connector）；部署壳缺它们时执行 CDC 会 `NoClassDefFoundError`（能力探测不受影响，所以「探测通过」不等于「能执行」）。
 
 ## 联动下拉加载反馈（2026-12-10 用户反馈定版）
 

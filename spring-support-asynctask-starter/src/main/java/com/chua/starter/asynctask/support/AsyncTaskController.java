@@ -144,13 +144,21 @@ public class AsyncTaskController {
     @PostMapping("/submit")
     @Permission("admin")
     public ReturnResult<com.chua.asynctask.TaskRef> submit(@RequestBody AsyncTaskSubmitRequest request) {
-        if (request == null || request.handler() == null || request.handler().isBlank()) {
-            return ReturnResult.illegal("handler 不能为空");
+        if (request == null) {
+            return ReturnResult.illegal("请求不能为空");
         }
-        if (!taskEngine.handlerNames().contains(request.handler())) {
+        boolean script = request.scriptType() != null && !request.scriptType().isBlank();
+        if (!script && (request.handler() == null || request.handler().isBlank())) {
+            return ReturnResult.illegal("handler 与 scriptType 必须提供其一");
+        }
+        if (!script && !taskEngine.handlerNames().contains(request.handler())) {
             return ReturnResult.illegal("处理器未注册: " + request.handler());
         }
-        TaskSpec spec = TaskSpec.builder(request.handler())
+        TaskSpec.Builder builder = script
+                ? TaskSpec.builder("script:" + request.scriptType())
+                        .script(request.scriptType(), request.scriptSource())
+                : TaskSpec.builder(request.handler());
+        TaskSpec spec = builder
                 .param(request.param())
                 .delayMillis(request.delayMs() == null ? 0L : request.delayMs())
                 .timeoutMillis(request.timeoutMs() == null ? 0L : request.timeoutMs())

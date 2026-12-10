@@ -113,7 +113,7 @@ flowchart LR
 | 能力 | 类 | 说明 |
 | --- | --- | --- |
 | 物化视图 SQL 路由契约 | `com.chua.starter.common.support.data.materialized.*` | `MaterializedSqlRouter` / `MaterializedSqlDataSourceRouter` 定义「把 SELECT 路由到物化库、写成功后回调刷新」的契约；`MaterializedSqlRequest`（statementId/sql/commandType/tables/parameters）→ `MaterializedSqlRoute`（dataSourceName，`notRouted()` 走源库）。实现在 datasource-starter（Calcite），消费在 mybatis-starter 的 `MaterializedSqlInterceptor`，本模块只持契约 |
-| MySQL binlog 客户端骨架 | `com.chua.mysql.support.binlog.BinaryLogClient`（**已迁至 `utils-support-mysql-starter`**） | API 形状仿 mysql-binlog-connector-java（connect/disconnect/registerEventListener + Write/UpdateRows/TableMap 事件模型），但**不依赖任何 binlog 库、方法均为空实现**；仓库内真正可用的 CDC 在 `utils-support-datalake-cdc-starter`（zendesk mysql-binlog-connector 0.25.6） |
+| MySQL binlog 客户端骨架 | `com.chua.mysql.support.binlog.BinaryLogClient`（**已迁至 `utils-support-mysql-starter`**） | API 形状仿 mysql-binlog-connector-java（connect/disconnect/registerEventListener + Write/UpdateRows/TableMap 事件模型），但**不依赖任何 binlog 库、方法均为空实现**；仓库内可用的 CDC 实现是 `utils-support-debezium-starter` 的 `DebeziumPassiveCollector`（Debezium Engine 多库） |
 | ShardingSphere 构建器骨架 | `com.chua.shardingv5.support.builder.ShardingDataSourceBuilder`（**已迁至 `utils-support-shardingv5-starter`**） | 链式 API：`newBuilder().dataSources(...).shardingDatabase(...).shardingTable(逻辑表).shardingColumn(...).shardByYear/Quarter/Month/Week/Day/Hour().done().showSql(bool).build()`；类路径无 ShardingSphere 时不生效（`build()` 返回 null 的兼容占位） |
 | 单机幂等模板 | `com.chua.starter.common.support.strategy.template.IdempotentTemplate` | 内存版幂等锁：`tryAcquire(key, timeout, unit)` 抢占（过期可重占、null key 放行）、`release` / `complete` 释放；`ConcurrentHashMap` + 守护线程每 60s 清理过期 key。**仅单机**，分布式场景请用 Redis 实现。典型 key：`payment:idempotent:wallet:{bizType}:{merchantId}:{userId}:{bizNo}` |
 | 对象树与图表结构 | `com.chua.starter.common.support.objects.struct.*` | `ObjectStruct.toTree(list)` 把扁平对象按 id/parentId 组装成 `TreeNode` 树；`toBarChartData / toRadarChartData / toRelationData / toTreemapData` 产出 ECharts 风格图表数据；提取器由 `TreeStructConfig`（id/parentId/name/value 四函数）定义 |
@@ -638,7 +638,7 @@ ParameterLogFilter 的装配条件是 `matchIfMissing=false`，不显式配置 `
 不是。traceId 由 `MdcHandlerFilter` 在 HTTP 边界写入 MDC；`@Watch` 的 linkId 由 `TrackContext` 在方法边界管理。两者仅在 `@Watch` 切面入口用同一个 UUID 关联，跨线程传播也各走各的（MDC 走 `MdcWrap`/`MdcTaskDecorator`，Span 栈是 ThreadLocal、最外层结束即清空）。
 
 **Q：binlog / ShardingSphere 相关类为什么是空实现？**
-`BinaryLogClient`（`com.chua.mysql.support.binlog`，在 `utils-support-mysql-starter`）与 `ShardingDataSourceBuilder`（`com.chua.shardingv5.support.builder`，在 `utils-support-shardingv5-starter`）是「API 骨架 + 安全降级」：接口与链式 API 完整，但不引入对应重依赖。binlog 的可用实现在 `utils-support-datalake-cdc-starter`（zendesk mysql-binlog-connector）；Sharding 需宿主类路径带 ShardingSphere 5.x。直接调用骨架方法会得到 no-op / null，属预期行为。
+`BinaryLogClient`（`com.chua.mysql.support.binlog`，在 `utils-support-mysql-starter`）与 `ShardingDataSourceBuilder`（`com.chua.shardingv5.support.builder`，在 `utils-support-shardingv5-starter`）是「API 骨架 + 安全降级」：接口与链式 API 完整，但不引入对应重依赖。binlog 的可用实现是 `utils-support-debezium-starter` 的 `DebeziumPassiveCollector`（Debezium Engine 多库 CDC）；Sharding 需宿主类路径带 ShardingSphere 5.x。直接调用骨架方法会得到 no-op / null，属预期行为。
 
 **Q：如何新增一个渠道实现？**
 实现对应契约接口（如 `AccountChannelAuthManager`），类上标 `@Spi("渠道id")`，并在**实现方模块**的 `META-INF/extensions/com.chua.starter.common.support.channel.AccountChannelAuthManager` 追加实现类全限定名；非 Spring 创建的 SPI 实例需要注入时依赖 `SpringServiceAutowire`（`com.chua.spring.support.configuration.spi`，在 `utils-support-spring-starter`）补装。上游请求统一走 `ChannelHttp`，失败抛 `ChannelException` 系异常。

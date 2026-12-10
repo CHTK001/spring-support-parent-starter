@@ -218,6 +218,230 @@ public class DatalakeManageController {
     }
 
     /**
+     * 可用处理段清单。
+     *
+     * <p>编排编辑器据此渲染 filter / parser / cleaner / standardizer 的可选项；
+     * {@code key} 是 {@code 段名-实现名}，DSL 里按段写 {@code {"name": 实现名}}。</p>
+     *
+     * @return 处理段列表，按 key 排序
+     */
+    @GetMapping("/stages")
+    public List<Map<String, Object>> stages() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (server.getPipelineEngine() instanceof DefaultPipelineEngine engine) {
+            for (Map.Entry<String, StageProcessor> entry : engine.stageProcessors().entrySet()) {
+                StageProcessor processor = entry.getValue();
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("key", entry.getKey());
+                row.put("stage", processor.stage());
+                row.put("type", processor.type());
+                row.put("impl", processor.getClass().getName());
+                result.add(row);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 被动采集器清单：协议、运行态、源映射与实现自报状态。
+     *
+     * <p>采集器由 SPI/OSGi/Spring Bean 提供，宿主只负责发现与绑定；
+     * 未安装任何被动采集器时返回空列表，不伪造占位项。</p>
+     *
+     * @return 采集器列表
+     */
+    @GetMapping("/collectors")
+    public List<Map<String, Object>> collectors() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PassiveCollector collector : collectorManager().collectors()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("protocol", collector.protocol());
+            row.put("running", collector.isRunning());
+            row.put("mappings", collector.getMappings());
+            row.put("sources", collector.subscribedSources());
+            row.put("status", collector.getStatus());
+            result.add(row);
+        }
+        return result;
+    }
+
+    /**
+     * 绑定源到管线（如 {@code order_db.t_order} → {@code pipeline-001}）。
+     *
+     * @param protocol 采集器协议
+     * @param body     {@code source} 与 {@code pipelineId}
+     * @return 绑定结果
+     */
+    @PostMapping("/collectors/{protocol}/bindings")
+    public Map<String, Object> bindCollector(@PathVariable("protocol") String protocol,
+                                             @RequestBody Map<String, String> body) {
+        String source = body == null ? null : body.get("source");
+        String pipelineId = body == null ? null : body.get("pipelineId");
+        if (source == null || source.isBlank()) {
+            throw new IllegalArgumentException("source 不能为空");
+        }
+        if (pipelineId == null || pipelineId.isBlank()) {
+            throw new IllegalArgumentException("pipelineId 不能为空");
+        }
+        PassiveCollector collector = collectorManager().get(protocol);
+        if (collector == null) {
+            throw new IllegalArgumentException("采集器不存在: " + protocol);
+        }
+        collectorManager().bind(source, pipelineId);
+        log.info("[datalake-manage] 采集器映射已绑定: protocol={}, source={}, pipeline={}",
+                protocol, source, pipelineId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("protocol", collector.protocol());
+        result.put("source", source);
+        result.put("pipelineId", pipelineId);
+        result.put("mappings", collector.getMappings());
+        return result;
+    }
+
+    /**
+     * 注销采集器的源映射。
+     *
+     * @param protocol 采集器协议
+     * @param source   源标识
+     * @return 注销结果
+     */
+    @DeleteMapping("/collectors/{protocol}/bindings")
+    public Map<String, Object> unbindCollector(@PathVariable("protocol") String protocol,
+                                               @RequestParam("source") String source) {
+        if (source == null || source.isBlank()) {
+            throw new IllegalArgumentException("source 不能为空");
+        }
+        PassiveCollector collector = collectorManager().get(protocol);
+        if (collector == null) {
+            throw new IllegalArgumentException("采集器不存在: " + protocol);
+        }
+        collectorManager().unbind(source);
+        log.info("[datalake-manage] 采集器映射已注销: protocol={}, source={}", protocol, source);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("protocol", collector.protocol());
+        result.put("source", source);
+        result.put("mappings", collector.getMappings());
+        return result;
+    }
+
+    /**
+     * 重新发现采集器实现（OSGi 后装或 Bean 增删后调用）。
+     *
+     * <p>只触发发现与启停对账，不改任何映射；返回对账后的协议清单便于确认。</p>
+     *
+     * @return 刷新结果
+     */
+    @PostMapping("/collectors/refresh")
+    public Map<String, Object> refreshCollectors() {
+        CollectorManager manager = collectorManager();
+        manager.refresh();
+        List<String> protocols = new ArrayList<>();
+        for (PassiveCollector collector : manager.collectors()) {
+            protocols.add(collector.protocol());
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("count", protocols.size());
+        result.put("protocols", protocols);
+        return result;
+    }
+
+    /**
+     * 新建 HTTP 推送订阅器（出站 Hook）。
+     *
+     * <p>请求体：{@code id}、{@code url} 必填；{@code topics} 数组可选（空表示全量）；
+     * {@code secret} 可选（配置后按 HMAC-SHA256 签名）；{@code timeoutMillis} 可选。</p>
+     *
+     * @param body 订阅配置
+     * @return 订阅器信息
+     */
+    @PostMapping("/subscribers")
+    public Map<String, Object> createSubscriber(@RequestBody Map<String, Object> body) {
+        String id = body == null ? null : text(body.get("id"));
+        String url = body == null ? null : text(body.get("url"));
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("订阅器 id 不能为空");
+        }
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            throw new IllegalArgumentException("url 必须是 http:// 或 https:// 地址");
+        }
+        if (subscriberManager().contains(id)) {
+            throw new IllegalArgumentException("订阅器已存在: " + id);
+        }
+        Set<String> topics = new LinkedHashSet<>();
+        Object rawTopics = body.get("topics");
+        if (rawTopics instanceof Iterable<?> iterable) {
+            for (Object topic : iterable) {
+                if (topic != null && !String.valueOf(topic).isBlank()) {
+                    topics.add(String.valueOf(topic));
+                }
+            }
+        }
+        long timeoutMillis = number(body.get("timeoutMillis"), 5000L);
+        WebhookSubscriber subscriber = new WebhookSubscriber(
+                id, server.getOffsetFlow(), url, topics, text(body.get("secret")), timeoutMillis);
+        subscriberManager().register(subscriber);
+        log.info("[datalake-manage] webhook 订阅器已创建: id={}, url={}, topics={}", id, url, topics);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("subscriberId", id);
+        result.put("url", url);
+        result.put("topics", topics);
+        result.put("timeoutMillis", timeoutMillis);
+        return result;
+    }
+
+    /**
+     * 删除订阅器。
+     *
+     * @param id 订阅器标识
+     * @return 删除结果
+     */
+    @DeleteMapping("/subscribers/{id}")
+    public Map<String, Object> deleteSubscriber(@PathVariable("id") String id) {
+        Subscriber removed = subscriberManager().unregister(id);
+        if (removed == null) {
+            throw new IllegalArgumentException("订阅器不存在: " + id);
+        }
+        log.info("[datalake-manage] 订阅器已删除: id={}", id);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("subscriberId", id);
+        result.put("deleted", true);
+        return result;
+    }
+
+    /**
+     * 取被动采集器管理器。
+     */
+    private CollectorManager collectorManager() {
+        CollectorManager manager = server.getCollectorManager();
+        if (manager == null) {
+            throw new IllegalStateException("采集器管理器不可用");
+        }
+        return manager;
+    }
+
+    /**
+     * 把请求体里的任意标量统一成字符串。
+     */
+    private String text(Object value) {
+        return value == null ? null : String.valueOf(value).trim();
+    }
+
+    /**
+     * 读取数值参数，类型不符或缺失时返回默认值。
+     */
+    private long number(Object value, long defaultValue) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return value == null ? defaultValue : Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+
+    /**
      * 参数/状态类错误统一映射为 400，避免落入容器兜底变成无信息的 500。
      *
      * @param ex 参数或状态类异常

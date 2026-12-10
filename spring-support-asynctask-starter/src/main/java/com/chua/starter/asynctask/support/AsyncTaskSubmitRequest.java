@@ -4,6 +4,8 @@ package com.chua.starter.asynctask.support;
  * 通用任务提交请求（运维/控制台用；业务模块建议各自封装自己的提交入口）。
  *
  * @param handler            处理器名
+ * @param scriptType         脚本引擎名（与 handler 二选一）
+ * @param scriptSource       脚本正文
  * @param param              业务参数
  * @param delayMs            延迟毫秒，空或 0 表示立即执行
  * @param timeoutMs          单轮超时毫秒，空或 0 表示不限
@@ -20,6 +22,8 @@ package com.chua.starter.asynctask.support;
  */
 public record AsyncTaskSubmitRequest(
         String handler,
+        String scriptType,
+        String scriptSource,
         String param,
         Long delayMs,
         Long timeoutMs,
