@@ -414,6 +414,14 @@ public class JobExecutor {
         } else {
             Throwable error = last == null || last.error() == null
                     ? new IllegalStateException("任务未产生执行结果") : last.error();
+            // 底座判定为「跳过」（互斥/幂等/配额/队列满）时不按失败处理：
+            // 与 legacy 的 concurrentPolicy=SKIP 同口径——记 SKIPPED，不告警、不跑异常回调。
+            if (error instanceof com.chua.asynctask.exception.TaskRejectedException) {
+                log.warn("[job] 本拍被跳过 job={} cause={}", jobName, error.getMessage());
+                bus.publish(JobSyncTopics.TASK_LOG, nodeId,
+                        JobLogEvent.skipped(jobName, error.getMessage(), nodeId));
+                return;
+            }
             // 异常回调与失败告警：只影响日志正文，不改变任务终态；均带独立超时，挂死不会拖住任务线程
             invokeCallback(command.exceptionCallbackBean(), "exception", jobName, collected, timeoutSec);
             notifyAlarm(jobName, command.alarmType(), command.alarmEmail(), cost, error, collected, timeoutSec);

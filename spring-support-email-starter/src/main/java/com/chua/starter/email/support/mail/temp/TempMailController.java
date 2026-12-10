@@ -2,9 +2,9 @@ package com.chua.starter.email.support.mail.temp;
 
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.email.support.mail.MailboxException;
-import com.chua.starter.account.common.ApiResult;
 import com.chua.starter.email.support.mail.MailboxAccountView;
 import com.chua.starter.common.support.api.annotations.ApiReturnFormatIgnore;
+import com.chua.starter.email.support.mail.MailboxResult;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -63,10 +63,10 @@ public class TempMailController {
      * @return 落库后的账号（不含明文凭据）
      */
     @PostMapping
-    public ApiResult<MailboxAccountView> claim(@RequestBody(required = false) Map<String, String> body) {
+    public MailboxResult<MailboxAccountView> claim(@RequestBody(required = false) Map<String, String> body) {
         String name = body == null ? null : body.get("name");
         String provider = body == null ? null : body.get("provider");
-        return ApiResult.ok(claimBy(provider, name));
+        return MailboxResult.ok(claimBy(provider, name));
     }
 
     /**
@@ -75,12 +75,12 @@ public class TempMailController {
      * @return 临时邮箱清单
      */
     @GetMapping
-    public ApiResult<List<MailboxAccountView>> list() {
+    public MailboxResult<List<MailboxAccountView>> list() {
         List<MailboxAccountView> result = new ArrayList<>();
         result.addAll(tempMailService.list());
         result.addAll(guerrillaMailService.list());
         result.addAll(tempMailIoService.list());
-        return ApiResult.ok(result);
+        return MailboxResult.ok(result);
     }
 
     /**
@@ -89,8 +89,8 @@ public class TempMailController {
      * @return 供应商标识列表
      */
     @GetMapping("/providers")
-    public ApiResult<List<String>> providers() {
-        return ApiResult.ok(List.of(
+    public MailboxResult<List<String>> providers() {
+        return MailboxResult.ok(List.of(
                 TempMailService.PROVIDER,
                 GuerrillaMailService.PROVIDER,
                 TempMailIoService.PROVIDER));
@@ -103,15 +103,15 @@ public class TempMailController {
      * @return 是否删除成功
      */
     @DeleteMapping("/{accountId}")
-    public ApiResult<Boolean> destroy(@PathVariable("accountId") String accountId) {
+    public MailboxResult<Boolean> destroy(@PathVariable("accountId") String accountId) {
         if (tempMailService.ownsAccount(accountId)) {
-            return ApiResult.ok(tempMailService.destroy(accountId));
+            return MailboxResult.ok(tempMailService.destroy(accountId));
         }
         if (guerrillaMailService.ownsAccount(accountId)) {
-            return ApiResult.ok(guerrillaMailService.destroy(accountId));
+            return MailboxResult.ok(guerrillaMailService.destroy(accountId));
         }
         if (tempMailIoService.ownsAccount(accountId)) {
-            return ApiResult.ok(tempMailIoService.destroy(accountId));
+            return MailboxResult.ok(tempMailIoService.destroy(accountId));
         }
         throw new MailboxException("INVALID_PARAM", "该账号不是临时邮箱");
     }

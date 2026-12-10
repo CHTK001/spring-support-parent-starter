@@ -89,10 +89,16 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasync-starter</artifactId>
         </dependency>
-        <!-- CDC 同步模式：binlog 客户端与 TableMap 解析归 datalake-cdc，本模块只做行落库 -->
+        <!-- CDC 同步模式：Debezium 多库采集器与 PassiveCollector SPI 归 utils 层，
+             本模块只做行落库与窗口调度 -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>utils-support-datalake-cdc-starter</artifactId>
+            <artifactId>utils-support-debezium-starter</artifactId>
+        </dependency>
+        <!-- PassiveCollector / DataEnvelope 契约：采集器由 debezium 提供，契约由本模块直接引用 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
         </dependency>
         <!-- 数据同步 FILE/DIR 源：Excel(.xlsx/.xls) 读取依赖 Apache POI -->
         <dependency>

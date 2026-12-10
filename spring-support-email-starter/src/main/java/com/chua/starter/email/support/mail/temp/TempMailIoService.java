@@ -3,7 +3,6 @@ package com.chua.starter.email.support.mail.temp;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.email.support.mail.MailboxException;
 import com.chua.starter.email.support.mail.MailboxCredentialResolver;
-import com.chua.starter.account.manage.store.AccountKind;
 import com.chua.starter.email.support.mail.MailboxAccountView;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

@@ -1240,7 +1240,7 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-datalake-cdc-starter</artifactId>
+                <artifactId>utils-support-debezium-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>
