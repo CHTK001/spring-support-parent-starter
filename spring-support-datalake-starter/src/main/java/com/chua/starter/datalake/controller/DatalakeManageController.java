@@ -1,15 +1,20 @@
 package com.chua.starter.datalake.controller;
 
 import com.chua.common.support.lang.json.Json;
+import com.chua.datalake.support.engine.DefaultPipelineEngine;
+import com.chua.datalake.support.manager.CollectorManager;
 import com.chua.datalake.support.manager.SinkManager;
 import com.chua.datalake.support.manager.SubscriberManager;
 import com.chua.datalake.support.pipeline.DefaultPipelineManager;
 import com.chua.datalake.support.pipeline.JdbcPipelineManager;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.sink.StatisticSink;
+import com.chua.datalake.support.spi.collection.PassiveCollector;
 import com.chua.datalake.support.spi.pipeline.PipelineConfig;
 import com.chua.datalake.support.spi.sink.DataSink;
+import com.chua.datalake.support.spi.stage.StageProcessor;
 import com.chua.datalake.support.subscriber.Subscriber;
+import com.chua.datalake.support.subscriber.WebhookSubscriber;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,13 +24,18 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * 数据中台管理端点（/v2/datalake/**）。
