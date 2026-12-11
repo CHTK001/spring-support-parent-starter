@@ -1,9 +1,9 @@
-# spring-support-bundle-starter
+# spring-support-osgi-bundle-starter
 
 OSGi Bundle 生命周期管理 Starter：以 Maven 坐标（`groupId:artifactId:version`）为入口，提供 Bundle 的安装、原地升级、卸载与状态查询，并把「启动时批量装卸」收敛成一组配置项。
 
 **模块定位**：本模块属于 `spring-support-parent-starter` 生态的业务 starter 层，是宿主应用与底层 OSGi 能力（`utils-support-osgi-starter` / Apache Felix）之间的薄适配层——把「按 Maven 坐标装卸 Bundle」包装成 Spring Bean 能力，不重复实现框架功能，也不暴露任何 Web 端点。
-在 spring-support 体系中，它是业务 starter 层的一枚「轻装配」模块：自身不启动 OSGi 框架，只把底层 `OsgiLauncher` 包装成 Maven 坐标驱动的管理服务；无 Controller、无 REST 端点、不监听端口，全部能力以 Spring Bean 形式供宿主注入使用。坐标 `com.chua:spring-support-bundle-starter:4.0.0.51`，首次引入于 `4.0.0.43`。
+在 spring-support 体系中，它是业务 starter 层的一枚「轻装配」模块：自身不启动 OSGi 框架，只把底层 `OsgiLauncher` 包装成 Maven 坐标驱动的管理服务；无 Controller、无 REST 端点、不监听端口，全部能力以 Spring Bean 形式供宿主注入使用。坐标 `com.chua:spring-support-osgi-bundle-starter:4.0.0.51`，首次引入于 `4.0.0.43`。
 
 ## 1. 架构图
 
@@ -13,7 +13,7 @@ OSGi Bundle 生命周期管理 Starter：以 Maven 坐标（`groupId:artifactId:
 flowchart TB
     APP["宿主应用（Spring Boot 4.1.2 / Java 25）<br/>业务代码注入 BundleManagerService"]
 
-    subgraph MOD["spring-support-bundle-starter 内部分层"]
+    subgraph MOD["spring-support-osgi-bundle-starter 内部分层"]
         direction TB
         CFG["自动装配层<br/>BundleAutoConfiguration<br/>@AutoConfiguration + @ConditionalOnClass + @ConditionalOnProperty"]
         PRP["配置层<br/>BundleProperties（前缀 plugin.bundle）"]
@@ -244,7 +244,7 @@ public class BundleStartupGuard implements ApplicationRunner {
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
-    <artifactId>spring-support-bundle-starter</artifactId>
+    <artifactId>spring-support-osgi-bundle-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
 ```
@@ -308,7 +308,7 @@ public class BundleBootstrap {
 
 与相邻模块的取舍：
 
-| 维度 | spring-support-bundle-starter（本模块） | spring-support-osgi-starter |
+| 维度 | spring-support-osgi-bundle-starter（本模块） | spring-support-osgi-starter |
 |---|---|---|
 | 职责 | Maven 坐标 → 远程 jar → 安装/升级/卸载；启动期批量装卸配置 | Felix 框架启动、`OsgiLauncher` Bean、目录热部署、Gogo/SSHD 管理、`/osgi/*` 观测端点 |
 | 入口 | Java API（`BundleManagerService`） | REST + SSH(8122)/Telnet(6666) |
