@@ -23,8 +23,8 @@ import java.util.Map;
  * 登记时同时把 {@link CollectFlowJobHandler} 注册进 {@code JobHandlerFactory}，
  * 到点由 job-starter 直接派发；cron 为空时写成"只登记不派发"，让"能不能定时跑"在台账里一眼可查。</p>
  *
- * <p>本类由采集调度扩展持有，只有容器里存在 {@link JobOperator} 时才会被
- * {@link CollectJobAutoConfiguration} 装配；采集核心不依赖本扩展。</p>
+ * <p>本类随采集核心一起装配，只有容器里存在 {@link JobOperator} 时才会被
+ * {@link CollectJobAutoConfiguration} 装配。</p>
  *
  * @author CH
  * @since 4.0.0.42
