@@ -99,13 +99,13 @@ public class JobProperties {
     /**
      * 执行后端: legacy(job 自持线程池) / task(下沉到 asynctask)。
      *
-     * <p>默认 legacy：改造期间保证存量 {@code @Job} 行为逐字不变。切到 {@code task} 后
-     * 单次执行由异步任务底座承担（获得统一超时、可取消、进度事件与互斥键），
-     * 调度、重试、告警、日志落库仍在本模块。</p>
+     * <p><b>默认 task</b>：单次执行由异步任务底座承担（统一超时、可取消、进度事件与互斥键），
+     * 调度、重试、告警、日志落库仍在本模块。{@code legacy} 仅保留为显式回滚开关，
+     * 该路径已不再执行处理器（会直接报「未装配底座」）——真正的回滚请回退 job 模块版本。</p>
      *
      * <p>YAML 示例: {@code plugin.job.executor-backend: task}</p>
      */
-    private String executorBackend = "legacy";
+    private String executorBackend = "task";
 
     /**
      * 当前节点唯一标识,留空时自动按 主机名称-pid-随机后缀 推导。

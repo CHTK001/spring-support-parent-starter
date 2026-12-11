@@ -1,0 +1,592 @@
+package com.chua.starter.datalake.service;
+
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.task.script.ScriptProvider;
+import com.chua.datalake.support.engine.DefaultPipelineEngine;
+import com.chua.datalake.support.server.DatalakeServer;
+import com.chua.datalake.support.spi.collection.ActiveCollector;
+import com.chua.datalake.support.spi.collection.PassiveCollector;
+import com.chua.datalake.support.spi.sink.DataSink;
+import com.chua.datalake.support.sink.StatisticSink;
+import com.chua.datalake.support.subscriber.AbstractDatalakeSubscriber;
+import com.chua.datalake.support.subscriber.Subscriber;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 数据湖服务管理端点（总览 / 服务管理 / 订阅管理 / 编排管理的数据来源）。
+ *
+ * <p>与 {@code DatalakeManageController} 的分工：那边是管线、Sink、全局采集器的原始 CRUD；
+ * 这里是「服务」聚合（采集器 + 管线 + 订阅）以及 SPI 能力目录。</p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+@Slf4j
+@RestController
+@RequestMapping("/v2/datalake")
+public class DlServiceController implements DisposableBean {
+
+    /**
+     * 服务存储
+     */
+    private final DlServiceStore store;
+
+    /**
+     * 服务运行时
+     */
+    private final DlServiceRuntime runtime;
+
+    /**
+     * 数据湖服务端（取管线管理器与引擎）
+     */
+    private final DatalakeServer server;
+
+    /**
+     * 被禁用而暂时摘下的订阅器（重启后丢失，订阅本身仍是内存态）
+     */
+    private final Map<String, Subscriber> parked = new ConcurrentHashMap<>();
+
+    /**
+     * 正在接收 SSE 快照的客户端
+     */
+    private final Set<SseEmitter> emitters = ConcurrentHashMap.newKeySet();
+
+    /**
+     * 快照推送线程（守护线程，宿主关闭即停）
+     */
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "datalake-service-stream");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /**
+     * 构造控制器。
+     *
+     * @param store   服务存储
+     * @param runtime 服务运行时
+     * @param server  数据湖服务端
+     */
+    public DlServiceController(DlServiceStore store, DlServiceRuntime runtime, DatalakeServer server) {
+        this.store = store;
+        this.runtime = runtime;
+        this.server = server;
+        this.scheduler.scheduleAtFixedRate(this::broadcast, 2, 2, TimeUnit.SECONDS);
+    }
+
+    /**
+     * 宿主关闭：停推送线程并结束未完成的 SSE 连接。
+     */
+    @Override
+    public void destroy() {
+        scheduler.shutdownNow();
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.complete();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        emitters.clear();
+    }
+
+    /**
+     * 服务列表（含运行时状态）。
+     *
+     * @return 服务列表
+     */
+    @GetMapping("/services")
+    public List<Map<String, Object>> services() {
+        Map<String, Map<String, Object>> statuses = runtime.statuses();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (DlServiceDefinition definition : store.list()) {
+            Map<String, Object> row = toRow(definition);
+            row.put("runtime", statuses.getOrDefault(definition.id(),
+                    Map.of("running", false, "collectors", List.of())));
+            result.add(row);
+        }
+        return result;
+    }
+
+    /**
+     * 保存服务（存在即更新），{@code enabled=true} 时立即启动。
+     *
+     * @param body 请求体
+     * @return 保存结果
+     */
+    @PostMapping("/services")
+    public Map<String, Object> save(@RequestBody Map<String, Object> body) {
+        DlServiceDefinition definition = parse(body);
+        if (definition.pipelineId() == null || definition.pipelineId().isBlank()) {
+            throw new IllegalArgumentException("pipelineId 不能为空");
+        }
+        if (server.getPipelineManager().getPipeline(definition.pipelineId()) == null) {
+            throw new IllegalArgumentException("管线不存在: " + definition.pipelineId());
+        }
+        if (definition.collectors().isEmpty()) {
+            throw new IllegalArgumentException("至少配置一个采集器");
+        }
+        store.save(definition);
+        if (definition.enabled()) {
+            runtime.start(definition);
+        } else {
+            runtime.stop(definition.id());
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", definition.id());
+        result.put("enabled", definition.enabled());
+        result.put("running", runtime.isRunning(definition.id()));
+        log.info("[datalake-service] 服务已保存: id={}, enabled={}, collectors={}",
+                definition.id(), definition.enabled(), definition.collectors().size());
+        return result;
+    }
+
+    /**
+     * 删除服务（先停实例）。
+     *
+     * @param id 服务标识
+     * @return 删除结果
+     */
+    @DeleteMapping("/services/{id}")
+    public Map<String, Object> delete(@PathVariable("id") String id) {
+        runtime.stop(id);
+        boolean deleted = store.delete(id);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", id);
+        result.put("deleted", deleted);
+        return result;
+    }
+
+    /**
+     * 启动服务。
+     *
+     * @param id 服务标识
+     * @return 运行状态
+     */
+    @PostMapping("/services/{id}/start")
+    public Map<String, Object> start(@PathVariable("id") String id) {
+        DlServiceDefinition definition = store.get(id)
+                .orElseThrow(() -> new IllegalArgumentException("服务不存在: " + id));
+        runtime.start(definition);
+        return runtime.status(id);
+    }
+
+    /**
+     * 停止服务。
+     *
+     * @param id 服务标识
+     * @return 运行状态
+     */
+    @PostMapping("/services/{id}/stop")
+    public Map<String, Object> stop(@PathVariable("id") String id) {
+        runtime.stop(id);
+        return runtime.status(id);
+    }
+
+    /**
+     * 订阅明细：在册 + 已禁用的订阅器，供订阅管理页展示与操作。
+     *
+     * @return 订阅行
+     */
+    @GetMapping("/subscriptions")
+    public List<Map<String, Object>> subscriptions() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
+        for (Subscriber subscriber : server.getSubscriberManager().subscribers()) {
+            rows.add(subscriptionRow(subscriber, true));
+            seen.add(subscriber.subscriberId());
+        }
+        for (Map.Entry<String, Subscriber> entry : parked.entrySet()) {
+            if (!seen.contains(entry.getKey())) {
+                rows.add(subscriptionRow(entry.getValue(), false));
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * 组装一行订阅信息。
+     *
+     * @param subscriber 订阅器
+     * @param enabled    是否启用
+     * @return 行
+     */
+    private Map<String, Object> subscriptionRow(Subscriber subscriber, boolean enabled) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("subscriberId", subscriber.subscriberId());
+        row.put("topics", subscriber.topics());
+        row.put("enabled", enabled);
+        row.put("type", subscriber.getClass().getSimpleName());
+        if (subscriber instanceof AbstractDatalakeSubscriber abstractSubscriber) {
+            row.put("offset", abstractSubscriber.currentOffset());
+        }
+        return row;
+    }
+
+    /**
+     * 单个服务状态。
+     *
+     * @param id 服务标识
+     * @return 运行状态
+     */
+    @GetMapping("/services/{id}/status")
+    public Map<String, Object> status(@PathVariable("id") String id) {
+        return runtime.status(id);
+    }
+
+    /**
+     * 指标快照（总览/服务管理轮询兜底）：每个服务一行，含采集器计数、队列、
+     * 最近 traceId 与管线累计投递数。
+     *
+     * @return 快照
+     */
+    @GetMapping("/metrics")
+    public Map<String, Object> metrics() {
+        return snapshot();
+    }
+
+    /**
+     * SSE 实时快照：每 2 秒推一次 {@code services} 事件，前端用于总览图的数值刷新与动画。
+     *
+     * @return SSE 连接
+     */
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream() {
+        SseEmitter emitter = new SseEmitter(0L);
+        emitters.add(emitter);
+        Runnable remove = () -> emitters.remove(emitter);
+        emitter.onCompletion(remove);
+        emitter.onTimeout(remove);
+        emitter.onError(error -> remove.run());
+        try {
+            emitter.send(SseEmitter.event().name("services")
+                    .data(com.chua.common.support.lang.json.Json.toJson(snapshot()), MediaType.TEXT_PLAIN));
+        } catch (IOException | RuntimeException e) {
+            emitters.remove(emitter);
+            try {
+                emitter.complete();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return emitter;
+    }
+
+    /**
+     * SPI 能力目录：采集器、Sink、脚本、处理段。
+     *
+     * @param kind 可选过滤（collector / sink / script / stage），空表示全部
+     * @return 目录
+     */
+    @GetMapping("/spi")
+    public Map<String, Object> spi(@org.springframework.web.bind.annotation.RequestParam(value = "kind", required = false) String kind) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String selected = kind == null ? "" : kind.trim().toLowerCase();
+        if (selected.isEmpty() || "collector".equals(selected)) {
+            List<Map<String, Object>> collectors = new ArrayList<>();
+            collectors.add(catalogRow("HTTP", "builtin", "HTTP 入站（/v2/datalake/ingest/{source}）"));
+            for (String name : extensions(ActiveCollector.class)) {
+                collectors.add(catalogRow(name, "spi", "active"));
+            }
+            for (String name : extensions(PassiveCollector.class)) {
+                collectors.add(catalogRow(name, "spi", "passive"));
+            }
+            result.put("collectors", collectors);
+        }
+        if (selected.isEmpty() || "sink".equals(selected)) {
+            List<Map<String, Object>> sinks = new ArrayList<>();
+            for (String name : extensions(DataSink.class)) {
+                sinks.add(catalogRow(name, "spi", ""));
+            }
+            result.put("sinks", sinks);
+        }
+        if (selected.isEmpty() || "script".equals(selected)) {
+            List<Map<String, Object>> scripts = new ArrayList<>();
+            for (String name : extensions(ScriptProvider.class)) {
+                scripts.add(catalogRow(name, "spi", ""));
+            }
+            result.put("scripts", scripts);
+        }
+        if (selected.isEmpty() || "stage".equals(selected)) {
+            List<String> stages = new ArrayList<>();
+            if (server.getPipelineEngine() instanceof DefaultPipelineEngine engine) {
+                stages.addAll(engine.stageProcessors().keySet());
+            }
+            result.put("stages", stages);
+        }
+        return result;
+    }
+
+    /**
+     * 禁用订阅器：从注册表摘下并暂存实例，停止实时投递。
+     *
+     * @param id 订阅器标识
+     * @return 状态
+     */
+    @PostMapping("/subscribers/{id}/disable")
+    public Map<String, Object> disableSubscriber(@PathVariable("id") String id) {
+        Subscriber subscriber = server.getSubscriberManager().unregister(id);
+        if (subscriber == null) {
+            throw new IllegalArgumentException("订阅器不存在: " + id);
+        }
+        parked.put(id, subscriber);
+        return Map.of("subscriberId", id, "enabled", false);
+    }
+
+    /**
+     * 重新启用被禁用的订阅器。
+     *
+     * @param id 订阅器标识
+     * @return 状态
+     */
+    @PostMapping("/subscribers/{id}/enable")
+    public Map<String, Object> enableSubscriber(@PathVariable("id") String id) {
+        Subscriber subscriber = parked.remove(id);
+        if (subscriber == null) {
+            throw new IllegalArgumentException("没有可恢复的订阅器: " + id);
+        }
+        server.getSubscriberManager().register(subscriber);
+        return Map.of("subscriberId", id, "enabled", true);
+    }
+
+    /**
+     * 全量重放：把位点重置到指定值（默认 0），后续实时投递从该位点继续。
+     *
+     * @param id   订阅器标识
+     * @param body 请求体，可带 {@code from}
+     * @return 重置后的位点
+     */
+    @PostMapping("/subscribers/{id}/replay")
+    public Map<String, Object> replaySubscriber(@PathVariable("id") String id,
+                                                @RequestBody(required = false) Map<String, Object> body) {
+        long from = 0L;
+        if (body != null && body.get("from") instanceof Number number) {
+            from = number.longValue();
+        }
+        Subscriber subscriber = findSubscriber(id);
+        if (!(subscriber instanceof AbstractDatalakeSubscriber abstractSubscriber)) {
+            throw new IllegalArgumentException("订阅器不支持位点重放: " + id);
+        }
+        abstractSubscriber.reset(from);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("subscriberId", id);
+        result.put("offset", abstractSubscriber.currentOffset());
+        return result;
+    }
+
+    /**
+     * 参数/状态错误统一 400。
+     *
+     * @param ex 异常
+     * @return 错误体
+     */
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    public Map<String, Object> badRequest(RuntimeException ex) {
+        return Map.of("error", String.valueOf(ex.getMessage()));
+    }
+
+    /**
+     * 生成指标快照。
+     *
+     * @return 快照
+     */
+    private Map<String, Object> snapshot() {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("at", System.currentTimeMillis());
+        StatisticSink statistic = statisticSink();
+        List<Map<String, Object>> services = new ArrayList<>();
+        for (DlServiceDefinition definition : store.list()) {
+            Map<String, Object> row = toRow(definition);
+            row.put("runtime", runtime.status(definition.id()));
+            row.put("count", statistic == null ? 0L : statistic.countOf(definition.pipelineId()));
+            services.add(row);
+        }
+        root.put("services", services);
+        return root;
+    }
+
+    /**
+     * 推送一次快照给全部 SSE 客户端；失败连接直接摘除。
+     */
+    private void broadcast() {
+        if (emitters.isEmpty()) {
+            return;
+        }
+        String json = com.chua.common.support.lang.json.Json.toJson(snapshot());
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().name("services").data(json, MediaType.TEXT_PLAIN));
+            } catch (IOException | RuntimeException e) {
+                emitters.remove(emitter);
+                try {
+                    emitter.complete();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * 取统计 Sink（未注册时返回 null，计数按 0 处理）。
+     *
+     * @return 统计 Sink
+     */
+    private StatisticSink statisticSink() {
+        for (DataSink sink : server.getSinkManager().allSinks()) {
+            if (sink instanceof StatisticSink statistic) {
+                return statistic;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 按 id 找订阅器（先查注册表，再查被禁用的暂存）。
+     *
+     * @param id 标识
+     * @return 订阅器
+     */
+    private Subscriber findSubscriber(String id) {
+        for (Subscriber subscriber : server.getSubscriberManager().subscribers()) {
+            if (subscriber.subscriberId().equals(id)) {
+                return subscriber;
+            }
+        }
+        return parked.get(id);
+    }
+
+    /**
+     * 把定义铺平成接口行。
+     *
+     * @param definition 定义
+     * @return 行
+     */
+    private Map<String, Object> toRow(DlServiceDefinition definition) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", definition.id());
+        row.put("name", definition.name());
+        row.put("pipelineId", definition.pipelineId());
+        row.put("enabled", definition.enabled());
+        row.put("collectors", definition.collectors());
+        row.put("gmtCreate", definition.gmtCreate());
+        row.put("gmtModified", definition.gmtModified());
+        return row;
+    }
+
+    /**
+     * 解析请求体。
+     *
+     * @param body 请求体
+     * @return 定义
+     */
+    @SuppressWarnings("unchecked")
+    private DlServiceDefinition parse(Map<String, Object> body) {
+        if (body == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        String id = text(body.get("id"));
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("服务 id 不能为空");
+        }
+        List<DlServiceDefinition.CollectorSpec> collectors = new ArrayList<>();
+        Object rawCollectors = body.get("collectors");
+        if (rawCollectors instanceof Iterable<?> iterable) {
+            for (Object item : iterable) {
+                if (!(item instanceof Map)) {
+                    continue;
+                }
+                Map<String, Object> map = (Map<String, Object>) item;
+                List<String> sources = new ArrayList<>();
+                Object rawSources = map.get("sources");
+                if (rawSources instanceof Iterable<?> sourceIterable) {
+                    for (Object source : sourceIterable) {
+                        if (source != null && !String.valueOf(source).isBlank()) {
+                            sources.add(String.valueOf(source));
+                        }
+                    }
+                }
+                collectors.add(new DlServiceDefinition.CollectorSpec(
+                        text(map.get("kind")),
+                        text(map.get("type")),
+                        map.get("config") instanceof Map ? (Map<String, Object>) map.get("config") : Map.of(),
+                        sources));
+            }
+        }
+        long now = System.currentTimeMillis();
+        return new DlServiceDefinition(
+                id.trim(),
+                text(body.get("name")),
+                text(body.get("pipelineId")),
+                collectors,
+                Boolean.parseBoolean(String.valueOf(body.getOrDefault("enabled", false))),
+                now,
+                now);
+    }
+
+    /**
+     * 文本归一。
+     *
+     * @param value 原值
+     * @return 字符串或 null
+     */
+    private String text(Object value) {
+        return value == null ? null : String.valueOf(value).trim();
+    }
+
+    /**
+     * 列出某类 SPI 的注册名。
+     *
+     * @param type 接口
+     * @param <T>  类型
+     * @return 名称列表
+     */
+    private <T> List<String> extensions(Class<T> type) {
+        try {
+            return new ArrayList<>(ServiceProvider.of(type).getExtensions());
+        } catch (RuntimeException e) {
+            log.warn("[datalake-service] SPI 枚举失败: {} - {}", type.getSimpleName(), e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * 目录行。
+     *
+     * @param name   名称
+     * @param source builtin / spi
+     * @param note   说明
+     * @return 行
+     */
+    private Map<String, Object> catalogRow(String name, String source, String note) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("name", name);
+        row.put("source", source);
+        if (note != null && !note.isBlank()) {
+            row.put("note", note);
+        }
+        return row;
+    }
+}

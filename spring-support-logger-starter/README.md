@@ -12,7 +12,7 @@
 
 ## 能力概览
 
-Logger 数据路径及与 SkyWalking 的边界、关联字段见[架构图](架构图.md)。SkyWalking Java Agent 与 Logger 请求标识分别保留；本模块不以 OAP 查询适配器替代 Agent 插桩。
+Logger 数据路径及与 SkyWalking / OpenTelemetry 的边界、关联字段见[架构图](架构图.md)。APM Agent 与 Logger 请求标识分别保留；本模块不以 OAP 查询适配器替代 Agent 插桩。
 
 - **采集客户端**（client / both）
   - slf4j 绑定自动探测：按 classpath 注入 Logback 或 Log4j2 Appender（`frameworks=auto|logback|log4j2|none`）；Logback 同时覆盖关闭 additivity 的 logger 及其父级截断点。
@@ -39,13 +39,14 @@ Logger 数据路径及与 SkyWalking 的边界、关联字段见[架构图](架�
   - `GET /stream`：SSE 实时日志流（事件名 `log` / `heartbeat` / `open`，订阅过滤条件与 `/events` 同口径）。
 - **浏览器 SDK**（`/v2/logger/sdk.js`）：采集 console、window 异常、网络失败（HTTP ≥ 400 或连接失败）、资源加载错误；仅对同源业务请求按 `register → request report → business request → response report` 独立建立 trace 并通过 `x-trace-id` 关联，避免跨源自定义头触发 CORS 预检；跨源请求仍可采集普通网络日志。支持采样率、忽略规则与 `beforeSend` 钩子；自动附带 `mdc.page` 与 `mdc.sessionId`。SDK 生命周期与普通日志上报均须认证身份具备对应应用的 `logger:app:<应用名>:write` 权限（管理员可跨应用）。
 - **MDC 链路追踪**（随包能力）：`MdcHandlerFilter` 注册于过滤链最前（Header `x-trace-id`），`MdcTaskDecorator` / `MdcWrap` 覆盖异步线程池与 WebSocket，Reactor 场景经 `Hooks.enableAutomaticContextPropagation()` 自动传播；另提供 RestTemplate / HttpClient traceId 拦截器。
-  - Logger `traceId` 与 SkyWalking trace/segment/span 是独立字段。若同时引入 `utils-support-skywalking-starter`，它会经可选 SPI 反射读取宿主已有的 SkyWalking Agent toolkit；Appender 入队前固定日志事件的 MDC 快照。异步事件只使用其生产时的 MDC，不读取队列消费者上下文；缺少 Agent、toolkit 或活动 span 时不影响 Logger 采集。配置 OAP 查询连接本身不会安装 Agent。
+  - Logger `traceId` 与 APM 的 trace/span 是独立字段。`TraceContexts` 按名经可选 SPI（`TraceContextProvider`）读取 `skywalking`（trace/segment/span）与 `opentelemetry`（trace/span，无 segment）两个实现，Appender 入队前固定日志事件的 MDC 快照。异步事件只使用其生产时的 MDC，不读取队列消费者上下文；缺少实现或活动 span 时不影响 Logger 采集。装 SkyWalking 只读 Agent toolkit，不因配置 OAP 查询连接而安装 Agent；装 `spring-support-logger-opentelemetry-starter` 后日志自动带上 `otelTraceId` / `otelSpanId`（该模块同时为 HTTP 请求生成 Span）。
+  - `/traces` 的链路聚合优先使用 `otelTraceId`（与 APM 侧 Span 同源），没有时回落到 Logger 自有请求 `traceId`；结果里的 `traceProvider` 标明来源。
 - **服务信息**（随包能力，`plugin.service-info`）：`GET /service-info` 端点 + 启动横幅，可选基础认证（用户名 / 密码 / IP 白名单）。
 - **SPI 扩展**：`META-INF/extensions` 注册 `DefaultConsole`（watchlog 控制台）。
 
 ## 可选真实 Span 与方法诊断 SPI
 
-- Logger 只消费 utils 的 `OtnlEngine`，不声明 SkyWalking、OpenTelemetry、APM 或 server 实现依赖。`GET /v2/logger/trace/providers` 在每次请求时枚举当前已安装、声明支持 `traces` 的引擎，不发起 OAP 探活；没有实现时返回空列表。
+- Logger 只消费 utils 的 `OtnlEngine` 与 `TraceContextProvider`，不声明 SkyWalking、OpenTelemetry、APM 或 server 实现依赖。`GET /v2/logger/trace/providers` 在每次请求时枚举当前已安装、声明支持 `traces` 的引擎，不发起 OAP 探活；没有实现时返回空列表。
 - `GET /v2/logger/trace/spans?provider=<实现名>&traceId=<后端TraceID>` 只调用明确选择的实现；未安装、卸载、关闭或后端不可用均返回可解释的降级结果，不阻断 `/events`、`/traces` 和 SSE。连接、认证、超时沿用实现自身的配置，不在 Logger 内再设一套 OAP 地址。
 - 控制台「后端 Span」按需加载，实现名从接口获取；「方法诊断」在页面工具栏独立打开抽屉，不要求先选中日志链路。Logger `traceId` 与日志保存的 `skywalkingTraceId`、`skywalkingSegmentId`、`skywalkingSpanId` 分开显示，不把浏览器请求 ID 当成 OAP Trace ID。关联日志必须同时匹配后端 trace、segment、span 三个标识。
 - Span 层级使用 `segmentId + parentSpanId`，跨段/跨线程使用 `refs`（含父 trace/segment/span 和引用类型）。父 Span ID 为 `0` 是合法值。多父引用保留在详情，父节点不在结果中时保留为根，不按时间猜测连边。`OtnlSpan` 保留旧 17 参数构造器，旧引擎无需补传引用。

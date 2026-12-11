@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.function.Consumer;
 
 /**
  * CDC 行变更写入器：把 binlog 行事件按字段映射落到目标表。
@@ -81,6 +82,26 @@ public class CdcRowApplier implements AutoCloseable {
     private final int batchSize;
 
     /**
+     * 逐条变更日志的上限：超过后只记合计，避免大规模变更把单次执行的日志预算耗尽
+     */
+    private static final int MAX_EVENT_LOG_LINES = 200;
+
+    /**
+     * 数据变化步骤日志出口（可为 null：探针/引擎路径不写控制台同步日志）
+     */
+    private final Consumer<String> runLog;
+
+    /**
+     * 已逐条记录的变更事件数
+     */
+    private int loggedEvents = 0;
+
+    /**
+     * 因超出上限未逐条记录的变更事件数
+     */
+    private long suppressedEvents = 0L;
+
+    /**
      * 写入语句（REPLACE INTO）
      */
     private final String writeSql;
@@ -127,12 +148,30 @@ public class CdcRowApplier implements AutoCloseable {
      */
     public CdcRowApplier(String sinkId, DatasourceJdbcInfo target, String quotedTable,
                          List<SyncFieldMappingVO> mapping, List<String> keyTargetColumns, int batchSize) {
+        this(sinkId, target, quotedTable, mapping, keyTargetColumns, batchSize, null);
+    }
+
+    /**
+     * 构造 CDC 行写入器，并把增删改步骤写到同步日志。
+     *
+     * @param sinkId           写入器标识
+     * @param target           目标库连接三元组
+     * @param quotedTable      已引用的目标表名
+     * @param mapping          字段映射（源列 → 目标列）
+     * @param keyTargetColumns 目标主键列（必须都在 mapping 的目标列里）
+     * @param batchSize        批量提交条数，小于 1 时按 1 处理
+     * @param runLog           日志出口（可为 null；非 null 时逐条记录增删改与批量提交）
+     */
+    public CdcRowApplier(String sinkId, DatasourceJdbcInfo target, String quotedTable,
+                         List<SyncFieldMappingVO> mapping, List<String> keyTargetColumns, int batchSize,
+                         Consumer<String> runLog) {
         this.sinkId = sinkId;
         this.target = target;
         this.quotedTable = quotedTable;
         this.mapping = List.copyOf(mapping);
         this.keyTargetColumns = List.copyOf(keyTargetColumns);
         this.batchSize = Math.max(1, batchSize);
+        this.runLog = runLog;
         this.writeSql = buildReplaceSql(quotedTable, this.mapping);
         this.keyTargetToSource = new HashMap<>(Math.max(4, this.keyTargetColumns.size() * 2));
         for (String key : this.keyTargetColumns) {
@@ -161,6 +200,7 @@ public class CdcRowApplier implements AutoCloseable {
         for (int i = 0; i < mapping.size(); i++) {
             values[i] = row.get(mapping.get(i).source().toLowerCase(Locale.ROOT));
         }
+        logEvent("写入", row);
         pending.add(new PendingOp(false, values));
         if (pending.size() >= batchSize) {
             flush();
@@ -179,6 +219,7 @@ public class CdcRowApplier implements AutoCloseable {
         }
         if (deleteSql == null) {
             skippedDeletes++;
+            logStep("CDC 跳过删除 " + quotedTable + "：目标表没有主键列，无法按主键删除");
             log.warn("[cdc-sink] 目标表没有主键列，跳过删除事件 sinkId={}, table={}", sinkId, quotedTable);
             return;
         }
@@ -188,10 +229,13 @@ public class CdcRowApplier implements AutoCloseable {
             String sourceKey = keyTargetToSource.get(keyTargetColumns.get(i).toLowerCase(Locale.ROOT));
             if (sourceKey == null) {
                 skippedDeletes++;
+                logStep("CDC 跳过删除 " + quotedTable + "：主键列「" + keyTargetColumns.get(i)
+                        + "」不在字段映射里");
                 return;
             }
             values[i] = row.get(sourceKey.toLowerCase(Locale.ROOT));
         }
+        logEvent("删除", row);
         pending.add(new PendingOp(true, values));
         if (pending.size() >= batchSize) {
             flush();
@@ -207,6 +251,9 @@ public class CdcRowApplier implements AutoCloseable {
         if (pending.isEmpty()) {
             return;
         }
+        long writtenBefore = writtenRows;
+        long deletedBefore = deletedRows;
+        int opCount = pending.size();
         Connection conn = connection();
         boolean previousAutoCommit = conn.getAutoCommit();
         conn.setAutoCommit(false);
@@ -247,6 +294,9 @@ public class CdcRowApplier implements AutoCloseable {
                 writtenRows += drain(writePs);
             }
             conn.commit();
+            logStep("CDC 批量提交 " + quotedTable + "：" + opCount + " 个变更 → 写入 "
+                    + (writtenRows - writtenBefore) + " 行 / 删除 " + (deletedRows - deletedBefore)
+                    + " 行（累计 写 " + writtenRows + " / 删 " + deletedRows + "）");
         } catch (SQLException e) {
             try {
                 conn.rollback();
@@ -299,6 +349,10 @@ public class CdcRowApplier implements AutoCloseable {
         } catch (SQLException e) {
             log.error("[cdc-sink] 收尾提交失败 sinkId={}, table={}: {}", sinkId, quotedTable, e.getMessage(), e);
         } finally {
+            if (suppressedEvents > 0L) {
+                logStep("CDC 另有 " + suppressedEvents + " 个变更未逐条展开（单次最多逐条记录 "
+                        + MAX_EVENT_LOG_LINES + " 个）");
+            }
             Connection conn = connection;
             connection = null;
             if (conn != null) {
@@ -331,6 +385,75 @@ public class CdcRowApplier implements AutoCloseable {
             affected += result == Statement.SUCCESS_NO_INFO || result < 0 ? 1L : result;
         }
         return affected;
+    }
+
+    /**
+     * 记录一条 CDC 增/删步骤；超过上限后只计数，由 {@link #close()} 汇总。
+     *
+     * @param action 动作（写入 / 删除）
+     * @param row    已小写键的行像
+     */
+    private void logEvent(String action, Map<String, Object> row) {
+        if (runLog == null) {
+            return;
+        }
+        if (loggedEvents >= MAX_EVENT_LOG_LINES) {
+            suppressedEvents++;
+            return;
+        }
+        loggedEvents++;
+        String keys = describeKeys(row);
+        runLog.accept("CDC " + action + " " + quotedTable + (keys.isEmpty() ? "" : "：" + keys));
+    }
+
+    /**
+     * 用「主键列=值」描述一行，便于在同步日志里定位被增/删的具体行。
+     *
+     * @param row 已小写键的行像
+     * @return 描述串；无主键映射或取不到值时为空串
+     */
+    private String describeKeys(Map<String, Object> row) {
+        if (keyTargetColumns.isEmpty()) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder(48);
+        for (String key : keyTargetColumns) {
+            String sourceKey = keyTargetToSource.get(key.toLowerCase(Locale.ROOT));
+            if (sourceKey == null) {
+                continue;
+            }
+            Object value = row.get(sourceKey.toLowerCase(Locale.ROOT));
+            if (text.length() > 0) {
+                text.append(", ");
+            }
+            text.append(key).append('=').append(abbreviate(value));
+        }
+        return text.toString();
+    }
+
+    /**
+     * 主键值转文本并截断，避免长文本把日志行撑爆。
+     *
+     * @param value 主键值
+     * @return 文本
+     */
+    private static String abbreviate(Object value) {
+        if (value == null) {
+            return "null";
+        }
+        String text = String.valueOf(value);
+        return text.length() <= 64 ? text : text.substring(0, 64) + "…";
+    }
+
+    /**
+     * 记录一条非逐行步骤（批量提交、跳过删除）；没有日志出口时静默。
+     *
+     * @param message 日志内容
+     */
+    private void logStep(String message) {
+        if (runLog != null) {
+            runLog.accept(message);
+        }
     }
 
     /**

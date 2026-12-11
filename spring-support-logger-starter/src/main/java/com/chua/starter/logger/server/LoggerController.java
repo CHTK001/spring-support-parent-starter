@@ -212,9 +212,10 @@ public class LoggerController {
             if (event.getTs() <= 0) {
                 event.setTs(now);
             }
-            // SkyWalking 标识必须由服务端 Agent/采集链写入，不能信任浏览器 SDK 自报。
+            // SkyWalking / OpenTelemetry 标识必须由服务端 Agent/采集链写入，不能信任浏览器 SDK 自报。
             event.setApp(app).setTraceId(null)
-                    .setSkywalkingTraceId(null).setSkywalkingSegmentId(null).setSkywalkingSpanId(null);
+                    .setSkywalkingTraceId(null).setSkywalkingSegmentId(null).setSkywalkingSpanId(null)
+                    .setOtelTraceId(null).setOtelSpanId(null);
             if (event.getLevel() == null || event.getLevel().isBlank()) {
                 event.setLevel("INFO");
             }

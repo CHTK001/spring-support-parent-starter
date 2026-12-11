@@ -1,5 +1,8 @@
 package com.chua.starter.datapool.support.spi.cdc;
 
+import com.chua.common.support.lang.directory.environment.DirectoryPollerEnvironment;
+import com.chua.debezium.support.environment.DebeziumConnectorDefaults;
+import com.chua.debezium.support.environment.DebeziumEnvironment;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -7,6 +10,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -139,6 +144,62 @@ public final class DebeziumCdcSupport {
     }
 
     /**
+     * 按源库类型构建 Debezium 轮询环境。
+     *
+     * <p>MySQL/PostgreSQL/Oracle/SQL Server 选择对应 Debezium connector；MySQL 额外
+     * 写入 {@code FileSchemaHistory} 临时文件，避免 Debezium 3.x 启动即失败。</p>
+     *
+     * @param info       源库 JDBC 信息
+     * @param database   库名，可为空
+     * @param table      表名
+     * @param listenPath 监听路径 / topic prefix
+     * @return 轮询环境
+     */
+    public static DirectoryPollerEnvironment environment(DatasourceJdbcInfo info, String database,
+                                                         String table, String listenPath) {
+        Endpoint endpoint = parse(info == null ? null : info.url());
+        DebeziumEnvironment.Builder builder = switch (endpoint.product()) {
+            case "postgresql" -> DebeziumEnvironment.postgres(listenPath);
+            case "oracle" -> DebeziumEnvironment.oracle(listenPath);
+            case "sqlserver" -> DebeziumEnvironment.sqlserver(listenPath);
+            default -> DebeziumEnvironment.mysql(listenPath);
+        };
+        builder.host(endpoint.host()).port(endpoint.port())
+                .username(info == null || info.username() == null ? "" : info.username())
+                .password(info == null || info.password() == null ? "" : info.password())
+                .database(database == null ? "" : database)
+                .property("connector.class", connectorOf(endpoint.product()))
+                // Debezium 3.x 已把 schema_only 改名为 no_data，旧名字会被校验拒绝
+                .property("snapshot.mode", DebeziumConnectorDefaults.SNAPSHOT_NO_DATA);
+        String tableRef = database == null || database.isBlank() ? table : database + "." + table;
+        if (tableRef != null && !tableRef.isBlank()) {
+            builder.property("table.include.list", tableRef);
+        }
+        if ("mysql".equals(endpoint.product())) {
+            try {
+                Path history = Files.createTempFile("debezium-schema-" + safeName(listenPath) + "-", ".json");
+                history.toFile().deleteOnExit();
+                builder.property("schema.history.internal",
+                                "io.debezium.storage.file.history.FileSchemaHistory")
+                        .property("schema.history.internal.file.filename", history.toString());
+            } catch (Exception e) {
+                throw new IllegalStateException("无法创建 Debezium schema history 临时文件", e);
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * 监听路径转安全文件名。
+     *
+     * @param name 监听路径
+     * @return 安全名
+     */
+    private static String safeName(String name) {
+        return name == null ? "cdc" : name.replaceAll("[^A-Za-z0-9._-]", "_");
+    }
+
+    /**
      * 根据 JDBC 信息构建 Debezium 属性。
      *
      * @param info        源库 JDBC 信息
@@ -166,7 +227,8 @@ public final class DebeziumCdcSupport {
             props.setProperty("table.include.list", tableRef);
         }
         // 首轮全量由 datapool 自己快照，这里只同步 schema，避免重复全量
-        props.setProperty("snapshot.mode", "schema_only");
+        props.setProperty("snapshot.mode", DebeziumConnectorDefaults.SNAPSHOT_NO_DATA);
+        DebeziumConnectorDefaults.apply(props, null, listenPath);
         return props;
     }
 

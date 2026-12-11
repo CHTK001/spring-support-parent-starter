@@ -1,3 +1,0 @@
-com.chua.starter.apm.support.config.ApmAutoConfiguration
-com.chua.starter.apm.support.config.ApmOperLogConfiguration
-com.chua.starter.apm.support.config.SystemMetricAutoConfiguration

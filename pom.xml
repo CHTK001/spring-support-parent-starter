@@ -139,11 +139,8 @@
         <module>spring-support-ai-training-starter</module>
         <!-- UEBA 用户实体行为分析模块 -->
         <module>spring-support-ueba-starter</module>
-        <!-- 任务分发模块 -->
-        <module>spring-support-taskdistribution-starter</module>       <!-- 任务分发框架 -->
-<module>spring-support-apm-starter</module>            <!-- APM 基础模块：ApmProvider SPI + 统一 REST（嵌入/独立双模式） -->
-<module>spring-support-apm-skywalking-starter</module> <!-- APM 扩展：SkyWalking -->
-<module>spring-support-apm-hotspot-starter</module>    <!-- APM 扩展：自研 hotspot agent -->
+<module>spring-support-logger-opentelemetry-starter</module> <!-- Logger 链路：OpenTelemetry/OTLP 装配 + 请求级 Span -->
+<module>spring-support-logger-skywalking-starter</module>    <!-- Logger 链路：SkyWalking OAP 地址绑定 -->
 </modules>
     <!-- 项目属性配置 -->
     <properties>
@@ -628,6 +625,20 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-logger-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Logger 链路桥接：OpenTelemetry/OTLP 装配与请求级 Span 埋点 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-logger-opentelemetry-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Logger 链路桥接：SkyWalking OAP 地址绑定 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-logger-skywalking-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
@@ -1203,11 +1214,6 @@
             <!-- 宿主侧业务 starter（monitor 等按需装配，不在业务模块内写死版本） -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>spring-support-apm-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
                 <artifactId>spring-support-control-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -1367,6 +1373,28 @@
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-runtime-apm</artifactId>
                 <version>${utils.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-opentelemetry-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
+            <!-- OpenTelemetry 版本对齐 utils 层：Spring Boot BOM 默认 1.62.0，
+                 而 utils 的 sdk-common 是 1.68，sdk-trace 必须同步到 1.68（1.62 已删除 SemConvAttributes） -->
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-api</artifactId>
+                <version>1.66.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-sdk</artifactId>
+                <version>1.66.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-sdk-trace</artifactId>
+                <version>1.68.0</version>
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>

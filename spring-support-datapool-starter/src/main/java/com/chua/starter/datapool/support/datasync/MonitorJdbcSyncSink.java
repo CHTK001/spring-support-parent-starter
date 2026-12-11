@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * 监控侧的数据同步 Sink：按批**流式**写入目标库，并给出可信的写入行数与错误。
@@ -46,6 +47,11 @@ public class MonitorJdbcSyncSink implements DataSyncAgentSink, Directional {
      * 引擎异步调用时的阻塞上限（分钟）
      */
     private static final long BLOCK_TIMEOUT_MINUTES = 30L;
+
+    /**
+     * 逐批写入日志的批次数上限：超过后只记合计，避免大表把单次执行的 500 行日志预算耗尽
+     */
+    private static final int MAX_BATCH_LOG_LINES = 200;
 
     /**
      * Sink 标识
@@ -90,6 +96,14 @@ public class MonitorJdbcSyncSink implements DataSyncAgentSink, Directional {
     private final AtomicBoolean cleared = new AtomicBoolean(false);
 
     /**
+     * 数据变化步骤日志出口（可为 null：引擎调度路径不写控制台同步日志）。
+     *
+     * <p>清空目标表、逐批提交这类「真正改动了目标数据」的动作必须回到同步日志，
+     * 否则用户只能看到一条「写入完成」，无法判断数据是分几批、每批落了多少。</p>
+     */
+    private final Consumer<String> runLog;
+
+    /**
      * 构造监控侧 Sink。
      *
      * @param sinkId         Sink 标识
@@ -102,6 +116,24 @@ public class MonitorJdbcSyncSink implements DataSyncAgentSink, Directional {
      */
     public MonitorJdbcSyncSink(String sinkId, DatasourceJdbcInfo target, String writeSql,
                                List<String> rowKeys, int batchSize, String quotedTable, boolean overwriteFirst) {
+        this(sinkId, target, writeSql, rowKeys, batchSize, quotedTable, overwriteFirst, null);
+    }
+
+    /**
+     * 构造监控侧 Sink，并把「数据变化步骤」写到同步日志。
+     *
+     * @param sinkId         Sink 标识
+     * @param target         目标库连接信息
+     * @param writeSql       目标写入语句
+     * @param rowKeys        行内取值键，与写入语句占位符一一对应
+     * @param batchSize      批量提交条数，小于 1 时按 1 处理
+     * @param quotedTable    已引用的目标表名
+     * @param overwriteFirst 是否先清空目标表
+     * @param runLog         日志出口（可为 null；非 null 时逐批记录写入行数）
+     */
+    public MonitorJdbcSyncSink(String sinkId, DatasourceJdbcInfo target, String writeSql,
+                               List<String> rowKeys, int batchSize, String quotedTable, boolean overwriteFirst,
+                               Consumer<String> runLog) {
         this.sinkId = sinkId;
         this.target = target;
         this.writeSql = writeSql;
@@ -109,6 +141,7 @@ public class MonitorJdbcSyncSink implements DataSyncAgentSink, Directional {
         this.batchSize = Math.max(1, batchSize);
         this.quotedTable = quotedTable;
         this.overwriteFirst = overwriteFirst;
+        this.runLog = runLog;
     }
 
     @Override
@@ -155,14 +188,19 @@ public class MonitorJdbcSyncSink implements DataSyncAgentSink, Directional {
         props.setProperty("user", target.username() == null ? "" : target.username());
         props.setProperty("password", target.password() == null ? "" : target.password());
         long written = 0L;
+        int batchNo = 0;
+        long suppressedRows = 0L;
+        int suppressedBatches = 0;
         try (Connection conn = JdbcUtils.getConnection(target.url(), props)) {
             conn.setAutoCommit(false);
             if (overwriteFirst && cleared.compareAndSet(false, true)) {
+                int clearedRows;
                 try (Statement statement = conn.createStatement()) {
                     // 拼接值为代码内常量/已校验，无外部输入：quotedTable 由调用方经 SyncJdbcSupport.quoteTable→SqlName.quoteMysql 白名单校验
-                    statement.executeUpdate("DELETE FROM " + quotedTable);
+                    clearedRows = statement.executeUpdate("DELETE FROM " + quotedTable);
                 }
                 conn.commit();
+                logStep("OVERWRITE 清空目标表 " + quotedTable + "：删除 " + clearedRows + " 行");
             }
             try (PreparedStatement ps = conn.prepareStatement(writeSql)) {
                 Iterator<List<Map<String, Object>>> batches = data.buffer(batchSize).toIterable().iterator();
@@ -174,12 +212,41 @@ public class MonitorJdbcSyncSink implements DataSyncAgentSink, Directional {
                         }
                         ps.addBatch();
                     }
-                    written += executeBatch(ps);
+                    long batchRows = executeBatch(ps);
                     conn.commit();
+                    written += batchRows;
+                    batchNo++;
+                    if (batchNo <= MAX_BATCH_LOG_LINES) {
+                        logStep("写入第 " + batchNo + " 批：" + batchRows + " 行，累计 " + written + " 行");
+                    } else {
+                        suppressedBatches++;
+                        suppressedRows += batchRows;
+                    }
                 }
             }
         }
+        if (suppressedBatches > 0) {
+            logStep("写入第 " + (MAX_BATCH_LOG_LINES + 1) + "~" + batchNo + " 批：合计 "
+                    + suppressedRows + " 行（批次数较多，未逐批展开）");
+        }
+        if (batchNo > 0) {
+            logStep("写入完成：共 " + batchNo + " 批，写入 " + written + " 行");
+        }
         return written;
+    }
+
+    /**
+     * 记录一条数据变化步骤；没有日志出口时静默。
+     *
+     * <p>文案刻意用「写入 N 行」而不是「写 N 行」：执行结束时 {@code SyncTaskRunLogBuffer}
+     * 用「写 N 行」的**最后一次**命中来落库累计写入行数，逐批行不能参与那个解析。</p>
+     *
+     * @param message 日志内容
+     */
+    private void logStep(String message) {
+        if (runLog != null) {
+            runLog.accept(message);
+        }
     }
 
     /**

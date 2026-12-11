@@ -127,7 +127,7 @@ sequenceDiagram
 |---|---|---|---|
 | `plugin.job.enable` | `boolean` | `true` | 模块总开关（`matchIfMissing=true`，引入即启用） |
 | `plugin.job.role` | `Role` 枚举 | `SINGLE` | 进程角色：`SCHEDULER` / `EXECUTOR` / `SINGLE` |
-| `plugin.job.executor-backend` | `String` | `legacy` | 单次执行后端：`legacy`（本模块自持线程池）/ `task`（下沉到 asynctask，获得统一超时、取消与进度；互斥键取 `job:jobKey`，冲突记 `SKIPPED` 而非失败） |
+| `plugin.job.executor-backend` | `String` | `task` | 单次执行后端，**已收敛为 `task`**（执行由 asynctask 底座承担：统一超时、可取消、进度、互斥键 `job:jobKey`，冲突记 `SKIPPED` 而非失败）。设 `legacy` 会打 WARN 且仍走底座；旧线程池执行分支已移除 |
 | `plugin.job.node-id` | `String` | 无（自动推导） | 节点唯一标识，留空按「运行时名称-随机后缀」生成 |
 | `plugin.job.cluster.group` | `String` | `default` | 作业归属分组，对应 `sys_job.sys_job_group`，Leader 只扫同组 |
 | `plugin.job.cluster.resolver` | `String` | `mysql` | 选主实现键（大小写不敏感），非 `mysql` 走 SPI，取不到回落数据库实现 |

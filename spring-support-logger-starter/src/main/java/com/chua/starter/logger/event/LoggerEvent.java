@@ -71,6 +71,15 @@ public class LoggerEvent implements Serializable {
     private String skywalkingSpanId;
 
     /**
+     * OpenTelemetry trace identifier（32 位小写 hex），与 Logger 自有 traceId、
+     * SkyWalking 标识分开存放；来自 {@code opentelemetry} 的 TraceContextProvider。
+     */
+    private String otelTraceId;
+
+    /** OpenTelemetry span identifier（16 位小写 hex）。 */
+    private String otelSpanId;
+
+    /**
      * 格式化后的消息
      */
     private String message;

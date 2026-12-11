@@ -4,9 +4,14 @@ import com.chua.datalake.support.pipeline.JdbcPipelineManager;
 import com.chua.datalake.support.lookup.ServiceLookup;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.server.DatalakeServerBuilder;
+import com.chua.datalake.support.sink.JdbcSink;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
+import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.starter.datalake.collector.HttpInboundCollector;
 import com.chua.starter.datalake.controller.DatalakeManageController;
+import com.chua.starter.datalake.service.DlServiceController;
+import com.chua.starter.datalake.service.DlServiceRuntime;
+import com.chua.starter.datalake.service.DlServiceStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.ListableBeanFactory;
@@ -70,14 +75,20 @@ public class DatalakeManageAutoConfiguration {
     /**
      * 构建并同步启动数据中台；未提供管线管理器时沿用构建器的内存实现。
      *
+     * <p>Sink 由 SPI 创建，`JdbcSink` 需要外部 `DataSource` 才能写入；宿主有数据源时
+     * 在这里注入，避免 DSL 里无法表达 `DataSource` 对象导致 jdbc 目标永远写不进去。</p>
+     *
      * @param pipelineManagerProvider 宿主自定义或本配置提供的管线管理器
+     * @param serviceLookupProvider   采集器查找器
+     * @param dataSourceProvider      宿主数据源（可选）
      * @return 已启动的数据中台服务端
      */
     @Bean(destroyMethod = "stop")
     @ConditionalOnMissingBean(DatalakeServer.class)
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
     public DatalakeServer datalakeServer(ObjectProvider<PipelineManager> pipelineManagerProvider,
-                                         ObjectProvider<ServiceLookup> serviceLookupProvider) {
+                                         ObjectProvider<ServiceLookup> serviceLookupProvider,
+                                         ObjectProvider<DataSource> dataSourceProvider) {
         DatalakeServerBuilder builder = DatalakeServerBuilder.builder();
         PipelineManager pipelineManager = pipelineManagerProvider.getIfAvailable();
         if (pipelineManager != null) {
@@ -89,8 +100,35 @@ public class DatalakeManageAutoConfiguration {
             builder.serviceLookup(lookup);
         }
         DatalakeServer server = builder.build();
+        wireJdbcSinkDataSource(server, dataSourceProvider.getIfAvailable());
         log.info("[datalake-manage] 数据中台已构建，等待容器就绪后启动（SmartLifecycle）");
         return server;
+    }
+
+    /**
+     * 给已注册的 {@code JdbcSink} 注入宿主数据源。
+     *
+     * <p>没有数据源时只告警不启动失败：其它 Sink（log/realtime/statistic）不需要它，
+     * 而 jdbc 目标在写入时会以可读错误返回 false，不会被误认为成功。</p>
+     *
+     * @param server     数据中台
+     * @param dataSource 宿主数据源，可为 null
+     */
+    private void wireJdbcSinkDataSource(DatalakeServer server, DataSource dataSource) {
+        int wired = 0;
+        for (DataSink sink : server.getSinkManager().allSinks()) {
+            if (sink instanceof JdbcSink jdbcSink) {
+                if (dataSource != null) {
+                    jdbcSink.withDataSource(dataSource);
+                    wired++;
+                }
+            }
+        }
+        if (dataSource == null) {
+            log.warn("[datalake-manage] 宿主没有 DataSource，jdbc 目标将无法写入（需在宿主配置 spring.datasource.*）");
+        } else if (wired > 0) {
+            log.info("[datalake-manage] 已为 {} 个 JdbcSink 注入宿主 DataSource", wired);
+        }
     }
 
     /**
@@ -140,6 +178,51 @@ public class DatalakeManageAutoConfiguration {
     }
 
     /**
+     * 服务定义存储：与管线同库，构造时建表。
+     *
+     * @param dataSource 宿主数据源
+     * @return 存储
+     */
+    @Bean
+    @ConditionalOnMissingBean(DlServiceStore.class)
+    @ConditionalOnSingleCandidate(DataSource.class)
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public DlServiceStore dlServiceStore(DataSource dataSource) {
+        log.info("[datalake-service] 装配服务存储（表 sys_datalake_service）");
+        return new DlServiceStore(dataSource);
+    }
+
+    /**
+     * 服务运行时：每个服务各起一套采集器实例，宿主关闭时统一停止。
+     *
+     * @param server 数据湖服务端
+     * @return 运行时
+     */
+    @Bean(destroyMethod = "stopAll")
+    @ConditionalOnMissingBean(DlServiceRuntime.class)
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public DlServiceRuntime dlServiceRuntime(DatalakeServer server) {
+        return new DlServiceRuntime(server.getPipelineEngine());
+    }
+
+    /**
+     * 服务管理端点：服务 CRUD/启停、SPI 目录、订阅禁用与位点重放。
+     *
+     * @param store   服务存储
+     * @param runtime 服务运行时
+     * @param server  数据湖服务端
+     * @return 控制器
+     */
+    @Bean
+    @ConditionalOnMissingBean(DlServiceController.class)
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public DlServiceController dlServiceController(DlServiceStore store,
+                                                   DlServiceRuntime runtime,
+                                                   DatalakeServer server) {
+        return new DlServiceController(store, runtime, server);
+    }
+
+    /**
      * 数据中台管理端点：{@code datalake.enabled=true} 时生效（此时 DatalakeServer
      * 由本配置装配或宿主提供）；未启用时端点整体 404，
      * 前端据此呈现未启用空态。鉴权沿用宿主统一接口鉴权体系，不设免鉴权白名单。
@@ -153,9 +236,11 @@ public class DatalakeManageAutoConfiguration {
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
     public DatalakeManageController datalakeManageController(DatalakeServer server,
                                                              ObjectProvider<HttpInboundCollector> inboundCollector,
-                                                             org.springframework.core.env.Environment environment) {
+                                                             org.springframework.core.env.Environment environment,
+                                                             ObjectProvider<DlServiceRuntime> serviceRuntime) {
         String token = environment.getProperty("datalake.inbound.token", "");
-        return new DatalakeManageController(server, inboundCollector.getIfAvailable(), token);
+        return new DatalakeManageController(server, inboundCollector.getIfAvailable(), token,
+                serviceRuntime.getIfAvailable());
     }
 
     /**

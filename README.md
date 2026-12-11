@@ -5,7 +5,7 @@
 [![Maven](https://img.shields.io/badge/Maven-3.6%2B-blue.svg)](https://maven.apache.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-`com.chua` 的 Spring Boot 通用能力 starter 集合，覆盖 Web 公共层、数据源、缓存、队列、实时通信、文件、AI 训练、APM、隧道与云服务。账号、服务器、AI 等完整公共业务位于 [API 仓库](../spring-support-api-starter/README.md) 的 `spring-api-support-common-parent`，不在本仓库重复实现。
+`com.chua` 的 Spring Boot 通用能力 starter 集合，覆盖 Web 公共层、数据源、缓存、队列、实时通信、文件、AI 训练、链路追踪、隧道与云服务。账号、服务器、AI 等完整公共业务位于 [API 仓库](../spring-support-api-starter/README.md) 的 `spring-api-support-common-parent`，不在本仓库重复实现。
 
 这份 README 是整套 starter 的**使用者总览**，回答四个问题：
 
@@ -45,7 +45,7 @@ flowchart TB
         DATA["数据<br/>datasource / datapool / mybatis"]
         CACHE["缓存与队列<br/>cache / redis / queue"]
         RT["实时通信<br/>socket* / sync / rpc"]
-        AI["训练与观测<br/>ai-training / ueba<br/>datasearch / apm*"]
+        AI["训练与观测<br/>ai-training / ueba<br/>datasearch / logger-*"]
         DEV["文件与远程能力<br/>control / cdp / filesystem / ssh"]
         OPS["采集与同步<br/>collect / sync / datalake"]
         TUN["隧道与云<br/>tunnel* / tencent / aliyun"]
@@ -77,7 +77,7 @@ flowchart TB
 | 实时通信 | socket、socket-websocket、socket-io、socket-sse、socket-rsocket、sync、rpc | `SocketSessionTemplate`、`SseTemplate`、`SyncServer`/`SyncClient`、`@RpcService`/`@RpcResource` |
 | 任务与治理 | job、taskdistribution、collect、discovery、configcenter、osgi、bundle、mcp | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor` |
 | 训练与公共数据 | ai-training、ueba、datasearch | `TrainService`、`UebaEngine`、`CreditQueryProvider` |
-| 可观测 | apm、apm-skywalking、apm-hotspot | `ApmRegistry`、`ApmDispatcher`、`ApmQueryService` |
+| 可观测 | logger-opentelemetry、logger-skywalking | `OtnlEngine`、`TraceContextProvider` |
 | 文件与远程能力 | control、cdp、filesystem、ssh | `FileStorageTemplate`、`FileServerManager`、`SshServerService`、`WebRtcServer` |
 | 隧道与云 | tunnel、tunnel-ngrok、tunnel-cloudflared、tunnel-tailscale、tencent、aliyun | `TunnelProvider`、`TencentWechatPayGateway`、`AliyunAlipayGateway`、`AlipayClient` |
 
@@ -124,9 +124,9 @@ flowchart TB
 | spring-support-cdp-starter | CDP 调试模块：内嵌 headless Chromium，REST + WebSocket 透传 + 全局 SSE 事件流 | [README.md](spring-support-cdp-starter/README.md) |
 | spring-support-ai-training-starter | AI 训练平台 REST 接入：ZIP 数据上传、异步训练调度、进度与超参数管理 | [README.md](spring-support-ai-training-starter/README.md) |
 | spring-support-ueba-starter | UEBA 行为分析引擎装配：IP 异常流量检测 + 行为序列分析 + 风险融合 + 语义解释 | [README.md](spring-support-ueba-starter/README.md) |
-| spring-support-taskdistribution-starter | 任务分发：派发、执行、结果回传、重试/超时与多节点负载均衡 | [README.md](spring-support-taskdistribution-starter/README.md) |
-| spring-support-apm-starter | APM 基础门面：`ApmProvider` SPI 聚合为协议无关 REST，支持嵌入宿主/独立 HTTP 服务 | [README.md](spring-support-apm-starter/README.md) |
-| spring-support-apm-skywalking-starter | SkyWalking 扩展：`ApmProvider`（SPI `skywalking`）+ `plugin.apm.skywalking.*` 配置桥接 | [README.md](spring-support-apm-skywalking-starter/README.md) |
+| spring-support-asynctask-starter | 异步任务与任务分发：状态机 / 取消 / 进度 / 超时 / 重播 / 任务链 + 本机与远端派发、结果回传、节点保活与负载均衡 | [README.md](spring-support-asynctask-starter/README.md) |
+| spring-support-logger-opentelemetry-starter | Logger 链路桥接：OpenTelemetry/OTLP 客户端装配、HTTP 请求级 Span 埋点与本地查询 | [README.md](spring-support-logger-opentelemetry-starter/README.md) |
+| spring-support-logger-skywalking-starter | Logger 链路桥接：`plugin.logger.skywalking.*` 写入 OAP 地址（引擎与上下文 SPI 由 utils 提供） | [README.md](spring-support-logger-skywalking-starter/README.md) |
 | spring-support-apm-hotspot-starter | 自研 hotspot agent 扩展：进程内 Span 数据的 `ApmProvider`（SPI `hotspot`），无外部后端 | [README.md](spring-support-apm-hotspot-starter/README.md) |
 
 ## 四、快速上手
@@ -181,8 +181,7 @@ com.chua.starter.redis.support.LockTemplateConfiguration
 
 | 模块 | 生效方式 |
 | --- | --- |
-| `spring-support-apm-hotspot-starter` | 没有 `imports`，走 `META-INF/extensions/com.chua.starter.apm.support.spi.ApmProvider` 的 SPI 扩展文件 |
-| `spring-support-taskdistribution-starter` | 已迁移到标准 `imports`（`TaskDistributionAutoConfiguration`）；其 `spring.factories` 现在只剩注释 |
+| `spring-support-asynctask-starter` | 任务分发自动配置（`TaskDistributionAutoConfiguration`）已并入其标准 `imports`；旧模块的 `spring.factories` 随模块删除 |
 
 ### 5.3 spring.factories 扩展点
 
@@ -250,7 +249,7 @@ flowchart LR
     B --> C{"装配来源"}
     C -->|"AutoConfiguration.imports"| D["候选自动配置类"]
     C -->|"spring.factories"| E["EnvironmentPostProcessor<br/>等扩展点，早于容器"]
-    C -->|"META-INF/extensions SPI"| F["apm-hotspot 的 ApmProvider"]
+    C -->|"META-INF/extensions SPI"| F["OtnlEngine / TraceContextProvider 等 SPI 实现"]
     D --> H{"@Conditional 条件评估<br/>OnProperty / OnClass / OnMissingBean"}
     E --> I["环境属性提前注入 Environment"]
     F --> H
@@ -291,13 +290,13 @@ flowchart LR
 | filesystem | `plugin.filesystem`、`plugin.filesystem.storage-server`、`plugin.filesystem.upload` |
 | control | `control.webrtc` |
 | ai-training | `plugin.ai.training` |
-| ueba、apm、apm-skywalking | `plugin.ueba`、`plugin.apm`、`plugin.apm.skywalking` |
+| ueba、logger-opentelemetry、logger-skywalking | `plugin.ueba`、`plugin.logger.opentelemetry`、`plugin.logger.skywalking` |
 | discovery、configcenter、osgi、bundle、collect、sync | `plugin.discovery`、`plugin.config-center`、`plugin.osgi`、`plugin.bundle`、`plugin.collect`、`plugin.sync`、`plugin.sync.datasync` |
 | oauth-client、swagger、tunnel、tunnel-ngrok、tunnel-cloudflared、tunnel-tailscale、cdp、tencent、aliyun | `plugin.oauth`、`plugin.swagger`、`plugin.swagger.export`、`plugin.tunnel`、`plugin.ngrok`、`plugin.cloudflared`、`plugin.tailscale`、`spring.cdp`、`plugin.tencent.mini-app` / `.open-platform` / `.wechat-pay`、`plugin.aliyun.alipay` |
 
 ## 七、常见问题
 
-**Q1：依赖加了，但容器里没有对应的 Bean。** 按顺序查：开关是否显式打开（5.4 默认值表）；类路径条件是否满足（`@ConditionalOnClass`）；是否已有同类型 Bean 导致退避（`@ConditionalOnMissingBean`）；模块是否不走 `imports`（如 apm-hotspot，见 5.2）。加 `--debug` 看具体失败条件。
+**Q1：依赖加了，但容器里没有对应的 Bean。** 按顺序查：开关是否显式打开（5.4 默认值表）；类路径条件是否满足（`@ConditionalOnClass`）；是否已有同类型 Bean 导致退避（`@ConditionalOnMissingBean`）；模块是否不走 `imports`（见 5.2）。加 `--debug` 看具体失败条件。
 
 **Q2：两个 starter 都注册 `MybatisPlusInterceptor`，会不会冲突？** 会。`mybatis-starter`、`device-starter` 都提供分页拦截器，后者用 `@ConditionalOnMissingBean` 退避；宿主自己再声明仍可能重复分页。统一只保留一个，其余兜底 Bean 自动让位。
 
@@ -334,7 +333,7 @@ flowchart LR
 - **公共业务装配**：账号、通知、AI、设备与监控按 [API 仓库](../spring-support-api-starter/README.md) 的 common-* 模块组合，向下复用本仓的持久化、缓存与 Socket 能力；
 - **文件与对象存储**：filesystem（需要公网回调时加 tunnel-*）——多 Provider 存储 + 内嵌文件服务器；
 - **数据集成 / 同步**：datasync + datasource + queue——目录/数据库映射同步，队列做削峰与失败重放；
-- **APM 观测**：apm + apm-skywalking（或 apm-hotspot）——门面聚合 Provider，按观测后端选择实现；
+- **链路追踪 / 日志收敛**：logger-opentelemetry（OTLP 装配 + 请求级 Span）或 logger-skywalking（OAP 查询）；APM 模块已整体移除；
 - **内网穿透发布**：tunnel + tunnel-ngrok / tunnel-cloudflared / tunnel-tailscale——统一入口按 Provider 切换隧道实现；
 - **插件化扩展**：osgi + bundle（按 Maven 坐标装卸 Bundle）；
 - **浏览器自动化 / 远程控制**：cdp（`spring.cdp.enabled=true` 启动本机 Chromium）、control（WebRTC 信令 + 桌面采集，注意 10000 端口）。
@@ -345,8 +344,8 @@ flowchart LR
 
 1. **`spring.factories` 环境扩展**（9 个模块）——注册 `EnvironmentPostProcessor`、`AdviceResolver`、`Protocol` 等扩展点，早于容器启动，见 5.3。
 2. **自动装配清单**（`AutoConfiguration.imports`）——53 个模块携带、50 个登记 111 条自动配置类；宿主可用 `spring.autoconfigure.exclude` 整类排除（见 5.5）。
-3. **`META-INF/extensions` SPI**——目前 apm-hotspot 的 `ApmProvider` 走该通道（见 5.2）。
-4. **业务 SPI 接口**——面向新增实现方，注册后由门面 / 注册表统一调度：`ChatClient`（模型对话客户端 SPI，实现在 account 侧注册、ai 只消费；免登录渠道实现为 `FreeChannelChatClient`）、`DeviceProvider`（device 厂商接入）、`ApmProvider`（apm 采集实现：skywalking、hotspot）、`TunnelProvider`（tunnel 隧道实现：ngrok、cloudflared、tailscale）、`CaptchaProvider`（common 验证码）。
+3. **`META-INF/extensions` SPI**——部分能力的扩展实现走该通道（见 5.2）。
+4. **业务 SPI 接口**——面向新增实现方，注册后由门面 / 注册表统一调度：`ChatClient`（模型对话客户端 SPI，实现在 account 侧注册、ai 只消费；免登录渠道实现为 `FreeChannelChatClient`）、`DeviceProvider`（device 厂商接入）、`OtnlEngine`（链路查询后端：opentelemetry、skywalking）、`TunnelProvider`（tunnel 隧道实现：ngrok、cloudflared、tailscale）、`CaptchaProvider`（common 验证码）。
 5. **Bean 覆盖与开关**——`@ConditionalOnMissingBean` 让宿主同类型 Bean 优先；关开关、排除自动配置、同名覆盖三种手段见 5.5。socket 门面另按 `plugin.socket.protocol` 在 SSE / Socket.IO / RSocket 实现间切换。
 
 > 写自定义扩展时优先复用底层 `utils-support-*` 已有能力（HTTP / JSON / SPI / 脚本迁移）；同一能力出现两份实现视为缺陷。

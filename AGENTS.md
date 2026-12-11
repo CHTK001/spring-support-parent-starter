@@ -24,7 +24,8 @@
 - **服务器 MCP 资产适配同步上移**：工具适配已并入 `spring-api-support-common-server-starter`（不再保留 server-mcp 独立坐标），消费 common-server 的业务契约；通用传输与工具契约仍由本仓 `spring-support-mcp-starter` 提供。
 - **四个桥接模块合并核心**：server-job 并入 common-server，socket-discovery 并入 `spring-support-socket-starter`，ai-actuator 并入 common-ai，account-socket 并入 common-account。不再保留独立模块坐标、安装步骤或重复自动配置；Java 包名与 SPI/自动配置 FQN 保持不变。
 - **应用壳与重复模块**：删除 `spring-support-ai-application-starter`，本仓不保留该 AI 部署入口；monitor-core 已并入 common-monitor，不恢复独立模块或重复监控实现。`spring-support-datasearch-starter` 有真实公共数据 API 与 credit SPI，保留且不得按名称相近误删。
-- **禁止把一套业务拆成「核心 + 扩展」两个 starter（2026-12-01 用户定版）**：排期、告警、自检等属于该业务自身的规则，随业务模块提供；反例 `spring-support-collect-starter` + `spring-support-collect-job-starter`（后者依赖前者又实现前者的排期/告警），已合并进 `spring-support-collect-starter`（Java 包名 `com.chua.starter.collectjob` 不变）。可独立成模块的只有：SPI/协议实现矩阵（socket 传输、tunnel 提供方、deeplearning 引擎、apm 后端、ffmpeg/webview 实现）与真实可选桥接；同一业务不得再出现第二个坐标。
+- **禁止把一套业务拆成「核心 + 扩展」两个 starter（2026-12-01 用户定版）**：排期、告警、自检等属于该业务自身的规则，随业务模块提供；反例 `spring-support-collect-starter` + `spring-support-collect-job-starter`（后者依赖前者又实现前者的排期/告警），已合并进 `spring-support-collect-starter`（Java 包名 `com.chua.starter.collectjob` 不变）。可独立成模块的只有：SPI/协议实现矩阵（socket 传输、tunnel 提供方、deeplearning 引擎、apm 后端、ffmpeg/webview 实现）与真实可选桥接；同一业务不得再出现第二个坐标。**该合并 2026-12-11 才真正落地**：6 个类（`CollectJobAutoConfiguration` / `JobFlowSchedulePort` / `CollectFlowJobHandler` / `CollectSelfCheckJob` / 两个 `notify` 实现）搬进 `collect-starter` 的 `com.chua.starter.collectjob`，孤儿坐标与本地仓旧 jar 已删除；此前 `collect-starter` 的 `AutoConfiguration.imports` 已指向这些类但源码不在本模块，`clean` 重建会丢掉它们（Boot 静默跳过 → 排期/自检/告警整块失效）。
+- **`spring-support-mybatis-datasource-starter` 已并入 `spring-support-mybatis-starter`（2026-12-11 收尾）**：Mapper 级 `@DS` 切库与物化 SQL 路由归 `com.chua.starter.mybatis.datasource`（`MapperDataSourceInterceptor` / `MaterializedSqlInterceptor` / `MybatisDatasourceAutoConfiguration`），`spring-support-datasource-starter` 由 mybatis-starter 直接声明，父 POM 不再登记该模块坐标，本地仓同名旧 jar 已删除。**半个合并的判别**：`AutoConfiguration.imports` 出现本模块 jar 内不存在的类名时，Spring Boot 会静默过滤该自动配置（不报错），Mapper 切库与物化路由整块失效——搬类/改依赖后必须核对 jar 内 class 与 imports 一致。
 
 ## 渠道管理口径（跨仓库硬约束）
 
@@ -83,7 +84,17 @@
 
 - **asynctask 负责「一次任务怎么跑」，job 负责「何时跑、谁跑」**：核心在 `utils-support-datatask-parent/utils-support-asynctask-starter`（包 `com.chua.asynctask`，纯 Java + reactor + 虚拟线程），装配在 `spring-support-asynctask-starter`（`plugin.asynctask`）。状态机、取消、进度、超时、重播、冷却、任务链属 asynctask；cron/选主/SCHEDULER-EXECUTOR/misfire/告警/`sys_job` 台账属 job。
 - **两条硬闸门**：asynctask 里出现 `@Job` / `CronTrigger` / `sys_job` / `Misfire` / `JobAlarm` → 违规；job 里出现自建执行池（`newVirtualThreadPerTaskExecutor`）或自己 `interrupt()` → 违规。改完 grep 必须为 0。
-- **job 默认 `plugin.job.executor-backend=legacy`**：执行下沉（`task`）已接线（`JobTaskAdapter` + `JobExecutor.setTaskBackend`），切默认值前必须用 payment 8 个 `@Job` + collect 自检跑「日志落库、SKIP、手动触发、告警」四条回归；EXECUTOR 模式的跨节点取消/进度未做。**这四条已由 `temp/asynctask-job-probe`（10/10）在进程内验证**：legacy/task 两后端都能执行并上行日志、task 后端 SKIP 记 `SKIPPED`（不是 FAILURE）、`JobDispatchContext.isManual()` 透传、失败告警送达；剩余风险只在真实宿主装配。
+- **job 执行已收敛到 asynctask（2026-12-11）**：`plugin.job.executor-backend` 默认 `task`，旧的「本模块自持线程池直跑 handler」分支**已删除**（不装底座时任务直接失败并给出可读原因，不再静默回落）。`JobExecutor` 保留的线程池只承担「脱离 bus 回调线程」的异步边界，不再承载执行语义；`handler.init()` 由 `JobExecutor.lazyInit` 维护（底座不感知 `JobHandler` 生命周期）。
+- **端到端回归 `temp/asynctask-job-e2e`（6/6）**：真实 Spring 上下文 + 真实 H2 三表 + 真实 `LeaderLoop` 扫描 → 派发 → 底座执行 → `sys_job_log` 落 SUCCESS，并验证手动触发与 `isManual()` 透传。**`cluster.resolver` 必须是 `in-memory`**：`mysql` 选主在单机/空集群表下拿不到 Leader，扫描循环不派发（这不是缺陷，多实例才需要 DB 选主）。
+- **`legacy` 配置仍在但已无执行路径**：设了只打 WARN。真要回滚请回退 job 模块版本，不要指望配置开关——开关留着会让人误以为有两条路可走。
+- **迁移回归过的两处（2026-12-11 实测，均已修）**：① **脚本（glue）任务**的处理器是运行时合成的、不在 `JobHandlerFactory` 里，`JobTaskAdapter` 若自己再按名查一次会统一报「处理器未注册」——执行入口必须接收**已解析的 handler**（`execute(handler, jobName, …)` 重载）；② 台账 `executeParam` 必须显式 `.param(executeParam)` 带进 `TaskSpec`，否则 `JobDispatchContext.param()` 恒为空（legacy 直跑时它从线程上下文取，迁移后走底座就断了）。
+- **原始功能回归 `temp/asynctask-job-feature`（11/11）**：init 钩子、执行参数、超时、failRetry、重试回调、异常回调、告警、并发 SKIP、失败上抛、同 job 可重复触发、Glue 脚本。判定「迁移没丢能力」以它为准，不要只看端到端 6/6。
+- **Glue 脚本在 JDK 25 下必须用 Groovy 5.x（已升级，2026-12-11）**：`utils-support-groovy-starter` 的 `groovy.version` 已从 `4.0.21` 升到 **`5.1.1`**——4.0.x 在 JDK 25 下编译脚本报 `Unsupported class file major version 69`，glue/脚本任务整体不可用。`spring-support-api-starter` 根 POM 的 `groovy.version` 也已从 `5.0.0` 对齐到 `5.1.1`。**但 Spring Boot 宿主的实际生效版本是 `5.0.8`**（`spring-boot-dependencies` BOM 管理，`mvn dependency:tree -Dverbose` 实测 `groovy:jar:5.0.8 - version managed from 5.1.1`；collect 等模块编译/运行都取 5.0.8）。**5.0.8 与 5.1.1 均为 5.x、JDK 25 均可用**：job 原始功能回归（`temp/asynctask-job-feature` 的 f11 glue）在两个版本下都 **11/11 通过**，lib 部署方式不再需要 OSGi 或手工换 jar。要强行单源到 5.1.1 必须在根 `dependencyManagement` 覆盖 Boot BOM，未做（会波及所有模块，需单独评估）。
+- **OSGi 装 Groovy 实现 glue（2026-12-11，已打通 15/15）**：`utils-support-groovy-starter` 补 SPI 索引；自包含 bundle `dist/offline-packages/osgi/utils-support-groovy-starter-4.0.0.51-osgi.jar`（内嵌 `groovy-5.1.1`+`slf4j`，JDK 25 可用）。探针 `temp/groovy-osgi`：Felix 层 `GroovyOsgiProbe` **11/11**、Spring 层 `OsgiGlueProbe` **15/15**（osgi-starter 装配 → bundle 安装启动 → `BundleSpiAutoPublisher` 自动发布 → `ScriptFlow.resolve("groovy")` 命中 → 真实执行 glue 脚本）。
+- **bundle MANIFEST 三条硬口径（实测）**：① `Import-Package` 只列**真正要宿主提供**的包（`com.chua.common.support.task.script` 等 4 个），**不要写 `*;resolution:=optional`**——它会把 `org.slf4j` 也标成外部导入，屏蔽 bundle 私有 `lib/` 里的同名类；② `!包名` 是 bnd 语法，**Felix 运行时不认**；③ 长 `Import-Package` 必须用 `java.util.jar.Manifest`/maven 写，手拼不折行会被截断（本轮「装上但类加载不到」的真因）。
+- **Groovy 经线程上下文类加载器解析 slf4j**：bundle 私有 lib 里的 slf4j 不参与 TCCL，宿主 classpath 必须自带 slf4j（Spring Boot 宿主天然满足）。
+- **打通前修掉的 5 处真缺陷（都是通用问题）**：① `BundleSpiAutoPublisher.readSpiIndex` 把整行 `别名=FQN` 当类名 → `Class.forName` 失败被 debug 静默吞（改为按 `=` 取右侧）；② `HostSpiRegistryBridge.registrationName` 用 `bundle符号名$类名` 作登记名 → 消费方按 `@Spi` 名取不到（改为 `@Spi` 名并对齐 `register` 的 `toUpperCase`）；③ 同上用 **bundle 侧 `Class`** 当登记键（OSGi 下与宿主同名接口是两个 Class 对象）→ 改为 `hostTypeOf()` 取宿主侧；④ `ServiceProvider.CACHE` 是 `ConcurrentReferenceHashMap`（SOFT）→ provider 被 GC 后重建空表、**运行期 register 静默丢失**（改强引用；`ServerFilterTest` 的 45→27、8→7 是既有红，回滚对照已验证与本次无关）；⑤ **真正的最后一环**：Spring 下 `ScriptProviderSpringRegistrar` 把 `ScriptProviders` 的发现器换成 `SpringScriptProviderResolver`，而它用 `SpringFactoriesLoader` **一次性快照且永不失效**、完全绕过 `ServiceProvider` → OSGi/运行期注册的引擎永远看不见。修复 = resolver 未命中时回退 `ServiceProvider.of(ScriptProvider.class).getExtension(...)`，`engines()` 合并两边（**消费方零改动**）。（2026-12-11 起 `ScriptProviders` / `ScriptProviderResolver` / `ScriptProviderSpringRegistrar` / `SpringScriptProviderResolver` 已全部删除，脚本引擎发现统一走 `ScriptFlow` + `ServiceProvider`。）
+- **SPI「注册了取不到」的排查顺序（可复用）**：① 看 `getExtensions()` 有无名字——有=登记成功，问题在取实例；② 比对 `ServiceProvider.of(type)` 实例身份（同一实例才谈得上查不到）；③ 反射读 `definitionFinder.definitions`/`missCache` 排除缓存；④ 用 `getMethod("getServiceDefinition", String.class, Object[].class)` 调可变参数版；⑤ **最后查「有没有别处替换了解析器」**——本次就是卡在这条（`ScriptProviders.useResolver`，该类已于 2026-12-11 删除）。
 - **`task` 后端下「跳过」不能记失败**：底座抛 `TaskRejectedException`（互斥/幂等/配额/队列满）时，`JobExecutor.invoke` 必须发 `JobLogEvent.skipped` 并跳过异常回调与告警，与 legacy 的 `concurrentPolicy=SKIP` 保持同一语义；否则上一次成功、下一次被跳过会把失败率打脏。
 - **过滤器链的调用语义**：引擎必须调 `filter.doFilter(ctx, chain)`，由过滤器自己决定是否 `chain.doFilter`；只调 `before` 再递归会让**所有过滤器静默失效**（实测踩到，探针 p5 才暴露）。
 - **进度帧不落库**：台账只存实例快照（`sys_async_task`），进度与日志在内存事件流里，重启后只能拿终态。
@@ -91,8 +102,27 @@
 - **注解扫描与 `ObjectProvider<TaskHandler>` 会拿到同一批 Bean**：装配时必须按 **Bean 实例身份**去重（`IdentityHashMap`），否则每个处理器被注册两次、启动必失败（本轮真实上下文探针抓到的装配缺陷）。
 - **`@AsyncTaskHandler` 的类必须实现 `TaskHandler`**：标注在不相关类型上直接启动失败，不做静默跳过。
 - **脚本任务走公共 SPI，引擎名是大写**：`ScriptTaskHandler.engines()` 返回 `GROOVY`/`JAVA`/`PYTHON` 等（`ServiceProvider#getExtensions` 的约定），`resolve` 大小写不敏感；宿主要装引擎 starter 才有该引擎。**脚本正文不落台账**（只存 `script:groovy`），所以脚本任务不可重启恢复。
+- **`delay`（相对）与 `at`（绝对时刻）互斥，调度统一走 `spec.waitMillis(now)`**：引擎只判 `spec.delay()!=null` 会让 `at` 静默失效（任务立即执行）——`at` 由另一会话加入时必须同轮接通调度与 `build()` 传参，否则是「字段存在但行为缺失」。
 - **SSE 续传的窗口是环形的**：每任务只保留最近 200 帧，`eventsSince` 超出窗口只补保留段；断线超过窗口的任务别指望全量补帧，用快照 + 新帧即可。
+- **「装配 + 台账 + 重启恢复」是独立一条链路**：`temp/asynctask-persist-probe`（8/8）用真实 Spring 上下文 + 真实 H2 + 模块真实 DDL 验证——提交落库、伪造遗留 `RUNNING`/`QUEUED`、二次启动收口为 `FAILED("节点重启…")` 且 `QUEUED` 被重投执行。**探针里 `@Bean DataSource` 不能与静态工厂同名**（`dataSource()` 递归自己 → `StackOverflowError`，本轮实际踩到）。
 - **三层闸门的语义别混**：`exclusiveKey` 只挡「运行中」（排队可同时存在）；`idempotencyKey` 跨「排队+冷却+运行」且完成即放行；`handlerConcurrency` 按处理器名计数。三者任一冲突都按 `onConflict` 走 SKIP/REJECT，SKIP 记 `SKIPPED` 不计入失败率。
+
+## 任务分发并入 asynctask（2026-12-11 用户定版）
+
+- **归属与坐标**：`spring-support-taskdistribution-starter` 已并入 `spring-support-asynctask-starter`，父 POM 不再登记旧坐标、本地仓旧 jar 已删除。Java 包名 `com.chua.starter.taskdistribution.support.*`、配置前缀 `plugin.taskdistribution`、端点 `/v2/taskdistribution/**` 与表 `sys_task_store` 全部保持不变；DDL 并入 asynctask 的 `V2.0__init_all_asynctask.sql`（旧文件已删，`CREATE TABLE IF NOT EXISTS` 幂等，存量库因文件名变更会重跑）。
+- **`dispatch` 任务类型**：utils asynctask 新增 `com.chua.asynctask.dispatch`（纯 Java）——`TaskDispatchRequest` / `TaskDispatchResult` / `TaskDispatchClient` / `LocalTaskDispatchClient` / `HttpTaskDispatchClient` / `RoutingTaskDispatchClient` / `TaskExecutorDispatcherListener` / `DispatchTaskHandler`。`DispatchTaskHandler` 名为 `dispatch`，参数是请求 JSON；Spring 装配时作为 `TaskHandler` Bean 自动注册（`plugin.taskdistribution.enabled=false` 时不注册）。
+- **派发语义（重要）**：`remote=false`（默认）且没有 `targetNodeId`/`tags` 时**只走本机**；只有显式目标、标签或 `remote=true` 才按 `NodeTable` 策略选远端。远端不可用**不静默回落本机**，直接失败并给出可读原因。工作端节点由 `plugin.taskdistribution.nodes[]` 静态登记（node-id/host/port/tags/weight），另有 20s 保活重登记（NodeTable 心跳超时 60s）。
+- **执行器桥不可省**：`DispatcherProvider` 必须挂 `TaskExecutorDispatcherListener`，否则 `receive(task)` 只出队不执行、任务永远停在 PENDING（旧模块就缺这条接线，本次已补）。缺 `TaskExecutor` 时任务立即失败并回传「未找到任务执行器」。
+- **远端提交端点**：`POST /v2/taskdistribution/task/submit`，body 为派发请求 JSON。配置 `plugin.taskdistribution.token` 后必须带 `X-Task-Token`；未配置令牌时只接受本机回环地址（避免无鉴权的任务执行入口暴露到网络）。该端点不加 `@Permission`（机器调用没有 OAuth 用户），只靠令牌/回环闸门。
+- **线程副作用**：合并后只要宿主引入 asynctask-starter 且未关闭 `plugin.taskdistribution.enabled`，就会多出派发消费线程、TaskManager 超时线程与 NodeTable 心跳线程（各 1 条，懒执行队列）；不需要任务分发的宿主显式 `plugin.taskdistribution.enabled=false`。
+- **部署口径**：lib 里必须删除旧 `spring-support-taskdistribution-starter-*.jar`（同名自动配置类会导致重复 Bean / 类冲突）；`spring-support-asynctask-starter` 与 `utils-support-asynctask-starter` 必须同批更新（新 `dispatch` 类在 utils 侧，Spring 侧只做装配）。
+- **验收**：`temp/asynctask-context-probe/TaskDistributionContextProbe` **12/12**（真 Spring 上下文：控制器/处理器/本机客户端装配、`dispatch` 任务真实执行、缺执行器失败语义、提交端点回环放行/非回环拒绝）；`temp/asynctask-dispatch-probe/HttpDispatchProbe` **7/7**（真 JDK HttpServer：令牌头、请求体、状态轮询、无节点拒绝、路由远端/本机）。回归：`ContextProbe` 8/8。
+
+## OpenTelemetry 装配与日志链路（2026-12-11 定版）
+
+- **Spring 绑定只在 parent 层**：链路装配由两个 logger 专属模块承担，APM 不再参与追踪——`spring-support-logger-opentelemetry-starter` 提供 `plugin.logger.opentelemetry.*` 配置、`OpenTelemetryClient` Bean、进程级登记与 HTTP 请求级 Span 过滤器；`spring-support-logger-skywalking-starter` 提供 `plugin.logger.skywalking.*`（url/username/password/timeout）写入进程级 `SkywalkingSettings`。两者都不实现 `ApmProvider`（`spring-support-apm-opentelemetry-starter` / `spring-support-apm-skywalking-starter` 已删除）。utils 的 `utils-support-opentelemetry-starter` / `utils-support-skywalking-starter` 是纯 Java，**不得**再加 `@ConfigurationProperties`/`@AutoConfiguration`（`规则.md` §8.1）。本仓根 POM 已把 `opentelemetry-api/sdk` 固定 1.66、`sdk-trace` 固定 1.68，否则 Spring Boot BOM 会把 sdk 拉回 1.62 导致离线仓解析失败。
+- **logger 与 APM 的链路靠 SPI，不靠依赖**：`spring-support-logger-starter` 的 `TraceContexts` 按名读取 `com.chua.common.support.trace.TraceContextProvider`（`skywalking` / `opentelemetry`），把标识写入 MDC；`LoggerEvent` 新增 `otelTraceId`/`otelSpanId`，`MemoryLoggerEventStore`（内存与 KV 共用）优先按 `otelTraceId` 聚合、`traceProvider` 标明来源，`query(traceId)` 两个标识任一命中即可。`/v2/logger/trace/spans` 早已按 provider 名查引擎，装本模块后 `provider=opentelemetry` 直接可用。**前提是业务线程里 Span 处于 `makeCurrent()` 状态**，否则日志没有链路可关联。日志测试 `LoggerTraceAggregationTest`（3/3）在 `spring-support-logger-starter`。
+- **194 部署 logger-OTel 的最小 jar 集与一个已踩的坑（2026-12-11 实证）**：除两个桥接模块 + `utils-support-opentelemetry-starter` + OTel SDK（api/sdk 1.66、context/common/sdk-common/sdk-trace/sdk-metrics/sdk-logs 1.68）外，**必须补 `utils-support-runtime-protocol-4.0.0.51.jar`**——`OpenTelemetryClient` 的方法签名引用了 `com.chua.runtime.protocol.{Trace,Span}`，Spring 的 `InitDestroyAnnotationBeanPostProcessor` 会反射 `getDeclaredMethods`，缺类直接 `NoClassDefFoundError` 让容器起不来（业务调用是惰性的，单跑探针发现不了）。另外 194 lib 里已存在 `opentelemetry-api/common/context 1.62`，与新版同 artifact 并存时按文件名字典序 1.62 会胜出，**必须先把 1.62 改名停用**。部署务必避开其它会话的维护窗口（当时 8082 被另一会话停机维护，我们插进去导致约 20 分钟不可用）。
 
 ## 交付闸门
 
@@ -178,6 +208,7 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - 同步任务（`ms_sync_task` / `ms_sync_task_run_log`）、`SyncTaskController`/`SyncTaskService`、`support/datasync` 引擎（源读取、字段映射、Sink、CSV 直灌 loader）、`Sync*`/`Bulk*` VO/DTO 全部属于 `spring-support-datapool-starter`；monitor 只依赖它并做宿主装配，不得在自己模块内实现同步业务。
 - 端点路径沿用前端契约 `/ms/monitor/datasync`、`/ms/monitor/bulkimport`（`BulkImportController` 类级 `/ms/monitor`），迁移模块不改 URL。
 - 引擎的 `JdbcCsvLoader`（`mysql` / `postgresql`）走 `META-INF/extensions/<接口 FQN>` 注册；迁包时索引文件名与行内实现 FQN 必须同改，否则整份索引静默失效。
+- **数据变化步骤必须进同步日志（2026-12-11 定版）**：`MonitorJdbcSyncSink`（OVERWRITE 清空、逐批提交）与 `CdcRowApplier`（逐条增删、批量提交、跳过删除）通过构造器 `Consumer<String>` 把「目标表 + 操作 + 行数/主键」写进 `SyncTaskRunLogBuffer`，没有日志出口（引擎调度 / 探针）时传 null 保持静默。逐批最多逐条记 200 批、CDC 逐条最多 200 个变更，超出只记合计，避免把单次 500 行日志预算耗尽后连收尾汇总一起被截断。`extractReadWrite` 同时认「写 N 行」与「写入 N 行」（逐批行「写入第 N 批」不匹配），CDC 汇总的写入数因此能在同步日志列表里显示；累计仍取最后一次命中。
 
 ## CDC 能力探测（2026-12-07 定版）
 
@@ -207,9 +238,13 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 - **缓冲必须保持事件原序**：`CdcRowApplier` 用有序操作列表、只把**相邻同类**合并成批量提交。若把删除和写入分成两轮（先删后写），同批里的 DELETE 会因行还没写进去而匹配 0 行，最终留下本该删掉的行（2026-12-09 194 真实 binlog 端到端探针实测捕获并已修复）。
 - **按表捕获，源 SQL 的 WHERE 不参与**：变更日志只有行变更、没有查询语义；需要条件同步时用增量模式。源 SQL 必须能解析出唯一主表（只认 `FROM 库.表`），子查询/UNION 直接报可读错误，不猜表。
 - **采集器统一走 `PassiveCollector`（2026-12-10 定版）**：CDC/MQ 实现 `com.chua.datalake.support.spi.collection.PassiveCollector`（在 `datalake-sink-starter`），SPI 名分别是 `debezium` / `mqtt-v5`；`CollectorManager`（`datalake-starter`）通过 `ServiceLookup`（SPI/OSGi/ObjectContext/Spring）发现、去重、启停，业务代码不 import 具体实现。**`CdcCapture` 已删除**，不要再新增按数据库产品路由的采集 SPI。
-- **CDC 用 Debezium 多库实现**：`utils-support-debezium-starter` 的 `DebeziumPassiveCollector` 基于 Debezium Engine，MySQL 需 `debezium-connector-mysql` 与 `FileSchemaHistory`；位点由 `DebeziumOffsetStore`（Kafka Connect `OffsetBackingStore`）管理，`getStatus().get("offset")` 可取当前位点。`datalake-cdc` / `datalake-mqtt` 已删除，datapool 只依赖 `PassiveCollector` 契约与 debezium-starter。
+- **CDC 用 Debezium 多库实现**：`utils-support-debezium-starter` 的 `DebeziumPassiveCollector`（datalake）与 `DebeziumPolledDirectory`（datapool）都基于 Debezium Engine；已声明 mysql/postgres/oracle/sqlserver connector，MySQL 需 `FileSchemaHistory`，位点由 `DebeziumOffsetStore` 管理。`datalake-cdc` / `datalake-mqtt` 已删除；datapool 直接使用 common 的 `PolledDirectory` + debezium-starter，**不依赖 datalake 模块**。
 - **不要把 CDC/MQ 塞进 `PolledDirectory`**：它是「常驻监听目录/数据源、事件回调」的 SPI（FTP/SFTP/syslog），CDC/MQ 用 `PassiveCollector`（start/stop + handler + mapping）。
-- **部署侧依赖**：`utils-support-debezium-starter` + `debezium-connector-mysql`（以及实际数据库对应的 connector）；部署壳缺它们时执行 CDC 会 `NoClassDefFoundError`（能力探测不受影响，所以「探测通过」不等于「能执行」）。
+- **Debezium 3.6.3 真实链路三条硬约束（2026-12-11 实测，194 MySQL binlog 20/20 + 19/19）**：
+  - **kafka-clients 必须 4.3.x**：Spring Boot 4.2 的 BOM 把 Kafka 钉在 4.4.0，而 Debezium 3.6.3 仍引用 `org.apache.kafka.common.utils.Sanitizer`（4.4.0 已删除）→ 引擎初始化即 `NoClassDefFoundError`。utils 根 POM 用 `<kafka.version>4.3.1</kafka.version>` + `kafka-clients/connect-*` 的 DM 单源统一；只改 kafka-clients 不改 `connect-*` 仍会混版本。
+  - **配置归一只有一个入口**：`DebeziumConnectorDefaults`（`utils-support-debezium-starter`）负责 `schema_only→no_data`、`schema_only_recovery→recovery`（3.x 旧值会被校验拒绝）、MySQL 缺省 `database.server.id`（3.x 必填，按库名派生）、`db.*→database.*` 映射（调用方显式给 `connector.class` 时包装层不会走缺省分支，不映射就报 `database.hostname` 未设置）。三处包装（`DebeziumPolledDirectory` / `DebeziumPassiveCollector` / datapool `DebeziumCdcSupport`）都走它，不要各写一份。
+  - **事件是 `{schema,payload}` 信封**：解析 `op`/`source`/`before`/`after` 必须取 `payload` 节点，直接读根节点会得到空 op/表名，表现为「引擎正常但一条事件都不投递」；引擎还必须挂 completion callback（`DebeziumEngine.Builder#using(CompletionCallback)`）把 `running` 置 false 并上报错误，否则连接失败时调用方只看到 `running=true` 却永远收不到事件。`PassiveCollector.getStatus()` 必须含 `position`（契约要求），只给 `offset` Map 时宿主读不到位点。
+- **部署侧依赖**：`utils-support-debezium-starter` + `debezium-connector-mysql`（以及实际数据库对应的 connector）；部署壳缺它们时执行 CDC 会 `NoClassDefFoundError`（能力探测不受影响，所以「探测通过」不等于「能执行」）。**缺依赖也必须进同步日志（2026-12-11 修复并已发 194）**：`executeClaimed` 的 catch 覆盖 `Exception | LinkageError`，`NoClassDefFoundError` 会以「执行失败：…」连同堆栈写进运行日志，接口返回 HTTP 200 + `status=FAILED`，不再是 500 且日志无原因。注意 Debezium 3.6.3 的 MySQL 运行集需要 `kafka-clients 4.3.1`，与宿主现有 3.9.0 同放 `lib\*` 会重复类，补运行库前先做版本隔离。**194 实测不可直接补（2026-12-11）**：补齐 MySQL 运行集（20 jar）+ `jackson-module-blackbird` + kafka 4.3.1 后 Debezium 能启动、首轮快照正常，但续读时 8082 进程直接消失（无 hs_err，8GB 高 commit），已全部回滚（lib 回到 691 jar、kafka 3.9 恢复）；要启用 CDC 需独立/更宽的宿主或单独进程与内存预算。
 
 ## 联动下拉加载反馈（2026-12-10 用户反馈定版）
 
@@ -243,7 +278,7 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 ## monitor 混入业务归口（2026-11-28）
 
 - 主机文件/网卡/画像/系统运维、维护计划、服务节点与操作日志、服务节点发现归 `spring-api-support-common-server-starter`；monitor 只保留指标历史、告警、采集调度与 Agent 心跳侧副作用。
-- 文件桶资产与文件网关装配归 `spring-support-filesystem-starter`；Redis 数据源管理归 `spring-support-datapool-starter`；APM 操作日志归 `spring-support-apm-starter`。
+- 文件桶资产与文件网关装配归 `spring-support-filesystem-starter`；Redis 数据源管理归 `spring-support-datapool-starter`。APM 模块已整体删除（2026-12-11）：不再提供 APM 操作日志与 `/api/apm/**`，链路追踪改由 `spring-support-logger-opentelemetry-starter` / `spring-support-logger-skywalking-starter` 提供。
 - `SystemRedisKv` 旧端点与 common-system 的 `/v2/cache/**` 重复，已删除；应用自身 Redis 管理不再放进 monitor。
 - monitor 业务模块整体迁入 `spring-api-support-common-parent/spring-api-support-common-monitor-starter`，API 侧 `spring-api-support-monitor-starter` 只做部署装配。
 

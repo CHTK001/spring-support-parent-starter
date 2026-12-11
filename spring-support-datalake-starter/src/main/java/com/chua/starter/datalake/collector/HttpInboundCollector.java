@@ -135,6 +135,7 @@ public class HttpInboundCollector implements PassiveCollector {
         if (!running) {
             return;
         }
+        drain(2000L);
         running = false;
         Thread thread = worker;
         if (thread != null) {
@@ -143,6 +144,23 @@ public class HttpInboundCollector implements PassiveCollector {
         }
         log.info("[datalake-collector] HTTP 入站采集器已停止：received={}, delivered={}, failed={}, dropped={}",
                 received.get(), delivered.get(), failed.get(), dropped.get());
+    }
+
+    @Override
+    public boolean drain(long timeoutMillis) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        while (System.currentTimeMillis() < deadline) {
+            if (queue.isEmpty()) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return queue.isEmpty();
     }
 
     @Override

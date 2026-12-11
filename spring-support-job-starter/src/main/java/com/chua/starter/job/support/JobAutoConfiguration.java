@@ -603,7 +603,10 @@ public class JobAutoConfiguration {
         JobExecutor executor = new JobExecutor(jobHandlerFactory, jobSyncBus, jobNodeId, buildExecutor(),
                 aggregateAlarmNotifiers(alarmNotifierProvider), JobSpec.CONCURRENT_ALLOW, applicationContext);
         executor.setTaskAdapter(jobTaskAdapter);
-        executor.setTaskBackend("task".equalsIgnoreCase(jobProperties.getExecutorBackend()));
+        if (!"task".equalsIgnoreCase(jobProperties.getExecutorBackend())) {
+            log.warn("[job] executor-backend={} 已废弃：执行统一由 asynctask 底座承担",
+                    jobProperties.getExecutorBackend());
+        }
         return executor;
     }
 
@@ -733,7 +736,10 @@ public class JobAutoConfiguration {
         JobExecutor executor = new JobExecutor(jobHandlerFactory, jobSyncBus, jobNodeId, buildExecutor(),
                 aggregateAlarmNotifiers(alarmNotifierProvider), JobSpec.CONCURRENT_ALLOW, applicationContext);
         executor.setTaskAdapter(jobTaskAdapter);
-        executor.setTaskBackend("task".equalsIgnoreCase(jobProperties.getExecutorBackend()));
+        if (!"task".equalsIgnoreCase(jobProperties.getExecutorBackend())) {
+            log.warn("[job] executor-backend={} 已废弃：执行统一由 asynctask 底座承担",
+                    jobProperties.getExecutorBackend());
+        }
         return executor;
     }
 

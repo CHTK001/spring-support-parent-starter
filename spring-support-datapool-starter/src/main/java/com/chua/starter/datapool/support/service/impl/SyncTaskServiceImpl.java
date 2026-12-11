@@ -12,7 +12,6 @@ import com.chua.common.support.lang.directory.PolledListener;
 import com.chua.common.support.lang.directory.WatcherEvent;
 import com.chua.common.support.lang.directory.environment.DirectoryPollerEnvironment;
 import com.chua.datasync.agent.support.source.JdbcDataSyncAgentSource;
-import com.chua.debezium.support.environment.DebeziumEnvironment;
 import com.chua.starter.datapool.support.datasync.CdcRowApplier;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.mapper.MsDatasourceMapper;
@@ -1276,7 +1275,10 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                                       + String.join("；", targetMessages), runTime);
                 }
             }
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
+            // LinkageError（如缺 Debezium 运行库时的 NoClassDefFoundError）不是 Exception，
+            // 不在这里收口就会绕过同步日志：运行记录变 FAILED，但日志里没有任何原因，
+            // 接口还返回 500。任务执行是业务边界，缺依赖属于可读的失败结果，照常记日志。
             String message = rootMessage(e);
             result = SyncTaskRunVO.failed(readCount, costMs(startNanos), message, runTime);
             log.error("[sync-task] 任务执行失败, id={}, message={}", taskId, message, e);
@@ -1824,13 +1826,8 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         String database = cdcDatabaseOf(sourceTable);
         String table = cdcTableOf(sourceTable);
         String listenPath = "cdc-" + task.getId();
-        DirectoryPollerEnvironment environment = DebeziumEnvironment.mysql(listenPath)
-                .host(DebeziumCdcSupport.host(sourceInfo.url()))
-                .port(DebeziumCdcSupport.port(sourceInfo.url()))
-                .username(sourceInfo.username())
-                .password(sourceInfo.password())
-                .database(database == null ? "" : database)
-                .build();
+        DirectoryPollerEnvironment environment = DebeziumCdcSupport.environment(
+                sourceInfo, database, table, listenPath);
         PolledDirectory directory;
         try {
             directory = ServiceProvider.of(PolledDirectory.class)
@@ -1862,10 +1859,12 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                 runLogBuffer.warn(task.getId(), "CDC 监听异常：" + rootMessage(error));
             }
         });
+        String latestPosition = null;
         try {
             directory.start(environment);
             cdcAwaitQuiet(directory, eventCount, lastEventNanos);
             directory.drain(2000L);
+            latestPosition = directory.currentPosition();
         } finally {
             try {
                 directory.close();
@@ -1879,7 +1878,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         long written = appliers.stream().mapToLong(CdcRowApplier::getWrittenRows).sum();
         long deleted = appliers.stream().mapToLong(CdcRowApplier::getDeletedRows).sum();
         long skipped = appliers.stream().mapToLong(CdcRowApplier::getSkippedDeletes).sum();
-        String latest = directory.currentPosition();
+        String latest = latestPosition;
         if (latest != null) {
             saveCdcCheckpoint(task, latest);
         }
@@ -1983,7 +1982,8 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             DatasourceJdbcInfo targetInfo = datasourceService.jdbcInfo(plan.targetDatasourceId());
             appliers.add(new CdcRowApplier(
                     "cdc-sink-" + task.getId() + "-" + Integer.toHexString(quotedTable.hashCode()),
-                    targetInfo, quotedTable, mapping, keyColumns, batchSizeOf(plan.batchSize())));
+                    targetInfo, quotedTable, mapping, keyColumns, batchSizeOf(plan.batchSize()),
+                    message -> runLogBuffer.info(task.getId(), message)));
             runLogBuffer.info(task.getId(), "[CDC] 目标 " + plan.label() + "：映射 " + mapping.size()
                       + " 列，主键 " + String.join(",", keyColumns));
         }
@@ -2264,7 +2264,8 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                   // 多目标时每个目标一个 Sink 实例，ID 必须互不相同，否则日志/排障时分不清是哪张表
                 "sync-sink-" + task.getId() + "-" + Integer.toHexString(quotedTable.hashCode()),
                 targetInfo, writeSql, targetColumns,
-                batch, quotedTable, mode == SyncWriteMode.OVERWRITE);
+                batch, quotedTable, mode == SyncWriteMode.OVERWRITE,
+                message -> runLogBuffer.info(task.getId(), message));
     }
 
       /**
@@ -3787,14 +3788,20 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         String action = options.normalized().afterProcess();
         try {
             if (SyncSourceOptions.AFTER_DELETE.equals(action)) {
-                Files.deleteIfExists(file);
+                boolean deleted = Files.deleteIfExists(file);
+                runLogBuffer.info(task.getId(), "源文件处理：删除 " + file.getFileName()
+                        + (deleted ? "（成功）" : "（已不存在，跳过）"));
             } else if (SyncSourceOptions.AFTER_ARCHIVE.equals(action)) {
                 Path doneDir = file.getParent().resolve("done");
                 Files.createDirectories(doneDir);
-                Files.move(file, doneDir.resolve(file.getFileName()),
-                        StandardCopyOption.REPLACE_EXISTING);
+                Path target = doneDir.resolve(file.getFileName());
+                Files.move(file, target, StandardCopyOption.REPLACE_EXISTING);
+                runLogBuffer.info(task.getId(), "源文件处理：归档 " + file.getFileName()
+                        + " → " + target);
             }
         } catch (Exception e) {
+            runLogBuffer.warn(task.getId(), "源文件处理失败（" + action + "）" + file.getFileName()
+                    + "：" + rootMessage(e));
             log.warn("[sync-task] 处理完动作失败, task={}, file={}, message={}", task.getId(), file, e.getMessage());
         }
     }

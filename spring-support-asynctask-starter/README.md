@@ -59,9 +59,10 @@ plugin:
 
 ## 4. 台账与重启恢复
 
-- 建表脚本：`db/init/V1.0__init_all_asynctask.sql`（表 `sys_async_task`，由 FlywayLike 启动时创建）
-- 宿主持有 MyBatis 时默认落台账（`store-type: memory` 可关）；缺失 MyBatis 时整块配置不装配，引擎回落内存
-- **重启恢复**：`AsyncTaskRecoveryRunner` 在启动后把 `RUNNING` 收口为 `FAILED("节点重启，执行已中断")`，并把 `QUEUED`（含延迟未到点，按绝对 `planAt` 算剩余）按原 taskId / 链路重新入队；处理器未注册的记录跳过并告警，不阻塞启动
+- 建表脚本：`db/init/V1.0__init_all_asynctask.sql`（表 `sys_async_task`，由 FlywayLike 启动时创建；索引按 job 的 `V2.0__init_all_job.sql` 口径内联 `KEY`）
+- 宿主持有 MyBatis 时默认落台账（`store-type: memory` 可关）；缺失 MyBatis 或台账装配失败时回落内存并 WARN，不拖垮启动
+- **重启恢复**：`AsyncTaskRecoveryRunner` 在启动后把 `RUNNING` 收口为 `FAILED("节点重启，执行已中断")`，并把 `QUEUED`（含延迟未到点，按绝对 `planAt` 算剩余）按原 taskId / 链路重新入队；处理器未注册的记录（含全部脚本任务）跳过并告警，不阻塞启动
+- 该链路（装配 + 真库台账 + 跨进程恢复）由 `temp/asynctask-persist-probe` 8/8 验证：首次运行落库、伪造遗留 RUNNING/QUEUED、二次启动收口与重投、恢复后新任务照常落库
 
 ## 5. 接口
 

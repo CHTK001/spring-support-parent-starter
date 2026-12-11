@@ -73,17 +73,22 @@ class MossCreditQueryProviderTest {
     }
 
     /**
-     * 门户改版丢掉 display_* 展示串时，回落到积分原始值 / 100（100 积分 = 1 元）。
+     * 门户改版丢掉 display_* 展示串时，回落到积分原始值按实测换算 1 元 = 20 积分折算。
+     *
+     * <p>换算依据：Moss 定价页「人民币价格 / 实际扣除积分」恒为 1 元 = 20 积分
+     * （如 ¥0.48 = 9.60 积分），见 {@code MossCreditQueryProvider} 类注释与
+     * {@code available_points / 20} 兜底表达式（2026-11 实测）。</p>
      */
     @Test
-    void fallsBackToRawPointsDividedBy100WhenDisplayFieldsMissing() {
+    void fallsBackToRawPointsDividedBy20WhenDisplayFieldsMissing() {
         String legacy = "{\"available_points\":4400,\"total_remaining_points\":4400,\"frozen_points\":0}";
         CreditResult result = provider.probeDefaults(legacy, null);
         assertTrue(result.isOk(), "积分原始值兜底应能解析: " + result.getError());
         assertEquals(1, result.getParts().size());
         BalancePart part = result.getParts().get(0);
         assertEquals("余额", part.getLabel());
-        assertEquals(0, new BigDecimal("44").compareTo(part.getAmount()));
+        // 4400 积分 / 20 = 220 元
+        assertEquals(0, new BigDecimal("220").compareTo(part.getAmount()));
         // 兜底表达式无货币前缀、未配计费币种：币种留空，不编造
         assertNull(part.getCurrency());
     }

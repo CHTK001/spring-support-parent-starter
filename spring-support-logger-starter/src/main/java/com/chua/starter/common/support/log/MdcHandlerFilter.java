@@ -1,7 +1,7 @@
 package com.chua.starter.common.support.log;
 
 import com.chua.starter.logger.constant.MdcConstant;
-import com.chua.starter.logger.context.SkywalkingTraceContext;
+import com.chua.starter.logger.context.TraceContexts;
 import com.chua.spring.support.utils.RequestUtils;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,7 +38,7 @@ public class MdcHandlerFilter implements Filter {
                 traceId = UUID.randomUUID().toString().replace("-", "");
             }
             MDC.put(MdcConstant.TRACE_ID, traceId);
-            SkywalkingTraceContext.captureIfAvailable();
+            TraceContexts.captureIfAvailable();
 
             // 回写响应头：客户端可据此 traceId 在链路汇聚日志里检索整条链路
             if (response instanceof HttpServletResponse httpResponse) {

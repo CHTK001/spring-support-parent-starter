@@ -43,6 +43,12 @@
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
         <!-- Spring Web 契约（MVC 注解与过滤器，编译期需要） -->
+        <!-- MVC 异步类型（SseEmitter）需要 spring-webmvc；库模块只带契约，不带容器 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-web</artifactId>

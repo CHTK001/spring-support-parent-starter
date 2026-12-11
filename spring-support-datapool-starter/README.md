@@ -28,7 +28,7 @@ flowchart LR
         DS["spring-support-datasource-starter<br/>应用主数据源"]
         MBP["spring-support-mybatis-starter<br/>Ms*Mapper 持久层"]
         UTILS["utils-support-*<br/>calcite / datasource(SPI契约) / kafka<br/>influxdb / zookeeper / skywalking / ssh / redis / common"]
-        DBZ["utils-support-debezium-starter<br/>DebeziumPolledDirectory / DebeziumPassiveCollector"]
+        DBZ["utils-support-debezium-starter<br/>DebeziumPolledDirectory（SPI debezium）"]
     end
 
     subgraph targets["被管理的数据源"]

@@ -309,6 +309,15 @@ public class BundleSpiAutoPublisher implements BundleLifecycleListener {
                     if (implName.isEmpty() || implName.startsWith("#")) {
                         continue;
                     }
+                    // 索引支持「别名=FQN」与裸 FQN 两式（与 ServiceProvider 同口径）；
+                    // 只取右侧 FQN，别名仍由实现类上的 @Spi 提供
+                    int separator = implName.indexOf('=');
+                    if (separator > 0) {
+                        implName = implName.substring(separator + 1).trim();
+                    }
+                    if (implName.isEmpty()) {
+                        continue;
+                    }
                     loadSpiClass(symbolicName, implName, classLoader, implClasses);
                 }
             } catch (Exception ex) {

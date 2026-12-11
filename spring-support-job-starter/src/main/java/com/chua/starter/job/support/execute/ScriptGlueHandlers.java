@@ -1,7 +1,6 @@
 package com.chua.starter.job.support.execute;
 
 import com.chua.common.support.task.script.ScriptFlow;
-import com.chua.common.support.task.script.ScriptProviders;
 import com.chua.starter.job.support.glue.GlueScriptSynthesizer;
 import com.chua.starter.job.support.glue.GlueTypes;
 import com.chua.starter.job.support.glue.JobObjectContext;
@@ -155,7 +154,7 @@ public final class ScriptGlueHandlers {
      */
     public static void validate(String jobName, String glueType, String source, Long glueAtMs) {
         String engine = engineNameOf(glueType);
-        if (ScriptProviders.resolve(engine) == null) {
+        if (ScriptFlow.resolve(engine) == null) {
             log.warn("[job] 保存校验跳过：本进程未安装脚本引擎 job={} engine={}", jobName, engine);
             return;
         }

@@ -97,10 +97,14 @@ public class SyncTaskRunLogBuffer {
             java.util.regex.Pattern.compile("读\\s*(\\d+)\\s*行");
 
     /**
-     * 写入行数的日志标记：「写 N 行」（如「完成：写 500 行」）
+     * 写入行数的日志标记：「写 N 行」与「写入 N 行」。
+     *
+     * <p>两种写法都在用：全量/增量的收尾行是「写 N 行」，CDC 的汇总行是「写入 N 行」。
+     * 只认前者会让 CDC 执行的写入列恒为空。逐批行「写入第 1 批：2 行」不会被匹配
+     * （「写入」后面是「第」而不是数字），因此仍以最后一次命中的累计值为准。</p>
      */
     private static final java.util.regex.Pattern WRITE_PATTERN =
-            java.util.regex.Pattern.compile("写\\s*(\\d+)\\s*行");
+            java.util.regex.Pattern.compile("写(?:入)?\\s*(\\d+)\\s*行");
 
     /**
      * 进行中的执行（任务 ID → 运行日志）

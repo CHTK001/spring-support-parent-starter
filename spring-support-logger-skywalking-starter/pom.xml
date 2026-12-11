@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-logger-skywalking-starter</artifactId>
+    <description>Logger 链路桥接：SkyWalking OAP 地址绑定（引擎与上下文 SPI 由 utils 提供）</description>
+
+    <dependencies>
+        <!-- SkyWalking OAP 客户端、SkywalkingSettings、TraceContextProvider 与 OtnlEngine 实现 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-skywalking-starter</artifactId>
+        </dependency>
+        <!-- 自动配置与条件注解 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+    </dependencies>
+</project>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-logger-opentelemetry-starter</artifactId>
+    <description>Logger 链路桥接：OpenTelemetry/OTLP 客户端装配、请求级 Span 埋点与本地查询</description>
+
+    <dependencies>
+        <!-- OpenTelemetry SDK 封装、OTLP 导出、TraceContextProvider 与 OtnlEngine 实现 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-opentelemetry-starter</artifactId>
+        </dependency>
+        <!-- 自动配置与条件注解 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- 请求级 Span 埋点需要 OncePerRequestFilter（不带容器） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
+        </dependency>
+    </dependencies>
+</project>

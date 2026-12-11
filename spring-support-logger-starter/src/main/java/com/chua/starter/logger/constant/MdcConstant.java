@@ -30,6 +30,12 @@ public class MdcConstant {
     /** SkyWalking span id。 */
     public static final String SKYWALKING_SPAN_ID = "skywalkingSpanId";
 
+    /** OpenTelemetry trace id（32 位小写 hex）；与 Logger 自有 traceId、SkyWalking 标识分开存放。 */
+    public static final String OTEL_TRACE_ID = "otelTraceId";
+
+    /** OpenTelemetry span id（16 位小写 hex）。 */
+    public static final String OTEL_SPAN_ID = "otelSpanId";
+
     /**
      * 用户标识
      */

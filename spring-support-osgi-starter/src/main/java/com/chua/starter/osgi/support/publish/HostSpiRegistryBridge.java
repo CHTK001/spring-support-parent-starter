@@ -54,24 +54,40 @@ final class HostSpiRegistryBridge {
         if (symbolicName == null || symbolicName.isBlank() || type == null || instance == null) {
             return;
         }
-        if (!hostVisible(type)) {
-            // bundle 私有副本接口：宿主类空间解析不出同一 Class，登记了也无法被宿主消费
-            log.debug("[OSGi] bundle {} 接口 {} 非宿主可见（bundle 私有副本），跳过宿主 SPI 登记",
+        // OSGi 下 bundle 解析出的同名接口与宿主同名接口通常是**两个 Class 对象**，
+        // 而 ServiceProvider 以 Class 作为注册键。必须用宿主侧 Class 登记，
+        // 否则消费方 ServiceProvider.of(宿主Class).getExtension(name) 永远查不到。
+        Class<?> hostType = hostTypeOf(type);
+        if (hostType == null) {
+            log.debug("[OSGi] bundle {} 接口 {} 宿主侧不存在同名类型，跳过宿主 SPI 登记",
                     symbolicName, type.getName());
             return;
         }
         String name = registrationName(symbolicName, instance.getClass());
-        if (!markRegistered(symbolicName, type, name)) {
+        if (!markRegistered(symbolicName, hostType, name)) {
             // 已登记过，幂等返回
             return;
         }
         try {
-            ServiceProvider.of(type).register(buildDefinition(type, instance, name));
+            registerIntoHost(hostType, instance, name);
         } catch (Throwable ex) {
-            unmarkRegistered(symbolicName, type, name);
+            unmarkRegistered(symbolicName, hostType, name);
             log.warn("[OSGi] bundle {} SPI 服务登记进宿主 ServiceProvider 失败: {} - {}",
                     symbolicName, type.getName(), ex.getMessage());
         }
+    }
+
+    /**
+     * 按宿主侧 Class 登记（泛型擦除后调用）。
+     *
+     * @param hostType 宿主侧接口
+     * @param instance 实例
+     * @param name     登记名
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void registerIntoHost(Class<?> hostType, Object instance, String name) {
+        ServiceProvider provider = ServiceProvider.of((Class) hostType);
+        provider.register(buildDefinition(hostType, instance, name));
     }
 
     /**
@@ -129,15 +145,15 @@ final class HostSpiRegistryBridge {
      * @param type 服务接口类型
      * @return 宿主可见返回 {@code true}
      */
-    private boolean hostVisible(Class<?> type) {
+    private Class<?> hostTypeOf(Class<?> type) {
         ClassLoader hostClassLoader = HostSpiRegistryBridge.class.getClassLoader();
         if (hostClassLoader == null) {
-            return true;
+            return type;
         }
         try {
-            return Class.forName(type.getName(), false, hostClassLoader) == type;
+            return Class.forName(type.getName(), false, hostClassLoader);
         } catch (Throwable ex) {
-            return false;
+            return null;
         }
     }
 
@@ -149,6 +165,19 @@ final class HostSpiRegistryBridge {
      * @return 唯一名称（大写，与 ServiceProvider 名称口径一致）
      */
     private String registrationName(String symbolicName, Class<?> implClass) {
+        // 优先用实现类 @Spi 声明的业务名（消费方 getExtension("groovy") 才取得到）；
+        // 没声明时才退回「bundle 符号名$类名」这种唯一名，避免多 bundle 同名覆盖
+        com.chua.common.support.spi.annotations.Spi spi =
+                implClass.getDeclaredAnnotation(com.chua.common.support.spi.annotations.Spi.class);
+        if (spi != null && spi.value() != null) {
+            for (String value : spi.value()) {
+                if (value != null && !value.isBlank()) {
+                    // ServiceProvider 的注册表以大写名为键（register(name,...) 内部 toUpperCase），
+                    // 这里必须同口径，否则 getExtension("groovy") 查不到
+                    return value.toUpperCase(java.util.Locale.ROOT);
+                }
+            }
+        }
         return (symbolicName + "$" + implClass.getName()).toUpperCase();
     }
 

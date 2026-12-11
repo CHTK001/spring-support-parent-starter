@@ -81,10 +81,32 @@ public class JobTaskAdapter {
      * @throws Exception 执行失败、超时或取消
      */
     public TaskResult execute(String jobName, boolean manual, String executeParam, int timeoutSec) throws Exception {
-        if (engine == null) {
-            return runLegacy(jobName, manual, executeParam);
+        JobHandler handler = factory.get(jobName);
+        if (handler == null) {
+            throw new TaskException("处理器未注册: " + jobName);
         }
-        TaskSpec spec = TaskSpec.builder(new JobHandlerTask(factory, jobName, manual))
+        return execute(handler, jobName, manual, executeParam, timeoutSec);
+    }
+
+    /**
+     * 以异步任务方式执行一次 job（调用方已解析出处理器）。
+     *
+     * <p>脚本（glue）任务的处理器是运行时合成的、不在 {@link JobHandlerFactory} 里，
+     * 因此执行入口必须接收已解析的 handler，不能由适配器再按名查一次——
+     * 否则脚本任务会统一报「处理器未注册」。</p>
+     *
+     * @param handler      已解析的处理器（bean 或 glue 合成）
+     * @param jobName      job 名
+     * @param manual       是否手动触发
+     * @param executeParam 台账执行参数
+     * @param timeoutSec   执行超时秒数，0 为不限
+     * @return 执行结果
+     * @throws Exception 执行失败、超时或取消
+     */
+    public TaskResult execute(JobHandler handler, String jobName, boolean manual,
+                              String executeParam, int timeoutSec) throws Exception {
+        TaskSpec spec = TaskSpec.builder(new JobHandlerTask(handler, jobName, manual))
+                .param(executeParam)
                 .exclusiveKey("job:" + jobName)
                 .onConflict(OnConflict.SKIP)
                 .timeout(timeoutSec > 0 ? Duration.ofSeconds(timeoutSec) : null)
@@ -93,39 +115,15 @@ public class JobTaskAdapter {
     }
 
     /**
-     * 未装配底座时的直跑（保持历史行为）。
-     *
-     * @param jobName      job 名
-     * @param manual       是否手动
-     * @param executeParam 执行参数
-     * @return 结果
-     * @throws Exception 执行失败
-     */
-    private TaskResult runLegacy(String jobName, boolean manual, String executeParam) throws Exception {
-        JobHandler handler = factory.get(jobName);
-        if (handler == null) {
-            throw new TaskException("处理器未注册: " + jobName);
-        }
-        JobDispatchContext.begin(manual, executeParam);
-        try {
-            handler.execute();
-        } finally {
-            JobDispatchContext.end();
-        }
-        String logs = JobLogHelper.getAndClear();
-        return new TaskResult(true, null, logs);
-    }
-
-    /**
      * 把 job 处理器包装成异步任务处理器。
      *
-     * @param factory 处理器工厂
+     * @param handler 已解析的处理器（bean 或 glue 合成）
      * @param jobName job 名
      * @param manual  是否手动触发
      * @since 4.0.0.51
      * @author CH
      */
-    record JobHandlerTask(JobHandlerFactory factory, String jobName, boolean manual) implements TaskHandler {
+    record JobHandlerTask(JobHandler handler, String jobName, boolean manual) implements TaskHandler {
 
         @Override
         public String name() {
@@ -134,10 +132,6 @@ public class JobTaskAdapter {
 
         @Override
         public TaskResult execute(com.chua.asynctask.runtime.TaskContext context) throws Exception {
-            JobHandler handler = factory.get(jobName);
-            if (handler == null) {
-                throw new TaskException("处理器未注册: " + jobName);
-            }
             JobDispatchContext.begin(manual, context.param());
             try {
                 handler.execute();

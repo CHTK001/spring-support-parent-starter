@@ -2,3 +2,4 @@ com.chua.starter.asynctask.support.AsyncTaskAutoConfiguration
 com.chua.starter.asynctask.support.AsyncTaskBridgeConfiguration
 com.chua.starter.asynctask.support.AsyncTaskConfiguration
 com.chua.starter.asynctask.support.AsyncTaskMybatisConfiguration
+com.chua.starter.taskdistribution.support.configuration.TaskDistributionAutoConfiguration

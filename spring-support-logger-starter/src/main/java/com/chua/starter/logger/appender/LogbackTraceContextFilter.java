@@ -5,7 +5,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.turbo.TurboFilter;
 import ch.qos.logback.core.spi.FilterReply;
-import com.chua.starter.logger.context.SkywalkingTraceContext;
+import com.chua.starter.logger.context.TraceContexts;
 import org.slf4j.Marker;
 
 /**
@@ -28,7 +28,7 @@ public class LogbackTraceContextFilter extends TurboFilter {
             } catch (Throwable ignored) {
                 // Appender 自动补挂失败不得影响原始日志链路。
             }
-            SkywalkingTraceContext.captureIfAvailable();
+            TraceContexts.captureIfAvailable();
         }
         return FilterReply.NEUTRAL;
     }

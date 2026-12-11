@@ -593,11 +593,12 @@ public class JobExecutor {
      * @param executeParam 台账执行参数
      * @return 单次结果
      */
-    private Attempt runAttemptOnTaskBackend(String jobName, boolean manual, int timeoutSec, String executeParam) {
+    private Attempt runAttemptOnTaskBackend(JobHandler handler, String jobName, boolean manual,
+                                            int timeoutSec, String executeParam) {
         long start = System.currentTimeMillis();
         try {
             com.chua.asynctask.spi.TaskResult result =
-                    taskAdapter.execute(jobName, manual, executeParam, timeoutSec);
+                    taskAdapter.execute(handler, jobName, manual, executeParam, timeoutSec);
             return new Attempt(true, System.currentTimeMillis() - start, null, result.payload());
         } catch (Throwable error) {
             return new Attempt(false, System.currentTimeMillis() - start, error, null);
@@ -617,16 +618,19 @@ public class JobExecutor {
      * 是否把单次执行下沉到异步任务底座。
      *
      * @param value true 表示走底座
+     * @deprecated 执行路径已统一到 asynctask，本方法保留仅为二进制兼容
      */
+    @Deprecated(forRemoval = true)
     public void setTaskBackend(boolean value) {
-        this.taskBackend = value;
+        this.taskBackend = true;
     }
 
     /**
-     * 单次尝试：timeoutSec>0 时在独立虚拟线程中执行并按秒等待，超时中断；否则当前线程直跑。
+     * 单次尝试：由异步任务底座执行。
      *
-     * <p>日志收集（{@link JobLogHelper}）与派发上下文（{@link JobDispatchContext}）都是线程私有的，
-     * 因此必须在执行线程内取日志正文；台账执行参数也在这里写入上下文供处理器读取。</p>
+     * <p>超时、中断、日志收集与并发互斥都由底座负责；这里只把结果翻译成
+     * {@link Attempt}。日志正文（{@link JobLogHelper} 收集）由适配器塞进
+     * {@code TaskResult.payload} 带回。</p>
      *
      * @param jobName      任务名
      * @param handler      处理器
@@ -637,57 +641,18 @@ public class JobExecutor {
      */
     private Attempt runAttempt(String jobName, JobHandler handler, boolean manual, int timeoutSec,
                                String executeParam) {
-        if (taskBackend && taskAdapter != null && taskAdapter.available()) {
-            return runAttemptOnTaskBackend(jobName, manual, timeoutSec, executeParam);
+        if (taskAdapter == null || !taskAdapter.available()) {
+            return new Attempt(false, 0L, new IllegalStateException(
+                    "未装配 asynctask 执行底座（plugin.job.executor-backend=task 需要 "
+                            + "spring-support-asynctask-starter 在 classpath 且引擎可装配）"), null);
         }
-        if (timeoutSec <= 0) {
-            long start = System.currentTimeMillis();
-            JobDispatchContext.begin(manual, executeParam);
-            try {
-                lazyInit(handler);
-                handler.execute();
-                return new Attempt(true, System.currentTimeMillis() - start, null, JobLogHelper.getAndClear());
-            } catch (Throwable ex) {
-                return new Attempt(false, System.currentTimeMillis() - start, ex, JobLogHelper.getAndClear());
-            } finally {
-                JobDispatchContext.end();
-            }
-        }
-        java.util.concurrent.atomic.AtomicReference<Attempt> ref = new java.util.concurrent.atomic.AtomicReference<>();
-        Thread worker = Thread.ofVirtual().name("job-run-" + jobName).unstarted(() -> {
-            long start = System.currentTimeMillis();
-            JobDispatchContext.begin(manual, executeParam);
-            try {
-                lazyInit(handler);
-                handler.execute();
-                ref.set(new Attempt(true, System.currentTimeMillis() - start, null, JobLogHelper.getAndClear()));
-            } catch (Throwable ex) {
-                ref.set(new Attempt(false, System.currentTimeMillis() - start, ex, JobLogHelper.getAndClear()));
-            } finally {
-                JobDispatchContext.end();
-            }
-        });
-        worker.start();
         try {
-            worker.join(timeoutSec * 1000L);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
+            // 处理器 init 钩子仍由本类维护（底座不感知 JobHandler 生命周期）
+            lazyInit(handler);
+        } catch (Throwable error) {
+            return new Attempt(false, 0L, error, null);
         }
-        if (worker.isAlive()) {
-            worker.interrupt();
-            try {
-                worker.join(1000L);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-            log.warn("[job] 执行超时已中断 job={} timeout={}s", jobName, timeoutSec);
-            return new Attempt(false, timeoutSec * 1000L,
-                    new java.util.concurrent.TimeoutException("执行超时 " + timeoutSec + "s，已中断"), null);
-        }
-        Attempt result = ref.get();
-        return result == null
-                ? new Attempt(false, timeoutSec * 1000L, new IllegalStateException("任务线程未产生结果"), null)
-                : result;
+        return runAttemptOnTaskBackend(handler, jobName, manual, timeoutSec, executeParam);
     }
 
     /**

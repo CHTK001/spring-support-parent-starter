@@ -165,13 +165,50 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
                 return false;
             }
         }
-        if (traceId != null && !traceId.isBlank() && !traceId.equals(e.getTraceId())) {
+        if (traceId != null && !traceId.isBlank() && !matchesTraceId(e, traceId)) {
             return false;
         }
         if (start != null && e.getTs() < start) {
             return false;
         }
         return end == null || e.getTs() <= end;
+    }
+
+    /**
+     * 链表使用的 trace 标识：优先 OpenTelemetry 的 traceId（与 APM 侧 Span 同源），
+     * 没有时回落到 Logger 自有的请求 traceId。
+     *
+     * @param e 事件
+     * @return 可聚合的标识；都没有返回 null
+     */
+    static String effectiveTraceId(LoggerEvent e) {
+        if (isOtelTraceId(e)) {
+            return e.getOtelTraceId();
+        }
+        String traceId = e.getTraceId();
+        return traceId == null || traceId.isBlank() ? null : traceId;
+    }
+
+    /**
+     * 事件是否携带 OpenTelemetry traceId
+     *
+     * @param e 事件
+     * @return 携带返回 true
+     */
+    static boolean isOtelTraceId(LoggerEvent e) {
+        return e.getOtelTraceId() != null && !e.getOtelTraceId().isBlank();
+    }
+
+    /**
+     * 按 trace 标识匹配事件：Logger 自有 traceId 与 OpenTelemetry traceId 任一命中即可，
+     * 这样「日志视图查链路」时用 APM 侧 traceId 也能查到同一条链路的日志行。
+     *
+     * @param e       事件
+     * @param traceId 待匹配的标识
+     * @return 命中返回 true
+     */
+    static boolean matchesTraceId(LoggerEvent e, String traceId) {
+        return traceId.equals(e.getTraceId()) || traceId.equals(e.getOtelTraceId());
     }
 
     /**
@@ -191,16 +228,18 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
      * 供全量列表聚合与 KV 存储的流式降序聚合复用，避免两套聚合逻辑。
      */
     static void accumulateTrace(Map<String, Map<String, Object>> grouped, LoggerEvent e, String app) {
-        String traceId = e.getTraceId();
-        if (traceId == null || traceId.isBlank()) {
+        String traceId = effectiveTraceId(e);
+        if (traceId == null) {
             return;
         }
         if (app != null && !app.isBlank() && !app.equals(e.getApp())) {
             return;
         }
+        String provider = isOtelTraceId(e) ? "opentelemetry" : "logger";
         Map<String, Object> row = grouped.computeIfAbsent(traceId, k -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("traceId", traceId);
+            m.put("traceProvider", provider);
             m.put("count", 0L);
             m.put("errorCount", 0L);
             m.put("firstTs", Long.MAX_VALUE);

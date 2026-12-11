@@ -1,0 +1,478 @@
+package com.chua.starter.datalake.service;
+
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.datalake.support.model.DataEnvelope;
+import com.chua.datalake.support.collector.ScriptActiveCollector;
+import com.chua.datalake.support.spi.collection.ActiveCollector;
+import com.chua.datalake.support.spi.collection.PassiveCollector;
+import com.chua.datalake.support.spi.pipeline.PipelineEngine;
+import com.chua.starter.datalake.collector.HttpInboundCollector;
+import lombok.extern.slf4j.Slf4j;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 数据湖服务运行时：按服务各起一套采集器实例（主动 + 被动）。
+ *
+ * <p>与全局 {@code CollectorManager} 的区别：这里的实例归属于具体服务，
+ * 同一协议在不同服务里互不共享队列、映射与运行状态；服务停止即实例销毁。</p>
+ *
+ * <p>每条事件经过这里时补一个 traceId 并记录最近事件时间，供总览页实时展示；
+ * 计数直接取自采集器实现自报的状态，不在运行时另做一份累计。</p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+@Slf4j
+public class DlServiceRuntime {
+
+    /**
+     * 管线执行引擎（宿主装配）
+     */
+    private final PipelineEngine engine;
+
+    /**
+     * 运行中的服务实例
+     */
+    private final Map<String, ServiceInstance> instances = new ConcurrentHashMap<>();
+
+    /**
+     * 构造运行时。
+     *
+     * @param engine 管线执行引擎
+     */
+    public DlServiceRuntime(PipelineEngine engine) {
+        this.engine = engine;
+    }
+
+    /**
+     * 启动服务：先停掉同名旧实例，再按配置逐个创建采集器。
+     *
+     * <p>任一采集器创建/启动失败即整体回滚，避免「服务显示运行中、实际只有一半在收数」。</p>
+     *
+     * @param definition 服务定义
+     */
+    public synchronized void start(DlServiceDefinition definition) {
+        if (definition == null || definition.id() == null || definition.id().isBlank()) {
+            throw new IllegalArgumentException("服务 id 不能为空");
+        }
+        stop(definition.id());
+        ServiceInstance instance = new ServiceInstance(definition);
+        try {
+            for (DlServiceDefinition.CollectorSpec spec : definition.collectors()) {
+                if ("active".equalsIgnoreCase(spec.kind())) {
+                    ActiveCollector collector = createActiveCollector(spec);
+                    collector.setHandler((pipelineId, envelope) -> dispatch(instance, pipelineId, envelope));
+                    for (String source : spec.sources()) {
+                        if (source != null && !source.isBlank()) {
+                            collector.registerMapping(source, definition.pipelineId());
+                        }
+                    }
+                    collector.start(0);
+                    instance.add(collector, spec.type(), "active");
+                } else {
+                    PassiveCollector collector = createPassiveCollector(spec);
+                    collector.setHandler((pipelineId, envelope) -> dispatch(instance, pipelineId, envelope));
+                    for (String source : spec.sources()) {
+                        if (source != null && !source.isBlank()) {
+                            collector.registerMapping(source, definition.pipelineId());
+                        }
+                    }
+                    collector.start();
+                    instance.add(collector, spec.type(), "passive");
+                }
+            }
+            if (!instance.collectors.isEmpty()) {
+                instances.put(definition.id(), instance);
+                log.info("[datalake-service] 服务已启动: id={}, collectors={}", definition.id(), instance.collectors.size());
+            }
+        } catch (Exception e) {
+            instance.stopAll();
+            throw new IllegalStateException("服务启动失败: " + definition.id() + " - " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 投递一条事件：补 traceId、记最近时间，再交给管线引擎。
+     *
+     * @param instance   服务实例
+     * @param pipelineId 管线
+     * @param envelope   信封
+     */
+    private void dispatch(ServiceInstance instance, String pipelineId, DataEnvelope envelope) {
+        if (envelope == null) {
+            return;
+        }
+        if (envelope.getTraceId() == null || envelope.getTraceId().isBlank()) {
+            envelope.setTraceId(UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+        }
+        instance.lastTraceId = envelope.getTraceId();
+        instance.lastEventAt = System.currentTimeMillis();
+        instance.eventTotal.incrementAndGet();
+        engine.execute(pipelineId, envelope);
+    }
+
+    /**
+     * 停止服务并销毁实例。
+     *
+     * @param id 服务标识
+     */
+    public synchronized void stop(String id) {
+        ServiceInstance instance = instances.remove(id);
+        if (instance == null) {
+            return;
+        }
+        instance.stopAll();
+        log.info("[datalake-service] 服务已停止: id={}", id);
+    }
+
+    /**
+     * 停止全部服务（宿主关闭时调用）。
+     */
+    public synchronized void stopAll() {
+        for (String id : new ArrayList<>(instances.keySet())) {
+            stop(id);
+        }
+    }
+
+    /**
+     * 服务是否在运行。
+     *
+     * @param id 服务标识
+     * @return true 表示运行中
+     */
+    public boolean isRunning(String id) {
+        ServiceInstance instance = instances.get(id);
+        return instance != null && instance.isRunning();
+    }
+
+    /**
+     * 服务的采集器运行快照。
+     *
+     * @param id 服务标识
+     * @return 快照；未运行时返回零值
+     */
+    public Map<String, Object> status(String id) {
+        ServiceInstance instance = instances.get(id);
+        if (instance == null) {
+            Map<String, Object> idle = new LinkedHashMap<>();
+            idle.put("running", false);
+            idle.put("collectors", List.of());
+            idle.put("received", 0L);
+            idle.put("delivered", 0L);
+            idle.put("failed", 0L);
+            idle.put("dropped", 0L);
+            idle.put("queueDepth", 0L);
+            idle.put("eventTotal", 0L);
+            idle.put("lastTraceId", null);
+            idle.put("lastEventAt", 0L);
+            return idle;
+        }
+        return instance.snapshot();
+    }
+
+    /**
+     * 全部运行中服务的状态。
+     *
+     * @return 服务 id → 状态
+     */
+    public Map<String, Map<String, Object>> statuses() {
+        Map<String, Map<String, Object>> result = new LinkedHashMap<>();
+        for (Map.Entry<String, ServiceInstance> entry : instances.entrySet()) {
+            result.put(entry.getKey(), entry.getValue().snapshot());
+        }
+        return result;
+    }
+
+    /**
+     * 按源找到属于某个服务的 HTTP 入站采集器。
+     *
+     * @param source 源标识
+     * @return 采集器；没有命中返回 null
+     */
+    public HttpInboundCollector httpCollectorFor(String source) {
+        if (source == null || source.isBlank()) {
+            return null;
+        }
+        for (ServiceInstance instance : instances.values()) {
+            for (Object collector : instance.collectors) {
+                if (collector instanceof HttpInboundCollector http && http.getMappings().containsKey(source)) {
+                    return http;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 创建被动采集器实例。
+     *
+     * @param spec 配置
+     * @return 实例
+     */
+    private PassiveCollector createPassiveCollector(DlServiceDefinition.CollectorSpec spec) {
+        String type = spec.type() == null ? "" : spec.type().trim();
+        if (type.isEmpty()) {
+            throw new IllegalArgumentException("采集器类型不能为空");
+        }
+        if ("HTTP".equalsIgnoreCase(type)) {
+            Object capacity = spec.config().get("capacity");
+            int size = capacity instanceof Number number ? number.intValue() : 8192;
+            return new HttpInboundCollector(size);
+        }
+        try {
+            PassiveCollector collector = ServiceProvider.of(PassiveCollector.class).getNewExtension(type);
+            if (collector != null) {
+                return collector;
+            }
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("采集器实现加载失败: " + type + " - " + e.getMessage(), e);
+        }
+        throw new IllegalArgumentException("不支持的被动采集器类型: " + type);
+    }
+
+    /**
+     * 创建主动采集器实例。
+     *
+     * @param spec 配置
+     * @return 实例
+     */
+    private ActiveCollector createActiveCollector(DlServiceDefinition.CollectorSpec spec) {
+        String type = spec.type() == null ? "" : spec.type().trim();
+        if (type.isEmpty()) {
+            throw new IllegalArgumentException("采集器类型不能为空");
+        }
+        try {
+            ActiveCollector collector = ServiceProvider.of(ActiveCollector.class).getNewExtension(type);
+            if (collector == null) {
+                throw new IllegalArgumentException("不支持的主动采集器类型: " + type);
+            }
+            if (collector instanceof ScriptActiveCollector script) {
+                script.configure(spec.config());
+            }
+            return collector;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("主动采集器加载失败: " + type + " - " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 一个服务的运行实例。
+     */
+    private static final class ServiceInstance {
+
+        /**
+         * 定义快照
+         */
+        private final DlServiceDefinition definition;
+
+        /**
+         * 采集器实例（主动/被动混合，顺序与配置一致）
+         */
+        private final List<Object> collectors = new ArrayList<>();
+
+        /**
+         * 每个实例对应的配置类型
+         */
+        private final List<String> types = new ArrayList<>();
+
+        /**
+         * 每个实例的类别（active / passive）
+         */
+        private final List<String> kinds = new ArrayList<>();
+
+        /**
+         * 经过该服务的累计事件数
+         */
+        private final java.util.concurrent.atomic.AtomicLong eventTotal = new java.util.concurrent.atomic.AtomicLong();
+
+        /**
+         * 最近一条事件的 traceId
+         */
+        private volatile String lastTraceId;
+
+        /**
+         * 最近一条事件时间（毫秒）
+         */
+        private volatile long lastEventAt;
+
+        /**
+         * 构造实例。
+         *
+         * @param definition 定义
+         */
+        private ServiceInstance(DlServiceDefinition definition) {
+            this.definition = definition;
+        }
+
+        /**
+         * 追加一个已启动的采集器。
+         *
+         * @param collector 采集器
+         * @param type      配置类型
+         * @param kind      active / passive
+         */
+        private synchronized void add(Object collector, String type, String kind) {
+            collectors.add(collector);
+            types.add(type == null || type.isBlank() ? protocolOf(collector) : type);
+            kinds.add(kind);
+        }
+
+        /**
+         * 是否任一采集器在运行。
+         *
+         * @return true 表示运行中
+         */
+        private boolean isRunning() {
+            for (Object collector : collectors) {
+                if (runningOf(collector)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * 停止全部采集器。
+         */
+        private void stopAll() {
+            for (Object collector : collectors) {
+                try {
+                    if (collector instanceof PassiveCollector passive) {
+                        passive.stop();
+                    }
+                    else if (collector instanceof ActiveCollector active) {
+                        active.stop();
+                    }
+                } catch (Throwable t) {
+                    log.warn("[datalake-service] 采集器停止异常: service={}, {}", definition.id(), t.getMessage());
+                }
+            }
+        }
+
+        /**
+         * 生成状态快照（含计数与 trace）。
+         *
+         * @return 快照
+         */
+        private synchronized Map<String, Object> snapshot() {
+            List<Map<String, Object>> rows = new ArrayList<>();
+            long received = 0;
+            long delivered = 0;
+            long failed = 0;
+            long dropped = 0;
+            long queueDepth = 0;
+            for (int i = 0; i < collectors.size(); i++) {
+                Object collector = collectors.get(i);
+                Map<String, Object> status = statusOf(collector);
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("kind", kinds.get(i));
+                row.put("type", types.get(i));
+                row.put("protocol", protocolOf(collector));
+                row.put("running", runningOf(collector));
+                row.put("mappings", mappingsOf(collector));
+                row.put("status", status);
+                rows.add(row);
+                received += number(status == null ? null : status.get("received"));
+                delivered += number(status == null ? null : status.get("delivered"));
+                failed += number(status == null ? null : status.get("failed"));
+                dropped += number(status == null ? null : status.get("dropped"));
+                queueDepth += number(status == null ? null : status.get("queueDepth"));
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("running", rows.stream().anyMatch(row -> Boolean.TRUE.equals(row.get("running"))));
+            result.put("collectors", rows);
+            result.put("received", received);
+            result.put("delivered", delivered);
+            result.put("failed", failed);
+            result.put("dropped", dropped);
+            result.put("queueDepth", queueDepth);
+            result.put("eventTotal", eventTotal.get());
+            result.put("lastTraceId", lastTraceId);
+            result.put("lastEventAt", lastEventAt);
+            result.put("pipelineId", definition.pipelineId());
+            return result;
+        }
+
+        /**
+         * 采集器协议名。
+         *
+         * @param collector 采集器
+         * @return 协议名
+         */
+        private static String protocolOf(Object collector) {
+            if (collector instanceof PassiveCollector passive) {
+                return passive.protocol();
+            }
+            if (collector instanceof ActiveCollector active) {
+                return active.protocol();
+            }
+            return collector.getClass().getSimpleName();
+        }
+
+        /**
+         * 采集器运行状态。
+         *
+         * @param collector 采集器
+         * @return true 表示运行中
+         */
+        private static boolean runningOf(Object collector) {
+            if (collector instanceof PassiveCollector passive) {
+                return passive.isRunning();
+            }
+            if (collector instanceof ActiveCollector active) {
+                return active.isRunning();
+            }
+            return false;
+        }
+
+        /**
+         * 采集器状态。
+         *
+         * @param collector 采集器
+         * @return 状态 Map
+         */
+        private static Map<String, Object> statusOf(Object collector) {
+            if (collector instanceof PassiveCollector passive) {
+                return passive.getStatus();
+            }
+            if (collector instanceof ActiveCollector active) {
+                return active.getStatus();
+            }
+            return Map.of();
+        }
+
+        /**
+         * 采集器源映射。
+         *
+         * @param collector 采集器
+         * @return 映射
+         */
+        private static Map<String, String> mappingsOf(Object collector) {
+            if (collector instanceof PassiveCollector passive) {
+                return passive.getMappings();
+            }
+            if (collector instanceof ActiveCollector active) {
+                return active.getMappings();
+            }
+            return Map.of();
+        }
+
+        /**
+         * 数值归一。
+         *
+         * @param value 原值
+         * @return 长整型，非法值按 0
+         */
+        private static long number(Object value) {
+            return value instanceof Number number ? number.longValue() : 0L;
+        }
+    }
+}

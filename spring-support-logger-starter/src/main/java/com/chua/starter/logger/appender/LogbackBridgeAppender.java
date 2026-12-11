@@ -5,7 +5,7 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.AppenderBase;
 import com.chua.starter.logger.constant.MdcConstant;
-import com.chua.starter.logger.context.SkywalkingTraceContext;
+import com.chua.starter.logger.context.TraceContexts;
 import com.chua.starter.logger.event.LoggerEvent;
 
 import java.util.Map;
@@ -33,7 +33,7 @@ public class LogbackBridgeAppender extends AppenderBase<ILoggingEvent> {
     @Override
     protected void append(ILoggingEvent eventObject) {
         try {
-            Map<String, String> mdc = SkywalkingTraceContext.snapshotForEvent(eventObject.getMDCPropertyMap());
+            Map<String, String> mdc = TraceContexts.snapshotForEvent(eventObject.getMDCPropertyMap());
             LoggerEvent event = new LoggerEvent()
                     .setTs(eventObject.getTimeStamp())
                     .setLevel(eventObject.getLevel() == null ? "INFO" : eventObject.getLevel().toString())
@@ -44,7 +44,9 @@ public class LogbackBridgeAppender extends AppenderBase<ILoggingEvent> {
                     .setTraceId(mdc == null ? null : mdc.get(MdcConstant.TRACE_ID))
                     .setSkywalkingTraceId(mdc == null ? null : mdc.get(MdcConstant.SKYWALKING_TRACE_ID))
                     .setSkywalkingSegmentId(mdc == null ? null : mdc.get(MdcConstant.SKYWALKING_SEGMENT_ID))
-                    .setSkywalkingSpanId(mdc == null ? null : mdc.get(MdcConstant.SKYWALKING_SPAN_ID));
+                    .setSkywalkingSpanId(mdc == null ? null : mdc.get(MdcConstant.SKYWALKING_SPAN_ID))
+                    .setOtelTraceId(mdc == null ? null : mdc.get(MdcConstant.OTEL_TRACE_ID))
+                    .setOtelSpanId(mdc == null ? null : mdc.get(MdcConstant.OTEL_SPAN_ID));
             IThrowableProxy proxy = eventObject.getThrowableProxy();
             if (proxy != null) {
                 String stacktrace = ThrowableProxyUtil.asString(proxy);

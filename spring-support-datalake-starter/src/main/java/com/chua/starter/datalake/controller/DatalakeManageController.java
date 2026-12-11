@@ -16,6 +16,7 @@ import com.chua.datalake.support.spi.stage.StageProcessor;
 import com.chua.datalake.support.subscriber.Subscriber;
 import com.chua.datalake.support.subscriber.WebhookSubscriber;
 import com.chua.starter.datalake.collector.HttpInboundCollector;
+import com.chua.starter.datalake.service.DlServiceRuntime;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -74,12 +75,17 @@ public class DatalakeManageController {
     private final String inboundToken;
 
     /**
+     * 服务运行时（按源路由到服务级采集器实例，可为 null）
+     */
+    private final DlServiceRuntime serviceRuntime;
+
+    /**
      * 构造管理端点（无入站采集器，兼容手工装配）。
      *
      * @param server 数据湖服务端
      */
     public DatalakeManageController(DatalakeServer server) {
-        this(server, null, "");
+        this(server, null, "", null);
     }
 
     /**
@@ -92,9 +98,25 @@ public class DatalakeManageController {
     public DatalakeManageController(DatalakeServer server,
                                     HttpInboundCollector inboundCollector,
                                     String inboundToken) {
+        this(server, inboundCollector, inboundToken, null);
+    }
+
+    /**
+     * 构造管理端点。
+     *
+     * @param server          数据湖服务端
+     * @param inboundCollector 全局 HTTP 入站采集器，可为 null
+     * @param inboundToken    入站令牌，为空表示不校验
+     * @param serviceRuntime  服务运行时，可为 null
+     */
+    public DatalakeManageController(DatalakeServer server,
+                                    HttpInboundCollector inboundCollector,
+                                    String inboundToken,
+                                    DlServiceRuntime serviceRuntime) {
         this.server = server;
         this.inboundCollector = inboundCollector;
         this.inboundToken = inboundToken;
+        this.serviceRuntime = serviceRuntime;
     }
 
     /**
@@ -314,7 +336,7 @@ public class DatalakeManageController {
         if (collector == null) {
             throw new IllegalArgumentException("采集器不存在: " + protocol);
         }
-        collectorManager().bind(source, pipelineId);
+        collector.registerMapping(source, pipelineId);
         log.info("[datalake-manage] 采集器映射已绑定: protocol={}, source={}, pipeline={}",
                 protocol, source, pipelineId);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -342,7 +364,7 @@ public class DatalakeManageController {
         if (collector == null) {
             throw new IllegalArgumentException("采集器不存在: " + protocol);
         }
-        collectorManager().unbind(source);
+        collector.unregisterMapping(source);
         log.info("[datalake-manage] 采集器映射已注销: protocol={}, source={}", protocol, source);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("protocol", collector.protocol());
@@ -459,7 +481,7 @@ public class DatalakeManageController {
                 throw new IllegalArgumentException("入站令牌无效");
             }
         }
-        HttpInboundCollector collector = inboundCollector();
+        HttpInboundCollector collector = inboundCollector(source);
         if (collector == null) {
             throw new IllegalStateException("HTTP 入站采集器未装配");
         }
@@ -483,9 +505,17 @@ public class DatalakeManageController {
     }
 
     /**
-     * 取 HTTP 入站采集器；宿主未装配时返回 null。
+     * 取 HTTP 入站采集器：优先按源路由到服务级实例，其次回落到全局实例；都没有返回 null。
+     *
+     * @param source 源标识
      */
-    private HttpInboundCollector inboundCollector() {
+    private HttpInboundCollector inboundCollector(String source) {
+        if (serviceRuntime != null) {
+            HttpInboundCollector scoped = serviceRuntime.httpCollectorFor(source);
+            if (scoped != null) {
+                return scoped;
+            }
+        }
         if (inboundCollector != null) {
             return inboundCollector;
         }

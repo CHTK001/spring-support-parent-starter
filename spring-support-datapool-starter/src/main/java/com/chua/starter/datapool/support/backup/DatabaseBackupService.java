@@ -391,10 +391,16 @@ public class DatabaseBackupService {
                     }
                 } else {
                     row.setBackupPath(original.toString());
-                    if (row.getManifestPath() != null) {
+                    // 历史表的 manifest_path 可能是空串而不是 NULL（旧记录/手工导入）：
+                    // 空串交给 resolveBackupPath 会抛「备份路径不能为空」，外层 catch
+                    // 随即把整行置为不可恢复并清掉 backup_path——明明目录和 database.sql
+                    // 都在，前端却看不到路径。空串按「没有清单」处理。
+                    if (row.getManifestPath() != null && !row.getManifestPath().isBlank()) {
                         Path manifest = resolveBackupPath(row.getManifestPath(), false);
                         row.setManifestPath(Files.isRegularFile(manifest,
                                 java.nio.file.LinkOption.NOFOLLOW_LINKS) ? manifest.toString() : null);
+                    } else {
+                        row.setManifestPath(null);
                     }
                     // 目录在：新批次要求 database.sql 存在，单文件批次本身即为可恢复脚本
                     row.setAvailable(isRestorableArtifact(original));
