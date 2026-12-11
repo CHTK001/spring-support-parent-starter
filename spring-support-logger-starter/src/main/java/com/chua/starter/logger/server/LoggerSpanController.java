@@ -68,10 +68,13 @@ public class LoggerSpanController {
                     OtnlEngine engine = definition.getObj(autowire);
                     // 直接解析当前定义，不走按名查找的优先级选择或默认回退。
                     String engineName = engine == null ? null : engine.name();
+                    // 同一实现类被多个索引资源登记时（classes 覆盖 + jar）不算歧义；
+                    // 只有同名但实现类不同才是真正需要拒绝的重复。
+                    Class<?> engineClass = engine == null ? null : engine.getClass();
                     if (engineName != null && name != null && name.equalsIgnoreCase(engineName)
                             && engine.supports(OtnlEngine.CAP_TRACES)
-                            && result.stream().noneMatch(existing -> existing.engine() == engine
-                                    && existing.name().equalsIgnoreCase(engineName))) {
+                            && result.stream().noneMatch(existing -> existing.name().equalsIgnoreCase(engineName)
+                                    && (existing.engine() == engine || existing.engine().getClass() == engineClass))) {
                         result.add(new NamedEngine(engineName, engine));
                     }
                 } catch (Exception | LinkageError e) {
