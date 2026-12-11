@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.core.io.Resource;
@@ -393,37 +394,34 @@ public final class OsgiBundleWebApplication {
     }
 
     /**
-     * bundle 子容器的 MVC 配置：只消费本 bundle 类加载器提供的 {@link WebMvcConfigurer}。
+     * bundle 子容器的 MVC 配置：只消费本 bundle 子上下文提供的 {@link WebMvcConfigurer}。
      */
     @Configuration(proxyBeanMethods = false)
     public static class BundleMvcConfiguration extends DelegatingWebMvcConfiguration {
 
-        private final ApplicationContext local;
+        private final ConfigurableApplicationContext local;
 
         /**
          * 构造 bundle MVC 配置。
          *
          * @param local 本 bundle 的子上下文
          */
-        public BundleMvcConfiguration(ApplicationContext local) {
+        public BundleMvcConfiguration(ConfigurableApplicationContext local) {
             this.local = local;
         }
 
         @Override
         @Autowired(required = false)
         public void setConfigurers(List<WebMvcConfigurer> configurers) {
-            ClassLoader loader = this.local.getClassLoader();
-            super.setConfigurers(configurers.stream()
-                    .filter(configurer -> configurer.getClass().getClassLoader() == loader)
-                    .toList());
+            super.setConfigurers(new ArrayList<>(this.local.getBeansOfType(WebMvcConfigurer.class).values()));
         }
 
         @Override
         protected RequestMappingHandlerMapping createRequestMappingHandlerMapping() {
-            return new RequestMappingHandlerMapping(this) {
+            return new RequestMappingHandlerMapping() {
                 @Override
                 protected void detectMappedInterceptors(List<HandlerInterceptor> out) {
-                    out.addAll(obtainApplicationContext().getBeansOfType(MappedInterceptor.class).values());
+                    out.addAll(local.getBeansOfType(MappedInterceptor.class).values());
                 }
             };
         }
