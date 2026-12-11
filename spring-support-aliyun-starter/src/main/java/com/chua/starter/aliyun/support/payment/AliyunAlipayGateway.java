@@ -3,6 +3,7 @@ package com.chua.starter.aliyun.support.payment;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayNotifyRequest;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayNotifyPayload;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayRequest;
+import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPrecreateResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayProfitSharingQueryResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayProfitSharingRequest;
@@ -38,6 +39,19 @@ public interface AliyunAlipayGateway {
      * @return wap薪酬的结果
      */
     AliyunAlipayPayResponse wapPay(AliyunAlipayProperties properties, AliyunAlipayPayRequest request);
+
+    /**
+     * 面对面扫码预下单（alipay.trade.precreate）。
+     *
+     * <p>返回 {@code code_url}，调用方将其渲染为二维码，用户用支付宝「扫一扫」完成付款。</p>
+     *
+     * @param properties 支付宝配置
+     * @param request    支付请求
+     * @return 预下单结果（含 code_url）
+     */
+    default AliyunAlipayPrecreateResponse precreate(AliyunAlipayProperties properties, AliyunAlipayPayRequest request) {
+        throw new UnsupportedOperationException("当前支付宝网关不支持扫码预下单");
+    }
 
     /**
      * 查询订单。

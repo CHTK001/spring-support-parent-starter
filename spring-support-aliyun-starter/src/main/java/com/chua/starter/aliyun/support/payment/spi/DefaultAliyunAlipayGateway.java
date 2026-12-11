@@ -16,6 +16,7 @@ import com.alipay.api.request.AlipayTradeOrderSettleQueryRequest;
 import com.alipay.api.request.AlipayTradeOrderSettleRequest;
 import com.alipay.api.request.AlipayTradeFastpayRefundQueryRequest;
 import com.alipay.api.request.AlipayTradePagePayRequest;
+import com.alipay.api.request.AlipayTradePrecreateRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
 import com.alipay.api.request.AlipayTradeRefundRequest;
 import com.alipay.api.request.AlipayTradeWapPayRequest;
@@ -25,6 +26,7 @@ import com.alipay.api.response.AlipayTradeFastpayRefundQueryResponse;
 import com.alipay.api.response.AlipayTradeOrderSettleQueryResponse;
 import com.alipay.api.response.AlipayTradeOrderSettleResponse;
 import com.alipay.api.response.AlipayTradePagePayResponse;
+import com.alipay.api.response.AlipayTradePrecreateResponse;
 import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.alipay.api.response.AlipayTradeRefundResponse;
 import com.alipay.api.response.AlipayTradeWapPayResponse;
@@ -35,6 +37,7 @@ import com.chua.starter.aliyun.support.payment.AliyunAlipayGateway;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayNotifyRequest;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayNotifyPayload;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayRequest;
+import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPrecreateResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayProfitSharingQueryResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayProfitSharingRequest;
@@ -423,6 +426,31 @@ public class DefaultAliyunAlipayGateway implements AliyunAlipayGateway {
      * @param request 请求
      * @return 构建薪酬biz内容的结果
      */
+    @Override
+    /**
+     * 面对面扫码预下单（alipay.trade.precreate）
+     * @param properties 参数
+     * @param request 参数
+     * @return 预下单结果（含 code_url）
+     */
+    public AliyunAlipayPrecreateResponse precreate(AliyunAlipayProperties properties, AliyunAlipayPayRequest request) {
+        try {
+            AlipayTradePrecreateRequest precreateRequest = new AlipayTradePrecreateRequest();
+            precreateRequest.setNotifyUrl(request.notifyUrl());
+            precreateRequest.setBizContent(toJson(buildPayBizContent(request)));
+            AlipayTradePrecreateResponse response = client(properties).execute(precreateRequest);
+            return new AliyunAlipayPrecreateResponse(
+                    response.isSuccess(),
+                    response.getQrCode(),
+                    response.getOutTradeNo(),
+                    firstNonBlank(response.getSubMsg(), response.getMsg()),
+                    response.getBody()
+            );
+        } catch (AlipayApiException e) {
+            throw new IllegalStateException("支付宝扫码预下单失败", e);
+        }
+    }
+
     private Map<String, Object> buildPayBizContent(AliyunAlipayPayRequest request) {
         Map<String, Object> bizContent = new LinkedHashMap<>();
         bizContent.put("out_trade_no", request.orderNo());
