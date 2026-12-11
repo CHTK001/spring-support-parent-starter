@@ -420,4 +420,4 @@ public class TenantDataPermissionHandler extends MybatisPlusDataPermissionHandle
 6. **慢 SQL 告警要有消费方**：阈值调低前先确认有 `@EventListener(MybatisSlowSqlEvent)` 承接，否则事件无人消费；阈值过小会造成事件风暴，建议结合 p6spy 基线观察后再定。
 7. **不要覆盖 `sqlSessionFactory`**：覆盖后会失去逻辑删除全局配置与全部拦截器增强；定制优先覆盖 `GlobalConfig` 或追加 `InnerInterceptor` Bean。
 8. **深分页**：分页由 `PaginationInnerInterceptor` 改写 SQL 完成，大 offset 深分页仍会拖慢数据库，必要时改用游标/键集分页或限制可翻页深度。
-9. **依赖完整性**：基础 ORM 无 datasource 依赖；需要 Mapper 数据源与物化路由的消费方引入完整适配扩展（见 6.2）。升级本模块时同步核对 MyBatis-Plus Boot 4 专用坐标，勿混入旧坐标。
+9. **依赖完整性**：Mapper 数据源切换与物化 SQL 路由已内置在本模块（`com.chua.starter.mybatis.datasource`），`spring-support-datasource-starter` 由本模块传递带入，无需再引入独立扩展（见 6.2）。升级本模块时同步核对 MyBatis-Plus Boot 4 专用坐标，勿混入旧坐标。
