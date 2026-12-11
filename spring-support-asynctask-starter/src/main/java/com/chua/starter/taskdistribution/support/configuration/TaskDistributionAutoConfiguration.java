@@ -6,6 +6,8 @@ import com.chua.asynctask.dispatch.LocalTaskDispatchClient;
 import com.chua.asynctask.dispatch.RoutingTaskDispatchClient;
 import com.chua.asynctask.dispatch.TaskDispatchClient;
 import com.chua.asynctask.dispatch.TaskExecutorDispatcherListener;
+import com.chua.common.support.scatter.Scatter;
+import com.chua.starter.taskdistribution.support.discovery.ScatterNodeSynchronizer;
 import com.chua.common.support.taskdistribution.dispatcher.DispatcherProvider;
 import com.chua.common.support.taskdistribution.dispatcher.InMemoryDispatcherProvider;
 import com.chua.common.support.taskdistribution.manager.ResultBuffer;
@@ -231,13 +233,41 @@ public class TaskDistributionAutoConfiguration {
     @ConditionalOnMissingBean(name = "taskDispatchClient")
     public TaskDispatchClient taskDispatchClient(LocalTaskDispatchClient localTaskDispatchClient,
                                                  NodeTable nodeTable,
-                                                 TaskDistributionProperties properties) {
-        if (properties.getNodes() == null || properties.getNodes().isEmpty()) {
+                                                 TaskDistributionProperties properties,
+                                                 org.springframework.beans.factory.ObjectProvider<Scatter> scatterProvider) {
+        Scatter scatter = scatterProvider.getIfAvailable();
+        boolean hasScatter = scatter != null && properties.isScatterEnabled();
+        if ((properties.getNodes() == null || properties.getNodes().isEmpty()) && !hasScatter) {
             return localTaskDispatchClient;
         }
+        String localNodeId = localTaskDispatchClient.nodeId();
+        if (hasScatter && scatter.discovery().getSetting() != null
+                && scatter.discovery().getSetting().getNodeId() != null) {
+            // scatter 的业务条目 serverId 是 nodeId:http，派发时要把本机排除
+            localNodeId = scatter.discovery().getSetting().getNodeId() + ":http";
+        }
         HttpTaskDispatchClient remote = new HttpTaskDispatchClient(nodeTable,
-                localTaskDispatchClient.nodeId(), properties.getToken(), 0, properties.getConnectTimeoutMs());
+                localNodeId, properties.getToken(), 0, properties.getConnectTimeoutMs());
         return new RoutingTaskDispatchClient(localTaskDispatchClient, remote, nodeTable);
+    }
+
+    /**
+     * scatter 节点同步：把发现到的 http 业务端点自动登记为工作端。
+     *
+     * @param nodeTable 节点表
+     * @param properties 配置
+     * @param scatterProvider scatter 聚合入口
+     * @return 同步器
+     */
+    @Bean(destroyMethod = "close")
+    public ScatterNodeSynchronizer taskDistributionScatterNodeSynchronizer(
+            NodeTable nodeTable,
+            TaskDistributionProperties properties,
+            org.springframework.beans.factory.ObjectProvider<Scatter> scatterProvider) {
+        ScatterNodeSynchronizer synchronizer = new ScatterNodeSynchronizer(
+                nodeTable, scatterProvider.getIfAvailable(), properties);
+        synchronizer.start();
+        return synchronizer;
     }
 
     /**

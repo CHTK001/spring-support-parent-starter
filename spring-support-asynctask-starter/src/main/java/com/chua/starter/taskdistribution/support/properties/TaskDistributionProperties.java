@@ -186,6 +186,31 @@ public class TaskDistributionProperties {
     private List<NodeConfig> nodes = new ArrayList<>();
 
     /**
+     * 是否启用 scatter 服务发现（宿主装了 `spring-support-scatter-starter` 时生效）。
+     *
+     * <p>含义：为 true 时从 scatter 成员表同步 {@code protocol=http} 的业务端点，
+     * 自动成为可派发的工作端节点；静态 {@link #nodes} 仍然有效。</p>
+     * <p>默认值：{@code true}（未装 scatter 时为 no-op）。</p>
+     */
+    private boolean scatterEnabled = true;
+
+    /**
+     * scatter 服务分组；为空时用本机 scatter 的 {@code servicePath}。
+     *
+     * <p>含义：只同步该分组下的实例；通常与工作端同属一个应用分组，留空即可。</p>
+     * <p>默认值：空。</p>
+     */
+    private String scatterServicePath;
+
+    /**
+     * scatter 节点同步周期（毫秒）。
+     *
+     * <p>含义：成员表变化后重新登记工作端节点的间隔；不得大于 NodeTable 的 60s 心跳超时。</p>
+     * <p>默认值：{@code 5000}。</p>
+     */
+    private long scatterRefreshMillis = 5000L;
+
+    /**
      * 服务端配置。
      *
      * <p>含义：服务端模式（接收任务）相关声明，见 {@link ServerConfig}。
