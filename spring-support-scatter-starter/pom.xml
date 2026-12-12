@@ -14,5 +14,12 @@
       <groupId>com.chua</groupId>
       <artifactId>spring-support-common-starter</artifactId>
     </dependency>
+    <!-- 控制器/配置契约单元测试（仅用 JUnit 5，不引 spring-boot-starter-test 的 mockito）；
+         版本由 Spring Boot BOM 托管。 -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 </project>

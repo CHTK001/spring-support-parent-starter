@@ -1,6 +1,6 @@
 # spring-support-control-starter
 
-WebRTC 远程控制模块：把 `utils-support-webrtc-starter` 的 WebSocket 信令、桌面采集与键鼠注入装配成 Spring Bean，并对外提供 `/control/**` 的会话 / 屏幕 / 配置辅助 REST 接口；媒体流与键鼠控制走 WebSocket 信令 + WebRTC DataChannel，REST 只做辅助管理。在 spring-support 体系中，它是「桌面远控」能力的 Spring Boot 装配入口：向下装配 `utils-support-webrtc-starter`，向上被 `spring-support-monitor-starter` 聚合（经 `ControlRestConfiguration` 导入控制器，供前端 `@pages/control` 使用）。
+WebRTC 远程控制模块：把 `utils-support-webrtc-starter` 的 WebSocket 信令、桌面采集与键鼠注入装配成 Spring Bean，并对外提供 `/control/**` 的会话 / 屏幕 / 配置辅助 REST 接口；媒体流与键鼠控制只走 WebSocket 信令 + WebRTC DataChannel，REST 只做辅助管理且要求管理员。在 spring-support 体系中，它是「桌面远控」能力的 Spring Boot 装配入口：向下装配 `utils-support-webrtc-starter`，向上被 `spring-api-support-monitor-starter` 聚合（自动配置自带 `@Import(ControlController)`，供前端 `@pages/control` 使用）。默认关闭，必须显式配置 `enabled=true` 且提供信令令牌后才装配。
 
 - 模块坐标：`com.chua:spring-support-control-starter:4.0.0.51`（父 POM `spring-support-parent-starter`，基线 Spring Boot `4.1.2` / Java 25）
 - 自动装配登记：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `ControlAutoConfiguration`（Boot 3+/4 方式，无 `spring.factories`）
@@ -10,15 +10,15 @@ WebRTC 远程控制模块：把 `utils-support-webrtc-starter` 的 WebSocket 信
 ```mermaid
 flowchart LR
     subgraph HOST["宿主应用"]
-        MON["spring-support-monitor-starter<br/>ControlRestConfiguration @Import 控制器"]
-        APP["普通 Spring Boot 宿主"]
+        MON["spring-api-support-monitor-starter<br/>聚合本模块"]
+        APP["普通 Spring Boot 宿主<br/>未显式启用时不装配"]
     end
     subgraph MOD["spring-support-control-starter（本模块）"]
-        ACFG["装配层：ControlAutoConfiguration<br/>@ConditionalOnProperty control.webrtc.enabled"]
+        ACFG["装配层：ControlAutoConfiguration<br/>@Conditional(ControlEnabledCondition)"]
         PROP["配置层：ControlProperties<br/>@ConfigurationProperties(control.webrtc)"]
-        REST["接口层：ControlController /control/**<br/>+ SessionView / ScreenView"]
+        REST["接口层：ControlController /control/**<br/>管理员鉴权 + SessionView / ScreenView"]
     end
-    subgraph WEBRTC["utils-support-webrtc-starter（optional，SPI 能力层）"]
+    subgraph WEBRTC["utils-support-webrtc-starter（SPI 能力层）"]
         SRV["WebRtcServer（@Spi(webrtc)）<br/>信令 + 会话"]
         CAP["ScreenCaptureService 桌面采集"]
         KBD["ControlService 键鼠注入"]
@@ -31,8 +31,8 @@ flowchart LR
 
     APP --> ACFG
     MON -->|"依赖"| ACFG
-    MON -->|"@Import"| REST
-    ACFG -->|"@EnableConfigurationProperties"| PROP
+    ACFG --> PROP
+    ACFG -->|"@Import"| REST
     ACFG -->|"@Bean webRtcServer"| SRV
     REST --> SRV
     REST --> RR
@@ -52,27 +52,24 @@ flowchart LR
 ```mermaid
 flowchart TD
     A["Spring Boot 启动"] --> B["读 AutoConfiguration.imports<br/>注册 ControlAutoConfiguration"]
-    B --> C{"control.webrtc.enabled=true?<br/>（matchIfMissing，缺省即开）"}
-    C -->|"false"| Z["整模块不装配"]
-    C -->|"true"| D["@EnableConfigurationProperties<br/>绑定 ControlProperties"]
-    D --> E{"容器已有 WebRtcServer？<br/>@ConditionalOnMissingBean"}
+    B --> C{"enabled=true 且 token 非空？<br/>ControlEnabledCondition"}
+    C -->|"否"| Z["整模块不装配"]
+    C -->|"是"| D["@EnableConfigurationProperties<br/>绑定 ControlProperties"]
+    D --> E{"容器已有 WebRtcService？<br/>@ConditionalOnMissingBean"}
     E -->|"已有"| F["让位，宿主自定义实例生效"]
     E -->|"没有"| G["new WebRtcServer(ServerSetting)<br/>host / port / protocol=WS，setAutoClose(true)"]
-    G --> H{"control.webrtc.token 为空？"}
-    H -->|"是"| I["UUID 去横线生成并回写 properties"]
-    H -->|"否"| J["使用配置的 token"]
-    I --> K["setSignalingToken(token)"]
-    J --> K
+    G --> J["使用配置的 token"]
+    J --> K["setSignalingToken(token)"]
     K --> L["setCaptureRate(frame-rate)<br/>失败仅 warn，不阻断"]
     L --> M{"auto-start=true？"}
     M -->|"是"| N["server.start() 绑定信令端口<br/>失败仅 error 日志，应用继续启动"]
     M -->|"否"| O["Bean 已创建但未 start()"]
-    N --> P["宿主侧注册 ControlController：<br/>组件扫描 / @Import / monitor ControlRestConfiguration"]
+    N --> P["自动配置 @Import 注册 ControlController<br/>接口要求 ADMIN/SUPER_ADMIN"]
     O --> P
     F --> P
 ```
 
-运行期数据流（文字版）：浏览器先 `GET /control/config` 取 `wsUrl` 与 `token` → 与 `ws://{host}:{port}/webrtc?token=...` 握手（`WebRtcSignalingHandler#isAuthorized` 校验，不匹配回 403）→ offer / answer / ice-candidate 经 `WebRtcServer#receiveSignaling` 协商 → 连接建立后 `ScreenCaptureService` 向浏览器推桌面 VideoTrack，键鼠事件走 DataChannel 由 `ControlService#onControlEvent`（`java.awt.Robot`）注入；DataChannel 不可用时可走 `POST /control/event/send` 兜底（`DefaultControlEventFactory#parse` 解析后进同一条链路）。
+运行期数据流（文字版）：管理员浏览器先 `GET /control/config` 取 `wsUrl` 与 `token` → 与 `ws://{host}:{port}/webrtc?token=...` 握手（`WebRtcSignalingHandler#isAuthorized` 校验，不匹配回 403）→ offer / answer / ice-candidate 经 `WebRtcServer#receiveSignaling` 协商 → 连接建立后 `ScreenCaptureService` 向浏览器推桌面 VideoTrack，键鼠事件只走 DataChannel 由 `ControlService#onControlEvent`（`java.awt.Robot`）注入；不存在 REST 键鼠直达通道。
 
 ## 3. 能力清单
 
@@ -83,8 +80,7 @@ flowchart TD
 | 信令服务装配 | `ControlAutoConfiguration#webRtcServer` → `com.chua.webrtc.server.WebRtcServer` | Bean `webRtcServer`（`destroyMethod="stop"`）；`ws://{host}:{port}/webrtc` |
 | 会话管理 REST | `com.chua.starter.control.controller.ControlController#sessions` / `#createSession` / `#destroySession` | `GET /control/sessions`、`POST /control/session/create?sessionId=...`、`DELETE /control/session/destroy/{sessionId}` |
 | 桌面采集源查询 | `ControlController#screens` | `GET /control/screens`（失败返回空列表，不报错） |
-| 信令配置下发 | `ControlController#config` | `GET /control/config`（host / port / path / wsUrl / token / frameRate / width / height） |
-| 控制事件兜底 | `ControlController#sendEvent` | `POST /control/event/send?sessionId=...&peerId=...`，请求体为事件 JSON |
+| 信令配置下发 | `ControlController#config` | `GET /control/config`（管理员；host / port / path / wsUrl / token / frameRate / width / height / running） |
 | WebSocket 信令 | `com.chua.webrtc.server.WebRtcServer`（`SIGNALING_PATH="/webrtc"`） | `ws://{host}:{port}/webrtc?token=...` |
 | 视图模型 | `com.chua.starter.control.model.SessionView`、`ScreenView` | 控制器返回的 `record` |
 
@@ -94,11 +90,11 @@ flowchart TD
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |---|---|---|---|---|
-| `webRtcServer` | `com.chua.webrtc.server.WebRtcServer` | 类级 `@ConditionalOnProperty(prefix="control.webrtc", name="enabled", havingValue="true", matchIfMissing=true)`；方法级 `@ConditionalOnMissingBean(WebRtcServer.class)`；另需类路径存在 webrtc 实现（optional 依赖） | 可覆盖：宿主注册同型 Bean 后本模块让位 | 信令服务与会话管理；经 `extensions()` 取采集 / 注入能力 |
+| `webRtcServer` | `com.chua.webrtc.spi.WebRtcService`（实现 `WebRtcServer`） | 类级 `ControlEnabledCondition`（`enabled=true` 且 `token` 非空，缺省关闭）；方法级 `@ConditionalOnMissingBean(WebRtcService.class)` | 可覆盖：宿主注册同契约 Bean 后本模块让位（令牌与启停由宿主自理） | 信令服务与会话管理；经 `extensions()` 取采集 / 注入能力 |
 | `control.webrtc-com.chua.starter.control.properties.ControlProperties` | `com.chua.starter.control.properties.ControlProperties` | `@EnableConfigurationProperties(ControlProperties.class)`，随自动配置的条件生效 | 否（绑定式注册，改值走 `control.webrtc.*`） | 读取远控配置；构造注入到 `ControlController` |
-| `controlController` | `com.chua.starter.control.controller.ControlController` | **不在本模块自动装配范围**：需宿主组件扫描、`@Import(ControlController.class)` 或 monitor 的 `ControlRestConfiguration`（`@AutoConfiguration` + `@ConditionalOnClass` + `@ConditionalOnProperty(control.webrtc.enabled)`） | 可覆盖（注册权在宿主） | `/control/**` HTTP 辅助接口；不建议业务代码注入 |
+| `controlController` | `com.chua.starter.control.controller.ControlController` | 自动配置 `@Import(ControlController.class)`，随 `ControlEnabledCondition` 生效；依赖 `WebRtcService` 与 `ControlProperties` | 否（注册权在本模块） | `/control/**` 管理员辅助接口；不建议业务代码注入 |
 
-补充：`webRtcServer` 的 `destroyMethod="stop"` 走 `AbstractServer#stop()`（`final synchronized`、幂等，未启动直接返回），完成销毁会话、停采集、关信令端口、释放 `PeerConnectionFactory`。`extensions()` 返回的 `DefaultExtensions` 不是 Spring Bean，每次调用都新建，只是 `ScreenCaptureService`（默认 `JavaScreenCaptureService`）与 `ControlService`（默认 `JavaInputSender`，headless 回落 `NoopControlService`）的访问门面。`ControlController` 构造依赖 `WebRtcServer` 与 `ControlProperties` 两个 Bean，`enabled=false` 时两者都不存在，不要无条件导入它，否则启动失败。
+补充：`webRtcServer` 的 `destroyMethod="stop"` 走 `AbstractServer#stop()`（`final synchronized`、幂等，未启动直接返回），完成销毁会话、停采集、关信令端口、释放 `PeerConnectionFactory`。`extensions()` 返回的 `DefaultExtensions` 不是 Spring Bean，每次调用都新建，只是 `ScreenCaptureService`（默认 `JavaScreenCaptureService`）与 `ControlService`（默认 `JavaInputSender`，headless 回落 `NoopControlService`）的访问门面。`ControlController` 构造依赖 `WebRtcService`、`ControlProperties` 与 `ObjectProvider<AuthService>`；未启用时整模块不装配，不要在宿主侧无条件导入它。
 
 ## 5. 完整配置
 
@@ -106,8 +102,8 @@ flowchart TD
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `control.webrtc.enabled` | `boolean` | `true` | 总开关（`matchIfMissing=true`），`false` 时整模块不装配 |
-| `control.webrtc.token` | `String` | `""` | 信令令牌；为空启动时自动生成（UUID 去横线）并回写，随 `/control/config` 下发 |
+| `control.webrtc.enabled` | `boolean` | `false` | 总开关，默认关闭；必须显式 `true` 且令牌非空才装配 |
+| `control.webrtc.token` | `String` | `""` | 信令令牌；启用时必填，为空拒绝装配，随管理员接口 `/control/config` 下发 |
 | `control.webrtc.host` | `String` | `0.0.0.0` | 信令监听地址 |
 | `control.webrtc.port` | `int` | `10000` | 信令端口，独立于 `server.port` |
 | `control.webrtc.auto-start` | `boolean` | `true` | 是否随应用启动信令服务 |
@@ -123,14 +119,14 @@ flowchart TD
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
-| `control.webrtc.enabled` | 模块总开关，`false` 时整模块不装配（无 `WebRtcServer` Bean、不绑定信令端口；已注册的 `ControlController` 会因缺依赖启动失败） | `true` |
+| `control.webrtc.enabled` | 模块总开关，默认关闭；`false` 或未配置时整模块不装配（无 `WebRtcService` Bean、不绑定信令端口、不注册控制器） | `false` |
 | `control.webrtc.auto-start` | 是否随应用启动信令服务；`false` 时 Bean 已创建但不调用 `start()`，需自行触发 | `true` |
 
 ```yaml
 control:
   webrtc:
-    enabled: true      # 关闭时控制器注册需一并移除
-    auto-start: true   # 改为 false 时需在合适时机手动 server.start()
+    enabled: true      # 默认 false，必须显式开启且配置 token
+    auto-start: true   # 改为 false 时需在合适时机手动 start()
 ```
 
 **信令网络**
@@ -151,13 +147,12 @@ control:
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
-| `control.webrtc.token` | WebSocket 信令握手令牌（`?token=`，不匹配回 403）；为空时启动自动生成（UUID 去横线）并回写，仅内存态，随 `GET /control/config` 下发 | `""`（自动生成） |
+| `control.webrtc.token` | WebSocket 信令握手令牌（`?token=`，不匹配回 403）；启用时必填，为空拒绝装配，随管理员接口 `GET /control/config` 下发 | `""`（未配置） |
 
 ```yaml
 control:
   webrtc:
-    token: ""   # 留空自动生成；生产建议显式固定值（下方为占位示例，请替换）
-    # token: change-me-to-a-long-random-string
+    token: change-me-to-a-long-random-string   # 必填，请替换为足够长的随机串
 ```
 
 **采集参数**
@@ -186,20 +181,12 @@ Maven 坐标（`utils-support-webrtc-starter` 版本由父工程 `dependencyMana
     <artifactId>spring-support-control-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
-<!-- 必须显式声明：本模块将其标为 optional，不会传递 -->
-<dependency>
-    <groupId>com.chua</groupId>
-    <artifactId>utils-support-webrtc-starter</artifactId>
-    <version>4.0.0.51</version>
-</dependency>
 ```
 
-最小启用示例（引入依赖 + 显式导入控制器 + 配置）：
+最小启用示例（引入依赖 + 配置即可；控制器由本模块自带 `@Import` 注册）：
 
 ```java
 @SpringBootApplication
-// ControlController 不在自动装配范围，需 @Import 或让组件扫描覆盖 com.chua.starter.control.controller
-@Import(ControlController.class)
 public class DemoApplication {
     public static void main(String[] args) {
         SpringApplication.run(DemoApplication.class, args);
@@ -215,7 +202,7 @@ control:
     port: 10000
     auto-start: true
     frame-rate: 15
-    # token 留空则启动时自动生成；页面先 GET /control/config 取 token 再连 ws
+    token: change-me-to-a-long-random-string   # 必填；管理员页面先 GET /control/config 取 token 再连 ws
 ```
 
 启动后先取信令配置再连 WebSocket，返回值统一包在 `ReturnResult`（`code` / `msg` / `data` 三层，业务字段在 `data`）：
@@ -239,11 +226,11 @@ boolean capturing = capture.videoTrack() != null;
 
 | 依赖 | optional | 缺失后果 |
 |---|---|---|
-| `utils-support-webrtc-starter` | 是 | `WebRtcServer` 等全部远控类缺失，装配时 `ClassNotFoundException`，应用起不来；宿主必须自己声明 |
-| `spring-boot-configuration-processor` | 是 | 仅失去 `control.webrtc.*` 的 IDE 配置元数据提示，不影响运行 |
-| `lombok` | 是 | 仅编译期需要；直接依赖本模块二进制 jar 时无需关心 |
-| `spring-boot-starter-web` | 否 | 无 MVC 运行时，`/control/**` 接口不可用 |
-| `utils-support-common-starter` | 否 | `ReturnResult` / `ServerSetting` / `ProtocolType` 缺失，编译不通过 |
+| `utils-support-webrtc-starter` | 否（compile） | 本模块直接依赖并传递，缺失时编译/装配失败 |
+| `spring-boot-configuration-processor` | provided | 仅失去 `control.webrtc.*` 的 IDE 配置元数据提示，不影响运行 |
+| `lombok` | provided | 仅编译期需要；直接依赖本模块二进制 jar 时无需关心 |
+| 宿主 Web 容器（`spring-boot-webmvc` 的运行时实现） | 否 | 无 MVC 运行时，`/control/**` 接口不可用 |
+| `spring-support-common-starter` | 否 | `ReturnResult` 与 `AuthService` 鉴权契约缺失，编译不通过 |
 
 ### 6.1 完整 YAML 示例
 
@@ -252,7 +239,7 @@ boolean capturing = capture.videoTrack() != null;
 ```yaml
 control:
   webrtc:
-    enabled: true                               # 模块总开关（默认 true）
+    enabled: true                               # 模块总开关（默认 false，必须显式开启）
     host: 0.0.0.0                               # 信令监听地址（默认 0.0.0.0）；仅本机使用改 127.0.0.1
     port: 10000                                 # 信令端口，独立于 server.port（默认 10000）
     auto-start: true                            # 随应用启动信令服务（默认 true）
@@ -264,18 +251,18 @@ control:
 
 ### 6.2 生产注意事项
 
-- **令牌与鉴权**：`token` 留空时每次重启都会重新生成（仅内存态、不持久化），前端必须先 `GET /control/config` 取新令牌再连信令；生产建议显式配置足够长的固定随机串。令牌只保护 `/webrtc` 信令握手，`/control/**` REST 没有方法级鉴权，访问控制依赖宿主的拦截器 / 网关 / 网络隔离。
-- **最小权限**：远控等于把宿主机键鼠交给浏览器端，只在内网或可信环境开启；仅本机排障时把 `host` 收紧为 `127.0.0.1`，并可通过 `GET /control/sessions` 审计活跃会话。
-- **端口与防火墙**：信令端口（默认 10000）独立于 `server.port`，需在防火墙放行；绑定失败只记录 error 日志、应用照常启动但远控不可用，发现连不上先查端口占用。
+- **令牌与鉴权**：`token` 启用时必填，为空时 `ControlEnabledCondition` 直接拒绝装配，不生成随机令牌、不放行无令牌信令。`/control/**` 只对 `ADMIN`/`SUPER_ADMIN` 开放，宿主未装配鉴权时 fail-closed。令牌只保护 `/webrtc` 信令握手，仍建议生产显式配置足够长的随机串；全局静态令牌没有用户与会话绑定，不要把页面下发给非管理员。
+- **最小权限**：远控等于把宿主机键鼠交给管理员浏览器，只在内网或可信环境开启；仅本机排障时把 `host` 收紧为 `127.0.0.1`，并可通过管理员接口 `GET /control/sessions` 审计活跃会话。
+- **端口与防火墙**：信令端口（默认 10000）独立于 `server.port`，需在防火墙放行；绑定失败只记录 error 日志、应用照常启动但远控不可用，`/control/config` 的 `running` 字段可区分“已装配”与“已启动”。
 - **资源开销**：`frame-rate` 直接决定采集的 CPU 与带宽占用，弱网 / 低配机器建议降到 5~10；采集与注入依赖真实桌面会话，headless 环境注入自动降级为只读（`NoopControlService`）。
-- **依赖完整性**：`utils-support-webrtc-starter` 是 optional 依赖，宿主必须显式声明，缺失时装配直接失败；本模块基于 Spring Boot 4.x / Jakarta，不兼容 Boot 2.x（`javax.*`）。
+- **依赖完整性**：`utils-support-webrtc-starter` 是本模块的 compile 依赖并传递给宿主；本模块基于 Spring Boot 4.x / Jakarta，不兼容 Boot 2.x（`javax.*`）。
 
 ## 7. 使用场景
 
 适用：
 
 - 浏览器远程查看 / 控制服务器桌面：运维远控、监控端远程排查、无人值守设备管理。
-- 已在 `spring-support-monitor-starter` 体系内：monitor 聚合本模块与 webrtc 实现，经 `ControlRestConfiguration` 自动导入控制器，前端 `@pages/control` 开箱即用。
+- 已在 `spring-api-support-monitor-starter` 体系内：宿主聚合本模块，自动配置自带控制器导入，前端 `@pages/control` 在管理员登录且显式启用后可用。
 - 需要「信令 + 采集 + 注入」一条龙的 Spring Boot 宿主：本模块负责装配、配置与辅助 REST。
 
 不适用 / 慎用：
@@ -293,7 +280,7 @@ control:
 
 本模块自身不定义 SPI：`META-INF` 下只有 `AutoConfiguration.imports`，没有 `META-INF/services/*`，也没有自定义扩展接口或抽象类。可行的扩展方式：
 
-1. **覆盖 `WebRtcServer` Bean**：`webRtcServer` 标注 `@ConditionalOnMissingBean(WebRtcServer.class)`，宿主声明自己的 `WebRtcServer`（或子类）Bean 后本模块让位，适合替换信令实现、加统一鉴权、接管启停时机（仅支持单实例）。
+1. **覆盖 `WebRtcService` Bean**：`webRtcServer` 标注 `@ConditionalOnMissingBean(WebRtcService.class)`，宿主声明自己的服务 Bean 后本模块让位，适合替换信令实现、加统一鉴权、接管启停时机（仅支持单实例；自定义实例的令牌与启停由宿主自理）。
 2. **消费下游能力接口**（来自 `utils-support-webrtc-starter`，本模块只是使用方）：`com.chua.webrtc.spi.media.ScreenCaptureService`（采集，控制器与帧率设置使用）、`com.chua.webrtc.control.ControlService`（注入，支持 `register(ControlEventListener)` 监听事件）、`com.chua.webrtc.spi.WebRtcService`（`WebRtcServer` 标注 `@Spi("webrtc")` + `@SpiDefault`，供 SPI 体系按名发现）。
 3. **自定义控制事件解析**：`/control/event/send` 固定使用 `DefaultControlEventFactory`（支持 `mouse` / `keyboard` 两类）；需要更多事件类型应扩展下游 `ControlEvent` 体系，而不是改本模块。
 
