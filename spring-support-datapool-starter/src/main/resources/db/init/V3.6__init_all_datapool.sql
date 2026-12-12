@@ -1,10 +1,12 @@
 -- =====================================================================
--- V3.5__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
+-- V3.6__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
 -- 2026-12-01 合并: 原 V3.1__init_all_datapool.sql（建表基线）与
 --   V3.2__init_backup_and_sync.sql（备份历史 / 同步任务 / 运行日志）
 --   按原顺序并入本文件并删除原文件；换新文件名以便存量库补跑新增内容。
 -- 通道: INIT 同步建表（表结构先于种子数据就位）
 -- 版本递进原因: FlywayLike 按「脚本名 + 版本」记账，命中成功记录即跳过。
+--   V3.5 -> V3.6 = 补 ms_backup_history 的 datasource_id / backup_scope /
+--   backup_tables / backup_mode / include_data（重试与归属；2026-12-12）。
 --   V3.4 -> V3.5 = 补 ms_backup_task / ms_backup_task_item（备份任务队列与表级进度）。
 --   V3.3 -> V3.4 = 补 datasource_info_cdc_supported（CDC 变更捕获开关）。
 --   注意：V3.3 在部分存量库已于 2026-12-02 记过账（当时文件名便已是 V3.3），
@@ -389,6 +391,11 @@ CREATE TABLE IF NOT EXISTS `ms_backup_history` (
     `id`               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `record_id`        VARCHAR(64)  DEFAULT NULL            COMMENT '备份记录ID(批次标识)',
     `db_name`          VARCHAR(128) DEFAULT NULL            COMMENT '数据库名',
+    `datasource_id`    BIGINT       DEFAULT NULL            COMMENT '目标数据源 ID，NULL=宿主默认库',
+    `backup_scope`     VARCHAR(16)  DEFAULT NULL            COMMENT '备份范围: database / table',
+    `backup_tables`    TEXT         DEFAULT NULL            COMMENT '选表 JSON 数组（空=整库）',
+    `backup_mode`      VARCHAR(16)  DEFAULT NULL            COMMENT '备份模式: auto / native / jdbc',
+    `include_data`     TINYINT      DEFAULT NULL            COMMENT '是否导出数据: 1 是 / 0 仅结构',
     `success`          TINYINT      DEFAULT NULL            COMMENT '结果: 1 成功 / 0 失败',
     `backup_path`      VARCHAR(512) DEFAULT NULL            COMMENT '备份产物路径',
     `manifest_path`    VARCHAR(512) DEFAULT NULL            COMMENT '备份清单路径',
@@ -402,6 +409,73 @@ CREATE TABLE IF NOT EXISTS `ms_backup_history` (
     PRIMARY KEY (`id`),
     KEY `ms_backup_history_idx_create_time` (`create_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据库备份历史';
+
+-- ----------------------------------------------------------
+-- 1.0.1 备份历史补「重试/归属」元数据（V3.5 -> V3.6）
+--   历史记录原来只有 db_name：失败行「重试」只能按当前选择重跑，无法归属到具体
+--   数据源，也无法区分整库/选表与导出内容。补以下五列后，重试可原样重放，
+--   按数据源筛选与操作日志归属也有了依据。
+--   存量库走 information_schema 守卫的动态 ALTER，重复执行安全。
+-- ----------------------------------------------------------
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history'
+             AND COLUMN_NAME = 'datasource_id'),
+    'ALTER TABLE `ms_backup_history` ADD COLUMN `datasource_id` BIGINT DEFAULT NULL COMMENT ''目标数据源 ID，NULL=宿主默认库'' AFTER `db_name`',
+    'DO 0'));
+PREPARE align_bk_ds FROM @ddl;
+EXECUTE align_bk_ds;
+DEALLOCATE PREPARE align_bk_ds;
+
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history'
+             AND COLUMN_NAME = 'backup_scope'),
+    'ALTER TABLE `ms_backup_history` ADD COLUMN `backup_scope` VARCHAR(16) DEFAULT NULL COMMENT ''备份范围: database / table'' AFTER `datasource_id`',
+    'DO 0'));
+PREPARE align_bk_scope FROM @ddl;
+EXECUTE align_bk_scope;
+DEALLOCATE PREPARE align_bk_scope;
+
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history'
+             AND COLUMN_NAME = 'backup_tables'),
+    'ALTER TABLE `ms_backup_history` ADD COLUMN `backup_tables` TEXT DEFAULT NULL COMMENT ''选表 JSON 数组（空=整库）'' AFTER `backup_scope`',
+    'DO 0'));
+PREPARE align_bk_tables FROM @ddl;
+EXECUTE align_bk_tables;
+DEALLOCATE PREPARE align_bk_tables;
+
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history'
+             AND COLUMN_NAME = 'backup_mode'),
+    'ALTER TABLE `ms_backup_history` ADD COLUMN `backup_mode` VARCHAR(16) DEFAULT NULL COMMENT ''备份模式: auto / native / jdbc'' AFTER `backup_tables`',
+    'DO 0'));
+PREPARE align_bk_mode FROM @ddl;
+EXECUTE align_bk_mode;
+DEALLOCATE PREPARE align_bk_mode;
+
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history'
+             AND COLUMN_NAME = 'include_data'),
+    'ALTER TABLE `ms_backup_history` ADD COLUMN `include_data` TINYINT DEFAULT NULL COMMENT ''是否导出数据: 1 是 / 0 仅结构'' AFTER `backup_mode`',
+    'DO 0'));
+PREPARE align_bk_data FROM @ddl;
+EXECUTE align_bk_data;
+DEALLOCATE PREPARE align_bk_data;
 
 -- ----------------------------------------------------------
 -- 1.1 数据库备份任务队列（备份中心「加入队列」的持久化台账）

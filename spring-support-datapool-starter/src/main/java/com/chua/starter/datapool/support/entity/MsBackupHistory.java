@@ -48,6 +48,39 @@ public class MsBackupHistory implements Serializable {
     private String dbName;
 
     /**
+     * 目标数据源 ID（NULL = 宿主默认主库）
+     *
+     * <p>历史记录原先只有库名，失败行「重试」只能按页面当前选择重跑，也无法把记录
+     * 归到具体数据源；补这一列后重试可原样重放、按数据源筛选与操作日志归属都有依据。</p>
+     */
+    @Schema(description = "目标数据源 ID，NULL=宿主默认库")
+    private Long datasourceId;
+
+    /**
+     * 备份范围：database（整库/选表过滤）/ table（表级 SPI）
+     */
+    @Schema(description = "备份范围: database / table")
+    private String backupScope;
+
+    /**
+     * 选表 JSON 数组（空 = 整库）
+     */
+    @Schema(description = "选表 JSON 数组（空=整库）")
+    private String backupTables;
+
+    /**
+     * 备份模式：auto / native / jdbc
+     */
+    @Schema(description = "备份模式: auto / native / jdbc")
+    private String backupMode;
+
+    /**
+     * 是否导出数据：1 是 / 0 仅表结构
+     */
+    @Schema(description = "是否导出数据: 1 是 / 0 仅结构")
+    private Integer includeData;
+
+    /**
      * 结果: 1 成功 / 0 失败
      */
     @Schema(description = "结果: 1 成功 / 0 失败")

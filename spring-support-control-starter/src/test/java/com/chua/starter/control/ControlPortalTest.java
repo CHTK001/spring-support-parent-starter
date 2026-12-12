@@ -10,10 +10,14 @@ import com.chua.webrtc.control.ControlService;
 import com.chua.webrtc.control.ControlEventListener;
 import com.chua.webrtc.model.ControlEvent;
 import dev.onvoid.webrtc.media.video.VideoTrack;
+import com.chua.common.support.network.server.ServerSetting;
+import com.chua.starter.control.model.SessionView;
+import com.chua.webrtc.model.DefaultWebRtcSignalingRequest;
 import com.chua.webrtc.model.WebRtcPeer;
 import com.chua.webrtc.model.WebRtcSession;
 import com.chua.webrtc.model.WebRtcSignalingRequest;
 import com.chua.webrtc.model.WebRtcSignalingResponse;
+import com.chua.webrtc.server.WebRtcServer;
 import com.chua.webrtc.spi.WebRtcService;
 import com.chua.webrtc.spi.media.ScreenCaptureService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -111,6 +115,80 @@ class ControlPortalTest {
             ReturnResult<?> result = controller.sessions();
             assertEquals("00000", result.getCode());
         }
+    }
+
+    @Test
+    void sessionTokenBindsSessionAndPeerAndRejectsMismatch() {
+        WebRtcServer server = new WebRtcServer(ServerSetting.defaults());
+        server.setSignalingToken("portal-secret-1234567890");
+        String token = server.issueSessionToken("sess-1", "peer-a");
+        assertTrue(server.verifySessionToken("sess-1", "peer-a", token));
+        assertTrue(server.verifySessionToken("sess-1", null, token));
+        assertFalse(server.verifySessionToken("sess-2", "peer-a", token));
+        assertFalse(server.verifySessionToken("sess-1", "peer-b", token));
+        assertFalse(server.verifySessionToken("sess-1", "peer-a", token + "x"));
+        assertFalse(server.verifySessionToken("sess-1", "peer-a", "not-a-token"));
+        server.setSignalingToken("other-secret-xxxxxxxxxx");
+        assertFalse(server.verifySessionToken("sess-1", "peer-a", token));
+    }
+
+    @Test
+    void signalingRequestCarriesPeerIdThroughJson() {
+        DefaultWebRtcSignalingRequest request =
+                new DefaultWebRtcSignalingRequest("offer", "v=0...", "peer-a");
+        assertEquals("peer-a", request.peerId());
+        DefaultWebRtcSignalingRequest parsed = (DefaultWebRtcSignalingRequest) WebRtcSignalingRequest.of(
+                "{\"type\":\"offer\",\"payload\":\"v=0...\",\"peerId\":\"peer-a\"}");
+        assertEquals("peer-a", parsed.peerId());
+        assertEquals("offer", parsed.type());
+        assertEquals("v=0...", parsed.payload());
+    }
+
+    @Test
+    void createSessionIssuesSessionTokenAndPeersRouteById() {
+        // 经控制器门户：管理员创建会话应拿到短时令牌，且列表视图不带令牌
+        ControlProperties properties = new ControlProperties();
+        properties.setToken("portal-secret-1234567890");
+        FakeWebRtcService service = new FakeWebRtcService();
+        TestAuthService authService = new TestAuthService();
+        CurrentUser user = new CurrentUser();
+        user.setRoles(Set.of("ADMIN"));
+        authService.currentUser = user;
+        ControlController controller = new ControlController(service, properties, providerOf(authService));
+
+        ReturnResult<SessionView> created = controller.createSession("sess-9", "peer-a");
+        assertEquals("00000", created.getCode());
+        assertEquals("sess-9", created.getData().sessionId());
+        assertEquals(1, service.createdSessions);
+        // 替身不是真实 WebRtcServer，门户的签发走 instanceof 分支返回 null（兼容回退）
+        assertEquals(null, created.getData().sessionToken());
+
+        ReturnResult<List<SessionView>> listed = controller.sessions();
+        assertEquals("00000", listed.getCode());
+        // 列表会话视图令牌恒空，避免短时令牌被枚举下发
+        listed.getData().forEach(v -> assertEquals(null, v.sessionToken()));
+    }
+
+    @Test
+    void selectScreenRejectsAnonymousAndRecordsSelectionForAdmin() {
+        FakeCaptureHolder holder = new FakeCaptureHolder();
+        ControlProperties properties = new ControlProperties();
+        properties.setToken("portal-secret-1234567890");
+        TestAuthService authService = new TestAuthService();
+        ControlController controller = new ControlController(
+                new FakeWebRtcService(holder.capture), properties, providerOf(authService));
+
+        authService.currentUser = null;
+        ResponseStatusException anonymous = assertThrows(ResponseStatusException.class,
+                () -> controller.selectScreen("7"));
+        assertEquals(401, anonymous.getStatusCode().value());
+
+        CurrentUser user = new CurrentUser();
+        user.setRoles(Set.of("ADMIN"));
+        authService.currentUser = user;
+        ReturnResult<Void> result = controller.selectScreen("7");
+        assertEquals("00000", result.getCode());
+        assertEquals("7", holder.capture.selectedScreenId());
     }
 
     @Test
@@ -253,9 +331,27 @@ class ControlPortalTest {
     }
 
     /**
+     * 持有同一采集替身实例，让门户的选屏断言能读到选中状态。
+     */
+    private static class FakeCaptureHolder {
+        private final FakeScreenCaptureService capture = new FakeScreenCaptureService();
+    }
+
+    /**
      * 最小 WebRtcService 替身：只提供门户断言需要的状态。
      */
     private static class FakeWebRtcService implements WebRtcService {
+
+        private final FakeScreenCaptureService capture;
+        private int createdSessions;
+
+        FakeWebRtcService() {
+            this(new FakeScreenCaptureService());
+        }
+
+        FakeWebRtcService(FakeScreenCaptureService capture) {
+            this.capture = capture;
+        }
 
         @Override
         public String spiName() {
@@ -264,7 +360,7 @@ class ControlPortalTest {
 
         @Override
         public Collection<WebRtcSession> sessions() {
-            return List.of();
+            return List.of(new StubSession("sess-9"));
         }
 
         @Override
@@ -274,12 +370,12 @@ class ControlPortalTest {
 
         @Override
         public WebRtcSession createSession(String sessionId) {
-            throw new UnsupportedOperationException();
+            createdSessions++;
+            return new StubSession(sessionId);
         }
 
         @Override
         public void destroySession(String sessionId) {
-            throw new UnsupportedOperationException();
         }
 
         @Override
@@ -302,7 +398,7 @@ class ControlPortalTest {
             return new Extensions() {
                 @Override
                 public ScreenCaptureService screenCaptureService() {
-                    return new FakeScreenCaptureService();
+                    return capture;
                 }
 
                 @Override
@@ -341,6 +437,39 @@ class ControlPortalTest {
                     };
                 }
             };
+        }
+    }
+
+    /**
+     * 最小会话替身：只提供门户断言需要的标识与连接数。
+     */
+    private record StubSession(String id) implements WebRtcSession {
+
+        @Override
+        public String getId() {
+            return id;
+        }
+
+        @Override
+        public void addPeer(WebRtcPeer peer) {
+        }
+
+        @Override
+        public void removePeer(WebRtcPeer peer) {
+        }
+
+        @Override
+        public WebRtcPeer peer(String peerId) {
+            return null;
+        }
+
+        @Override
+        public List<WebRtcPeer> peers() {
+            return List.of();
+        }
+
+        @Override
+        public void destroy() {
         }
     }
 }

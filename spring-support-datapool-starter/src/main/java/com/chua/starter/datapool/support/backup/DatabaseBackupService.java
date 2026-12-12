@@ -2,6 +2,7 @@ package com.chua.starter.datapool.support.backup;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.task.backup.BackupEvent;
 import com.chua.common.support.task.backup.BackupHistoryStore;
 import com.chua.common.support.task.backup.BackupListener;
@@ -615,16 +616,27 @@ public class DatabaseBackupService {
      * @return 备份结果
      */
     private BackupResult executeBackup(BackupRequest request, BackupHistoryStore historyStore) {
-        if ("table".equals(request.scope())) {
-            if (request.tables().isEmpty()) {
-                return BackupResult.failure("表备份必须指定表清单");
+        DbBackupHistoryStore.useMeta(new DbBackupHistoryStore.HistoryMeta(
+                request.datasourceId(),
+                request.scope(),
+                request.tables().isEmpty() ? null : Json.toJson(request.tables()),
+                request.mode(),
+                Boolean.FALSE.equals(request.includeData()) ? 0 : 1));
+        try {
+            if ("table".equals(request.scope())) {
+                if (request.tables().isEmpty()) {
+                    return BackupResult.failure("表备份必须指定表清单");
+                }
+                return backupManager.backupTables(TableBackupConfig.builder()
+                        .database(buildBackupConfig(request, historyStore))
+                        .tables(new LinkedHashSet<>(request.tables()))
+                        .build());
             }
-            return backupManager.backupTables(TableBackupConfig.builder()
-                    .database(buildBackupConfig(request, historyStore))
-                    .tables(new LinkedHashSet<>(request.tables()))
-                    .build());
+            return backupManager.backupDatabase(buildBackupConfig(request, historyStore));
+        } finally {
+            // 审计记录已在 manager 返回前落库；这里只清理线程上下文，避免串到下一个任务
+            DbBackupHistoryStore.clearMeta();
         }
-        return backupManager.backupDatabase(buildBackupConfig(request, historyStore));
     }
 
     /**

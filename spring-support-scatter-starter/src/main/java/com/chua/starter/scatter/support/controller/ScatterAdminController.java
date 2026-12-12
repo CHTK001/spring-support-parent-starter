@@ -5,6 +5,7 @@ import com.chua.common.support.network.discovery.Discovery;
 import com.chua.common.support.scatter.Scatter;
 import com.chua.common.support.scatter.ScatterServiceDiscovery;
 import com.chua.common.support.scatter.discovery.AbstractScatterDiscovery;
+import com.chua.starter.common.support.annotations.Permission;
 import com.chua.starter.common.support.oauth.AuthService;
 import com.chua.starter.common.support.oauth.CurrentUser;
 import com.chua.starter.scatter.support.configuration.ScatterConfiguration.ScatterNodeSpec;
@@ -41,6 +42,7 @@ import java.util.concurrent.Executors;
 @Slf4j
 @RestController
 @RequestMapping("/scatter/admin")
+@Permission(role = {"ADMIN"})
 public class ScatterAdminController {
 
     /**
@@ -84,9 +86,11 @@ public class ScatterAdminController {
     private final ScatterSyncState syncState = new ScatterSyncState();
 
     /**
-     * 同步执行器（单线程守护）。
+     * 同步执行器（单线程守护；手动同步的发现轮实际执行放这里，整体超时在受理侧用 Future.get 收口）。
      */
-    private final ExecutorService syncExecutor = Executors.newSingleThreadExecutor(runnable -> {
+    private final ExecutorService syncExecutor = new java.util.concurrent.ThreadPoolExecutor(
+            2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
         Thread thread = new Thread(runnable, "scatter-admin-sync");
         thread.setDaemon(true);
         return thread;
@@ -288,14 +292,21 @@ public class ScatterAdminController {
             ScatterServiceDiscovery discovery = scatter.discovery();
             if (discovery instanceof AbstractScatterDiscovery) {
                 AbstractScatterDiscovery abstractDiscovery = (AbstractScatterDiscovery) discovery;
+                // 整体超时收口：网段扫描里单次 connect 无超时会把一轮拖死，
+                // 后台线程用 Future.get(55s) 兜底，超时判失败并释放任务状态。
+                java.util.concurrent.Future<Long> future = syncExecutor.submit(abstractDiscovery::triggerDiscoveryRound);
                 syncExecutor.execute(() -> {
                     try {
-                        long rounds = abstractDiscovery.triggerDiscoveryRound();
+                        long rounds = future.get(55, java.util.concurrent.TimeUnit.SECONDS);
                         syncState.complete(task.taskId(), rounds);
-                        audit(request, "sync", "taskId=" + task.taskId() + " 完成 rounds=" + rounds);
+                        audit(null, "sync", "taskId=" + task.taskId() + " 完成 rounds=" + rounds);
+                    } catch (java.util.concurrent.TimeoutException e) {
+                        future.cancel(true);
+                        syncState.fail(task.taskId(), "发现轮超时（55s 网段扫描未完成）");
+                        audit(null, "sync-failed", "taskId=" + task.taskId() + " 超时");
                     } catch (Exception e) {
                         syncState.fail(task.taskId(), e.getMessage());
-                        audit(request, "sync-failed", "taskId=" + task.taskId() + " " + e.getMessage());
+                        audit(null, "sync-failed", "taskId=" + task.taskId() + " " + e.getMessage());
                     }
                 });
             } else {
@@ -383,29 +394,40 @@ public class ScatterAdminController {
     }
 
     /**
-     * 写端点鉴权：宿主提供 {@code AuthService} 时要求已认证；未提供则放行（兼容无鉴权宿主）。
+     * 写端点鉴权（兼容口径，与宿主 {@code PermissionControlInterceptor} 一致）：
+     * 无身份源（无 {@code AuthService} 或其实现为默认空实现）时无法判定身份，放行并审计为
+     * {@code anonymous}；宿主真实接入后由拦截器在进入控制器前拦截，未登录返回 401。
+     * 本方法只负责取操作人供审计，不再抛异常拦截（避免与拦截器双重判定、避免 409 假冲突）。
      *
      * @param request 当前请求（可为 {@code null}）
+     * @return 操作人标识（无身份源为 {@code anonymous}）
      */
-    private void authorize(HttpServletRequest request) {
+    private String authorize(HttpServletRequest request) {
         if (authService == null) {
-            return;
+            return "anonymous";
         }
-        CurrentUser user;
         try {
-            user = authService.getCurrentUser();
+            CurrentUser user = authService.getCurrentUser();
+            if (user == null) {
+                return "anonymous";
+            }
+            if (user.getUsername() != null && !user.getUsername().isBlank()) {
+                return user.getUsername();
+            }
+            return user.getUserId() == null ? "anonymous" : String.valueOf(user.getUserId());
         } catch (Exception e) {
-            throw new IllegalStateException("写操作鉴权失败（无法确认操作人）", e);
-        }
-        if (user == null || !authService.isAuthenticated()) {
-            throw new IllegalStateException("写操作未授权：请先登录后重试");
+            log.debug("[Scatter] 取操作人失败（按匿名继续）: {}", e.getMessage());
+            return "anonymous";
         }
     }
 
     /**
      * 记录 admin 审计（操作人 + IP + 动作 + 摘要进事件历史与日志）。
      *
-     * @param request 当前请求（可为 {@code null}）
+     * <p>后台线程（同步完成回调）调用时 {@code request} 可能已不可用，此时操作人/IP 取不到，
+     * 落 {@code anonymous@-}，不抛异常。</p>
+     *
+     * @param request 当前请求或 {@code null}（后台回调时传 {@code null}）
      * @param action  动作名
      * @param detail  操作摘要
      */
@@ -423,7 +445,14 @@ public class ScatterAdminController {
                 operator = "unknown";
             }
         }
-        String ip = request == null ? "-" : request.getRemoteAddr();
+        String ip = "-";
+        try {
+            if (request != null) {
+                ip = request.getRemoteAddr();
+            }
+        } catch (Exception ignored) {
+            ip = "-";
+        }
         String summary = operator + "@" + ip + " " + (detail == null ? "" : detail);
         if (history != null) {
             history.recordAdmin(action, summary);

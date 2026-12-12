@@ -78,13 +78,13 @@ flowchart TD
 | 自动装配 | `com.chua.starter.control.configuration.ControlAutoConfiguration` | `AutoConfiguration.imports` 登记，容器启动触发 |
 | 配置绑定 | `com.chua.starter.control.properties.ControlProperties` | 配置前缀 `control.webrtc` |
 | 信令服务装配 | `ControlAutoConfiguration#webRtcServer` → `com.chua.webrtc.server.WebRtcServer` | Bean `webRtcServer`（`destroyMethod="stop"`）；`ws://{host}:{port}/webrtc` |
-| 会话管理 REST | `com.chua.starter.control.controller.ControlController#sessions` / `#createSession` / `#destroySession` | `GET /control/sessions`、`POST /control/session/create?sessionId=...`、`DELETE /control/session/destroy/{sessionId}` |
-| 桌面采集源查询 | `ControlController#screens` | `GET /control/screens`（失败返回空列表，不报错） |
-| 信令配置下发 | `ControlController#config` | `GET /control/config`（管理员；host / port / path / wsUrl / token / frameRate / width / height / running） |
-| WebSocket 信令 | `com.chua.webrtc.server.WebRtcServer`（`SIGNALING_PATH="/webrtc"`） | `ws://{host}:{port}/webrtc?token=...` |
+| 会话管理 REST | `com.chua.starter.control.controller.ControlController#sessions` / `#createSession` / `#destroySession` | `GET /control/sessions`、`POST /control/session/create?sessionId=...&peerId=...`（签发会话级短时令牌）、`DELETE /control/session/destroy/{sessionId}` |
+| 桌面采集源查询与选择 | `ControlController#screens` / `#selectScreen` | `GET /control/screens`（失败返回空列表，不报错）、`POST /control/screens/{screenId}/select` |
+| 信令配置下发 | `ControlController#config` | `GET /control/config`（管理员；host / port / path / wsUrl / token / frameRate / width / height / running / iceServers / selectedScreenId） |
+| WebSocket 信令 | `com.chua.webrtc.server.WebRtcServer`（`SIGNALING_PATH="/webrtc"`） | `ws://{host}:{port}/webrtc?sessionId=...&peerId=...&token=...`（会话级短时令牌） |
 | 视图模型 | `com.chua.starter.control.model.SessionView`、`ScreenView` | 控制器返回的 `record` |
 
-返回值统一包在 `com.chua.common.support.lang.code.ReturnResult` 中；`SessionView` 字段 `sessionId` / `peerCount` / `capturing`（按 `ScreenCaptureService#videoTrack() != null` 判定），`ScreenView` 字段 `id` / `name` / `width` / `height`。
+返回值统一包在 `com.chua.common.support.lang.code.ReturnResult` 中；`SessionView` 字段 `sessionId` / `peerCount` / `capturing`（按 `ScreenCaptureService#videoTrack() != null` 判定）/ `sessionToken`（仅创建响应下发，列表为空），`ScreenView` 字段 `id` / `name` / `width` / `height`。同一会话支持多个 Peer 并存（上限 4），信令帧带 `sessionId` + `peerId` 路由，桌面轨道由采集服务复用同一份。
 
 ## 4. Bean 能力矩阵
 
@@ -110,6 +110,7 @@ flowchart TD
 | `control.webrtc.frame-rate` | `int` | `15` | 桌面采集帧率，装配时调用 `setCaptureRate` |
 | `control.webrtc.width` | `int` | `1280` | 采集最大宽度；当前仅随 `/control/config` 下发，未参与采集设置 |
 | `control.webrtc.height` | `int` | `720` | 采集最大高度；同上 |
+| `control.webrtc.ice-servers` | `List<IceServer>` | `[]` | ICE 服务器列表（STUN/TURN），浏览器与服务端共用；为空时仅同网直连 |
 
 ### 5.1 逐项配置示例
 
@@ -247,11 +248,13 @@ control:
     frame-rate: 15                              # 桌面采集帧率（默认 15）
     width: 1280                                 # 采集最大宽度（默认 1280，仅随 /control/config 下发）
     height: 720                                 # 采集最大高度（默认 720，仅随 /control/config 下发）
+    # ice-servers:                              # 可选 STUN/TURN，浏览器与服务端共用
+    #   - urls: [stun:stun.example.com:3478]
 ```
 
 ### 6.2 生产注意事项
 
-- **令牌与鉴权**：`token` 启用时必填，为空时 `ControlEnabledCondition` 直接拒绝装配，不生成随机令牌、不放行无令牌信令。`/control/**` 只对 `ADMIN`/`SUPER_ADMIN` 开放，宿主未装配鉴权时 fail-closed。令牌只保护 `/webrtc` 信令握手，仍建议生产显式配置足够长的随机串；全局静态令牌没有用户与会话绑定，不要把页面下发给非管理员。
+- **令牌与鉴权**：`token` 启用时必填，为空时 `ControlEnabledCondition` 直接拒绝装配，不生成随机令牌、不放行无令牌信令。`/control/**` 只对 `ADMIN`/`SUPER_ADMIN` 开放，宿主未装配鉴权时 fail-closed。全局令牌只作签发密钥；浏览器连接用 `POST /control/session/create` 签发的会话级短时令牌（绑定 `sessionId+peerId`，300 秒过期），握手带 `sessionId` 时后端只认短时令牌。跨网部署需另行配置 `ice-servers` 的 STUN/TURN。
 - **最小权限**：远控等于把宿主机键鼠交给管理员浏览器，只在内网或可信环境开启；仅本机排障时把 `host` 收紧为 `127.0.0.1`，并可通过管理员接口 `GET /control/sessions` 审计活跃会话。
 - **端口与防火墙**：信令端口（默认 10000）独立于 `server.port`，需在防火墙放行；绑定失败只记录 error 日志、应用照常启动但远控不可用，`/control/config` 的 `running` 字段可区分“已装配”与“已启动”。
 - **资源开销**：`frame-rate` 直接决定采集的 CPU 与带宽占用，弱网 / 低配机器建议降到 5~10；采集与注入依赖真实桌面会话，headless 环境注入自动降级为只读（`NoopControlService`）。

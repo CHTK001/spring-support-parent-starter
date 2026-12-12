@@ -1,6 +1,8 @@
 package com.chua.starter.taskdistribution.support.discovery;
 
 import com.chua.common.support.network.discovery.Discovery;
+import com.chua.common.support.network.discovery.Event;
+import com.chua.common.support.network.discovery.ServiceDiscoveryListener;
 import com.chua.common.support.scatter.Scatter;
 import com.chua.common.support.taskdistribution.node.NodeMeta;
 import com.chua.common.support.taskdistribution.node.NodeTable;
@@ -13,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -73,6 +76,10 @@ public final class ScatterNodeSynchronizer implements AutoCloseable {
      */
     private final ScheduledExecutorService scheduler;
 
+    private final ServiceDiscoveryListener discoveryListener = this::onDiscoveryEvent;
+
+    private final Set<String> listenerRegistered = ConcurrentHashMap.newKeySet();
+
     /**
      * 构造。
      *
@@ -114,10 +121,54 @@ public final class ScatterNodeSynchronizer implements AutoCloseable {
         if (scheduler == null) {
             return;
         }
+        registerListener();
         sync();
         scheduler.scheduleAtFixedRate(this::sync, refreshMillis, refreshMillis, TimeUnit.MILLISECONDS);
         log.info("[taskdistribution] scatter 节点同步已启动 servicePath={} refresh={}ms",
                 servicePath, refreshMillis);
+    }
+
+    /**
+     * 订阅自动发现事件（ADD/UPDATE/REMOVE），事件直达触发增量同步。
+     */
+    private void registerListener() {
+        try {
+            if (scatter != null && scatter.discovery() != null && servicePath != null) {
+                scatter.discovery().subscribe(servicePath, discoveryListener);
+                listenerRegistered.add(servicePath);
+            }
+        } catch (Throwable error) {
+            log.warn("[taskdistribution] scatter 发现订阅失败，回退周期同步: {}", error.getMessage());
+        }
+    }
+
+    /**
+     * 发现事件：只同步命中的成员；增量同步共享同一把入口。
+     *
+     * @param serverName     服务名
+     * @param discovery      实例
+     * @param event          事件类型
+     */
+    private void onDiscoveryEvent(String serverName, Discovery discovery, Event event) {
+        if (discovery == null) {
+            return;
+        }
+        String nodeId = StringUtils.isNotEmpty(discovery.getServerId())
+                ? discovery.getServerId() : discovery.getId();
+        if (StringUtils.isEmpty(nodeId) || nodeId.equals(selfServerId)) {
+            return;
+        }
+        if (event == Event.REMOVE) {
+            nodeTable.unregister(nodeId);
+            registered = new LinkedHashSet<>(registered);
+            registered.remove(nodeId);
+            return;
+        }
+        if (discovery.getProtocol() != null
+                && !PROTOCOL_HTTP.equalsIgnoreCase(discovery.getProtocol())) {
+            return;
+        }
+        sync();
     }
 
     /**
@@ -185,6 +236,9 @@ public final class ScatterNodeSynchronizer implements AutoCloseable {
     public void close() {
         if (scheduler != null) {
             scheduler.shutdownNow();
+        }
+        if (scatter != null && scatter.discovery() != null) {
+            listenerRegistered.forEach(path -> scatter.discovery().unsubscribe(path, discoveryListener));
         }
     }
 }

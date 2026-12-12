@@ -30,6 +30,47 @@ public class DbBackupHistoryStore implements BackupHistoryStore {
     private final MsBackupHistoryMapper backupHistoryMapper;
 
     /**
+     * 当前备份上下文：utils 的 {@link BackupHistoryRecord} 不携带数据源与范围，
+     * 由调用方在触发/收口线程上先设置，append 时补进实体。
+     *
+     * <p>线程上下文而不是改 utils 的 record：审计记录契约属于底层，加字段会波及
+     * 所有存储实现；数据源归属是 datapool 自己的语义，在这里补最省耦合。</p>
+     */
+    private static final ThreadLocal<HistoryMeta> META = new ThreadLocal<>();
+
+    /**
+     * 备份上下文（重试与归属所需的元数据）。
+     *
+     * @param datasourceId 数据源中心 ID（null = 宿主默认主库）
+     * @param scope        备份范围：database / table
+     * @param tables       选表 JSON 数组（空 = 整库）
+     * @param mode         备份模式：auto / native / jdbc
+     * @param includeData  是否导出数据：1 是 / 0 仅结构
+     */
+    public record HistoryMeta(Long datasourceId, String scope, String tables, String mode, Integer includeData) {
+    }
+
+    /**
+     * 设置当前线程的备份上下文（调用方必须成对调用 {@link #clearMeta()}）。
+     *
+     * @param meta 上下文；null 等价于清除
+     */
+    public static void useMeta(HistoryMeta meta) {
+        if (meta == null) {
+            META.remove();
+        } else {
+            META.set(meta);
+        }
+    }
+
+    /**
+     * 清除当前线程的备份上下文。
+     */
+    public static void clearMeta() {
+        META.remove();
+    }
+
+    /**
      * 追加一条备份历史记录（成功与失败都记录）。
      *
      * <p>落库失败只告警不抛出：历史记录是审计增强，不能因它中断备份主链路。</p>
@@ -42,7 +83,7 @@ public class DbBackupHistoryStore implements BackupHistoryStore {
             return;
         }
         try {
-            backupHistoryMapper.insert(toEntity(record));
+            backupHistoryMapper.insert(toEntity(record, META.get()));
         } catch (Exception e) {
             log.warn("[database-backup] 备份历史落库失败: {}", e.getMessage());
         }
@@ -76,12 +117,20 @@ public class DbBackupHistoryStore implements BackupHistoryStore {
      * 审计记录转实体。
      *
      * @param record utils 层审计记录
+     * @param meta   当前线程的备份上下文（可为 null）
      * @return 实体
      */
-    private static MsBackupHistory toEntity(BackupHistoryRecord record) {
+    private static MsBackupHistory toEntity(BackupHistoryRecord record, HistoryMeta meta) {
         MsBackupHistory entity = new MsBackupHistory();
         entity.setRecordId(record.id());
         entity.setDbName(record.dbName());
+        if (meta != null) {
+            entity.setDatasourceId(meta.datasourceId());
+            entity.setBackupScope(meta.scope());
+            entity.setBackupTables(meta.tables());
+            entity.setBackupMode(meta.mode());
+            entity.setIncludeData(meta.includeData());
+        }
         entity.setSuccess(record.success() ? 1 : 0);
         entity.setBackupPath(record.backupPath());
         entity.setManifestPath(record.manifestPath());

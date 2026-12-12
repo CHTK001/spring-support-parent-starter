@@ -655,6 +655,13 @@ public class BackupQueueService {
             long duration = startedAt == null ? 0L : Math.max(0L,
                     java.time.Duration.between(startedAt, finishedAt).toMillis());
             String dbName = backupService.dbNameOf(task.getTaskDatasourceId());
+            List<String> tables = readTables(task.getTaskTables());
+            DbBackupHistoryStore.useMeta(new DbBackupHistoryStore.HistoryMeta(
+                    task.getTaskDatasourceId(),
+                    tables.isEmpty() ? "database" : "table",
+                    task.getTaskTables(),
+                    "auto",
+                    task.getTaskIncludeData() == null || task.getTaskIncludeData() == 1 ? 1 : 0));
             historyStore.append(new BackupHistoryRecord(
                     "queue-" + task.getId() + "-" + DateTimeFormatter.ofPattern("yyyyMMddHHmmss").format(finishedAt),
                     dbName,
@@ -670,6 +677,8 @@ public class BackupQueueService {
         } catch (Exception e) {
             // 记录是审计增强，失败只告警，不影响队列状态
             log.warn("[backup-queue] task={} 备份记录落库失败: {}", task.getId(), e.getMessage());
+        } finally {
+            DbBackupHistoryStore.clearMeta();
         }
     }
 

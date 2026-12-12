@@ -46,7 +46,8 @@ flowchart LR
 ```
 
 - 没有装配 scatter 时，`NodeTable` 只来自静态 `plugin.taskdistribution.nodes[]`。
-- 装了 `spring-support-scatter-starter` 时，`ScatterNodeSynchronizer` 每 5s 把发现到的 `protocol=http` 业务端点登记为工作端（`serverId` 即 `targetNodeId`，端口是 `server.port`），本机业务条目 `nodeId:http` 跳过。
+- 装了 `spring-support-scatter-starter` 时，`ScatterNodeSynchronizer` 同时监听 `ServiceDiscoveryListener` 的 ADD/UPDATE/REMOVE 事件做增量同步（REMOVE 直接注销），并每 5s 全量对账一次；只登记 `protocol=http` 业务端点（`serverId` 即 `targetNodeId`，端口是 `server.port`），本机业务条目 `nodeId:http` 跳过。
+- **结果推送**：本机 `LocalTaskDispatchClient` 以前传 `null` 回调，`status()` 只能轮询；现已订阅 `TaskStateListener.onCompleted` 并以 `TaskCallback.onResult` 兜底，完成即把快照推入缓存，`await()` 不再等下一轮轮询。远端工作端的结果仍由发布端轮询 `GET /task/{id}` 读取（`pushedResults` 只是本机完成快照，不跨进程推送）。
 - **不静默回落**：显式选了远端但不可达时直接失败，不偷偷改跑本机。
 
 ## 3. 一次 `dispatch` 的时序
@@ -67,7 +68,7 @@ sequenceDiagram
     alt 本机
         Route->>Engine: 本机任务提交
         Engine->>Exec: TaskExecutor.execute
-        Exec-->>Engine: TaskResult
+        Exec-->>Route: TaskStateListener.onCompleted 推送快照
     else 远端
         Route->>Http: submit(request)
         Http->>Worker: POST /task/submit
@@ -112,7 +113,7 @@ job 的 `LOCAL` / `REMOTE`（`sys_job_dispatch_mode`）是**执行器命令通�
 | `plugin.taskdistribution.nodes[]` | 空 | 静态工作端（node-id/host/port/tags/weight） |
 | `plugin.taskdistribution.scatter-enabled` | true | 装了 scatter 时自动同步 http 业务端点 |
 | `plugin.taskdistribution.scatter-service-path` | 空 | 空 = 用本机 scatter 的 servicePath |
-| `plugin.taskdistribution.scatter-refresh-millis` | 5000 | 发现同步周期 |
+| `plugin.taskdistribution.scatter-refresh-millis` | 5000 | 发现全量对账周期（事件订阅为增量推送，订阅失败时只剩这一条） |
 | `plugin.taskdistribution.connect-timeout-ms` | 5000 | 远端连接/请求超时 |
 
 ## 7. 验收探针
