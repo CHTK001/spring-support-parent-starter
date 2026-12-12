@@ -82,6 +82,8 @@ class ScatterConfigurationPortalTest {
         assertTrue(props.isEnabled());
         assertEquals("tcp", props.getProtocol());
         assertEquals(0, props.getPort());
+        assertFalse(props.getManagement().isEnabled());
+        assertFalse(props.getManagement().isWriteEnabled());
     }
 
     @Test
@@ -97,5 +99,83 @@ class ScatterConfigurationPortalTest {
         assertFalse(props.isEnabled());
         assertEquals("udp", props.getProtocol());
         assertEquals(9700, props.getPort());
+    }
+
+    @Test
+    void managementGating() {
+        // 只读管理端点 Bean 随 management 配置显式开关出现（默认关闭）
+        AnnotationConfigApplicationContext ctx = newContext(Map.of(
+                "spring.application.name", "portal-mgmt",
+                "server.port", "18082",
+                "plugin.scatter.port", "30999",
+                "plugin.scatter.management.enabled", "true"));
+        assertTrue(ctx.containsBean("scatterManagementController"));
+        assertTrue(ctx.containsBean("scatterMemberEventHistory"));
+        assertTrue(ctx.containsBean("scatterMemberEventBridge"));
+        // write-enabled 未开时写端点 Bean 不出现
+        assertFalse(ctx.containsBean("scatterAdminController"));
+    }
+
+    @Test
+    void writeEndpointsRequireWriteEnabled() {
+        AnnotationConfigApplicationContext ctx = newContext(Map.of(
+                "spring.application.name", "portal-write",
+                "server.port", "18083",
+                "plugin.scatter.port", "31000",
+                "plugin.scatter.management.enabled", "true",
+                "plugin.scatter.management.write-enabled", "true"));
+        assertTrue(ctx.containsBean("scatterAdminController"));
+    }
+
+    @Test
+    void syncStateLifecycle() {
+        ScatterSyncState state = new ScatterSyncState();
+        assertEquals(null, state.current());
+        ScatterSyncState.Task first = state.submit();
+        assertEquals("RUNNING", first.state());
+        assertEquals(-1L, first.discoveryRounds());
+        // 运行中重复提交返回同一任务，不新开
+        ScatterSyncState.Task again = state.submit();
+        assertEquals(first.taskId(), again.taskId());
+        state.complete(first.taskId(), 7L);
+        ScatterSyncState.Task done = state.current();
+        assertEquals("DONE", done.state());
+        assertEquals(7L, done.discoveryRounds());
+        assertTrue(done.finishedAtMillis() >= done.startedAtMillis());
+        // 完成后可新开下一任务
+        ScatterSyncState.Task next = state.submit();
+        assertTrue(next.taskId() > first.taskId());
+        state.fail(next.taskId(), "boom");
+        assertEquals("FAILED", state.current().state());
+        assertEquals("boom", state.current().error());
+    }
+
+    @Test
+    void metricsSeriesAndHistoryContracts() {
+        ScatterMetrics metrics = new ScatterMetrics();
+        metrics.recordForwarded("peer-a", 5L);
+        metrics.recordLocal();
+        metrics.recordSkipped("sse");
+        ScatterMetrics.ForwardStats snap = metrics.snapshot();
+        assertEquals(1L, snap.forwarded());
+        assertEquals(1L, snap.local());
+        assertEquals(1L, snap.skipped());
+        assertEquals(60, snap.series().size());
+        assertEquals(1L, snap.series().get(59).forwarded());
+
+        metrics.reset();
+        ScatterMetrics.ForwardStats cleared = metrics.snapshot();
+        assertEquals(0L, cleared.forwarded());
+        assertEquals(0L, cleared.local());
+        assertEquals(0L, cleared.skipped());
+        assertEquals(0L, cleared.series().get(59).forwarded());
+
+        ScatterMemberEventHistory history = new ScatterMemberEventHistory();
+        history.recordAdmin("drain", "accept-admin@127.0.0.1 权重 1.0 -> 0");
+        assertEquals(1, history.size());
+        ScatterMemberEvent event = history.list(10).get(0);
+        assertEquals("admin", event.serviceName());
+        assertEquals("admin:drain", event.discovery().getServerId());
+        assertEquals("accept-admin@127.0.0.1 权重 1.0 -> 0", event.discovery().getMetadata().get("detail"));
     }
 }

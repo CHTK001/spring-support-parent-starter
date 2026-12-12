@@ -36,6 +36,29 @@ public final class FileJdbcPathGuard {
     }
 
     /**
+     * 校验本地表格文件路径（{@code file} 类型台账 {@code database}，裸路径非 JDBC URL）。
+     *
+     * <p>与 {@link #pathError(String, List)} 同口径：穿越段拒绝 + canonical 白名单。
+     * 输入是裸路径时套一层伪 URL 复用同一套判定（{@code jdbc:file:} 形态当前在
+     * {@code extractLocalPath} 是未知前缀返回 null，所以新加裸路径分支在这里取路径后走
+     * 同一代码段 —— 不另写第二份白名单，见 {@link #guardPath(String, List)}）。</p>
+     *
+     * @param path             表格文件路径（相对或绝对）
+     * @param extraAllowedDirs 配置追加的允许目录（可为 null/空）
+     * @return 错误文案；null 表示通过
+     */
+    public static String tableFilePathError(String path, List<String> extraAllowedDirs) {
+        if (path == null) {
+            return "表格文件路径不能为空";
+        }
+        String trimmed = path.trim();
+        if (trimmed.isEmpty()) {
+            return "表格文件路径不能为空";
+        }
+        return guardPath(trimmed, extraAllowedDirs);
+    }
+
+    /**
      * 校验文件库 JDBC URL 的磁盘路径。
      *
      * @param url             整串 JDBC URL
@@ -47,6 +70,19 @@ public final class FileJdbcPathGuard {
         if (path == null) {
             return null;
         }
+        return guardPath(path, extraAllowedDirs);
+    }
+
+    /**
+     * 路径守卫本体：穿越段 + canonical 白名单。{@link #pathError(String, List)}（JDBC URL）
+     * 与 {@link #tableFilePathError(String, List)}（{@code file} 裸路径）共用这一段，
+     * 避免两份白名单漂移。
+     *
+     * @param path             已抠出的本地路径
+     * @param extraAllowedDirs 配置追加的允许目录（可为 null/空）
+     * @return 错误文案；null 表示通过
+     */
+    private static String guardPath(String path, List<String> extraAllowedDirs) {
         if (path.indexOf('\0') >= 0) {
             return "文件库路径包含非法字符";
         }

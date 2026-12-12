@@ -37,6 +37,16 @@ public final class DatapoolConstants {
     public static final String DS_TYPE_DUCKDB = "duckdb";
 
     /**
+     * file 类型标识：本地表格文件（csv/json/json5/tsv/xlsx 等）即表。
+     *
+     * <p>与 JDBC 无关：没有主机、没有端口、没有服务端进程，{@code datasource_info_database}
+     * 存的是**表格文件路径**。管理台复用 {@code /db-manager}，但后端不建 JDBC 连接，
+     * 由 {@code DbConsoleController} 按 InfluxDB 的非 JDBC 分支形状走 {@code FileEngine}
+     * 只读查询。探活只看「文件存在且可读」，不做 TCP 建链。</p>
+     */
+    public static final String DS_TYPE_FILE = "file";
+
+    /**
      * calcite 合并类型标识。
      *
      * <p>「合并数据源」产生的特殊记录：自身<b>不支持编辑</b>，内部在
@@ -61,7 +71,7 @@ public final class DatapoolConstants {
      */
     public static final List<String> DS_TYPES = List.of(
             "jdbc", "redis", "influxdb", "neo4j", "nacos", "zookeeper", "kafka", "nginx", "etcd", "prometheus", "mongodb",
-            "elasticsearch", DS_TYPE_CLICKHOUSE, DS_TYPE_DUCKDB, DS_TYPE_SKYWALKING);
+            "elasticsearch", DS_TYPE_CLICKHOUSE, DS_TYPE_DUCKDB, DS_TYPE_SKYWALKING, DS_TYPE_FILE);
 
     /**
      * 走 JDBC 协议的类型集合。
@@ -108,6 +118,21 @@ public final class DatapoolConstants {
      */
     public static boolean isFileJdbcType(String type) {
         return type != null && DS_TYPE_DUCKDB.equalsIgnoreCase(type.trim());
+    }
+
+    /**
+     * 该类型是否为本地表格文件数据源（{@code file}）。
+     *
+     * <p>与 {@link #isFileJdbcType(String)} 区别：前者是 DuckDB 单文件库走 JDBC，
+     * 后者是 csv/json 等表格文件走 {@code FileEngine}、不建 JDBC 连接。
+     * 两者表单都没有主机/端口，保存时同口径豁免端口与主机校验，
+     * 但管理台分发口径完全不同（本类型走非 JDBC 只读分支）。</p>
+     *
+     * @param type 类型标识，可为 null
+     * @return 表格文件数据源返回 true
+     */
+    public static boolean isFileType(String type) {
+        return type != null && DS_TYPE_FILE.equalsIgnoreCase(type.trim());
     }
 
     /**

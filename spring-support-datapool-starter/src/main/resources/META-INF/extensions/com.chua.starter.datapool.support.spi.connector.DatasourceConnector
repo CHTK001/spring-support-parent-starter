@@ -1,4 +1,5 @@
 datasource-app=com.chua.starter.datapool.support.spi.connector.impl.AppDatasourceConnector
 datasource-calcite=com.chua.starter.datapool.support.spi.connector.impl.CalciteDatasourceConnector
+datasource-file=com.chua.starter.datapool.support.spi.connector.impl.FileDatasourceConnector
 datasource-jdbc=com.chua.starter.datapool.support.spi.connector.impl.JdbcDatasourceConnector
 datasource-socket=com.chua.starter.datapool.support.spi.connector.impl.SocketDatasourceConnector

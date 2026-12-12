@@ -44,6 +44,11 @@ public class ScatterMemberEventBridge implements ServiceDiscoveryListener, Initi
     private final ScatterMemberEventHistory history;
 
     /**
+     * SSE 广播回调（新事件记录后推送给管理面订阅者；可为空）。
+     */
+    private final java.util.function.Consumer<ScatterMemberEvent> broadcaster;
+
+    /**
      * 构造方法。
      *
      * @param scatter   scatter 聚合入口
@@ -52,11 +57,6 @@ public class ScatterMemberEventBridge implements ServiceDiscoveryListener, Initi
     public ScatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher) {
         this(scatter, publisher, null);
     }
-
-    /**
-     * SSE 广播回调（新事件记录后推送给管理面订阅者；可为空）。
-     */
-    private final java.util.function.Consumer<ScatterMemberEvent> broadcaster;
 
     /**
      * 构造方法（带历史记录）。

@@ -717,8 +717,10 @@ public class DatasourceServiceImpl implements DatasourceService {
         }
         // 端口范围校验对「无端口」的文件库（DuckDB）不适用：该类型前端表单
         // 用 port=0 占位（没有主机/端口等式样），按 1~65535 会把它误伤成「端口非法」。
+        // file（本地表格文件）同样没有主机/端口，前端口径一致豁免。
         if (data.port() != null && (data.port() < 1 || data.port() > 65535)
-                && !DatapoolConstants.isFileJdbcType(trim(data.type()))) {
+                && !DatapoolConstants.isFileJdbcType(trim(data.type()))
+                && !DatapoolConstants.isFileType(trim(data.type()))) {
             return "端口非法，需为 1~65535";
         }
         if ("influxdb".equalsIgnoreCase(trim(data.type())) && !isBlank(data.version())
@@ -730,10 +732,17 @@ public class DatasourceServiceImpl implements DatasourceService {
                 && nullToEmpty(data.database()).trim().startsWith(DatapoolConstants.JDBC_URL_PREFIX);
         // DuckDB 是单文件库：没有主机，库「名」就是磁盘路径
         boolean fileDbForm = DatapoolConstants.isFileJdbcType(trim(data.type()));
+        // file（本地表格文件即表）：没有主机/端口，database 存表格文件路径（csv/json/tsv/xlsx…）。
+        // 与 DuckDB 分开判定：前者只是表单豁免，后者走非 JDBC 的 FileEngine 分支，
+        // 两边共用「端口 0 占位」但管理台分发完全不同，不能混进 JDBC 族。
+        boolean fileTableForm = DatapoolConstants.isFileType(trim(data.type()));
         if (fileDbForm && isBlank(data.database())) {
             return "DuckDB 数据源必须填写库文件路径（如 /data/warehouse.db 或 :memory:）";
         }
-        if (isBlank(data.host()) && !jdbcUrlForm && !fileDbForm) {
+        if (fileTableForm && isBlank(data.database())) {
+            return "文件表数据源必须填写表格文件路径（如 /data/users.csv）";
+        }
+        if (isBlank(data.host()) && !jdbcUrlForm && !fileDbForm && !fileTableForm) {
             return "主机地址不能为空";
         }
         // 保存时就拦文件库越界路径：等到建连才发现的话，台账里已经躺着一条
@@ -746,6 +755,15 @@ public class DatasourceServiceImpl implements DatasourceService {
         }
         if (fileDbForm && !jdbcUrlForm) {
             String pathError = fileJdbcPathError("jdbc:duckdb:" + nullToEmpty(data.database()).trim());
+            if (pathError != null) {
+                return pathError;
+            }
+        }
+        // file 表格文件路径同样过白名单（裸路径非 JDBC URL，走 tableFilePathError）：
+        // 台账可编辑，路径若不设防就能让探活/查询读任意磁盘文件。
+        if (fileTableForm) {
+            String pathError = FileJdbcPathGuard.tableFilePathError(
+                    nullToEmpty(data.database()).trim(), properties.getFileJdbcAllowedDirs());
             if (pathError != null) {
                 return pathError;
             }

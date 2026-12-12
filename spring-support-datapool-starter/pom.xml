@@ -65,6 +65,14 @@
             <artifactId>utils-support-redis-starter</artifactId>
         </dependency>
 
+        <!-- 文件表管理台（type=file）：DbConsoleController 经 FileEngine 只读查询表格文件，
+             源码直接 import com.chua.datasource.support.engine.FileEngine，故直接声明。
+             根 POM dependencyManagement 已托管版本 ${utils.version}，此处不写 inline 版本。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasource-starter</artifactId>
+        </dependency>
+
         <!-- 数据库文档导出（/ms/monitor/db/document/export）：
              结构采集用 utils-support-datasource-starter 里的 DocumentParser("database")，
              markdown / html 渲染器在 utils-support-common-starter 里（已由上面两个依赖带入）。
