@@ -227,7 +227,20 @@ public class KvLoggerEventStore implements LoggerEventStore {
 
     @Override
     public LoggerPage query(String app, String instance, String level, String keyword, String traceId,
+                            String loggerName, Boolean hasTrace,
                             Long start, Long end, String cursor, int limit) {
+        return queryInternal(app, instance, level, keyword, traceId, loggerName, hasTrace, start, end, cursor, limit);
+    }
+
+    @Override
+    public LoggerPage query(String app, String instance, String level, String keyword, String traceId,
+                            Long start, Long end, String cursor, int limit) {
+        return queryInternal(app, instance, level, keyword, traceId, null, null, start, end, cursor, limit);
+    }
+
+    private LoggerPage queryInternal(String app, String instance, String level, String keyword, String traceId,
+                                     String loggerName, Boolean hasTrace,
+                                     Long start, Long end, String cursor, int limit) {
         Set<String> levels = MemoryLoggerEventStore.levels(level);
         String kw = keyword == null ? "" : keyword.trim().toLowerCase();
         long cTs = 0L;
@@ -265,7 +278,7 @@ public class KvLoggerEventStore implements LoggerEventStore {
                 if (event == null) {
                     continue;
                 }
-                if (MemoryLoggerEventStore.match(event, app, instance, levels, kw, traceId, start, end)) {
+                if (MemoryLoggerEventStore.match(event, app, instance, levels, kw, traceId, loggerName, hasTrace, start, end)) {
                     matched.add(new Object[]{en.getKey(), event});
                     if (matched.size() > limit) {
                         break;
@@ -287,7 +300,28 @@ public class KvLoggerEventStore implements LoggerEventStore {
 
     @Override
     public List<Map<String, Object>> traces(String app, int limit) {
-        return traceSummariesNewestFirst(app, limit);
+        return traceSummariesNewestFirst(app, limit, null, false, null, null);
+    }
+
+    @Override
+    public List<Map<String, Object>> traces(String app, int limit, String provider,
+                                            boolean errorOnly, Long start, Long end) {
+        return traceSummariesNewestFirst(app, limit, provider, errorOnly, start, end);
+    }
+
+    @Override
+    public Map<String, Object> statsWithTraceCoverage(String app, String instance) {
+        List<LoggerEvent> events = scanEvents(app, 50000);
+        List<LoggerEvent> filtered = new ArrayList<>();
+        for (LoggerEvent e : events) {
+            if (MemoryLoggerEventStore.match(e, app, instance, null, "", null, null, null)) {
+                filtered.add(e);
+            }
+        }
+        List<List<Object>> eps = epsFromSeries(app);
+        Map<String, Object> result = MemoryLoggerEventStore.StatsCalculator.compute(filtered, eps);
+        result.put("traceCoverage", MemoryLoggerEventStore.traceCoverageOf(filtered));
+        return result;
     }
 
     /**
@@ -305,13 +339,15 @@ public class KvLoggerEventStore implements LoggerEventStore {
      * 其 count/firstTs 按已扫描的最新部分统计——对常规秒级链路无影响，
      * 换取的是任意库容下的有界延迟与新链路必现。</p>
      */
-    private List<Map<String, Object>> traceSummariesNewestFirst(String app, int limit) {
+    private List<Map<String, Object>> traceSummariesNewestFirst(String app, int limit, String provider,
+                                                                 boolean errorOnly, Long start, Long end) {
         String prefix = "logger:" + (app == null || app.isBlank() ? "" : app.trim() + ":");
         int safeLimit = Math.max(1, Math.min(limit, 200));
+        String expectedProvider = provider == null ? "" : provider.trim().toLowerCase();
         Map<String, Map<String, Object>> grouped = new LinkedHashMap<>();
         String beforeKey = "";
         int scanned = 0;
-        while (scanned < TRACE_SCAN_MAX && grouped.size() < safeLimit) {
+        while (scanned < TRACE_SCAN_MAX) {
             Map<String, String> batch = kv.findAllByPrefixDesc(prefix, beforeKey, SCAN_BATCH);
             if (batch.isEmpty()) {
                 break;
@@ -322,11 +358,22 @@ public class KvLoggerEventStore implements LoggerEventStore {
                 if (event == null) {
                     continue;
                 }
+                // 来源过滤在聚合前收口，避免凑满 limit 后再过滤只剩少量结果
+                if (!expectedProvider.isEmpty()
+                        && !expectedProvider.equals(MemoryLoggerEventStore.traceProviderOf(event))) {
+                    continue;
+                }
                 MemoryLoggerEventStore.accumulateTrace(grouped, event, app);
                 scanned++;
             }
+            // 错误/时间过滤需摘要完整收口后判定；这里仅在无过滤时用“凑满即停”保持原延迟语义
+            if (expectedProvider.isEmpty() && !errorOnly && start == null && end == null && grouped.size() >= safeLimit) {
+                break;
+            }
         }
-        return MemoryLoggerEventStore.finishTraces(grouped, safeLimit);
+        List<Map<String, Object>> finished = MemoryLoggerEventStore.finishTraces(grouped, Math.max(safeLimit, 200));
+        List<Map<String, Object>> filtered = MemoryLoggerEventStore.filterTraceRows(finished, null, errorOnly, start, end);
+        return filtered.size() > safeLimit ? new ArrayList<>(filtered.subList(0, safeLimit)) : filtered;
     }
 
     @Override

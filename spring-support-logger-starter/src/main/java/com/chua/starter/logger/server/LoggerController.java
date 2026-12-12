@@ -101,12 +101,14 @@ public class LoggerController {
      * @param app      应用过滤
      * @param instance 实例过滤
      * @param level    级别过滤（逗号分隔多值）
-     * @param keyword  关键字
-     * @param traceId  链路追踪标识过滤
-     * @param start    起始时间（毫秒）
-     * @param end      结束时间（毫秒）
-     * @param cursor   翻页游标
-     * @param limit    每页条数（1~500）
+     * @param keyword    关键字
+     * @param traceId    链路追踪标识过滤
+     * @param logger     精确 Logger 名过滤（与 keyword 的子串匹配区分）
+     * @param hasTrace   是否只保留带有效链路标识的事件（true=只要有链路，false=只要无链路）
+     * @param start      起始时间（毫秒）
+     * @param end        结束时间（毫秒）
+     * @param cursor     翻页游标
+     * @param limit      每页条数（1~500）
      * @return 分页结果
      */
     @GetMapping("/events")
@@ -115,39 +117,50 @@ public class LoggerController {
                                            @RequestParam(required = false) String level,
                                            @RequestParam(required = false) String keyword,
                                            @RequestParam(required = false) String traceId,
+                                           @RequestParam(required = false, name = "logger") String loggerName,
+                                           @RequestParam(required = false) Boolean hasTrace,
                                            @RequestParam(required = false) Long start,
                                            @RequestParam(required = false) Long end,
                                            @RequestParam(required = false) String cursor,
                                            @RequestParam(defaultValue = "100") int limit) {
         int safeLimit = Math.max(1, Math.min(limit, MAX_LIMIT));
-        return ReturnResult.ok(store.query(app, instance, level, keyword, traceId, start, end, cursor, safeLimit));
+        return ReturnResult.ok(store.query(app, instance, level, keyword, traceId, loggerName, hasTrace,
+                start, end, cursor, safeLimit));
     }
 
     /**
      * 链路追踪摘要：按 traceId 聚合近期事件（条数/错误数/起止/涉及应用）
      *
-     * @param app   应用过滤
-     * @param limit 返回条数上限（1~200）
+     * @param app       应用过滤
+     * @param limit     返回条数上限（1~200）
+     * @param provider  链路来源（opentelemetry/skywalking/logger），空为全部
+     * @param errorOnly 是否只保留含错误的链路
+     * @param start     起始时间（毫秒），空为不限
+     * @param end       结束时间（毫秒），空为不限
      * @return 摘要列表
      */
     @GetMapping("/traces")
     public ReturnResult<List<Map<String, Object>>> traces(@RequestParam(required = false) String app,
-                                                          @RequestParam(defaultValue = "50") int limit) {
+                                                          @RequestParam(defaultValue = "50") int limit,
+                                                          @RequestParam(required = false) String provider,
+                                                          @RequestParam(required = false, defaultValue = "false") boolean errorOnly,
+                                                          @RequestParam(required = false) Long start,
+                                                          @RequestParam(required = false) Long end) {
         int safeLimit = Math.max(1, Math.min(limit, MAX_TRACE_LIMIT));
-        return ReturnResult.list(store.traces(app, safeLimit));
+        return ReturnResult.list(store.traces(app, safeLimit, provider, errorOnly, start, end));
     }
 
     /**
-     * 统计信息（total/levels/eps/topLoggers/apps/instances）
+     * 统计信息（total/levels/eps/topLoggers/apps/instances/traceCoverage）
      *
      * @param app      应用过滤
      * @param instance 实例过滤
-     * @return 统计数据
+     * @return 统计数据（含链路覆盖率 traceCoverage）
      */
     @GetMapping("/stats")
     public ReturnResult<Map<String, Object>> stats(@RequestParam(required = false) String app,
                                                     @RequestParam(required = false) String instance) {
-        return ReturnResult.ok(store.stats(app, instance));
+        return ReturnResult.ok(store.statsWithTraceCoverage(app, instance));
     }
 
     /**

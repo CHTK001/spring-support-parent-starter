@@ -55,6 +55,36 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
 
     @Override
     public LoggerPage query(String app, String instance, String level, String keyword, String traceId,
+                            String loggerName, Boolean hasTrace,
+                            Long start, Long end, String cursor, int limit) {
+        // 保留既有 query 的游标语义；扩展过滤只叠加在 match 上，不改变分页顺序
+        List<Entry> snapshot = snapshot();
+        long cursorSeq = parseCursor(cursor);
+        Set<String> levels = levels(level);
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase();
+
+        List<LoggerEvent> matched = new ArrayList<>();
+        long lastSeq = 0L;
+        for (Entry entry : snapshot) {
+            if (entry.seq <= cursorSeq || !match(entry.event, app, instance, levels, kw, traceId,
+                    loggerName, hasTrace, start, end)) {
+                continue;
+            }
+            if (matched.size() >= limit) {
+                break;
+            }
+            matched.add(entry.event);
+            lastSeq = entry.seq;
+        }
+        final long lastSeqValue = lastSeq;
+        boolean hasMore = matched.size() >= limit && snapshot.stream().anyMatch(e ->
+                e.seq > lastSeqValue && match(e.event, app, instance, levels, kw, traceId,
+                        loggerName, hasTrace, start, end));
+        return new LoggerPage(matched, hasMore ? String.valueOf(lastSeq) : "");
+    }
+
+    @Override
+    public LoggerPage query(String app, String instance, String level, String keyword, String traceId,
                             Long start, Long end, String cursor, int limit) {
         List<Entry> snapshot = snapshot();
         long cursorSeq = parseCursor(cursor);
@@ -87,6 +117,95 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
             events.add(entry.event);
         }
         return summarizeTraces(events, app, limit);
+    }
+
+    @Override
+    public List<Map<String, Object>> traces(String app, int limit, String provider,
+                                            boolean errorOnly, Long start, Long end) {
+        List<Map<String, Object>> all = traces(app, limit);
+        return filterTraceRows(all, provider, errorOnly, start, end);
+    }
+
+    @Override
+    public Map<String, Object> statsWithTraceCoverage(String app, String instance) {
+        List<Entry> snapshot = snapshot();
+        List<LoggerEvent> filtered = new ArrayList<>();
+        for (Entry entry : snapshot) {
+            if (match(entry.event, app, instance, null, "", null, null, null)) {
+                filtered.add(entry.event);
+            }
+        }
+        Map<String, Object> result = StatsCalculator.compute(filtered, null);
+        result.put("traceCoverage", traceCoverageOf(filtered));
+        return result;
+    }
+
+    /** 链路覆盖统计：有效标识（OTel 优先）命中数与来源拆分；归一化空标识不计入 */
+    static Map<String, Object> traceCoverageOf(List<LoggerEvent> events) {
+        long otel = 0L;
+        long skywalking = 0L;
+        long logger = 0L;
+        for (LoggerEvent event : events) {
+            String provider = traceProviderOf(event);
+            if ("opentelemetry".equals(provider)) {
+                otel++;
+            } else if ("skywalking".equals(provider)) {
+                skywalking++;
+            } else if ("logger".equals(provider)) {
+                logger++;
+            }
+        }
+        long traced = otel + skywalking + logger;
+        Map<String, Object> coverage = new LinkedHashMap<>();
+        coverage.put("total", events.size());
+        coverage.put("traced", traced);
+        coverage.put("opentelemetry", otel);
+        coverage.put("skywalking", skywalking);
+        coverage.put("logger", logger);
+        coverage.put("ratio", events.isEmpty() ? 0.0 : Math.round(traced * 1000.0 / events.size()) / 1000.0);
+        return coverage;
+    }
+
+    /** 事件链路来源（与 effectiveTraceId 同口径）：OTel > SkyWalking > Logger；无标识返回空串 */
+    static String traceProviderOf(LoggerEvent event) {
+        if (event == null) {
+            return "";
+        }
+        if (event.getOtelTraceId() != null && !event.getOtelTraceId().isBlank()) {
+            return "opentelemetry";
+        }
+        if (event.getSkywalkingTraceId() != null && !event.getSkywalkingTraceId().isBlank()) {
+            return "skywalking";
+        }
+        if (event.getTraceId() != null && !event.getTraceId().isBlank()) {
+            return "logger";
+        }
+        return "";
+    }
+
+    /** 摘要行过滤（内存/KV 共用）：来源、错误、时间窗；时间窗按摘要起止区间命中 */
+    static List<Map<String, Object>> filterTraceRows(List<Map<String, Object>> rows, String provider,
+                                                     boolean errorOnly, Long start, Long end) {
+        String expected = provider == null ? "" : provider.trim().toLowerCase();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            if (!expected.isEmpty() && !expected.equals(String.valueOf(row.get("traceProvider")).toLowerCase())) {
+                continue;
+            }
+            if (errorOnly && !(row.get("errorCount") instanceof Number count && count.longValue() > 0L)) {
+                continue;
+            }
+            long firstTs = row.get("firstTs") instanceof Number value ? value.longValue() : 0L;
+            long lastTs = row.get("lastTs") instanceof Number value ? value.longValue() : firstTs;
+            if (start != null && lastTs < start) {
+                continue;
+            }
+            if (end != null && firstTs > end) {
+                continue;
+            }
+            result.add(row);
+        }
+        return result;
     }
 
     @Override
@@ -147,6 +266,25 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
     /**
      * 事件是否命中过滤条件（null/空条件视为不过滤）；供 server 包的 SSE 订阅过滤复用
      */
+    /** 扩展匹配：新增精确 Logger 与链路存在性过滤，其余语义与 {@link #match(LoggerEvent, String, String, Set, String, String, Long, Long)} 一致 */
+    public static boolean match(LoggerEvent e, String app, String instance, Set<String> levels,
+                                String keyword, String traceId, String loggerName, Boolean hasTrace,
+                                Long start, Long end) {
+        if (!match(e, app, instance, levels, keyword, traceId, start, end)) {
+            return false;
+        }
+        if (loggerName != null && !loggerName.isBlank() && !loggerName.trim().equals(e.getLogger())) {
+            return false;
+        }
+        if (hasTrace != null) {
+            boolean traced = effectiveTraceId(e) != null && !effectiveTraceId(e).isBlank();
+            if (traced != hasTrace) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static boolean match(LoggerEvent e, String app, String instance, Set<String> levels,
                                 String keyword, String traceId, Long start, Long end) {
         if (app != null && !app.isBlank() && !app.equals(e.getApp())) {
