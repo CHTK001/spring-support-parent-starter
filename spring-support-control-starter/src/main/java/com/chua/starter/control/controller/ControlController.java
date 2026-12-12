@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,10 +38,11 @@ import java.util.Set;
  * 真正的媒体流与键鼠控制走 WebSocket 信令 + DataChannel，本接口只做辅助管理：</p>
  * <ul>
  *   <li>{@code GET  /control/sessions} — 活跃会话列表</li>
- *   <li>{@code POST /control/session/create} — 创建会话</li>
+ *   <li>{@code POST /control/session/create} — 创建会话并签发会话级短时令牌</li>
  *   <li>{@code DELETE /control/session/destroy/{sessionId}} — 销毁会话</li>
  *   <li>{@code GET  /control/screens} — 桌面采集源列表</li>
- *   <li>{@code GET  /control/config} — 信令地址与配置</li>
+ *   <li>{@code POST /control/screens/{screenId}/select} — 选择要采集的屏幕</li>
+ *   <li>{@code GET  /control/config} — 信令地址、ICE 配置与运行状态</li>
  * </ul>
  *
  * <p>全部接口要求当前用户具备 {@code ADMIN} 或 {@code SUPER_ADMIN} 角色；
@@ -128,12 +130,18 @@ public class ControlController {
      * @return 会话视图
      */
     @PostMapping("/session/create")
-    public ReturnResult<SessionView> createSession(@RequestParam String sessionId) {
+    public ReturnResult<SessionView> createSession(@RequestParam String sessionId,
+                                                   @RequestParam(required = false) String peerId) {
         requireAdmin();
         String normalizedSessionId = requireSessionId(sessionId);
+        String normalizedPeerId = peerId == null || peerId.isBlank() ? null : peerId.trim();
         WebRtcSession session = webRtcService.createSession(normalizedSessionId);
-        log.info("[webrtc] 创建远控会话: {}", normalizedSessionId);
-        return ReturnResult.ok(toSessionView(session));
+        log.info("[webrtc] 创建远控会话: session={} peer={}", normalizedSessionId, normalizedPeerId);
+        SessionView view = toSessionView(session);
+        // 绑定会话签发短时令牌；自定义 WebRtcService 不签发时该字段为空，走全局令牌兼容
+        String sessionToken = issueSessionToken(normalizedSessionId, normalizedPeerId);
+        return ReturnResult.ok(new SessionView(
+                view.sessionId(), view.peerCount(), view.capturing(), sessionToken));
     }
 
     /**
@@ -176,10 +184,32 @@ public class ControlController {
     }
 
     /**
+     * 选择要采集的屏幕（全局生效，下一次采集启动或已在采时立即切换）。
+     *
+     * @param screenId 屏幕 ID（{@code GET /control/screens} 返回值）
+     * @return 空响应
+     */
+    @PostMapping("/screens/{screenId}/select")
+    public ReturnResult<Void> selectScreen(@PathVariable String screenId) {
+        requireAdmin();
+        if (screenId == null || screenId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "屏幕 ID 不能为空");
+        }
+        try {
+            webRtcService.extensions().screenCaptureService().selectScreen(screenId.trim());
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+        log.info("[webrtc] 切换桌面采集源: {}", screenId);
+        return ReturnResult.ok();
+    }
+
+    /**
      * 获取信令服务配置。
      *
      * <p>wsUrl 的 host 取当前请求的 Host（不能用监听地址 0.0.0.0），端口取信令端口；
-     * token 只通过这个已鉴权接口下发，页面连接时再拼到 ws 地址上。</p>
+     * 全局令牌只经这个管理员接口下发作签发密钥，会话级短时令牌由
+     * {@code POST /control/session/create} 单独签发，页面连接时拼到 ws 地址上。</p>
      *
      * @param request 当前请求
      * @return 配置信息
@@ -200,6 +230,9 @@ public class ControlController {
         result.put("width", properties.getWidth());
         result.put("height", properties.getHeight());
         result.put("running", webRtcService.isRunning());
+        result.put("iceServers", properties.getIceServers() == null ? List.of() : properties.getIceServers());
+        String selected = webRtcService.extensions().screenCaptureService().selectedScreenId();
+        result.put("selectedScreenId", selected);
         return ReturnResult.ok(result);
     }
 
@@ -229,6 +262,24 @@ public class ControlController {
         } catch (Exception e) {
             capturing = false;
         }
-        return new SessionView(session.getId(), session.peers().size(), capturing);
+        return new SessionView(session.getId(), session.peers().size(), capturing, null);
+    }
+
+    /**
+     * 为会话签发短时令牌；非默认实现（自定义 WebRtcService）不签发时返回 null。
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    Peer 标识，可为空
+     * @return 短时令牌，无法签发时为空
+     */
+    private String issueSessionToken(String sessionId, String peerId) {
+        if (webRtcService instanceof WebRtcServer server) {
+            try {
+                return server.issueSessionToken(sessionId, peerId);
+            } catch (RuntimeException e) {
+                log.warn("[webrtc] 签发会话令牌失败 session={}: {}", sessionId, e.getMessage());
+            }
+        }
+        return null;
     }
 }

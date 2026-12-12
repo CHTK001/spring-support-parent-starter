@@ -3,6 +3,8 @@ package com.chua.starter.control.properties;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.List;
+
 /**
  * WebRTC 远程控制配置。
  *
@@ -17,6 +19,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   <li>{@code control.webrtc.frame-rate} — 桌面采集帧率（默认 15）</li>
  *   <li>{@code control.webrtc.width} — 采集最大宽度（默认 1280）</li>
  *   <li>{@code control.webrtc.height} — 采集最大高度（默认 720）</li>
+ *   <li>{@code control.webrtc.ice-servers} — ICE 服务器列表（STUN/TURN），缺省为空</li>
  * </ul>
  *
  * <p>{@code host} / {@code port} 只描述信令 WebSocket（{@code /webrtc}）监听；
@@ -34,6 +37,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     frame-rate: 15       # 桌面采集帧率（默认 15）
  *     width: 1280          # 采集最大宽度（默认 1280）
  *     height: 720          # 采集最大高度（默认 720）
+ *     # ice-servers:       # 可选，浏览器与服务端共用同一份
+ *     #   - urls: [stun:stun.example.com:3478]
  * }</pre>
  *
  * @author CH
@@ -189,4 +194,23 @@ public class ControlProperties {
      * }</pre>
      */
     private int height = 720;
+
+    /**
+     * ICE 服务器列表（浏览器与服务端共用）。
+     *
+     * <p>通过 {@code /control/config} 下发给浏览器作为 {@code iceServers}，
+     * 同时配置到服务端 {@code RTCConfiguration}；未配置时为空列表，
+     * 仅适用于同网/同机直连场景。</p>
+     */
+    private List<IceServer> iceServers = List.of();
+
+    /**
+     * 单台 ICE 服务器配置。
+     *
+     * @param urls       服务器地址列表（stun:/turn:/turns:）
+     * @param username   TURN 用户名
+     * @param credential TURN 凭据
+     */
+    public record IceServer(List<String> urls, String username, String credential) {
+    }
 }

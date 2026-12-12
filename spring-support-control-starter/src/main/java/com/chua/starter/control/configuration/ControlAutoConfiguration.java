@@ -79,6 +79,7 @@ public class ControlAutoConfiguration {
         server.setAutoClose(true);
         // 信令通道不经过 Spring 鉴权，令牌由配置显式提供；缺失已在启用条件中拒绝装配
         server.setSignalingToken(properties.getToken());
+        server.setIceServers(toIceServers(properties));
         try {
             server.extensions().screenCaptureService().setCaptureRate(properties.getFrameRate());
         } catch (Exception e) {
@@ -97,6 +98,23 @@ public class ControlAutoConfiguration {
             }
         }
         return server;
+    }
+
+    /**
+     * 把配置里的 ICE 列表转成下游服务端可直接使用的结构。
+     *
+     * @param properties 远控配置
+     * @return ICE 服务器列表
+     */
+    private static java.util.List<WebRtcServer.IceServer> toIceServers(ControlProperties properties) {
+        if (properties.getIceServers() == null || properties.getIceServers().isEmpty()) {
+            return java.util.List.of();
+        }
+        return properties.getIceServers().stream()
+                .map(s -> new WebRtcServer.IceServer(
+                        s.urls() == null ? java.util.List.of() : java.util.List.copyOf(s.urls()),
+                        s.username(), s.credential()))
+                .toList();
     }
 
     /**
