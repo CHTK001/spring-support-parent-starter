@@ -151,6 +151,21 @@ class SupportContextPortalTest {
     }
 
     @Test
+    void plaintextServerIsRejectedByDefault() {
+        Properties props = new Properties();
+        props.setProperty("plugin.support.enabled", "true");
+        props.setProperty("plugin.support.server.enabled", "true");
+        props.setProperty("plugin.support.server.host", "127.0.0.1");
+        props.setProperty("plugin.support.server.port", "0");
+        props.setProperty("plugin.support.client.enabled", "false");
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () ->
+                new SpringApplicationBuilder(SupportAutoConfiguration.class)
+                        .web(WebApplicationType.NONE)
+                        .properties(props)
+                        .run());
+    }
+
+    @Test
     void disabledContextAssemblesNothing() {
         Properties props = new Properties();
         props.setProperty("plugin.support.enabled", "false");

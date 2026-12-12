@@ -1,5 +1,6 @@
 package com.chua.starter.logger.appender;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.starter.logger.client.LoggerEventCollector;
 import com.chua.starter.logger.event.LoggerEvent;
 import com.chua.starter.logger.properties.LoggerProperties;
@@ -112,11 +113,6 @@ public class LoggerAppenderLifecycle implements SmartLifecycle {
      * @return 存在返回 true
      */
     private boolean present(String className) {
-        try {
-            Class.forName(className, false, LoggerAppenderLifecycle.class.getClassLoader());
-            return true;
-        } catch (Throwable e) {
-            return false;
-        }
+        return ReflectUtils.forNameWithoutInit(className, LoggerAppenderLifecycle.class.getClassLoader()) != null;
     }
 }

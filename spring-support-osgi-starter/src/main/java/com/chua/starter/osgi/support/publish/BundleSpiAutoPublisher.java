@@ -375,8 +375,8 @@ public class BundleSpiAutoPublisher implements BundleLifecycleListener {
     private void loadSpiClass(String symbolicName, String className, ClassLoader classLoader,
                               Set<Class<?>> implClasses) {
         try {
-            Class<?> clazz = Class.forName(className, false, classLoader);
-            if (clazz.isAnnotationPresent(Spi.class) && !clazz.isInterface()
+            Class<?> clazz = ReflectUtils.forNameWithoutInit(className, classLoader);
+            if (clazz != null && clazz.isAnnotationPresent(Spi.class) && !clazz.isInterface()
                     && !Modifier.isAbstract(clazz.getModifiers())) {
                 implClasses.add(clazz);
             }

@@ -923,8 +923,8 @@ public class GogoSshShellServer {
         private Class<?> loadServiceInterface(Object service, String fqn) {
             try {
                 ClassLoader loader = service.getClass().getClassLoader();
-                Class<?> candidate = Class.forName(fqn, false, loader);
-                if (candidate.isInterface() && candidate.isInstance(service)) {
+                Class<?> candidate = ReflectUtils.forNameWithoutInit(fqn, loader);
+                if (candidate != null && candidate.isInterface() && candidate.isInstance(service)) {
                     return candidate;
                 }
             } catch (Throwable e) {

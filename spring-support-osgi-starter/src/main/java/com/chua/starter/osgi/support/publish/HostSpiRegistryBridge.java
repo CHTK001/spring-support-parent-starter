@@ -1,5 +1,6 @@
 package com.chua.starter.osgi.support.publish;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.spi.definition.ServiceDefinition;
 import com.chua.common.support.spi.definition.ServiceDefinitionUtils;
@@ -150,11 +151,7 @@ final class HostSpiRegistryBridge {
         if (hostClassLoader == null) {
             return type;
         }
-        try {
-            return Class.forName(type.getName(), false, hostClassLoader);
-        } catch (Throwable ex) {
-            return null;
-        }
+        return ReflectUtils.forNameWithoutInit(type.getName(), hostClassLoader);
     }
 
     /**

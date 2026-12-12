@@ -1,5 +1,6 @@
 package com.chua.starter.logger.appender;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.starter.logger.event.LoggerEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.Level;
@@ -37,12 +38,7 @@ public class Log4j2AppenderInstaller implements LoggerAppenderInstaller {
 
     @Override
     public boolean isAvailable() {
-        try {
-            Class.forName(PROBE_CLASS, false, Log4j2AppenderInstaller.class.getClassLoader());
-            return true;
-        } catch (Throwable e) {
-            return false;
-        }
+        return ReflectUtils.forNameWithoutInit(PROBE_CLASS, Log4j2AppenderInstaller.class.getClassLoader()) != null;
     }
 
     @Override

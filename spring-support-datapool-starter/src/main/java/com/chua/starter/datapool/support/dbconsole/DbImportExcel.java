@@ -1,5 +1,7 @@
 package com.chua.starter.datapool.support.dbconsole;
 
+import com.chua.common.support.reflection.ReflectUtils;
+
 import java.io.IOException;
 import java.util.List;
 
@@ -37,15 +39,9 @@ public final class DbImportExcel {
         if (cached != null) {
             return cached;
         }
-        boolean detected;
-        try {
-            // WorkbookFactory 是 POI 的入口类；用它的存在代表「能读 xls/xlsx」
-            Class.forName("org.apache.poi.ss.usermodel.WorkbookFactory", false,
-                    DbImportExcel.class.getClassLoader());
-            detected = true;
-        } catch (ClassNotFoundException | LinkageError e) {
-            detected = false;
-        }
+        // WorkbookFactory 是 POI 的入口类；用它的存在代表「能读 xls/xlsx」
+        boolean detected = ReflectUtils.forNameWithoutInit(
+                "org.apache.poi.ss.usermodel.WorkbookFactory", DbImportExcel.class.getClassLoader()) != null;
         available = detected;
         return detected;
     }

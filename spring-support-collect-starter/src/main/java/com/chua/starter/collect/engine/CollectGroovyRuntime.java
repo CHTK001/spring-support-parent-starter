@@ -190,12 +190,7 @@ public final class CollectGroovyRuntime {
      * @return 可用返回 true
      */
     private static boolean probe() {
-        try {
-            Class.forName("groovy.lang.GroovyShell", false, CollectGroovyRuntime.class.getClassLoader());
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return ReflectUtils.forNameWithoutInit("groovy.lang.GroovyShell", CollectGroovyRuntime.class.getClassLoader()) != null;
     }
 
     /**

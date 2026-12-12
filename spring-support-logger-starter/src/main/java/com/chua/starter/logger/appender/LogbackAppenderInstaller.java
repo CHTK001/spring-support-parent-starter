@@ -2,6 +2,7 @@ package com.chua.starter.logger.appender;
 
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.Logger;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.starter.logger.event.LoggerEvent;
 import lombok.extern.slf4j.Slf4j;
 
@@ -40,12 +41,7 @@ public class LogbackAppenderInstaller implements LoggerAppenderInstaller {
 
     @Override
     public boolean isAvailable() {
-        try {
-            Class.forName(PROBE_CLASS, false, LogbackAppenderInstaller.class.getClassLoader());
-            return true;
-        } catch (Throwable e) {
-            return false;
-        }
+        return ReflectUtils.forNameWithoutInit(PROBE_CLASS, LogbackAppenderInstaller.class.getClassLoader()) != null;
     }
 
     @Override
