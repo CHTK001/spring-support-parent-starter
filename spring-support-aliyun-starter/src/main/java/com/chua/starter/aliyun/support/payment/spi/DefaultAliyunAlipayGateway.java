@@ -316,8 +316,7 @@ public class DefaultAliyunAlipayGateway implements AliyunAlipayGateway {
     public AliyunAlipayPayNotifyPayload verifyAndParsePayNotify(AliyunAlipayProperties properties,
                                                                 AliyunAlipayNotifyRequest request) {
         // 支付宝 SDK 的 rsaCheckV1 会原地移除 sign / sign_type，必须传入可修改副本
-        Map<String, String> params = new LinkedHashMap<>(request.params());
-        if (CollectionUtils.isEmpty(params)) {
+        if (CollectionUtils.isEmpty(request.params()) && CollectionUtils.isEmpty(request.params())) {
             /**
              * illegal状态异常。
              * @param "支付宝通知参数不能为空" "支付宝通知参数不能为空"
@@ -325,32 +324,31 @@ public class DefaultAliyunAlipayGateway implements AliyunAlipayGateway {
              */
             throw new IllegalStateException("支付宝通知参数不能为空");
         }
-        try {
-            boolean verified = AlipaySignature.rsaCheckV1(
-                    params,
-                    properties.getAlipayPublicKey(),
-                    /**
-                     * 第一个nonblank。
-                     * @param params.get("charset" 参数.获取("字符集"
-                     */
-                    firstNonBlank(params.get("charset"), properties.getCharset(), "UTF-8"),
-                    firstNonBlank(params.get("sign_type"), properties.getSignType(), "RSA2"));
-            if (!verified) {
-                /**
-                 * illegal状态异常。
-                 * @param "支付宝通知验签失败" "支付宝通知验签失败"
-                 * @return illegal状态异常的结果
-                 */
-                throw new IllegalStateException("支付宝通知验签失败");
+        String declaredCharset = firstNonBlank(request.params().get("charset"),
+                properties.getCharset(), "UTF-8");
+        String signType = firstNonBlank(request.params().get("sign_type"),
+                properties.getSignType(), "RSA2");
+        // 沙箱实测：通知 charset 标头为 GBK 但签名按 UTF-8 字节计算；声明验签失败时按 UTF-8 兜底重验。
+        // rsaCheckV1 会原地移除 sign/sign_type，每次尝试必须传独立副本。
+        boolean verified = false;
+        Map<String, String> params = null;
+        for (String charset : new String[]{declaredCharset, "UTF-8"}) {
+            if (verified || charset == null) {
+                continue;
             }
-        } catch (AlipayApiException e) {
-            /**
-             * illegal状态异常。
-             * @param "支付宝通知验签失败" "支付宝通知验签失败"
-             * @param e e
-             * @return illegal状态异常的结果
-             */
-            throw new IllegalStateException("支付宝通知验签失败", e);
+            Map<String, String> attempt = new LinkedHashMap<>(request.params());
+            try {
+                verified = AlipaySignature.rsaCheckV1(attempt,
+                        properties.getAlipayPublicKey(), charset, signType);
+            } catch (AlipayApiException e) {
+                throw new IllegalStateException("支付宝通知验签失败", e);
+            }
+            if (verified) {
+                params = attempt;
+            }
+        }
+        if (!verified || params == null) {
+            throw new IllegalStateException("支付宝通知验签失败");
         }
 
         return new AliyunAlipayPayNotifyPayload(
