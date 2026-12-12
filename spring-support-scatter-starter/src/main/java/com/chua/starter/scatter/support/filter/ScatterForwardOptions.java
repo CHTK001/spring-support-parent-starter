@@ -7,6 +7,7 @@ package com.chua.starter.scatter.support.filter;
  * @param retries                失败后最大重试次数（依次尝试其它 HTTP 实例）；0 = 不重试
  * @param breakerThreshold       熔断阈值（连续失败次数）；&le;0 关闭熔断
  * @param breakerCooldownMillis  熔断冷却时长（毫秒）
+ * @param streaming              是否流式转发响应体（收到响应头即交付、逐块中继）；false 走整段快照
  * @author CH
  * @since 4.0.0.51
  */

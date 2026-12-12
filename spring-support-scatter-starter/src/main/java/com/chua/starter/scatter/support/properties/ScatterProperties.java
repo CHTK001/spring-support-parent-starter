@@ -312,6 +312,18 @@ public class ScatterProperties {
     private String authToken;
 
     /**
+     * 流式转发开关：缺省 {@code true}。开启后响应体以流中继（收到响应头即回写、
+     * 逐块透传），适用于 SSE / NDJSON 与大响应体，不再整段读入内存；
+     * 关闭后一切走整段快照（原行为）。
+     *
+     * <p>流式下失败转移只发生在响应头尚未交付时；响应头已回写后中途断流
+     * 直接关流收口，不再重试其它实例（避免重复交付）。</p>
+     *
+     * <p>示例：{@code plugin.scatter.forward-streaming=false}</p>
+     */
+    private boolean forwardStreaming = true;
+
+    /**
      * 转发连接/读取超时（毫秒）；&le;0 用 utils HTTP 缺省（30 秒）。
      *
      * <p>示例：{@code plugin.scatter.forward-timeout-millis=5000}</p>
