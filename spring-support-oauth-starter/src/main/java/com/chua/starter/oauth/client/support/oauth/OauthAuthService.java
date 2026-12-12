@@ -1,7 +1,5 @@
 package com.chua.starter.oauth.client.support.oauth;
 
-import com.chua.common.support.lang.json.Json;
-import com.chua.common.support.utils.BeanUtils;
 import com.chua.starter.common.support.oauth.AuthService;
 import com.chua.starter.common.support.oauth.CurrentUser;
 import com.chua.starter.oauth.client.support.execute.AuthClientExecute;
@@ -44,19 +42,8 @@ public class OauthAuthService implements AuthService {
      */
     @Override
     public CurrentUser getCurrentUser() {
-        UserResume userInfo = AuthSessionUtils.getUserInfo(UserResume.class);
-        if (userInfo != null) {
-            return toCurrentUser(userInfo);
-        }
-        String token = bearerToken();
-        if (token == null || token.isBlank()) {
-            return null;
-        }
-        UserResult userResult = AuthClientExecute.INSTANCE.getUserResult(token);
-        if (userResult == null) {
-            return null;
-        }
-        return toCurrentUser(userResult);
+        UserResume userInfo = AuthSessionUtils.currentUserInfo();
+        return userInfo == null ? null : AuthSessionUtils.toCurrent(userInfo);
     }
 
     /**
@@ -64,6 +51,12 @@ public class OauthAuthService implements AuthService {
      *
      * <p>与 {@code WebRequest#getToken} 同三级来源：前端注入的令牌头
      * （{@code x-oauth-token}）→ {@code Authorization: Bearer} → 请求参数；
+     * 不读会话。令牌值本身不写日志。</p>
+     *
+    /**
+     * 与 `WebRequest#getToken` 同三级来源确定当前请求。
+     *
+     * <p>前端注入的令牌头（{@code x-oauth-token}）→ {@code Authorization: Bearer} → 请求参数；
      * 不读会话。令牌值本身不写日志。</p>
      *
      * @return 令牌；取不到返回 null
@@ -97,15 +90,5 @@ public class OauthAuthService implements AuthService {
             return servlet.getRequest();
         }
         return null;
-    }
-
-    /**
-     * 用户简历转当前用户（JSON 往返，绕过链式访问器导致的属性丢失）。
-     *
-     * @param resume 用户简历
-     * @return 当前用户表示
-     */
-    private static CurrentUser toCurrentUser(UserResume resume) {
-        return Json.fromJson(Json.toJson(resume), CurrentUser.class);
     }
 }

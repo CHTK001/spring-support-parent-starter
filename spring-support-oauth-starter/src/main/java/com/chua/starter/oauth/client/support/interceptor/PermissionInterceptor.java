@@ -95,7 +95,7 @@ public class PermissionInterceptor extends StaticMethodMatcherPointcutAdvisor im
                          Arrays.toString(permission.role()), 
                          Arrays.toString(permission.value()));
                 
-                UserResume userInfo = com.chua.starter.oauth.client.support.execute.AuthSessionUtils.getUserInfo(UserResume.class);
+                UserResume userInfo = com.chua.starter.oauth.client.support.execute.AuthSessionUtils.currentUserInfo();
                 if (null == userInfo) {
                     if (isLocalAdminFallback()) {
  // 本地联调模式（无远程 o认证 服务）显式开启兜底：注入 admin 角色以放行 @权限 拦截。
@@ -216,7 +216,7 @@ public class PermissionInterceptor extends StaticMethodMatcherPointcutAdvisor im
             return true;
         }
 
-        UserResume userInfo = com.chua.starter.oauth.client.support.execute.AuthSessionUtils.getUserInfo(UserResume.class);
+        UserResume userInfo = com.chua.starter.oauth.client.support.execute.AuthSessionUtils.currentUserInfo();
         if(null == userInfo) {
             return false;
         }

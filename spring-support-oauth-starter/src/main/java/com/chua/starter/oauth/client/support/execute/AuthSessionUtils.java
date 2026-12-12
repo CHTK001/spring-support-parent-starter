@@ -1,6 +1,9 @@
 package com.chua.starter.oauth.client.support.execute;
 
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.utils.BeanUtils;
+import com.chua.starter.common.support.oauth.CurrentUser;
+import com.chua.starter.oauth.client.support.user.UserResume;
 import com.chua.starter.oauth.client.support.user.UserResult;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -44,7 +47,7 @@ public final class AuthSessionUtils {
     public static final String SESSION_TENANT_ID = "tenantId";
 
     /**
-     * 获取当前请求
+     * 返回当前请求
      *
      * @return HttpServletRequest，如果不在请求上下文中返回 空
      */
@@ -220,5 +223,71 @@ public final class AuthSessionUtils {
         request.getSession().removeAttribute(SESSION_TENANT_ID);
         request.getSession().removeAttribute("userResume");
         request.getSession().removeAttribute("principal");
+    }
+
+    /**
+     * 将用户简历转换为当前用户（供平台契约 {@code AuthService#getCurrentUser()} 使用）。
+     *
+     * <p>{@link UserResume} 与 {@link CurrentUser} 都用链式访问器，JavaBean 内省认不出写入
+     * 方法，{@link BeanUtils#copyProperties(Object, Class)} 会静默丢字段（与
+     * {@link UserResult#fromResume(UserResume)} 同理），故用 JSON 往返保证继承字段完整保留。</p>
+     *
+     * @param resume 用户简历
+     * @return 当前用户；入参为 null 返回 null
+     */
+    public static CurrentUser toCurrent(UserResume resume) {
+        if (resume == null) {
+            return null;
+        }
+        return Json.fromJson(Json.toJson(resume), CurrentUser.class);
+    }
+
+    /**
+     * 取得当前请求用户（会话优先，令牌兜底）。
+     *
+     * <p>与 {@code OauthAuthService#getCurrentUser} 同一条链，只是返回
+     * {@link UserResume} 形态（权限切面与 {@code @UserValue} 用）：
+     * 会话 {@code userInfo} 没有时，按当前请求的 {@code x-oauth-token} / {@code Authorization: Bearer}
+     * 调 {@code AuthClientExecute#getUserResult(token)} 解析（不走白名单短路的 {@code authentication()}）。
+     * 无请求上下文时返回 null。</p>
+     *
+     * @return 当前用户；取不到返回 null
+     */
+    public static UserResume currentUserInfo() {
+        UserResume userInfo = getUserInfo(UserResume.class);
+        if (userInfo != null) {
+            return userInfo;
+        }
+        String token = bearerToken();
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        return AuthClientExecute.INSTANCE.getUserResult(token);
+    }
+
+    /**
+     * 当前请求的令牌（无请求上下文/无令牌返回 null）。
+     *
+     * <p>与 {@code WebRequest#getToken} 同三级来源：前端注入的令牌头
+     * （{@code x-oauth-token}）→ {@code Authorization: Bearer} → 请求参数；
+     * 不读会话。令牌值本身不写日志。</p>
+     *
+     * @return 令牌；取不到返回 null
+     */
+    private static String bearerToken() {
+        HttpServletRequest request = getRequest();
+        if (request == null) {
+            return null;
+        }
+        String token = request.getHeader("x-oauth-token");
+        if (token != null && !token.isBlank()) {
+            return token.trim();
+        }
+        String authorization = request.getHeader("Authorization");
+        if (authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            String bearer = authorization.substring(7).trim();
+            return bearer.isBlank() ? null : bearer;
+        }
+        return null;
     }
 }
