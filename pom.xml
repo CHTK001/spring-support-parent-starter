@@ -1380,7 +1380,9 @@
                 <version>${utils.version}</version>
             </dependency>
             <!-- OpenTelemetry 版本对齐 utils 层：Spring Boot BOM 默认 1.62.0，
-                 而 utils 的 sdk-common 是 1.68，sdk-trace 必须同步到 1.68（1.62 已删除 SemConvAttributes） -->
+                 而 utils 的 sdk-common 是 1.68，sdk-trace 必须同步到 1.68（1.62 已删除 SemConvAttributes）；
+                 仅钉 sdk/trace 不够，聚合包带入的 sdk-common/metrics/logs/context/common 必须同族对齐，
+                 否则 sdk-trace 1.68 找不到 sdk-common 1.68 的 SemConvConstants/SdkResourceProvider。 -->
             <dependency>
                 <groupId>io.opentelemetry</groupId>
                 <artifactId>opentelemetry-api</artifactId>
@@ -1394,6 +1396,31 @@
             <dependency>
                 <groupId>io.opentelemetry</groupId>
                 <artifactId>opentelemetry-sdk-trace</artifactId>
+                <version>1.68.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-sdk-common</artifactId>
+                <version>1.68.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-sdk-metrics</artifactId>
+                <version>1.68.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-sdk-logs</artifactId>
+                <version>1.68.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-context</artifactId>
+                <version>1.68.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-common</artifactId>
                 <version>1.68.0</version>
             </dependency>
             <dependency>

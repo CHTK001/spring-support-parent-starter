@@ -31,29 +31,47 @@ public class LoggerSpanController {
     public ReturnResult<SpanResult> spans(@RequestParam("provider") String provider,
                                          @RequestParam("traceId") String traceId) {
         if (provider.isBlank() || provider.length() > 128 || traceId.isBlank() || traceId.length() > 1024) {
-            return ReturnResult.ok(new SpanResult(false, "请选择引擎并填写有效的后端 Trace ID", null));
+            return ReturnResult.ok(new SpanResult(false, "请选择引擎并填写有效的后端 Trace ID", null, null, null, null));
         }
         List<NamedEngine> matches = engines().stream()
                 .filter(engine -> provider.equalsIgnoreCase(engine.name())).toList();
         if (matches.size() > 1) {
-            return ReturnResult.ok(new SpanResult(false, "链路 SPI 名称不唯一，请先卸载重复实现；日志视图仍可使用", null));
+            return ReturnResult.ok(new SpanResult(false, "链路 SPI 名称不唯一，请先卸载重复实现；日志视图仍可使用", null, null, null, null));
         }
         for (NamedEngine match : matches) {
             try {
                 OtnlEngine engine = match.engine();
                 var status = engine.status();
                 if (status == null || !status.available()) {
-                    return ReturnResult.ok(new SpanResult(false, "链路实现未启用或后端不可用；日志视图仍可使用", null));
+                    String hint = status == null ? "链路实现未启用或后端不可用；日志视图仍可使用"
+                            : (status.message() == null || status.message().isBlank()
+                            ? "链路实现未启用或后端不可用；日志视图仍可使用" : status.message());
+                    return ReturnResult.ok(new SpanResult(false, hint, null,
+                            status == null ? null : status.mode(),
+                            status == null ? null : status.endpoint(),
+                            status == null ? null : status.message()));
                 }
                 OtnlTrace trace = engine.trace(traceId.trim());
-                return ReturnResult.ok(new SpanResult(true,
-                        trace == null ? "未查到 Span：链路未采样、已过保留期或后端不可用；日志视图仍可使用" : "", trace));
+                String hint;
+                if (trace != null) {
+                    hint = "";
+                } else if ("remote".equalsIgnoreCase(status.mode())) {
+                    // 已外发到接收端：本地恒为空是正常态，不能误报「未采样」
+                    String ep = status.endpoint() == null ? "" : status.endpoint();
+                    hint = "未查到本地 Span：该引擎已通过 OTLP 外发"
+                            + (ep.isBlank() ? "" : "（" + ep + "）")
+                            + "，请按 traceId 到接收端查询；日志视图仍可使用";
+                } else {
+                    hint = "未查到 Span：链路未采样、已过保留期或后端不可用；日志视图仍可使用";
+                }
+                return ReturnResult.ok(new SpanResult(true, hint, trace,
+                        status.mode(), status.endpoint(), status.message()));
             } catch (Exception | LinkageError e) {
                 log.debug("[Logger] Span 查询失败 provider={}: {}", provider, e.getMessage());
-                return ReturnResult.ok(new SpanResult(false, "链路后端暂不可用；日志视图仍可使用", null));
+                return ReturnResult.ok(new SpanResult(false, "链路后端暂不可用；日志视图仍可使用", null, null, null, null));
             }
         }
-        return ReturnResult.ok(new SpanResult(false, "所选链路 SPI 未安装或已卸载；日志视图仍可使用", null));
+        return ReturnResult.ok(new SpanResult(false, "所选链路 SPI 未安装或已卸载；日志视图仍可使用", null, null, null, null));
     }
 
     private List<NamedEngine> engines() {
@@ -92,7 +110,29 @@ public class LoggerSpanController {
     private record NamedEngine(String name, OtnlEngine engine) {
     }
 
-    /** available 表示实现可调用，不代表后端探活或采样链路必定存在。 */
-    public record SpanResult(boolean available, String message, OtnlTrace trace) {
+    /**
+     * Span 查询结果：除 trace 本体外透出引擎 {@code mode/endpoint/message}，
+     * 避免已外发（remote）时前端把“本地无数据”误报成“链路未采样”。
+     *
+     * @param available 实现可调用（不代表后端探活或采样链路必定存在）
+     * @param message   给前端的准确提示
+     * @param trace     链路，无则 null
+     * @param mode      引擎模式（agent/remote），无则 null
+     * @param endpoint  后端地址，无则 null
+     * @param engineMessage 引擎原始状态消息，无则 null
+     */
+    public record SpanResult(boolean available, String message, OtnlTrace trace,
+                             String mode, String endpoint, String engineMessage) {
+
+        /**
+         * 兼容旧三参构造（未改造的调用点/反序列化）。
+         *
+         * @param available 是否可用
+         * @param message   提示
+         * @param trace     链路
+         */
+        public SpanResult(boolean available, String message, OtnlTrace trace) {
+            this(available, message, trace, null, null, null);
+        }
     }
 }

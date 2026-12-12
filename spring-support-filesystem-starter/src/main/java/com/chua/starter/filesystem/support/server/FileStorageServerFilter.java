@@ -6582,8 +6582,9 @@ var search=document.getElementById('search');
         } else {
             zipName = DEFAULT_ZIP_NAME;
         }
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        try (ZipOutputStream zos = new ZipOutputStream(bos, StandardCharsets.UTF_8)) {
+        // 打包流直写响应：不再整包进 ByteArrayOutputStream（多文件大包的堆峰值主源）。
+        // 中途失败时响应头未提交、body 字段为空，上层 error() 可正常覆盖。
+        try (ZipOutputStream zos = new ZipOutputStream(response.getOutputStream(), StandardCharsets.UTF_8)) {
             for (String source : sources) {
                 Metadata meta = stat(storage, source);
                 if (meta == null) {
@@ -6593,6 +6594,7 @@ var search=document.getElementById('search');
                 String prefix = (sources.size() == 1 && !meta.isDirectory()) ? "" : baseName(source) + "/";
                 appendZipEntry(storage, source, prefix, zos);
             }
+            zos.finish();
         } catch (FileActionException e) {
             throw e;
         } catch (IOException e) {
@@ -6601,7 +6603,6 @@ var search=document.getElementById('search');
         response.setStatus(200)
                 .setHeader("Content-Disposition", buildDisposition(true, zipName))
                 .setContentType(CONTENT_TYPE_ZIP)
-                .setBody(bos.toByteArray())
                 .end();
         return CompletableFuture.completedFuture(null);
     }

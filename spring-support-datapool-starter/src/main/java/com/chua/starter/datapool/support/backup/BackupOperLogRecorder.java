@@ -134,13 +134,15 @@ public class BackupOperLogRecorder {
     public OperLogContext capture() {
         String operator = null;
         try {
-            // 与 @SysLog 切面共用同一份解析：网关头/会话 → 请求令牌
+            // 与 @SysLog 切面共用同一份解析：网关头/会话 → 请求令牌。
+            // LinkageError 一并吞掉：宿主 lib 里可能装的是不含该类旧版 logger jar，
+            // 缺类只能让操作人留空，绝不能让备份因为你少一个类而失败。
             operator = OperatorResolver.username();
             if (operator == null) {
                 operator = OperatorResolver.userId();
             }
-        } catch (RuntimeException e) {
-            log.debug("[backup-oper-log] 解析当前操作人失败: {}", e.getMessage());
+        } catch (RuntimeException | LinkageError e) {
+            log.debug("[backup-oper-log] 解析当前操作人失败: {}", e.toString());
         }
         if (operator == null) {
             try {
