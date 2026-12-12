@@ -32,7 +32,7 @@ import java.util.Set;
  * <ul>
  *   <li>请求带防循环标记头 {@link #FORWARDED_MARKER_HEADER}（来自对端节点转发）</li>
  *   <li>WebSocket 升级请求（{@code Upgrade} 头或 {@code Connection: Upgrade}）</li>
- *   <li>SSE 请求（{@code Accept} 含 {@code text/event-stream}）</li>
+ *   <li>SSE 请求（{@code Accept} 含 {@code text/event-stream}，流式转发开启时除外）</li>
  *   <li>异步请求已开始（{@code isAsyncStarted()}）</li>
  *   <li>multipart 上传，或请求体超过 {@code maxForwardBodyBytes}</li>
  * </ul>
@@ -111,6 +111,11 @@ public class SelfBalanceFilter implements Filter {
     private final ScatterRuntimeState state;
 
     /**
+     * 是否流式转发响应体；开启时 SSE 请求不再跳过、直接走流式中继。
+     */
+    private final boolean streaming;
+
+    /**
      * 构造方法（默认容错选项，不带统计）。
      *
      * @param scatter              scatter 聚合入口
@@ -183,6 +188,7 @@ public class SelfBalanceFilter implements Filter {
         this.maxForwardBodyBytes = maxForwardBodyBytes;
         this.metrics = metrics;
         this.state = state;
+        this.streaming = options != null && options.streaming();
         this.engine = new ScatterForwardEngine(options, routing, metrics);
     }
 
@@ -257,7 +263,7 @@ public class SelfBalanceFilter implements Filter {
             return "websocket";
         }
         String accept = request.getHeader("Accept");
-        if (accept != null && accept.contains("text/event-stream")) {
+        if (!streaming && accept != null && accept.contains("text/event-stream")) {
             return "sse";
         }
         if (request.isAsyncStarted()) {

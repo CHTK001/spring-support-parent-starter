@@ -716,6 +716,7 @@ public class ScatterForwardEngine {
                 while ((n = in.read(buffer)) != -1) {
                     if (n > 0) {
                         out.write(buffer, 0, n);
+                        out.flush();
                     }
                 }
                 out.flush();
