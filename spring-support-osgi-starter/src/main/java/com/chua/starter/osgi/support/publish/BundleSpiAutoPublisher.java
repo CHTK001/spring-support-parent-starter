@@ -2,6 +2,7 @@ package com.chua.starter.osgi.support.publish;
 
 import com.chua.common.support.osgi.BundleLifecycleListener;
 import com.chua.common.support.osgi.OsgiBundle;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.osgi.support.FelixOsgiLauncher;
 import com.chua.starter.osgi.properties.OsgiProperties;

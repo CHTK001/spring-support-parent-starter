@@ -1,5 +1,7 @@
 package com.chua.starter.collect.engine;
 
+import com.chua.common.support.reflection.ReflectUtils;
+
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -309,7 +311,7 @@ public final class CollectGroovyRuntime {
          * @throws Exception 编译或实例化失败
          */
         private static groovy.lang.Script instantiate(String script, Map<String, Object> bindings) throws Exception {
-            groovy.lang.Script instance = (groovy.lang.Script) compiled(script).getDeclaredConstructor().newInstance();
+            groovy.lang.Script instance = (groovy.lang.Script) ReflectUtils.newInstance(compiled(script).getDeclaredConstructor());
             instance.setBinding(new groovy.lang.Binding(new LinkedHashMap<>(bindings)));
             return instance;
         }

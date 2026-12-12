@@ -1,6 +1,7 @@
 package com.chua.starter.scatter.support.configuration;
 
 import com.chua.common.support.scatter.Scatter;
+import com.chua.starter.common.support.oauth.AuthService;
 import com.chua.starter.scatter.support.controller.ScatterAdminController;
 import com.chua.starter.scatter.support.controller.ScatterManagementController;
 import com.chua.starter.scatter.support.event.ScatterMemberEventBridge;
