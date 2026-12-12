@@ -67,11 +67,23 @@ class LoggerOpenTelemetryBridgeTest {
         LoggerOpenTelemetryProperties properties = new LoggerOpenTelemetryProperties();
         properties.setServiceName("bridge-test");
         properties.setEndpoint("http://127.0.0.1:4318");
+        properties.setPublicKey("user-bridge");
+        properties.setSecretKey("pass-bridge");
+        properties.setCompression("gzip");
+        properties.setConnector("skywalking-11.0");
 
         try (OpenTelemetryClient client = new LoggerOpenTelemetryAutoConfiguration()
                 .loggerOpenTelemetryClient(properties)) {
             assertNotNull(client);
             assertFalse(client.locallyQueryable(), "填写端点后应进入传输模式（本地不可查）");
+            // 完整 setting 必须透传给客户端：日志桥靠它拿认证/连接器/压缩，
+            // 只给 spanProcessor 时桥只能退回裸端点，与 Span 分叉。
+            var setting = client.getOtlpSetting();
+            assertNotNull(setting, "装配必须把完整 OtlpSetting 透传给客户端");
+            assertEquals("http://127.0.0.1:4318", setting.endpoint());
+            assertEquals("user-bridge", setting.publicKey(), "认证用户名必须透传到日志桥那份 setting");
+            assertEquals("gzip", setting.compression(), "压缩配置必须透传");
+            assertEquals("skywalking-11.0", setting.connector(), "连接器必须透传到日志桥那份 setting");
         }
     }
 
