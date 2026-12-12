@@ -54,6 +54,11 @@ public class ScatterMemberEventBridge implements ServiceDiscoveryListener, Initi
     }
 
     /**
+     * SSE 广播回调（新事件记录后推送给管理面订阅者；可为空）。
+     */
+    private final java.util.function.Consumer<ScatterMemberEvent> broadcaster;
+
+    /**
      * 构造方法（带历史记录）。
      *
      * @param scatter   scatter 聚合入口
@@ -62,9 +67,24 @@ public class ScatterMemberEventBridge implements ServiceDiscoveryListener, Initi
      */
     public ScatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher,
                                      ScatterMemberEventHistory history) {
+        this(scatter, publisher, history, null);
+    }
+
+    /**
+     * 构造方法（带历史记录与 SSE 广播）。
+     *
+     * @param scatter     scatter 聚合入口
+     * @param publisher   Spring 事件发布器
+     * @param history     事件历史（可为 {@code null}）
+     * @param broadcaster SSE 广播回调（可为 {@code null}）
+     */
+    public ScatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher,
+                                     ScatterMemberEventHistory history,
+                                     java.util.function.Consumer<ScatterMemberEvent> broadcaster) {
         this.scatter = scatter;
         this.publisher = publisher;
         this.history = history;
+        this.broadcaster = broadcaster;
     }
 
     /**
@@ -107,7 +127,15 @@ public class ScatterMemberEventBridge implements ServiceDiscoveryListener, Initi
             if (history != null) {
                 history.record(serverName, event, discovery);
             }
-            publisher.publishEvent(new ScatterMemberEvent(serverName, event, discovery, System.currentTimeMillis()));
+            ScatterMemberEvent published = new ScatterMemberEvent(serverName, event, discovery, System.currentTimeMillis());
+            publisher.publishEvent(published);
+            if (broadcaster != null) {
+                try {
+                    broadcaster.accept(published);
+                } catch (Exception ignored) {
+                    // SSE 广播失败不影响事件发布与历史记录
+                }
+            }
         } catch (Exception e) {
             log.debug("[Scatter] 发布成员事件失败: {}", e.getMessage());
         }

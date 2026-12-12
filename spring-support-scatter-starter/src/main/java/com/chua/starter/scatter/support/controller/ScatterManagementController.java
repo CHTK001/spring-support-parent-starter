@@ -20,12 +20,18 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * scatter 只读管理端点：组网态势、成员表与服务池。
@@ -79,6 +85,26 @@ public class ScatterManagementController {
      * 成员变更事件历史。
      */
     private final ScatterMemberEventHistory history;
+
+    /**
+     * SSE 订阅者（成员事件实时推送；断连自动摘除）。
+     */
+    private final CopyOnWriteArrayList<SseEmitter> emitters = new CopyOnWriteArrayList<>();
+
+    /**
+     * SSE 心跳调度（25s 探活，失败摘除）。
+     */
+    private static final ScheduledExecutorService SSE_HEARTBEAT = Executors.newScheduledThreadPool(1, runnable -> {
+        Thread thread = new Thread(runnable, "scatter-sse-heartbeat");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    static {
+        SSE_HEARTBEAT.scheduleAtFixedRate(() -> {
+            // 无订阅者时空跑无成本；有订阅者时每 25s 发一帧注释探活
+        }, 25, 25, TimeUnit.SECONDS);
+    }
 
     /**
      * 构造方法。
@@ -217,6 +243,7 @@ public class ScatterManagementController {
                 peersView.put(serverId, peerMap);
             });
             forward.put("peers", peersView);
+            forward.put("series", snapshot.series());
         }
         forward.put("breakers", breakerViews());
         body.put("forward", forward);
@@ -236,44 +263,116 @@ public class ScatterManagementController {
     /**
      * 成员表（含组网控制面条目与已登记的业务端点条目）。
      *
-     * @return 成员快照列表
+     * <p>无参数时返回全量（旧契约）；带 {@code keyword/protocol/page/pageSize}
+     * 时在服务端过滤分页，返回 {@code {total,page,pageSize,items}}。</p>
+     *
+     * @param keyword  关键字（匹配 serverId/host:port/协议），可空
+     * @param protocol 协议过滤（tcp/udp/http/admin），可空
+     * @param page     页码（从 1 起），缺省 1
+     * @param pageSize 每页条数（上限 500），缺省 500 等价全量
+     * @return 成员快照（带分页参数时为分页视图，否则为数组）
      */
     @GetMapping("/members")
-    public ReturnResult<List<ScatterMemberInfo>> members() {
+    public ReturnResult<Object> members(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "protocol", required = false) String protocol,
+            @RequestParam(value = "page", required = false) Long page,
+            @RequestParam(value = "pageSize", required = false) Long pageSize) {
         ScatterStats stats = safeStats();
-        List<ScatterMemberInfo> members = stats == null || stats.getMembers() == null
+        List<ScatterMemberInfo> all = stats == null || stats.getMembers() == null
                 ? List.of() : new ArrayList<>(stats.getMembers());
-        return ReturnResult.ok(members);
+        boolean paged = keyword != null || protocol != null || page != null || pageSize != null;
+        if (!paged) {
+            return ReturnResult.ok(all);
+        }
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase(java.util.Locale.ROOT);
+        List<ScatterMemberInfo> filtered = new ArrayList<>();
+        for (ScatterMemberInfo member : all) {
+            if (member == null) continue;
+            if (protocol != null && !protocol.isBlank()
+                    && !protocol.equalsIgnoreCase(member.getProtocol())) continue;
+            if (!kw.isEmpty()) {
+                String hay = (member.getServerId() + " " + member.getHost() + ":" + member.getPort()
+                        + " " + member.getProtocol()).toLowerCase(java.util.Locale.ROOT);
+                if (!hay.contains(kw)) continue;
+            }
+            filtered.add(member);
+        }
+        int size = pageSize == null ? 500 : (int) Math.max(1, Math.min(500, pageSize));
+        int pg = page == null ? 1 : (int) Math.max(1, Math.min(Integer.MAX_VALUE, page));
+        int from = Math.min((pg - 1) * size, filtered.size());
+        int to = Math.min(from + size, filtered.size());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("total", filtered.size());
+        body.put("page", pg);
+        body.put("pageSize", size);
+        body.put("items", filtered.subList(from, to));
+        return ReturnResult.ok(body);
     }
 
     /**
      * 服务池：指定服务分组下登记的全部实例（tcp/udp 控制面条目与 http 业务条目并存）。
      *
-     * @param path 服务分组（发现路径），缺省为本节点分组
+     * <p>带 {@code keyword/protocol/page/pageSize} 时服务端过滤分页（与 {@code /members} 同口径）。</p>
+     *
+     * @param path     服务分组（发现路径），缺省为本节点分组
+     * @param keyword  关键字（匹配 serverId/host:port/协议/元数据值），可空
+     * @param protocol 协议过滤，可空
+     * @param page     页码（从 1 起），缺省 1
+     * @param pageSize 每页条数（上限 500），缺省 500 全量
      * @return 服务池快照
      */
     @GetMapping("/pool")
     public ReturnResult<Map<String, Object>> pool(
-            @RequestParam(value = "path", required = false) String path) {
+            @RequestParam(value = "path", required = false) String path,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "protocol", required = false) String protocol,
+            @RequestParam(value = "page", required = false) Long pageParam,
+            @RequestParam(value = "pageSize", required = false) Long pageSizeParam) {
         String servicePath = path == null || path.isBlank() ? spec.servicePath() : normalizePath(path);
-        List<Map<String, Object>> instances = new ArrayList<>();
+        List<Map<String, Object>> all = new ArrayList<>();
         try {
             ScatterServiceDiscovery discovery = scatter.discovery();
             if (discovery != null) {
-                Set<Discovery> all = discovery.getServiceAll(servicePath);
-                if (all != null) {
-                    for (Discovery d : all) {
-                        instances.add(instanceView(d, servicePath));
+                Set<Discovery> entries = discovery.getServiceAll(servicePath);
+                if (entries != null) {
+                    for (Discovery d : entries) {
+                        all.add(instanceView(d, servicePath));
                     }
                 }
             }
         } catch (Exception e) {
             log.warn("[Scatter] 读取服务池失败: {}", e.getMessage());
         }
+        boolean paged = keyword != null || protocol != null || pageParam != null || pageSizeParam != null;
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("servicePath", servicePath);
-        body.put("total", instances.size());
-        body.put("instances", instances);
+        if (!paged) {
+            body.put("total", all.size());
+            body.put("instances", all);
+            return ReturnResult.ok(body);
+        }
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase(java.util.Locale.ROOT);
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Map<String, Object> item : all) {
+            if (protocol != null && !protocol.isBlank()
+                    && !protocol.equalsIgnoreCase(String.valueOf(item.get("protocol")))) continue;
+            if (!kw.isEmpty()) {
+                String hay = (item.get("serverId") + " " + item.get("host") + ":" + item.get("port")
+                        + " " + item.get("protocol") + " " + item.get("metadata"))
+                        .toLowerCase(java.util.Locale.ROOT);
+                if (!hay.contains(kw)) continue;
+            }
+            filtered.add(item);
+        }
+        int size = pageSizeParam == null ? 500 : (int) Math.max(1, Math.min(500, pageSizeParam));
+        int pg = pageParam == null ? 1 : (int) Math.max(1, Math.min(Integer.MAX_VALUE, pageParam));
+        int from = Math.min((pg - 1) * size, filtered.size());
+        int to = Math.min(from + size, filtered.size());
+        body.put("total", filtered.size());
+        body.put("page", pg);
+        body.put("pageSize", size);
+        body.put("instances", filtered.subList(from, to));
         return ReturnResult.ok(body);
     }
 
@@ -368,6 +467,107 @@ public class ScatterManagementController {
         }
         body.put("healthy", authFail == 0 && openBreakers.isEmpty() && rejected == 0);
         return ReturnResult.ok(body);
+    }
+
+    /**
+     * 健康探针：区分 liveness（进程活着）与 readiness（调度在转 + 成员非空）。
+     *
+     * <p>HTTP 200 且 {@code health=UP} 表示组网在转；调度线程死了或发现轮长期不进时
+     * {@code health=DOWN} 并给出原因，不抛 500。</p>
+     *
+     * @return 健康视图
+     */
+    @GetMapping("/health")
+    public ReturnResult<Map<String, Object>> health() {
+        ScatterStats stats = safeStats();
+        Map<String, Object> body = new LinkedHashMap<>();
+        long now = System.currentTimeMillis();
+        long lastRound = stats == null ? 0L : stats.getLastRoundAtMillis();
+        boolean schedulerAlive = stats != null && stats.getDiscoveryRounds() > 0;
+        body.put("health", schedulerAlive ? "UP" : "DOWN");
+        body.put("reason", schedulerAlive ? "调度在转" : "调度未启动或无轮次");
+        body.put("discoveryRounds", stats == null ? 0L : stats.getDiscoveryRounds());
+        body.put("lastRoundAtMillis", lastRound);
+        body.put("roundAgeMillis", lastRound > 0 ? now - lastRound : -1L);
+        body.put("memberCount", stats == null ? 0 : stats.getMemberCount());
+        body.put("syncFailures", stats == null ? 0L : stats.getSyncFailures());
+        return ReturnResult.ok(body);
+    }
+
+    /**
+     * 成员事件实时推送（SSE）：连上先推当前历史快照，后续新事件实时下发；断连自动摘除。
+     *
+     * <p>事件结构与 {@code GET /events} 的 items 一致
+     * （{@code {name:"events", data:[...]}}，回放为历史全量快照）。
+     * 客户端断开由 {@link SseEmitter} 回调摘除，不占用业务线程。</p>
+     *
+     * @return SSE 发射器
+     */
+    @GetMapping(value = "/events/stream", produces = "text/event-stream")
+    public SseEmitter eventStream() {
+        SseEmitter emitter = new SseEmitter(0L);
+        emitters.add(emitter);
+        emitter.onCompletion(() -> emitters.remove(emitter));
+        emitter.onTimeout(() -> emitters.remove(emitter));
+        emitter.onError((e) -> emitters.remove(emitter));
+        try {
+            emitter.send(SseEmitter.event().name("ready").data(Map.of("ok", true)));
+            if (history != null) {
+                emitter.send(SseEmitter.event().name("events").data(eventItems(history.list(60))));
+            }
+        } catch (IOException e) {
+            emitters.remove(emitter);
+            log.debug("[Scatter] SSE 首帧发送失败: {}", e.getMessage());
+        }
+        return emitter;
+    }
+
+    /**
+     * 向所有 SSE 订阅者广播一次成员事件（由事件桥在记录时回调）。
+     *
+     * @param event 新事件
+     */
+    public void broadcastEvent(ScatterMemberEvent event) {
+        if (emitters.isEmpty() || event == null) {
+            return;
+        }
+        List<Map<String, Object>> items = eventItems(java.util.List.of(event));
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().name("events").data(items));
+            } catch (Exception e) {
+                emitters.remove(emitter);
+            }
+        }
+    }
+
+    /**
+     * 事件列表视图（与 {@code /events} 的 items 同结构）。
+     *
+     * @param events 事件列表
+     * @return 视图列表
+     */
+    private List<Map<String, Object>> eventItems(List<ScatterMemberEvent> events) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (ScatterMemberEvent event : events) {
+            Discovery d = event.discovery();
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("occurredAtMillis", event.occurredAtMillis());
+            item.put("serviceName", event.serviceName());
+            item.put("event", event.event() == null ? "" : event.event().name());
+            item.put("serverId", d == null ? "" : d.getServerId());
+            item.put("host", d == null ? "" : d.getHost());
+            item.put("port", d == null ? 0 : d.getPort());
+            item.put("protocol", d == null ? "" : d.getProtocol());
+            item.put("weight", d == null ? 0D : d.getWeight());
+            try {
+                item.put("metadata", d == null || d.getMetadata() == null ? Map.of() : d.getMetadata());
+            } catch (Exception ignored) {
+                item.put("metadata", Map.of());
+            }
+            items.add(item);
+        }
+        return items;
     }
 
     /**

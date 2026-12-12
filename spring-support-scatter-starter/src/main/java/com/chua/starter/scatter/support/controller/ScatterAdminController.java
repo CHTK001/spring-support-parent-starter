@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * scatter 运行期控制端点（写操作）：排空 / 恢复、策略热切换、业务权重调整。

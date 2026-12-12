@@ -84,10 +84,29 @@ public class ScatterMetrics {
     private final Map<String, PeerStats> peers = new ConcurrentHashMap<>();
 
     /**
+     * 分钟分桶时序（最近 {@value #SERIES_MINUTES} 分钟的转发/失败/跳过/本地计数）。
+     *
+     * <p>每分钟一个桶，按 {@code minuteEpoch} 回绕覆盖；桶内计数与全局计数同源累加，
+     * 供 {@code GET /scatter/status} 的 {@code forward.series} 画趋势图用。</p>
+     */
+    private final MinuteBucket[] buckets = new MinuteBucket[SERIES_MINUTES];
+
+    /**
+     * 时序桶数（分钟）。
+     */
+    private static final int SERIES_MINUTES = 60;
+
+    /**
+     * 桶初始化标志（懒初始化到当前分钟）。
+     */
+    private volatile boolean bucketsReady;
+
+    /**
      * 记录一次本地放行。
      */
     public void recordLocal() {
         local.increment();
+        currentBucket().local.increment();
     }
 
     /**
@@ -97,6 +116,7 @@ public class ScatterMetrics {
      */
     public void recordForwarded(long latencyMillis) {
         forwarded.increment();
+        currentBucket().forwarded.increment();
         recordLatency(latencyMillis);
     }
 
@@ -123,6 +143,7 @@ public class ScatterMetrics {
      */
     public void recordFailed(long latencyMillis) {
         failed.increment();
+        currentBucket().failed.increment();
         recordLatency(latencyMillis);
     }
 
@@ -166,6 +187,7 @@ public class ScatterMetrics {
      */
     public void recordSkipped(String reason) {
         skipped.computeIfAbsent(normalizeReason(reason), k -> new LongAdder()).increment();
+        currentBucket().skipped.increment();
     }
 
     /**
@@ -189,11 +211,54 @@ public class ScatterMetrics {
         });
         return new ForwardStats(local.sum(), forwarded.sum(), failed.sum(), retried.sum(), skippedTotal,
                 skippedByReason, percentile95Millis(), averageLatencyMillis(), latencySamples.get(),
-                peerViews, resetAtMillis);
+                peerViews, resetAtMillis, seriesSnapshot());
     }
 
     /**
-     * 重置统计（全局与按对端拆分计数归零，重置点回到当前时刻）。
+     * 当前分钟桶（懒初始化；跨分钟时旧桶自然轮换，计数不迁移）。
+     *
+     * @return 当前分钟桶
+     */
+    private MinuteBucket currentBucket() {
+        long minute = System.currentTimeMillis() / 60_000L;
+        int idx = (int) (minute % SERIES_MINUTES);
+        MinuteBucket bucket = buckets[idx];
+        if (bucket == null || bucket.minuteEpoch.get() != minute) {
+            synchronized (this) {
+                bucket = buckets[idx];
+                if (bucket == null || bucket.minuteEpoch.get() != minute) {
+                    bucket = new MinuteBucket(minute);
+                    buckets[idx] = bucket;
+                    bucketsReady = true;
+                }
+            }
+        }
+        return bucket;
+    }
+
+    /**
+     * 最近 {@value #SERIES_MINUTES} 分钟时序快照（含空桶补零，按时间升序）。
+     *
+     * @return 分钟桶列表（每项含桶起始毫秒与四类计数）
+     */
+    public java.util.List<MinuteView> seriesSnapshot() {
+        long nowMinute = System.currentTimeMillis() / 60_000L;
+        java.util.List<MinuteView> out = new java.util.ArrayList<>(SERIES_MINUTES);
+        for (long minute = nowMinute - SERIES_MINUTES + 1; minute <= nowMinute; minute++) {
+            int idx = (int) (minute % SERIES_MINUTES);
+            MinuteBucket bucket = buckets[idx];
+            if (bucket != null && bucket.minuteEpoch.get() == minute) {
+                out.add(new MinuteView(minute * 60_000L, bucket.forwarded.sum(), bucket.failed.sum(),
+                        bucket.skipped.sum(), bucket.local.sum()));
+            } else {
+                out.add(new MinuteView(minute * 60_000L, 0L, 0L, 0L, 0L));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 重置统计（全局与按对端拆分计数归零，重置点回到当前时刻；时序桶一并清零）。
      */
     public void reset() {
         local.reset();
@@ -206,6 +271,10 @@ public class ScatterMetrics {
         latencySamples.set(0L);
         latencyCursor.set(0);
         Arrays.fill(latencies, 0L);
+        synchronized (this) {
+            Arrays.fill(buckets, null);
+            bucketsReady = false;
+        }
         resetAtMillis = System.currentTimeMillis();
     }
 
@@ -275,11 +344,13 @@ public class ScatterMetrics {
      * @param latencySamples     时延样本总数
      * @param peers              按对端拆分的转发统计（防御性拷贝，不可变）
      * @param resetAtMillis      统计重置点（本实例创建或最近一次重置的时刻，毫秒）
+     * @param series             最近 60 分钟分桶时序（升序，含空桶补零）
      */
     public record ForwardStats(long local, long forwarded, long failed, long retried, long skipped,
                                Map<String, Long> skippedByReason, long p95LatencyMillis,
                                long avgLatencyMillis, long latencySamples,
-                               Map<String, PeerView> peers, long resetAtMillis) {
+                               Map<String, PeerView> peers, long resetAtMillis,
+                               java.util.List<MinuteView> series) {
 
         /**
          * 紧凑构造器：防御性拷贝，保证快照不可变。
@@ -287,6 +358,57 @@ public class ScatterMetrics {
         public ForwardStats {
             skippedByReason = skippedByReason == null ? Map.of() : Map.copyOf(skippedByReason);
             peers = peers == null ? Map.of() : Map.copyOf(peers);
+            series = series == null ? java.util.List.of() : java.util.List.copyOf(series);
+        }
+
+        /**
+         * 兼容构造（无时序）。
+         *
+         * @param local            本地放行次数
+         * @param forwarded        转发成功次数
+         * @param failed           转发失败次数
+         * @param retried          故障转移重试次数
+         * @param skipped          跳过总次数
+         * @param skippedByReason  按原因分类的跳过次数
+         * @param p95LatencyMillis p95 时延（毫秒）
+         * @param avgLatencyMillis 平均时延（毫秒）
+         * @param latencySamples   时延样本总数
+         * @param peers            按对端拆分的转发统计
+         * @param resetAtMillis    统计重置点（毫秒）
+         */
+        public ForwardStats(long local, long forwarded, long failed, long retried, long skipped,
+                            Map<String, Long> skippedByReason, long p95LatencyMillis,
+                            long avgLatencyMillis, long latencySamples,
+                            Map<String, PeerView> peers, long resetAtMillis) {
+            this(local, forwarded, failed, retried, skipped, skippedByReason, p95LatencyMillis,
+                    avgLatencyMillis, latencySamples, peers, resetAtMillis, java.util.List.of());
+        }
+    }
+
+    /**
+     * 分钟时序桶快照。
+     *
+     * @param minuteStartMillis 桶起始时刻（毫秒，整分钟对齐）
+     * @param forwarded         该分钟转发成功数
+     * @param failed            该分钟转发失败数
+     * @param skipped           该分钟跳过数
+     * @param local             该分钟本地放行数
+     */
+    public record MinuteView(long minuteStartMillis, long forwarded, long failed, long skipped, long local) {
+    }
+
+    /**
+     * 分钟桶内部计数器。
+     */
+    private static final class MinuteBucket {
+        private final AtomicLong minuteEpoch;
+        private final LongAdder forwarded = new LongAdder();
+        private final LongAdder failed = new LongAdder();
+        private final LongAdder skipped = new LongAdder();
+        private final LongAdder local = new LongAdder();
+
+        private MinuteBucket(long minuteEpoch) {
+            this.minuteEpoch = new AtomicLong(minuteEpoch);
         }
     }
 

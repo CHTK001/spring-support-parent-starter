@@ -97,11 +97,19 @@ public class ScatterManagementConfiguration {
      * @param scatter   scatter 聚合入口
      * @param publisher Spring 事件发布器
      * @param history   事件历史
+     * @param managementController 管理端点控制器（SSE 广播目标，经 ObjectProvider 延迟取，避免成环）
      * @return 事件桥
      */
     @Bean
     public ScatterMemberEventBridge scatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher,
-                                                               ScatterMemberEventHistory history) {
-        return new ScatterMemberEventBridge(scatter, publisher, history);
+                                                               ScatterMemberEventHistory history,
+                                                               ObjectProvider<ScatterManagementController> managementController) {
+        return new ScatterMemberEventBridge(scatter, publisher, history,
+                event -> {
+                    ScatterManagementController controller = managementController.getIfAvailable();
+                    if (controller != null) {
+                        controller.broadcastEvent(event);
+                    }
+                });
     }
 }
