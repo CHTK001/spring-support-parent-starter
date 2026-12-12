@@ -75,7 +75,7 @@ flowchart TB
 | 数据 | datasource、datapool、mybatis | `DataSource`、`JdbcTemplate`、`TransactionTemplate`、`MybatisPlusInterceptor`、`DatapoolProperties` |
 | 缓存与队列 | cache、redis、queue | `CacheManager`、`CacheTemplate`、`RedissonClient`、`RedisTemplate`、`LockTemplate`、`MessageQueueTemplate`、`DeadLetterTemplate` |
 | 实时通信 | socket、socket-websocket、socket-io、socket-sse、socket-rsocket、sync、rpc | `SocketSessionTemplate`、`SseTemplate`、`SyncServer`/`SyncClient`、`@RpcService`/`@RpcResource` |
-| 任务与治理 | job、taskdistribution、collect、discovery、configcenter、osgi、bundle、mcp | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor` |
+| 任务与治理 | job、taskdistribution、collect、discovery、configcenter、osgi、bundle、mcp、support | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor`、`SupportObjectClient` |
 | 训练与公共数据 | ai-training、ueba、datasearch | `TrainService`、`UebaEngine`、`CreditQueryProvider` |
 | 可观测 | logger-opentelemetry、logger-skywalking | `OtnlEngine`、`TraceContextProvider` |
 | 文件与远程能力 | control、cdp、filesystem、ssh | `FileStorageTemplate`、`FileServerManager`、`SshServerService`、`WebRtcServer` |
@@ -128,6 +128,7 @@ flowchart TB
 | spring-support-logger-opentelemetry-starter | Logger 链路桥接：OpenTelemetry/OTLP 客户端装配、HTTP 请求级 Span 埋点与本地查询 | [README.md](spring-support-logger-opentelemetry-starter/README.md) |
 | spring-support-logger-skywalking-starter | Logger 链路桥接：`plugin.logger.skywalking.*` 写入 OAP 地址（引擎与上下文 SPI 由 utils 提供） | [README.md](spring-support-logger-skywalking-starter/README.md) |
 | spring-support-apm-hotspot-starter | 自研 hotspot agent 扩展：进程内 Span 数据的 `ApmProvider`（SPI `hotspot`），无外部后端 | [README.md](spring-support-apm-hotspot-starter/README.md) |
+| spring-support-support-starter | 认证对象分片分发装配：`plugin.support.*` Server/Client/Holder 自动配置，appkey 默认认证（可经契约换 OAuth） | [README.md](spring-support-support-starter/README.md) |
 
 ## 四、快速上手
 
