@@ -48,10 +48,14 @@ public class LoggerOpenTelemetryAutoConfiguration implements DisposableBean {
         OpenTelemetryClient.OpenTelemetryClientBuilder builder = OpenTelemetryClient.builder()
                 .serviceName(properties.getServiceName())
                 .sampler(OpenTelemetrySampler.of(properties.getSampler(), properties.getRatio()));
-        SpanProcessor processor = OtlpExporters.create(new OtlpSetting(
+        // 同一份完整设置同时喂 Span 处理器与日志桥：只给 processor 时 spanProcessor 场景下
+        // 客户端拿不到 setting，日志桥只能退回裸端点（无认证、无连接器），Span 与日志分叉。
+        OtlpSetting otlpSetting = new OtlpSetting(
                 properties.getEndpoint(), OtlpSetting.PROTOCOL_JSON, Map.of(),
                 properties.getPublicKey(), properties.getSecretKey(),
-                properties.getCompression(), properties.getTimeoutMs(), properties.getConnector()));
+                properties.getCompression(), properties.getTimeoutMs(), properties.getConnector());
+        SpanProcessor processor = OtlpExporters.create(otlpSetting);
+        builder.setting(otlpSetting);
         if (processor != null) {
             builder.spanProcessor(processor);
             log.info("[Logger-OTel] OTLP 外发已启用: endpoint={}, connector={}",

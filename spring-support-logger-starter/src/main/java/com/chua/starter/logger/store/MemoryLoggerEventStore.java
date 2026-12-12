@@ -157,7 +157,7 @@ public class MemoryLoggerEventStore implements LoggerEventStore {
         }
         long traced = otel + skywalking + logger;
         Map<String, Object> coverage = new LinkedHashMap<>();
-        coverage.put("total", events.size());
+        coverage.put("total", (long) events.size());
         coverage.put("traced", traced);
         coverage.put("opentelemetry", otel);
         coverage.put("skywalking", skywalking);

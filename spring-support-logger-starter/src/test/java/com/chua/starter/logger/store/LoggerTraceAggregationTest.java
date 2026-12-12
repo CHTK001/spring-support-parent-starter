@@ -75,6 +75,45 @@ class LoggerTraceAggregationTest {
     }
 
     @Test
+    void queryFiltersByExactLoggerAndTracePresence() {
+        MemoryLoggerEventStore store = new MemoryLoggerEventStore(1000);
+        store.append(List.of(
+                event("INFO", "hit", null),
+                new LoggerEvent()
+                        .setTs(System.currentTimeMillis())
+                        .setApp("demo")
+                        .setInstance("1@host")
+                        .setLevel("INFO")
+                        .setLogger("demo.OtherLogger")
+                        .setMessage("other-logger")
+                        .setOtelTraceId(OTEL_TRACE),
+                new LoggerEvent()
+                        .setTs(System.currentTimeMillis())
+                        .setApp("demo")
+                        .setInstance("1@host")
+                        .setLevel("INFO")
+                        .setLogger("demo.Logger")
+                        .setMessage("no-trace")));
+
+        LoggerPage exact = store.query(null, null, null, null, null, "demo.Logger", null, null, null, null, 10);
+        assertEquals(2, exact.getItems().size(), "精确 Logger 只应命中同名日志");
+        assertTrue(exact.getItems().stream().allMatch(e -> "demo.Logger".equals(e.getLogger())));
+
+        LoggerPage traced = store.query(null, null, null, null, null, null, true, null, null, null, 10);
+        assertEquals(2, traced.getItems().size(), "hasTrace 只应保留带有效链路标识的事件");
+
+        List<Map<String, Object>> otelTraces = store.traces(null, 10, "opentelemetry", false, null, null);
+        assertEquals(1, otelTraces.size(), "provider 过滤只应保留 OTel 链路");
+        assertEquals("opentelemetry", otelTraces.get(0).get("traceProvider"));
+
+        Map<String, Object> coverage = store.statsWithTraceCoverage(null, null).get("traceCoverage") instanceof Map<?, ?> map
+                ? (Map<String, Object>) map : Map.of();
+        assertEquals(3L, coverage.get("total"), "覆盖率总数必须与统计口径一致");
+        assertEquals(2L, coverage.get("traced"), "覆盖率分子必须只算带链路事件");
+        assertEquals(2L, coverage.get("opentelemetry"), "OTel 事件必须计入 OTel 来源");
+    }
+
+    @Test
     void keepsLoggerRequestTraceIdWhenOtelAbsent() {
         MemoryLoggerEventStore store = new MemoryLoggerEventStore(1000);
         LoggerEvent event = new LoggerEvent()

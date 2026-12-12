@@ -94,7 +94,7 @@ public class ScatterManagementController {
     /**
      * SSE 心跳调度（25s 探活，失败摘除）。
      */
-    private static final ScheduledExecutorService SSE_HEARTBEAT = Executors.newScheduledThreadPool(1, runnable -> {
+    private static final java.util.concurrent.ScheduledExecutorService SSE_HEARTBEAT = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
         Thread thread = new Thread(runnable, "scatter-sse-heartbeat");
         thread.setDaemon(true);
         return thread;
