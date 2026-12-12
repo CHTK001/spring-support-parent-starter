@@ -44,7 +44,11 @@ import com.chua.starter.datapool.support.dbconsole.DbTableCopyService;
 import com.chua.starter.datapool.support.service.DbSchemaSnapshotService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.chua.starter.datapool.support.config.DatapoolProperties;
+import com.chua.starter.datapool.support.constants.DatapoolConstants;
+import com.chua.starter.datapool.support.model.DataSourceVO;
 import com.chua.starter.datapool.support.model.DbConnectionProperties;
+import com.chua.starter.datapool.support.support.FileJdbcPathGuard;
+import com.chua.datasource.support.engine.FileEngine;
 import com.chua.starter.datapool.support.service.DatasourceService;
 import com.chua.starter.datapool.support.service.InfluxdbManageService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -979,6 +983,17 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
      */
     public ReturnResult<java.util.List<String>> listDatabases(Long datasourceId, String datasource,
                                                               DbConnectionProperties properties) {
+        // 本地表格文件（type=file）没有 JDBC 连接：文件名即库名（树上一层）。
+        // 与 InfluxDB 一样先于 JDBC 分支拦截，否则会走连接池把文件当库打开。
+        if (isFileType(datasourceId)) {
+            try {
+                DataSourceVO vo = fileSourceOf(datasourceId);
+                java.io.File file = filePathOf(vo);
+                return ReturnResult.ok(java.util.List.of(fileTableName(file)));
+            } catch (IllegalArgumentException e) {
+                return ReturnResult.error("获取文件表数据库列表失败: " + e.getMessage());
+            }
+        }
         // InfluxDB 没有 JDBC 连接：Bucket → 数据库 映射
         InfluxdbManageService influxSvc = influxdbManageServiceProvider.getIfAvailable();
         if (influxSvc != null && isInfluxdbType(datasourceId)) {
@@ -1102,6 +1117,21 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
      */
     public ReturnResult<java.util.List<DbTableVO>> getDbTables(Long datasourceId, String beanId,
                                                                String database, DbConnectionProperties properties) {
+        // 本地表格文件：文件名即表（单表）。大小写不敏感认领 database 参数，
+        // 认领不上就回空列表而不是报错 —— 树只会展示这一种表。
+        if (beanId == null && isFileType(datasourceId)) {
+            try {
+                DataSourceVO vo = fileSourceOf(datasourceId);
+                java.io.File file = filePathOf(vo);
+                String table = fileTableName(file);
+                if (database != null && !database.isBlank() && !table.equalsIgnoreCase(database.trim())) {
+                    return ReturnResult.ok(java.util.List.of());
+                }
+                return ReturnResult.ok(java.util.List.of(new DbTableVO(table, "TABLE", null)));
+            } catch (IllegalArgumentException e) {
+                return ReturnResult.error("获取文件表列表失败: " + e.getMessage());
+            }
+        }
         // InfluxDB：度量 → 表 映射
         InfluxdbManageService influxSvc = influxdbManageServiceProvider.getIfAvailable();
         if (beanId == null && influxSvc != null && isInfluxdbType(datasourceId)) {
@@ -1159,6 +1189,25 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     public ReturnResult<java.util.List<DbColumnVO>> getTableColumns(String tableName, Long datasourceId,
                                                                     String beanId, String database,
                                                                     DbConnectionProperties properties) {
+        // 本地表格文件：列名由首行/全表扫描推导（FileEngine 无公开列枚举）。
+        if (beanId == null && isFileType(datasourceId)) {
+            try {
+                DataSourceVO vo = fileSourceOf(datasourceId);
+                FileTableSnapshot snap = loadFileTable(vo);
+                if (!snap.matches(tableName)) {
+                    return ReturnResult.error("表不存在: " + tableName);
+                }
+                java.util.List<DbColumnVO> result = new java.util.ArrayList<>();
+                int pos = 0;
+                for (String col : snap.columns()) {
+                    pos++;
+                    result.add(DbColumnVO.basic(col, "varchar", 0, true, null, null, pos, false));
+                }
+                return ReturnResult.ok(result);
+            } catch (IllegalArgumentException e) {
+                return ReturnResult.error("获取文件表结构失败: " + e.getMessage());
+            }
+        }
         // InfluxDB：度量字段 → 列 映射
         InfluxdbManageService influxSvc = influxdbManageServiceProvider.getIfAvailable();
         if (beanId == null && influxSvc != null && isInfluxdbType(datasourceId)) {
@@ -1318,6 +1367,35 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             both.add(compiled.whereSql());
         }
         String whereSql = both.isEmpty() ? "" : " WHERE " + String.join(" AND ", both);
+        // 本地表格文件（type=file）：不建 JDBC 连接，内存中筛/排/分页（只读）。
+        // 筛选复用同一份 whereSql + 参数绑定到 FileEngine 的原生 SQL，不另写表格过滤。
+        if (beanId == null && isFileType(datasourceId)) {
+            try {
+                DataSourceVO vo = fileSourceOf(datasourceId);
+                FileTableSnapshot snap = loadFileTable(vo);
+                if (!snap.matches(table)) {
+                    return ReturnResult.error("表不存在: " + table);
+                }
+                java.util.List<Map<String, Object>> filtered;
+                if (whereSql.isEmpty()) {
+                    filtered = new java.util.ArrayList<>(snap.rows());
+                } else {
+                    // DbFilter 编译的 where 走 MySQL 反引号标识符，用户自由文本 where 也可能带；
+                    // FileEngine 的 MemorySqlLex 不认反引号/双引号（词法切分里没有），
+                    // 拼 SQL 前统一剥掉，否则列名会变成 `age` 整体而查不到列。
+                    // 注意：这里只剥标识符引号，不动字符串字面量内的字符 —— sanitizeWhere
+                    // 已拒绝语句分隔符与注释，字面量里的引号由解析器按单引号规则消费。
+                    String sql = "SELECT * FROM " + snap.table()
+                            + whereSql.replace("`", "").replace("\"", "");
+                    Object[] params = compiled.params().toArray();
+                    filtered = new java.util.ArrayList<>(queryFileTable(vo, sql, params));
+                }
+                return ReturnResult.ok(filePage(snap, normalizedPage, normalizedPageSize,
+                        orderBy, orderDir, count, filtered));
+            } catch (IllegalArgumentException e) {
+                return ReturnResult.error("获取文件表数据失败: " + e.getMessage());
+            }
+        }
         try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
              SchemaScope scope = useSchema(conn, database)) {
             requireTable(conn, table);
@@ -2325,6 +2403,32 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             return ReturnResult.error("SQL 参数错误: " + e.getMessage());
         }
         Long datasourceId = request.datasourceId();
+        // 本地表格文件（type=file）：只读 SQL（事务模式不支持），非查询语句直接拒绝，
+        // 不走 JDBC —— 文件表没有连接，INSERT/UPDATE/DELETE 不在本分支落盘。
+        if (request.beanId() == null && isFileType(datasourceId)) {
+            if (request.inTransaction()) {
+                return ReturnResult.error("表格文件数据源不支持事务模式，请关闭事务后执行只读查询");
+            }
+            if (!isFileReadOnlySql(bound)) {
+                return ReturnResult.error("表格文件数据源仅支持只读查询语句");
+            }
+            try {
+                DataSourceVO vo = fileSourceOf(datasourceId);
+                java.util.List<Map<String, Object>> rows = queryFileTable(vo, bound, new Object[0]);
+                java.util.LinkedHashSet<String> cols = new java.util.LinkedHashSet<>();
+                for (Map<String, Object> row : rows) {
+                    if (row != null) {
+                        cols.addAll(row.keySet());
+                    }
+                }
+                java.util.List<Map<String, Object>> capped = rows.size() > SQL_MAX_ROWS
+                        ? new java.util.ArrayList<>(rows.subList(0, SQL_MAX_ROWS)) : rows;
+                return ReturnResult.ok(new DbSqlResultVO(new java.util.ArrayList<>(cols), capped,
+                        capped.size(), rows.size() > SQL_MAX_ROWS, null, null));
+            } catch (IllegalArgumentException e) {
+                return ReturnResult.error("SQL 执行失败: " + describeSqlError(e.getMessage()));
+            }
+        }
         // 事务里跑：复用注册表持有的那条连接，不新建。
         // 语句失败**不自动回滚整段事务** —— 「一条失败就整体回滚」是用户显式
         // 点回滚时的语义；批量执行更是要「继续跑完并逐条记账」。
@@ -2978,6 +3082,228 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                     && "influxdb".equalsIgnoreCase(vo.getData().type());
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /**
+     * 取台账行：{@code file} 分支需要文件路径，拿不到行就无从查表，
+     * 因此这里与 InfluxDB 分支不同 —— 不静默回落主库，直接报可读错误。
+     *
+     * @param datasourceId 台账 ID（可为 null；null/0 表示应用主库，与表格文件无关）
+     * @return 数据源视图
+     * @throws IllegalArgumentException 未指定台账 ID 或记录不存在
+     */
+    private DataSourceVO fileSourceOf(Long datasourceId) {
+        if (datasourceId == null || datasourceId == DatapoolConstants.DEFAULT_DATASOURCE_ID) {
+            throw new IllegalArgumentException("请指定表格文件数据源");
+        }
+        var vo = datasourceService.get(datasourceId);
+        if (vo == null || vo.getData() == null) {
+            throw new IllegalArgumentException("数据源不存在: " + datasourceId);
+        }
+        return vo.getData();
+    }
+
+    /**
+     * 该数据源是否 {@code file} 类型（本地表格文件即表）。
+     */
+    private boolean isFileType(Long datasourceId) {
+        try {
+            var vo = datasourceService.get(datasourceId);
+            return vo != null && vo.getData() != null
+                    && DatapoolConstants.isFileType(vo.getData().type());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 由台账记录拼出表格文件路径并过路径白名单。
+     */
+    private java.io.File filePathOf(DataSourceVO vo) {
+        String raw = vo == null ? null : vo.database();
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("表格文件数据源未填写文件路径");
+        }
+        String trimmed = raw.trim();
+        String pathError = FileJdbcPathGuard.tableFilePathError(trimmed,
+                properties.getFileJdbcAllowedDirs());
+        if (pathError != null) {
+            throw new IllegalArgumentException(pathError);
+        }
+        return new java.io.File(trimmed);
+    }
+
+    /**
+     * 表格文件名（去扩展名与目录）即表名。
+     */
+    private String fileTableName(java.io.File file) {
+        String name = file.getName();
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    /**
+     * 打开并加载一个表格文件，取行集后立即关闭引擎 —— 分段模式下关闭只刷热行，
+     * 查询不写数据，关闭不会改动源文件；内存模式下加载只是读入行。
+     *
+     * <p>列名来源：内存表取首行键序（全表扫描补齐并集时由 {@code resolve} 统一处理），
+     * 分段表 {@code load} 已由 {@code meta.columns} 保留列序。全表扫描时按列名
+     * 大小写敏感合并，避免大小写差异被静默吞掉。</p>
+     */
+    private FileTableSnapshot loadFileTable(DataSourceVO vo) {
+        java.io.File file = filePathOf(vo);
+        String table = fileTableName(file);
+        FileEngine engine = new FileEngine();
+        try {
+            engine.load(table, file, null);
+            if (engine.supportsSql()) {
+                java.util.List<Map<String, Object>> rows = engine.querySql(
+                        "SELECT * FROM " + table);
+                return new FileTableSnapshot(table, rows, rows);
+            }
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("打开表格文件失败: " + file.getName()
+                    + "（" + e.getMessage() + "）", e);
+        } finally {
+            try {
+                engine.close();
+            } catch (RuntimeException ignored) {
+                // 关闭失败只影响分段刷盘线程回收，不改变已取到的行集结论
+            }
+        }
+        throw new IllegalStateException("FileEngine 不支持 SQL 查询");
+    }
+
+    /**
+     * 文件表快照：表名 + 原始行集 + 派生列序。
+     *
+     * <p>用 record 而非裸 Map：列序必须是「查询回来就定死」的结论（首行键序 ∪ 全表并集），
+     * 与 {@link FileEngine#load} 里 {@code meta.columns} 同口径，避免空表时列序漂移。</p>
+     */
+    private record FileTableSnapshot(String table, java.util.List<Map<String, Object>> rows,
+                                     java.util.List<Map<String, Object>> sourceRows) {
+        /**
+         * 列序：首行键序在前，后续行出现的新列按出现顺序追加；全空表无列。
+         */
+        java.util.List<String> columns() {
+            java.util.LinkedHashSet<String> cols = new java.util.LinkedHashSet<>();
+            for (Map<String, Object> row : sourceRows) {
+                if (row != null) {
+                    cols.addAll(row.keySet());
+                }
+            }
+            return new java.util.ArrayList<>(cols);
+        }
+
+        /**
+         * 是否为该数据源认领的表名（大小写不敏感；路径表名本身即表名）。
+         */
+        boolean matches(String requested) {
+            return requested != null && table.equalsIgnoreCase(requested.trim());
+        }
+    }
+
+    /**
+     * 在快照上取分页数据（只读路径的内存分页）。
+     *
+     * <p>排序列先经列名白名单校验（必须在列序内），不认识直接报错 —— 与 JDBC 路径的
+     * {@code requireColumn} 同口径，不静默忽略。</p>
+     */
+    private DbTableDataVO filePage(FileTableSnapshot snap, int page, int pageSize,
+                                   String orderBy, String orderDir, boolean count,
+                                   java.util.List<Map<String, Object>> filtered) {
+        java.util.List<String> cols = snap.columns();
+        java.util.List<Map<String, Object>> rows = new java.util.ArrayList<>(filtered);
+        if (orderBy != null && !orderBy.isBlank()) {
+            String col = safeIdent(orderBy, "排序列");
+            boolean desc = "DESC".equalsIgnoreCase(orderDir);
+            if (!cols.contains(col)) {
+                throw new IllegalArgumentException("排序列不存在: " + col);
+            }
+            rows.sort((a, b) -> {
+                Object va = a.get(col);
+                Object vb = b.get(col);
+                int cmp = compareFileValues(va, vb);
+                return desc ? -cmp : cmp;
+            });
+        }
+        int normalizedPage = Math.max(1, page);
+        int normalizedPageSize = Math.min(500, Math.max(1, pageSize));
+        long fromL = (long) (normalizedPage - 1) * normalizedPageSize;
+        int from = fromL > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) fromL;
+        java.util.List<Map<String, Object>> pageRows = from >= rows.size()
+                ? java.util.List.of()
+                : new java.util.ArrayList<>(rows.subList(from,
+                        Math.min(rows.size(), from + normalizedPageSize)));
+        long total = count ? rows.size() : -1;
+        return new DbTableDataVO(cols, pageRows, total, normalizedPage, normalizedPageSize);
+    }
+
+    /**
+     * 文件表 cell 排序比较（内存排序用）：同类型走自然序，数值跨类型按数值比，
+     * 其余落文本比 —— 不照搬 JDBC 的 collation，只保证稳定可读。
+     */
+    private static int compareFileValues(Object va, Object vb) {
+        if (va == vb) {
+            return 0;
+        }
+        if (va == null) {
+            return -1;
+        }
+        if (vb == null) {
+            return 1;
+        }
+        if (va instanceof Number na && vb instanceof Number nb) {
+            return new java.math.BigDecimal(na.toString())
+                    .compareTo(new java.math.BigDecimal(nb.toString()));
+        }
+        if (va instanceof Comparable<?> comparable && va.getClass() == vb.getClass()) {
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            int cmp = ((Comparable) comparable).compareTo(vb);
+            return cmp;
+        }
+        return String.valueOf(va).compareTo(String.valueOf(vb));
+    }
+
+    /**
+     * 判断语句是否只读查询（{@code file} 分支专用）：SELECT / SHOW / DESC / EXPLAIN / WITH。
+     *
+     * <p>复用 {@link SqlScriptSplitter#isQuery(String)} 的判定口径，文件表再额外拒绝
+     * INSERT/UPDATE/DELETE —— 管理台只读浏览，不允许经 SQL 改源文件。</p>
+     */
+    private boolean isFileReadOnlySql(String sql) {
+        return SqlScriptSplitter.isQuery(sql);
+    }
+
+    /**
+     * 对已加载的文件表执行一条原生只读 SQL 并返回行集（独立引擎实例，用完即关）。
+     *
+     * <p>表名始终是文件名去扩展名；SQL 里引用的表名大小写不敏感由 {@code FileEngine}
+     * 的加载名决定，大小写对不上会由引擎明确报错「表不存在」，不静默回落别的数据集。</p>
+     *
+     * @param vo     文件数据源视图
+     * @param sql    已拼好占位符的 SQL（{@code ?} 参数由 params 绑定）
+     * @param params {@code ?} 绑定参数（可为 null，按无参）
+     * @return 结果行
+     */
+    private java.util.List<Map<String, Object>> queryFileTable(DataSourceVO vo, String sql, Object[] params) {
+        java.io.File file = filePathOf(vo);
+        String table = fileTableName(file);
+        FileEngine engine = new FileEngine();
+        try {
+            engine.load(table, file, null);
+            Object[] args = params == null ? new Object[0] : params;
+            return engine.querySql(sql, args);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("查询表格文件失败: " + file.getName()
+                    + "（" + e.getMessage() + "）", e);
+        } finally {
+            try {
+                engine.close();
+            } catch (RuntimeException ignored) {
+                // 关闭失败只影响分段刷盘线程回收，不改变已取到的行集结论
+            }
         }
     }
 

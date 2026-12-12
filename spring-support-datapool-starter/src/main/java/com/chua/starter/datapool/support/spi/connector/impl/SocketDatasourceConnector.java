@@ -41,6 +41,11 @@ public class SocketDatasourceConnector implements DatasourceConnector {
         if (AppDatasourceConnector.TYPE_APP.equals(normalized)) {
             return false;
         }
+        // 本地表格文件（file）由 FileDatasourceConnector 接管：它没有主机/端口，
+        // 落到这里只会报「缺少主机地址」，且与「文件不存在」是两类完全不同的故障。
+        if (DatapoolConstants.isFileType(normalized)) {
+            return false;
+        }
         // JDBC 族与合并源由各自实现接管；其余（含未知类型）走通用的连通性探测
         return !DatapoolConstants.isJdbcFamily(normalized);
     }

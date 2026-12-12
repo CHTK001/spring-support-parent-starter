@@ -1,6 +1,7 @@
 package com.chua.starter.datapool.support.spi.connector.impl;
 
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.starter.datapool.support.config.DatapoolProperties;
 import com.chua.starter.datapool.support.constants.DatapoolConstants;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.model.DataSourceVO;
@@ -8,6 +9,7 @@ import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
 import com.chua.starter.datapool.support.spi.connector.DatasourceConnector;
 import com.chua.starter.datapool.support.support.DatasourceProbeSupport;
 import com.chua.starter.datapool.support.support.FileJdbcPathGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -33,6 +35,15 @@ import java.util.List;
  */
 @Spi(value = "datasource-file", order = 250)
 public class FileDatasourceConnector implements DatasourceConnector {
+
+    /**
+     * 数据源中心配置：取 {@code fileJdbcAllowedDirs} 白名单追加目录。
+     *
+     * <p>SPI 实现由框架无参构造后字段注入（见 {@code DatasourceConnector} 约定），
+     * 因此必须是字段而不是构造器参数。配置缺失时回落空列表（仅默认根目录）。</p>
+     */
+    @Autowired(required = false)
+    private DatapoolProperties properties;
 
     @Override
     public String name() {
@@ -68,8 +79,11 @@ public class FileDatasourceConnector implements DatasourceConnector {
         }
         String trimmed = path.trim();
         // 路径白名单在保存时已拦，这里再拦一遍：台账可被直改库绕过保存校验，
-        // 探活/查询若不复检就等于白名单形同虚设。
-        String pathError = FileJdbcPathGuard.tableFilePathError(trimmed, List.of());
+        // 探活/查询若不复检就等于白名单形同虚设。追加目录与保存校验同源
+        // （DatapoolProperties.fileJdbcAllowedDirs），避免「存得下、测不过」。
+        List<String> extra = properties == null || properties.getFileJdbcAllowedDirs() == null
+                ? List.of() : properties.getFileJdbcAllowedDirs();
+        String pathError = FileJdbcPathGuard.tableFilePathError(trimmed, extra);
         if (pathError != null) {
             return new DatasourceProbeSupport.ProbeOutcome(false, null, null, pathError, null);
         }
