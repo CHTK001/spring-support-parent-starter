@@ -103,6 +103,11 @@ public class DatabaseBackupService {
     private final Environment environment;
 
     /**
+     * 数据源操作日志的异步写入器（备份/恢复/预检的留痕）。
+     */
+    private final BackupOperLogRecorder operLogRecorder;
+
+    /**
      * utils 备份门面（无状态，可复用）。
      */
     private final BackupManager backupManager = new BackupManager();
@@ -507,14 +512,17 @@ public class DatabaseBackupService {
      */
     public void triggerBackup(BackupRequest request) {
         checkEnabled();
+        BackupOperLogRecorder.OperLogContext logContext = operLogRecorder.capture();
         if (!running.compareAndSet(false, true)) {
+            recordBackupLog(request, logContext, null, "已有备份/恢复任务在执行中，请等待完成后再试", 0L);
             throw new IllegalStateException("已有备份/恢复任务在执行中，请等待完成后再试");
         }
         try {
             publishSubmitted(TYPE_BACKUP, request.datasourceId());
-            executor.submit(() -> doBackup(request));
+            executor.submit(() -> doBackup(request, logContext));
         } catch (Exception e) {
             running.set(false);
+            recordBackupLog(request, logContext, null, e.getMessage(), 0L);
             throw e;
         }
     }
@@ -567,9 +575,12 @@ public class DatabaseBackupService {
      *
      * @param request 备份请求（目标、选表、数据开关）
      */
-    private void doBackup(BackupRequest request) {
+    private void doBackup(BackupRequest request, BackupOperLogRecorder.OperLogContext logContext) {
+        long startedAt = System.currentTimeMillis();
+        BackupResult result = null;
+        String failure = null;
         try {
-            BackupResult result = executeBackup(request, null);
+            result = executeBackup(request, null);
             if (result != null && !result.isSuccess()
                     && !BackupEvent.PHASE_FAILURE.equals(currentStatus.get("phase"))) {
                 publishFailure(TYPE_BACKUP, result.getErrorMessage());
@@ -577,8 +588,10 @@ public class DatabaseBackupService {
         } catch (Exception e) {
             log.error("[database-backup] 备份任务异常", e);
             publishFailure(TYPE_BACKUP, e.getMessage());
+            failure = e.getMessage();
         } finally {
             finishTask();
+            recordBackupLog(request, logContext, result, failure, System.currentTimeMillis() - startedAt);
         }
     }
 
@@ -726,14 +739,17 @@ public class DatabaseBackupService {
         if (!params.confirm()) {
             throw new IllegalArgumentException("恢复操作会写入目标库，必须显式传 confirm=true");
         }
+        BackupOperLogRecorder.OperLogContext logContext = operLogRecorder.capture();
         if (!running.compareAndSet(false, true)) {
+            recordRestoreLog(params, logContext, null, "已有备份/恢复任务在执行中，请等待完成后再试", 0L);
             throw new IllegalStateException("已有备份/恢复任务在执行中，请等待完成后再试");
         }
         try {
             publishSubmitted(TYPE_RESTORE, params.datasourceId());
-            executor.submit(() -> doRestore(params));
+            executor.submit(() -> doRestore(params, logContext));
         } catch (Exception e) {
             running.set(false);
+            recordRestoreLog(params, logContext, null, e.getMessage(), 0L);
             throw e;
         }
     }
@@ -743,7 +759,10 @@ public class DatabaseBackupService {
      *
      * @param params 恢复参数
      */
-    private void doRestore(RestoreParams params) {
+    private void doRestore(RestoreParams params, BackupOperLogRecorder.OperLogContext logContext) {
+        long startedAt = System.currentTimeMillis();
+        DatabaseRestoreResult result = null;
+        String failure = null;
         try {
             String[] conn = resolveConnection(params.datasourceId());
             DatabaseRestoreConfig config = DatabaseRestoreConfig.builder()
@@ -757,7 +776,7 @@ public class DatabaseBackupService {
                     .verifyChecksum(params.verifyChecksum())
                     .listeners(List.of(restoreListener()))
                     .build();
-            DatabaseRestoreResult result = backupManager.restoreDatabase(config);
+            result = backupManager.restoreDatabase(config);
             if (result != null && !result.isSuccess()
                     && !RestoreEvent.PHASE_FAILURE.equals(currentStatus.get("phase"))) {
                 publishFailure(TYPE_RESTORE, result.getErrorMessage());
@@ -765,8 +784,10 @@ public class DatabaseBackupService {
         } catch (Exception e) {
             log.error("[database-backup] 恢复任务异常", e);
             publishFailure(TYPE_RESTORE, e.getMessage());
+            failure = e.getMessage();
         } finally {
             finishTask();
+            recordRestoreLog(params, logContext, result, failure, System.currentTimeMillis() - startedAt);
         }
     }
 
@@ -843,9 +864,12 @@ public class DatabaseBackupService {
     public RestorePreflight.PreflightResult preflight(PreflightParams params) {
         checkEnabled();
         Path scriptFile = resolveRestoreScript(params.scriptFile());
+        BackupOperLogRecorder.OperLogContext logContext = operLogRecorder.capture();
         if (!running.compareAndSet(false, true)) {
+            recordPreflightLog(params, logContext, null, "已有备份/恢复/预检任务在执行中，请等待完成后再试", 0L);
             throw new IllegalStateException("已有备份/恢复/预检任务在执行中，请等待完成后再试");
         }
+        long startedAt = System.currentTimeMillis();
         try {
             String[] conn = resolveConnection(params.datasourceId());
             DatabaseRestoreConfig config = DatabaseRestoreConfig.builder()
@@ -856,9 +880,14 @@ public class DatabaseBackupService {
                     .dryRun(params.dryRun())
                     .verifyChecksum(params.verifyChecksum())
                     .build();
-            return params.dryRun()
+            RestorePreflight.PreflightResult result = params.dryRun()
                     ? backupManager.dryRunRestore(config)
                     : backupManager.preflightRestore(config);
+            recordPreflightLog(params, logContext, result, null, System.currentTimeMillis() - startedAt);
+            return result;
+        } catch (RuntimeException e) {
+            recordPreflightLog(params, logContext, null, e.getMessage(), System.currentTimeMillis() - startedAt);
+            throw e;
         } finally {
             running.set(false);
         }
@@ -1238,6 +1267,165 @@ public class DatabaseBackupService {
             log.debug("[database-backup] 解析库名失败: {}", e.getMessage());
         }
         return resolveTargetName(datasourceId);
+    }
+
+    /**
+     * 落一条备份操作日志（异步写入数据源操作日志）。
+     *
+     * @param request 备份请求
+     * @param context 触发时刻的调用方身份
+     * @param result  备份结果（受理失败/异常时为 null）
+     * @param failure 异常信息（成功为 null）
+     * @param costMs  耗时（毫秒）
+     */
+    private void recordBackupLog(BackupRequest request, BackupOperLogRecorder.OperLogContext context,
+                                 BackupResult result, String failure, long costMs) {
+        try {
+            String error = failure;
+            if (error == null && result != null && !result.isSuccess()) {
+                error = result.getErrorMessage();
+            }
+            if (error == null && result == null) {
+                error = "备份未返回结果";
+            }
+            boolean tableScope = "table".equals(request.scope());
+            StringBuilder detail = new StringBuilder(tableScope ? "表备份" : "整库备份");
+            if (!request.tables().isEmpty()) {
+                detail.append("；表 ").append(request.tables().size()).append(" 张：")
+                        .append(truncate(String.join(",", request.tables()), 300));
+            }
+            detail.append("；导出数据：").append(Boolean.FALSE.equals(request.includeData()) ? "否" : "是");
+            if (result != null && result.getBackupPath() != null) {
+                detail.append("；产物：").append(result.getBackupPath());
+            }
+            if (result != null) {
+                detail.append("；文件：").append(result.getFileCount());
+            }
+            if (error != null && !error.isBlank()) {
+                detail.append("；错误：").append(error);
+            }
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    request.datasourceId(),
+                    "BACKUP",
+                    tableScope ? "表备份" : "数据库备份",
+                    dbNameOfSafe(request.datasourceId()),
+                    detail.toString(),
+                    result != null && result.isSuccess() && failure == null ? 1 : 0,
+                    costMs));
+        } catch (RuntimeException e) {
+            log.warn("[database-backup] 记录备份操作日志失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 落一条恢复操作日志（异步写入数据源操作日志）。
+     *
+     * @param params  恢复参数
+     * @param context 触发时刻的调用方身份
+     * @param result  恢复结果（受理失败/异常时为 null）
+     * @param failure 异常信息（成功为 null）
+     * @param costMs  耗时（毫秒）
+     */
+    private void recordRestoreLog(RestoreParams params, BackupOperLogRecorder.OperLogContext context,
+                                  DatabaseRestoreResult result, String failure, long costMs) {
+        try {
+            String error = failure;
+            if (error == null && result != null && !result.isSuccess()) {
+                error = result.getErrorMessage();
+            }
+            if (error == null && result == null) {
+                error = "恢复未返回结果";
+            }
+            StringBuilder detail = new StringBuilder("脚本：").append(truncate(params.scriptFile(), 300));
+            detail.append("；恢复前删表：").append(params.dropBeforeCreate() ? "是" : "否");
+            if (result != null) {
+                detail.append("；执行语句：").append(result.getStatements())
+                        .append("；跳过：").append(result.getSkippedStatements());
+            }
+            if (error != null && !error.isBlank()) {
+                detail.append("；错误：").append(error);
+            }
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    params.datasourceId(),
+                    "RESTORE",
+                    "恢复数据库",
+                    dbNameOfSafe(params.datasourceId()),
+                    detail.toString(),
+                    result != null && result.isSuccess() && failure == null ? 1 : 0,
+                    costMs));
+        } catch (RuntimeException e) {
+            log.warn("[database-backup] 记录恢复操作日志失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 落一条恢复预检操作日志（异步写入数据源操作日志）。
+     *
+     * @param params  预检参数
+     * @param context 触发时刻的调用方身份
+     * @param result  预检结果（受理失败/异常时为 null）
+     * @param failure 异常信息（成功为 null）
+     * @param costMs  耗时（毫秒）
+     */
+    private void recordPreflightLog(PreflightParams params, BackupOperLogRecorder.OperLogContext context,
+                                    RestorePreflight.PreflightResult result, String failure, long costMs) {
+        try {
+            String error = failure;
+            if (error == null && result != null && !result.success()) {
+                error = result.errorMessage();
+            }
+            StringBuilder detail = new StringBuilder("脚本：").append(truncate(params.scriptFile(), 300));
+            detail.append("；模式：").append(params.dryRun() ? "试运行" : "只读预检");
+            if (result != null) {
+                detail.append("；检查项 ").append(result.checks().size())
+                        .append("，语句 ").append(result.statementCount())
+                        .append("，文件 ").append(result.filesChecked());
+            }
+            if (error != null && !error.isBlank()) {
+                detail.append("；错误：").append(error);
+            }
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    params.datasourceId(),
+                    "RESTORE_PREFLIGHT",
+                    "恢复预检",
+                    dbNameOfSafe(params.datasourceId()),
+                    detail.toString(),
+                    result != null && result.success() && failure == null ? 1 : 0,
+                    costMs));
+        } catch (RuntimeException e) {
+            log.warn("[database-backup] 记录预检操作日志失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 取库名并吞掉解析异常：日志里的对象列取不到就留空，不因为换库名失败丢掉整条日志。
+     *
+     * @param datasourceId 数据源 ID
+     * @return 库名
+     */
+    private String dbNameOfSafe(Long datasourceId) {
+        try {
+            return dbNameOf(datasourceId);
+        } catch (RuntimeException e) {
+            return datasourceId == null ? BackupOperLogRecorder.DEFAULT_DATASOURCE_NAME : "";
+        }
+    }
+
+    /**
+     * 截断长文本（日志明细有上限，表清单/脚本路径过长时保留前缀即可）。
+     *
+     * @param value 原值
+     * @param max   最大长度
+     * @return 截断后的文本
+     */
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= max ? value : value.substring(0, max) + "…";
     }
 
     private Path backupDir() {

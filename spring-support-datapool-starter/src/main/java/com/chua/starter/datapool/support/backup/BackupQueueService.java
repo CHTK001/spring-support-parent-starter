@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -108,6 +109,16 @@ public class BackupQueueService {
     private final BackupQueueSettings queueSettings;
     private final DbBackupHistoryStore historyStore;
     private final ObjectMapper objectMapper;
+    private final BackupOperLogRecorder operLogRecorder;
+
+    /**
+     * 队列任务的触发身份（操作人/IP/请求地址）。
+     *
+     * <p>任务在定时扫描线程执行，那时已经拿不到请求；入队/重试时先捕获，
+     * 收口时再随结果一起写进数据源操作日志。进程重启后表里的任务没有这份身份，
+     * 按「无操作人」处理（不伪造）。</p>
+     */
+    private final Map<Long, BackupOperLogRecorder.OperLogContext> taskContexts = new ConcurrentHashMap<>();
 
     private final AtomicBoolean ticking = new AtomicBoolean(false);
 
@@ -183,6 +194,7 @@ public class BackupQueueService {
         task.setCreateTime(LocalDateTime.now());
         task.setUpdateTime(LocalDateTime.now());
         taskMapper.insert(task);
+        taskContexts.put(task.getId(), operLogRecorder.capture());
         if (!request.tables().isEmpty()) {
             insertItems(task.getId(), request.tables());
         }
@@ -359,6 +371,7 @@ public class BackupQueueService {
         task.setTaskFinishedAt(null);
         task.setTaskNextRunAt(LocalDateTime.now());
         taskMapper.updateById(task);
+        taskContexts.put(taskId, operLogRecorder.capture());
         return true;
     }
 
@@ -374,7 +387,34 @@ public class BackupQueueService {
                 .eq(MsBackupTask::getTaskStatus, PENDING)
                 .set(MsBackupTask::getTaskStatus, CANCELLED)
                 .set(MsBackupTask::getTaskFinishedAt, LocalDateTime.now()));
+        if (updated > 0) {
+            recordCancelLog(taskId);
+        }
         return updated > 0;
+    }
+
+    /**
+     * 记一条「取消队列任务」的操作日志（异步写入数据源操作日志）。
+     *
+     * @param taskId 任务 ID
+     */
+    private void recordCancelLog(Long taskId) {
+        try {
+            BackupOperLogRecorder.OperLogContext context = taskContexts.remove(taskId);
+            MsBackupTask task = taskMapper.selectById(taskId);
+            Long datasourceId = task == null ? null : task.getTaskDatasourceId();
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    datasourceId,
+                    "BACKUP",
+                    "取消备份任务",
+                    backupService.dbNameOf(datasourceId),
+                    "队列任务 #" + taskId + " 已取消（尚未开始执行）",
+                    1,
+                    0L));
+        } catch (RuntimeException e) {
+            log.warn("[backup-queue] task={} 记录取消操作日志失败: {}", taskId, e.getMessage());
+        }
     }
 
     /**
@@ -549,8 +589,52 @@ public class BackupQueueService {
         }
         taskMapper.updateById(task);
         recordHistory(task, status, error, backupPath, fileCount, totalSize, finishedAt);
+        recordOperLog(task, status, error, fileCount);
         scheduleNextByPolicy();
         log.info("[backup-queue] task={} -> {} tables={} bytes={}", task.getId(), status, fileCount, totalSize);
+    }
+
+    /**
+     * 把队列任务的终态写进数据源操作日志（异步）。
+     *
+     * <p>队列任务每张表是一个独立批次，若按表逐条写操作日志会把时间线刷成几十行；
+     * 这里按<em>任务</em>收口写一条，范围与结果在明细里给出。</p>
+     *
+     * @param task      任务
+     * @param status    终态
+     * @param error     失败原因
+     * @param fileCount 已完成表数量
+     */
+    private void recordOperLog(MsBackupTask task, String status, String error, int fileCount) {
+        try {
+            BackupOperLogRecorder.OperLogContext context = taskContexts.remove(task.getId());
+            long cost = 0L;
+            if (task.getTaskStartedAt() != null && task.getTaskFinishedAt() != null) {
+                cost = Math.max(0L, java.time.Duration
+                        .between(task.getTaskStartedAt(), task.getTaskFinishedAt()).toMillis());
+            }
+            StringBuilder detail = new StringBuilder("队列任务 #").append(task.getId())
+                    .append("（").append(task.getTaskResumeMode()).append("）");
+            Map<String, Long> counts = progress(task.getId());
+            detail.append("；表 ").append(counts.getOrDefault("total", 0L)).append(" 张")
+                    .append("，完成批次 ").append(fileCount);
+            if (error != null && !error.isBlank()) {
+                detail.append("；错误：").append(error);
+            }
+            Long datasourceId = task.getTaskDatasourceId();
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    datasourceId,
+                    "BACKUP",
+                    "备份（队列）",
+                    backupService.dbNameOf(datasourceId),
+                    detail.toString(),
+                    SUCCESS.equals(status) ? 1 : 0,
+                    cost));
+        } catch (RuntimeException e) {
+            // 留痕失败不影响任务状态：任务已经收口，日志缺一条不能把成功改写成失败
+            log.warn("[backup-queue] task={} 记录操作日志失败: {}", task.getId(), e.getMessage());
+        }
     }
 
     /**
