@@ -12,7 +12,20 @@ package com.chua.starter.scatter.support.filter;
  * @since 4.0.0.51
  */
 public record ScatterForwardOptions(long timeoutMillis, int retries, int breakerThreshold,
-                                    long breakerCooldownMillis) {
+                                    long breakerCooldownMillis, boolean streaming) {
+
+    /**
+     * 兼容构造（整段转发）：既有调用点不强制改签名，流式默认关闭。
+     *
+     * @param timeoutMillis          连接/读取超时（毫秒）
+     * @param retries                失败后最大重试次数
+     * @param breakerThreshold       熔断阈值
+     * @param breakerCooldownMillis  熔断冷却时长（毫秒）
+     */
+    public ScatterForwardOptions(long timeoutMillis, int retries, int breakerThreshold,
+                                 long breakerCooldownMillis) {
+        this(timeoutMillis, retries, breakerThreshold, breakerCooldownMillis, false);
+    }
 
     /**
      * 紧凑构造器：负值归零，避免非法配置进入运行期。

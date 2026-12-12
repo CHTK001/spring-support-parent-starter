@@ -240,7 +240,7 @@ public class ScatterConfiguration {
                 properties.getMaxForwardBodyBytes(), metrics,
                 new ScatterForwardOptions(properties.getForwardTimeoutMillis(),
                         properties.getForwardRetries(), properties.getForwardBreakerThreshold(),
-                        properties.getForwardBreakerCooldownMillis()), state,
+                        properties.getForwardBreakerCooldownMillis(), properties.isForwardStreaming()), state,
                 new ScatterRoutingOptions(properties.getRoutingMetadataKey(), properties.getRoutingHeader(),
                         properties.isRoutingFallbackNormal(), properties.getForwardExcludePrefixes()));
         FilterRegistrationBean<SelfBalanceFilter> registration = new FilterRegistrationBean<>(filter);

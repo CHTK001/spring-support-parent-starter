@@ -225,6 +225,8 @@ public class ScatterManagementController {
             forward.put("forwarded", snapshot.forwarded());
             forward.put("failed", snapshot.failed());
             forward.put("retried", snapshot.retried());
+            forward.put("streamed", snapshot.streamed());
+            forward.put("streamBroken", snapshot.streamBroken());
             forward.put("skipped", snapshot.skipped());
             forward.put("skippedByReason", snapshot.skippedByReason());
             forward.put("p95LatencyMillis", snapshot.p95LatencyMillis());
@@ -638,6 +640,7 @@ public class ScatterManagementController {
         config.put("forwardRetries", properties.getForwardRetries());
         config.put("forwardBreakerThreshold", properties.getForwardBreakerThreshold());
         config.put("forwardBreakerCooldownMillis", properties.getForwardBreakerCooldownMillis());
+        config.put("forwardStreaming", properties.isForwardStreaming());
         config.put("routingMetadataKey", properties.getRoutingMetadataKey());
         config.put("routingHeader", properties.getRoutingHeader());
         config.put("routingFallbackNormal", properties.isRoutingFallbackNormal());

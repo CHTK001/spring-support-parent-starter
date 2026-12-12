@@ -229,6 +229,10 @@ public class SelfBalanceFilter implements Filter {
                         state == null ? balanceStrategy : state.effectiveStrategy(balanceStrategy),
                         snapshot, state != null && state.isDrained());
         if (outcome.status() == ScatterForwardEngine.Status.DELIVERED) {
+            if (outcome.streaming() != null) {
+                writeStreamingResponse(outcome.streaming(), resp);
+                return;
+            }
             writeResponse(outcome.response(), resp);
             return;
         }
@@ -336,6 +340,35 @@ public class SelfBalanceFilter implements Filter {
             resp.setContentLength(body.length);
             resp.getOutputStream().write(body);
             resp.getOutputStream().flush();
+        }
+    }
+
+    /**
+     * 流式回写上游响应：先写响应头（剥离逐跳头），再逐块中继响应体。
+     *
+     * <p>响应头已交付后中途断流只关流收口、不再交给本地链处理（避免重复交付）；
+     * 内容长度头在流式下不回写真实长度，由容器按 chunked 写出。</p>
+     *
+     * @param streaming 流式响应句柄
+     * @param resp      下游响应
+     * @throws IOException 写出响应失败
+     */
+    private void writeStreamingResponse(ScatterForwardEngine.StreamingResponse streaming,
+                                        HttpServletResponse resp) throws IOException {
+        try (streaming) {
+            resp.setStatus(streaming.statusCode());
+            for (Map.Entry<String, String> entry : streaming.headers().entrySet()) {
+                String name = entry.getKey();
+                if (name == null || HOP_BY_HOP_RESPONSE_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                resp.setHeader(name, entry.getValue());
+            }
+            try {
+                streaming.relayTo(resp.getOutputStream());
+            } catch (IOException e) {
+                log.warn("[Scatter] 流式转发中途断流，已关流收口不再重试: {}", e.getMessage());
+            }
         }
     }
 

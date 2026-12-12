@@ -54,6 +54,16 @@ public class ScatterMetrics {
     private final LongAdder retried = new LongAdder();
 
     /**
+     * 流式交付次数（响应头已交付的转发，含中途断流）。
+     */
+    private final LongAdder streamed = new LongAdder();
+
+    /**
+     * 流式中途断流次数（响应头已交付后读取失败，不再重试其它实例）。
+     */
+    private final LongAdder streamBroken = new LongAdder();
+
+    /**
      * 命中跳过条件的分类计数（key=reason）。
      */
     private final Map<String, LongAdder> skipped = new ConcurrentHashMap<>();
@@ -181,6 +191,20 @@ public class ScatterMetrics {
     }
 
     /**
+     * 记录一次流式交付（响应头已交付下游，含后续中途断流）。
+     */
+    public void recordStreamed() {
+        streamed.increment();
+    }
+
+    /**
+     * 记录一次流式中途断流（响应头已交付后读取失败）。
+     */
+    public void recordStreamBroken() {
+        streamBroken.increment();
+    }
+
+    /**
      * 记录一次跳过（未参与转发）。
      *
      * @param reason 跳过原因（marker / websocket / sse / async / multipart / body-too-large / circuit-open）
@@ -209,7 +233,8 @@ public class ScatterMetrics {
                     peer.latencyTotal.get(), samples,
                     attempts == 0 ? 0D : (double) failedCount / attempts));
         });
-        return new ForwardStats(local.sum(), forwarded.sum(), failed.sum(), retried.sum(), skippedTotal,
+        return new ForwardStats(local.sum(), forwarded.sum(), failed.sum(), retried.sum(), streamed.sum(),
+                streamBroken.sum(), skippedTotal,
                 skippedByReason, percentile95Millis(), averageLatencyMillis(), latencySamples.get(),
                 peerViews, resetAtMillis, seriesSnapshot());
     }
@@ -265,6 +290,8 @@ public class ScatterMetrics {
         forwarded.reset();
         failed.reset();
         retried.reset();
+        streamed.reset();
+        streamBroken.reset();
         skipped.clear();
         peers.clear();
         latencyTotalMillis.set(0L);
@@ -337,6 +364,8 @@ public class ScatterMetrics {
      * @param forwarded          转发成功次数
      * @param failed             转发失败次数
      * @param retried            故障转移重试次数
+     * @param streamed           流式交付次数（响应头已交付的转发）
+     * @param streamBroken       流式中途断流次数
      * @param skipped            跳过总次数
      * @param skippedByReason    按原因分类的跳过次数（防御性拷贝，不可变）
      * @param p95LatencyMillis   p95 时延（毫秒）
@@ -346,7 +375,8 @@ public class ScatterMetrics {
      * @param resetAtMillis      统计重置点（本实例创建或最近一次重置的时刻，毫秒）
      * @param series             最近 60 分钟分桶时序（升序，含空桶补零）
      */
-    public record ForwardStats(long local, long forwarded, long failed, long retried, long skipped,
+    public record ForwardStats(long local, long forwarded, long failed, long retried, long streamed,
+                               long streamBroken, long skipped,
                                Map<String, Long> skippedByReason, long p95LatencyMillis,
                                long avgLatencyMillis, long latencySamples,
                                Map<String, PeerView> peers, long resetAtMillis,
@@ -380,7 +410,7 @@ public class ScatterMetrics {
                             Map<String, Long> skippedByReason, long p95LatencyMillis,
                             long avgLatencyMillis, long latencySamples,
                             Map<String, PeerView> peers, long resetAtMillis) {
-            this(local, forwarded, failed, retried, skipped, skippedByReason, p95LatencyMillis,
+            this(local, forwarded, failed, retried, 0L, 0L, skipped, skippedByReason, p95LatencyMillis,
                     avgLatencyMillis, latencySamples, peers, resetAtMillis, java.util.List.of());
         }
     }

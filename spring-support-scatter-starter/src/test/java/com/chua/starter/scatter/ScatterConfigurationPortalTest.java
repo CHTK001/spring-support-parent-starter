@@ -89,6 +89,7 @@ class ScatterConfigurationPortalTest {
         assertEquals(0, props.getPort());
         assertFalse(props.getManagement().isEnabled());
         assertFalse(props.getManagement().isWriteEnabled());
+        assertTrue(props.isForwardStreaming());
     }
 
     @Test
@@ -165,9 +166,13 @@ class ScatterConfigurationPortalTest {
         metrics.recordForwarded("peer-a", 5L);
         metrics.recordLocal();
         metrics.recordSkipped("sse");
+        metrics.recordStreamed();
+        metrics.recordStreamBroken();
         ScatterMetrics.ForwardStats snap = metrics.snapshot();
         assertEquals(1L, snap.forwarded());
         assertEquals(1L, snap.local());
+        assertEquals(1L, snap.streamed());
+        assertEquals(1L, snap.streamBroken());
         assertEquals(1L, snap.skipped());
         assertEquals(60, snap.series().size());
         assertEquals(1L, snap.series().get(59).forwarded());
@@ -175,6 +180,8 @@ class ScatterConfigurationPortalTest {
         metrics.reset();
         ScatterMetrics.ForwardStats cleared = metrics.snapshot();
         assertEquals(0L, cleared.forwarded());
+        assertEquals(0L, cleared.streamed());
+        assertEquals(0L, cleared.streamBroken());
         assertEquals(0L, cleared.local());
         assertEquals(0L, cleared.skipped());
         assertEquals(0L, cleared.series().get(59).forwarded());

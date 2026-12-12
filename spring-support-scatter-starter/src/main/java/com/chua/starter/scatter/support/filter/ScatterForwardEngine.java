@@ -54,6 +54,11 @@ public class ScatterForwardEngine {
     private final ScatterRoutingOptions routing;
 
     /**
+     * 是否流式转发响应体（收到响应头即交付、逐块中继）。
+     */
+    private final boolean streaming;
+
+    /**
      * 构造方法（关闭元数据路由与路径排除）。
      *
      * @param options 转发容错选项
@@ -79,6 +84,7 @@ public class ScatterForwardEngine {
                 ? null : new ScatterPeerBreaker(effective.breakerThreshold(), effective.breakerCooldownMillis());
         this.routing = routing == null ? ScatterRoutingOptions.disabled() : routing;
         this.metrics = metrics;
+        this.streaming = effective.streaming();
     }
 
     /**
@@ -149,6 +155,26 @@ public class ScatterForwardEngine {
                 recordRetried();
             }
             attempts++;
+            if (streaming) {
+                StreamingAttempt streamedAttempt = attemptStreaming(request, target);
+                if (streamedAttempt != null) {
+                    if (breaker != null) {
+                        breaker.recordSuccess(target.getServerId());
+                    }
+                    recordStreamed();
+                    recordForwarded(target.getServerId(), elapsedMillis(startNanos));
+                    return new Outcome(Status.DELIVERED, target, streamedAttempt.response(),
+                            streamedAttempt.streaming(), null);
+                }
+                // 流式发送失败（响应头未交付）与整段同口径：计失败并尝试下一候选
+                lastError = new java.io.IOException("streaming forward failed: " + target.getHost()
+                        + ":" + target.getPort());
+                if (breaker != null) {
+                    breaker.recordFailure(target.getServerId());
+                }
+                recordPeerFailed(target.getServerId(), elapsedMillis(startNanos));
+                continue;
+            }
             try {
                 Response response = attempt(request, target);
                 if (breaker != null) {
@@ -350,6 +376,53 @@ public class ScatterForwardEngine {
      * @throws Exception 连接/读取失败
      */
     private Response attempt(Request request, Discovery target) throws Exception {
+        ClientResponse response = buildRequest(request, target).execute();
+        Map<String, String> headers = response.getHeaders() == null
+                ? Map.of() : response.getHeaders().toMap();
+        return new Response(response.getStatusCode(), headers, response.getBody());
+    }
+
+    /**
+     * 向单个目标执行一次流式转发：仅发送请求并读到响应头，响应体以流交出。
+     *
+     * <p>返回 {@code null} 表示发送阶段失败（连接/发送未拿到响应头），
+     * 调用方按整段口径计失败并尝试下一候选；响应头一旦命中即不可回退。</p>
+     *
+     * @param request 请求快照
+     * @param target  目标实例
+     * @return 流式响应句柄；发送失败返回 {@code null}
+     */
+    private StreamingAttempt attemptStreaming(Request request, Discovery target) {
+        ClientResponse response;
+        try {
+            response = buildRequest(request, target).executeStreaming();
+        } catch (Exception e) {
+            log.warn("[Scatter] 流式转发 {} -> {}:{} 发送失败，将尝试下一候选: {} ({})",
+                    request.pathAndQuery(), target.getHost(), target.getPort(), e.getMessage(),
+                    e.getCause() == null ? "-" : e.getCause().getMessage());
+            return null;
+        }
+        Map<String, String> headers = response.getHeaders() == null
+                ? Map.of() : response.getHeaders().toMap();
+        long startNanos = System.nanoTime();
+        StreamingResponse streaming = new StreamingResponse(response.getStatusCode(), headers,
+                response.getBodyStream(), response, () -> {
+                    if (metrics != null) {
+                        metrics.recordStreamBroken();
+                    }
+                }, () -> elapsedMillis(startNanos));
+        return new StreamingAttempt(new Response(response.getStatusCode(), headers, null), streaming,
+                response.getBodyStream());
+    }
+
+    /**
+     * 构建转发请求（整段与流式共用）。
+     *
+     * @param request 请求快照
+     * @param target  目标实例
+     * @return 已填请求头/请求体/超时的构建器
+     */
+    private HttpClientBuilder buildRequest(Request request, Discovery target) {
         HttpClientBuilder builder = HttpClientFactory.of("http://" + target.getHost() + ":" + target.getPort())
                 .path(request.pathAndQuery())
                 .method(request.method());
@@ -364,10 +437,16 @@ public class ScatterForwardEngine {
         if (request.body() != null && request.body().length > 0) {
             builder.body(request.body());
         }
-        ClientResponse response = builder.execute();
-        Map<String, String> headers = response.getHeaders() == null
-                ? Map.of() : response.getHeaders().toMap();
-        return new Response(response.getStatusCode(), headers, response.getBody());
+        return builder;
+    }
+
+    /**
+     * 出口侧断流回调：响应头已交付后读取失败时只关流收口，不再重试其它实例。
+     */
+    private void recordStreamed() {
+        if (metrics != null) {
+            metrics.recordStreamed();
+        }
     }
 
     /**
@@ -525,10 +604,24 @@ public class ScatterForwardEngine {
      *
      * @param status   状态
      * @param target   实际命中的目标（未交付时为 {@code null}）
-     * @param response 上游响应（未交付时为 {@code null}）
+     * @param response 上游响应（未交付时为 {@code null}；流式交付时响应体为 {@code null}）
+     * @param streaming 流式响应句柄（整段转发时为 {@code null}；非空时调用方负责关流）
      * @param error    最终异常（未失败时为 {@code null}）
      */
-    public record Outcome(Status status, Discovery target, Response response, Exception error) {
+    public record Outcome(Status status, Discovery target, Response response,
+                          StreamingResponse streaming, Exception error) {
+
+        /**
+         * 兼容构造（整段转发结果）。
+         *
+         * @param status   状态
+         * @param target   实际命中的目标
+         * @param response 上游响应
+         * @param error    最终异常
+         */
+        public Outcome(Status status, Discovery target, Response response, Exception error) {
+            this(status, target, response, null, error);
+        }
 
         /**
          * 本地放行结果。
@@ -536,7 +629,7 @@ public class ScatterForwardEngine {
          * @return 本地放行
          */
         public static Outcome local() {
-            return new Outcome(Status.LOCAL, null, null, null);
+            return new Outcome(Status.LOCAL, null, null, null, null);
         }
 
         /**
@@ -546,7 +639,91 @@ public class ScatterForwardEngine {
          * @return 失败
          */
         public static Outcome failed(Exception error) {
-            return new Outcome(Status.FAILED, null, null, error);
+            return new Outcome(Status.FAILED, null, null, null, error);
+        }
+    }
+
+    /**
+     * 一次流式发送的内部结果（响应头已到）。
+     *
+     * @param response 响应头快照（响应体为 {@code null}）
+     * @param streaming 流式响应句柄（响应体所有者）
+     * @param bodyStream 响应体流（与句柄内的流同一对象）
+     */
+    private record StreamingAttempt(Response response, StreamingResponse streaming,
+                                    java.io.InputStream bodyStream) {
+    }
+
+    /**
+     * 流式上游响应句柄：响应头已交付，响应体以流中继。
+     *
+     * <p>关闭即释放上游连接；读取中途失败只收口关流，不再重试其它实例
+     * （响应头已回写下游，重试会重复交付）。</p>
+     *
+     * @param statusCode 状态码
+     * @param headers    响应头（防御性拷贝）
+     * @param bodyStream 上游响应体流
+     * @param upstream   底层流式响应（关流时关闭其响应体）
+     * @param onBroken   断流回调（读取失败时调用一次）
+     * @param elapsedSupplier 耗时供给（毫秒，当前未用，预留统计口径）
+     */
+    public record StreamingResponse(int statusCode, Map<String, String> headers,
+                                    java.io.InputStream bodyStream, ClientResponse upstream,
+                                    Runnable onBroken,
+                                    java.util.function.LongSupplier elapsedSupplier)
+            implements AutoCloseable {
+
+        /**
+         * 紧凑构造器：响应头做不可变拷贝。
+         */
+        public StreamingResponse {
+            headers = headers == null ? Map.of() : headers;
+            if (onBroken == null) {
+                onBroken = () -> {
+                };
+            }
+            if (elapsedSupplier == null) {
+                elapsedSupplier = () -> 0L;
+            }
+        }
+
+        /**
+         * 关闭流式响应并释放上游连接（幂等）。
+         */
+        @Override
+        public void close() {
+            if (upstream != null) {
+                try {
+                    upstream.closeBodyStream();
+                } catch (Exception ignore) {
+                    // 关流失败不改变交付结论
+                }
+            }
+        }
+
+        /**
+         * 将响应体逐块中继到下游输出流；中途读失败时触发断流回调并关流。
+         *
+         * @param out 下游输出流
+         * @return 是否完整中继（{@code true} 读到 EOF，{@code false} 中途断流）
+         * @throws java.io.IOException 写下游失败
+         */
+        public boolean relayTo(java.io.OutputStream out) throws java.io.IOException {
+            java.io.InputStream in = bodyStream == null ? java.io.InputStream.nullInputStream() : bodyStream;
+            byte[] buffer = new byte[8192];
+            try {
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (n > 0) {
+                        out.write(buffer, 0, n);
+                    }
+                }
+                out.flush();
+                return true;
+            } catch (java.io.IOException e) {
+                onBroken.run();
+                throw e;
+            }
         }
     }
 }
