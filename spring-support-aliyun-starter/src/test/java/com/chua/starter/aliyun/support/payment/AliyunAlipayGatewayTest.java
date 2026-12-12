@@ -2,6 +2,7 @@ package com.chua.starter.aliyun.support.payment;
 
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayNotifyRequest;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayNotifyPayload;
+import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayRefundNotifyPayload;
 import com.chua.starter.aliyun.support.payment.spi.DefaultAliyunAlipayGateway;
 import com.chua.starter.aliyun.support.properties.AliyunAlipayProperties;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,11 +24,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 支付宝异步通知验签门户测试：唯一入口为网关 SPI 的 {@code verifyAndParsePayNotify}。
+ * 支付宝异步通知验签门户测试：入口为网关 SPI 的 {@code verifyAndParsePayNotify} /
+ * {@code verifyAndParseRefundNotify}。
  *
  * <p>沙箱实测：网关按请求表单的 {@code charset}（GBK）贴标通知，
  * 但签名实际按 UTF-8 字节计算，导致声明字符集验签失败。
- * 本测试以真实 RSA 签名钉住「声明优先、UTF-8 兜底」双路径，
+ * 本测试以真实 RSA 签名钉住「声明优先、UTF-8 兜底」双路径（支付与退款共用），
  * 篡改报文必须仍被拒。</p>
  */
 class AliyunAlipayGatewayTest {
@@ -70,6 +72,15 @@ class AliyunAlipayGatewayTest {
         params.put("trade_status", "TRADE_SUCCESS");
         params.put("version", "1.0");
         params.put("sign_type", "RSA2");
+        return params;
+    }
+
+    private static Map<String, String> refundParams(String declaredCharset, String fundChange) {
+        Map<String, String> params = baseParams(declaredCharset);
+        params.put("out_biz_no", "REF17970662346743280C3");
+        params.put("refund_fee", "0.01");
+        params.put("gmt_refund", "2026-12-12 17:03:56");
+        params.put("fund_change", fundChange);
         return params;
     }
 
@@ -135,6 +146,29 @@ class AliyunAlipayGatewayTest {
         DefaultAliyunAlipayGateway gateway = new DefaultAliyunAlipayGateway();
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> gateway.verifyAndParsePayNotify(properties(), new AliyunAlipayNotifyRequest(params)));
+        assertTrue(error.getMessage().contains("验签失败"));
+    }
+
+    @Test
+    void refundNotifyGbkDeclaredUtf8SignedParsesRefundFields() throws Exception {
+        Map<String, String> params = refundParams("GBK", "Y");
+        params.put("sign", sign(params, StandardCharsets.UTF_8));
+        AliyunAlipayRefundNotifyPayload payload = new DefaultAliyunAlipayGateway()
+                .verifyAndParseRefundNotify(properties(), new AliyunAlipayNotifyRequest(params));
+        assertEquals("REF17970662346743280C3", payload.refundNo());
+        assertEquals("0.01", payload.refundFee().toPlainString());
+        assertEquals("Y", payload.fundChange());
+        assertEquals("ORD1797063623728EF7D53", payload.orderNo());
+    }
+
+    @Test
+    void refundNotifyTamperedFeeRejected() throws Exception {
+        Map<String, String> params = refundParams("GBK", "Y");
+        params.put("sign", sign(params, StandardCharsets.UTF_8));
+        params.put("refund_fee", "999.00");
+        DefaultAliyunAlipayGateway gateway = new DefaultAliyunAlipayGateway();
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> gateway.verifyAndParseRefundNotify(properties(), new AliyunAlipayNotifyRequest(params)));
         assertTrue(error.getMessage().contains("验签失败"));
     }
 }

@@ -2,6 +2,7 @@ package com.chua.starter.aliyun.support.payment;
 
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayNotifyRequest;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayNotifyPayload;
+import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayRefundNotifyPayload;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayRequest;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPrecreateResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayResponse;
@@ -94,6 +95,18 @@ public interface AliyunAlipayGateway {
      */
     AliyunAlipayPayNotifyPayload verifyAndParsePayNotify(AliyunAlipayProperties properties,
                                                          AliyunAlipayNotifyRequest request);
+
+    /**
+     * 验签并解析退款结果通知。
+     *
+     * @param properties 支付宝配置
+     * @param request    回调通知请求
+     * @return 解析后的退款载荷；验签失败抛异常
+     */
+    default AliyunAlipayRefundNotifyPayload verifyAndParseRefundNotify(AliyunAlipayProperties properties,
+                                                                       AliyunAlipayNotifyRequest request) {
+        throw new UnsupportedOperationException("当前支付宝网关不支持退款通知验签");
+    }
 
     /**
      * App 支付。

@@ -36,6 +36,7 @@ import com.chua.starter.aliyun.support.factory.AliyunAlipayClientFactory;
 import com.chua.starter.aliyun.support.payment.AliyunAlipayGateway;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayNotifyRequest;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayNotifyPayload;
+import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayRefundNotifyPayload;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayRequest;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPrecreateResponse;
 import com.chua.starter.aliyun.support.payment.dto.AliyunAlipayPayResponse;
@@ -247,6 +248,9 @@ public class DefaultAliyunAlipayGateway implements AliyunAlipayGateway {
             bizContent.put("refund_reason", request.reason());
             bizContent.put("out_request_no", request.refundNo());
             refundRequest.setBizContent(toJson(bizContent));
+            if (StringUtils.hasText(request.notifyUrl())) {
+                refundRequest.setNotifyUrl(request.notifyUrl());
+            }
             AlipayTradeRefundResponse response = client(properties).execute(refundRequest);
 
             AliyunAlipayRefundResponse result = new AliyunAlipayRefundResponse(
@@ -315,21 +319,47 @@ public class DefaultAliyunAlipayGateway implements AliyunAlipayGateway {
      */
     public AliyunAlipayPayNotifyPayload verifyAndParsePayNotify(AliyunAlipayProperties properties,
                                                                 AliyunAlipayNotifyRequest request) {
-        // 支付宝 SDK 的 rsaCheckV1 会原地移除 sign / sign_type，必须传入可修改副本
-        if (CollectionUtils.isEmpty(request.params()) && CollectionUtils.isEmpty(request.params())) {
-            /**
-             * illegal状态异常。
-             * @param "支付宝通知参数不能为空" "支付宝通知参数不能为空"
-             * @return illegal状态异常的结果
-             */
+        Map<String, String> params = verifyNotifyParams(properties, request);
+        return new AliyunAlipayPayNotifyPayload(
+                params.get("out_trade_no"),
+                params.get("trade_no"),
+                params.get("app_id"),
+                params.get("seller_id"),
+                StringUtils.hasText(params.get("total_amount")) ? new BigDecimal(params.get("total_amount")) : null,
+                params.get("trade_status"),
+                params);
+    }
+
+    @Override
+    public AliyunAlipayRefundNotifyPayload verifyAndParseRefundNotify(AliyunAlipayProperties properties,
+                                                                      AliyunAlipayNotifyRequest request) {
+        Map<String, String> params = verifyNotifyParams(properties, request);
+        return new AliyunAlipayRefundNotifyPayload(
+                params.get("out_trade_no"),
+                params.get("trade_no"),
+                params.get("app_id"),
+                params.get("seller_id"),
+                params.get("out_biz_no"),
+                StringUtils.hasText(params.get("refund_fee")) ? new BigDecimal(params.get("refund_fee")) : null,
+                params.get("gmt_refund"),
+                params.get("fund_change"),
+                params.get("trade_status"),
+                params);
+    }
+
+    /**
+     * 验签并返回验签通过的参数副本（rsaCheckV1 会原地移除 sign/sign_type）。
+     * 沙箱实测 charset 标头 GBK 但签名按 UTF-8 计算，声明验签失败时按 UTF-8 兜底重验。
+     */
+    private Map<String, String> verifyNotifyParams(AliyunAlipayProperties properties,
+                                                   AliyunAlipayNotifyRequest request) {
+        if (CollectionUtils.isEmpty(request.params())) {
             throw new IllegalStateException("支付宝通知参数不能为空");
         }
         String declaredCharset = firstNonBlank(request.params().get("charset"),
                 properties.getCharset(), "UTF-8");
         String signType = firstNonBlank(request.params().get("sign_type"),
                 properties.getSignType(), "RSA2");
-        // 沙箱实测：通知 charset 标头为 GBK 但签名按 UTF-8 字节计算；声明验签失败时按 UTF-8 兜底重验。
-        // rsaCheckV1 会原地移除 sign/sign_type，每次尝试必须传独立副本。
         boolean verified = false;
         Map<String, String> params = null;
         for (String charset : new String[]{declaredCharset, "UTF-8"}) {
@@ -350,15 +380,7 @@ public class DefaultAliyunAlipayGateway implements AliyunAlipayGateway {
         if (!verified || params == null) {
             throw new IllegalStateException("支付宝通知验签失败");
         }
-
-        return new AliyunAlipayPayNotifyPayload(
-                params.get("out_trade_no"),
-                params.get("trade_no"),
-                params.get("app_id"),
-                params.get("seller_id"),
-                StringUtils.hasText(params.get("total_amount")) ? new BigDecimal(params.get("total_amount")) : null,
-                params.get("trade_status"),
-                params);
+        return params;
     }
 
     @Override
