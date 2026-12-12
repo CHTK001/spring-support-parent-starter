@@ -1,14 +1,6 @@
-/*
- * Decompiled with CFR 0.152.
- * 
- * Could not load the following classes:
- *  com.chua.common.support.lang.code.ReturnResult
- *  org.springframework.web.servlet.mvc.method.annotation.SseEmitter
- */
 package com.chua.starter.docker;
 
 import com.chua.common.support.lang.code.ReturnResult;
-import com.chua.starter.docker.DockerCreateRequest;
 import com.chua.starter.docker.model.DockerNetworkRequest;
 import com.chua.starter.docker.model.DockerVolumeRequest;
 import java.util.List;
@@ -16,54 +8,53 @@ import java.util.Map;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 public interface DockerService {
-    public ReturnResult<Map<String, Object>> capability(Long var1);
+   ReturnResult<Map<String, Object>> capability(Long hostId);
 
-    public ReturnResult<List<Map<String, Object>>> containers(Long var1, Boolean var2);
+   ReturnResult<List<Map<String, Object>>> containers(Long hostId, Boolean all);
 
-    public ReturnResult<Map<String, Object>> containerDetail(Long var1, String var2);
+   ReturnResult<Map<String, Object>> containerDetail(Long hostId, String id);
 
-    public ReturnResult<Boolean> containerAction(Long var1, String var2, String var3);
+   ReturnResult<Boolean> containerAction(Long hostId, String id, String action);
 
-    public ReturnResult<Boolean> removeContainer(Long var1, String var2, Boolean var3);
+   ReturnResult<Boolean> removeContainer(Long hostId, String id, Boolean force);
 
-    public SseEmitter removeContainerStream(Long var1, String var2, Boolean var3);
+   SseEmitter removeContainerStream(Long hostId, String id, Boolean force);
 
-    public SseEmitter runContainer(Long var1, DockerCreateRequest var2);
+   SseEmitter runContainer(Long hostId, DockerCreateRequest request);
 
-    public ReturnResult<String> containerLogs(Long var1, String var2, Integer var3);
+   ReturnResult<String> containerLogs(Long hostId, String id, Integer tail);
 
-    public SseEmitter streamContainerLogs(Long var1, String var2, Integer var3);
+   SseEmitter streamContainerLogs(Long hostId, String id, Integer tail);
 
-    public SseEmitter execContainer(Long var1, String var2, String var3);
+   SseEmitter execContainer(Long hostId, String id, String command);
 
-    public ReturnResult<Void> execInput(Long var1, String var2, String var3, String var4);
+   ReturnResult<Void> execInput(Long hostId, String id, String sessionId, String input);
 
-    public ReturnResult<Void> execClose(Long var1, String var2, String var3);
+   ReturnResult<Void> execClose(Long hostId, String id, String sessionId);
 
-    public ReturnResult<List<Map<String, Object>>> images(Long var1);
+   ReturnResult<List<Map<String, Object>>> images(Long hostId);
 
-    default public SseEmitter pullImage(Long hostId, String image) {
-        return this.pullImage(hostId, image, null);
-    }
+   default SseEmitter pullImage(Long hostId, String image) {
+      return this.pullImage(hostId, image, null);
+   }
 
-    public SseEmitter pullImage(Long var1, String var2, String var3);
+   SseEmitter pullImage(Long hostId, String image, String registryId);
 
-    public ReturnResult<Boolean> removeImage(Long var1, String var2, Boolean var3);
+   ReturnResult<Boolean> removeImage(Long hostId, String imageId, Boolean force);
 
-    public SseEmitter removeImageStream(Long var1, String var2, Boolean var3);
+   SseEmitter removeImageStream(Long hostId, String imageId, Boolean force);
 
-    public ReturnResult<List<Map<String, Object>>> networks(Long var1);
+   ReturnResult<List<Map<String, Object>>> networks(Long hostId);
 
-    public ReturnResult<List<Map<String, Object>>> volumes(Long var1);
+   ReturnResult<List<Map<String, Object>>> volumes(Long hostId);
 
-    public ReturnResult<Map<String, Object>> createNetwork(Long var1, DockerNetworkRequest var2);
+   ReturnResult<Map<String, Object>> createNetwork(Long hostId, DockerNetworkRequest request);
 
-    public ReturnResult<Boolean> removeNetwork(Long var1, String var2);
+   ReturnResult<Boolean> removeNetwork(Long hostId, String id);
 
-    public ReturnResult<Map<String, Object>> createVolume(Long var1, DockerVolumeRequest var2);
+   ReturnResult<Map<String, Object>> createVolume(Long hostId, DockerVolumeRequest request);
 
-    public ReturnResult<Boolean> removeVolume(Long var1, String var2);
+   ReturnResult<Boolean> removeVolume(Long hostId, String name);
 
-    public ReturnResult<Map<String, Object>> prune(Long var1);
+   ReturnResult<Map<String, Object>> prune(Long hostId);
 }
-

@@ -94,7 +94,7 @@ public final class ScatterNodeSynchronizer implements AutoCloseable {
         String configuredPath = properties.getScatterServicePath();
         String ownPath = scatter.discovery().getSetting() == null
                 ? null : scatter.discovery().getSetting().getServicePath();
-        this.servicePath = StringUtils.isEmpty(configuredPath) ? ownPath : configuredPath.trim();
+        this.servicePath = normalizePath(StringUtils.isEmpty(configuredPath) ? ownPath : configuredPath);
         String nodeId = scatter.discovery().getSetting() == null
                 ? null : scatter.discovery().getSetting().getNodeId();
         this.selfServerId = StringUtils.isEmpty(nodeId) ? null : nodeId + ":" + PROTOCOL_HTTP;
@@ -103,7 +103,7 @@ public final class ScatterNodeSynchronizer implements AutoCloseable {
             log.info("[taskdistribution] scatter 未声明服务分组，跳过节点同步");
             return;
         }
-        this.scheduler = Executors.newSingleThreadScheduledExecutor(
+        this.scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1,
                 ThreadUtils.newThreadFactory("taskdistribution-scatter-sync"));
     }
 
@@ -162,6 +162,20 @@ public final class ScatterNodeSynchronizer implements AutoCloseable {
             log.warn("[taskdistribution] scatter 节点同步失败 servicePath={} cause={}",
                     servicePath, error.getMessage());
         }
+    }
+
+    /**
+     * 规范化服务分组路径：scatter 的缓存键带前导斜杠，查询也必须带。
+     *
+     * @param path 原始路径
+     * @return 带前导斜杠的路径；空值返回 null
+     */
+    private static String normalizePath(String path) {
+        if (path == null || path.isBlank()) {
+            return null;
+        }
+        String value = path.trim();
+        return value.startsWith("/") ? value : "/" + value;
     }
 
     /**

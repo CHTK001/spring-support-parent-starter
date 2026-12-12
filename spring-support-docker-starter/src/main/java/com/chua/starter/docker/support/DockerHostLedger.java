@@ -1,11 +1,7 @@
-/*
- * Decompiled with CFR 0.152.
- */
 package com.chua.starter.docker.support;
 
 public interface DockerHostLedger {
-    public boolean existsByAddress(String var1);
+   boolean existsByAddress(String address);
 
-    public Long registerHost(String var1, String var2, int var3, String var4, String var5);
+   Long registerHost(String name, String address, int port, String osType, String dockerMode);
 }
-

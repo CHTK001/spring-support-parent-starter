@@ -43,6 +43,10 @@ public class TcpLoggerTransport implements AutoCloseable {
     private final Object connectLock = new Object();
     private final AtomicLong sentBatches = new AtomicLong();
     private final AtomicLong failedBatches = new AtomicLong();
+    /** 最近一次失败原因，随限频告警一起输出，便于定位“静默丢批”。 */
+    private volatile String lastError;
+    /** 限频告警时间戳（毫秒），失败路径每 60 秒最多打一条。 */
+    private final AtomicLong lastWarnAt = new AtomicLong();
 
     /**
      * @param clientId    客户端标识（实例维度唯一）
@@ -87,6 +91,8 @@ public class TcpLoggerTransport implements AutoCloseable {
         TcpSyncClient current = ensureConnected();
         if (current == null) {
             failedBatches.incrementAndGet();
+            lastError = "连接不可用: " + resolveAddress();
+            warnThrottled();
             return;
         }
         try {
@@ -94,9 +100,21 @@ public class TcpLoggerTransport implements AutoCloseable {
             sentBatches.incrementAndGet();
         } catch (Exception e) {
             failedBatches.incrementAndGet();
+            lastError = e.toString();
             closeQuietly(current);
             client = null;
+            warnThrottled();
         }
+    }
+
+    /** 失败路径限频告警：每 60 秒最多一条，带累计失败批数与最近原因。 */
+    private void warnThrottled() {
+        long now = System.currentTimeMillis();
+        long previous = lastWarnAt.get();
+        if (now - previous < 60_000L || !lastWarnAt.compareAndSet(previous, now)) {
+            return;
+        }
+        log.warn("[logger] 日志批次发送失败: 累计失败 {} 批, 最近原因={}", failedBatches.get(), lastError);
     }
 
     /**

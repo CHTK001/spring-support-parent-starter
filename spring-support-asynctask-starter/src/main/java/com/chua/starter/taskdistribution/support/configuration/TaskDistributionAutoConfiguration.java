@@ -452,7 +452,7 @@ public class TaskDistributionAutoConfiguration {
                 this.scheduler = null;
                 return;
             }
-            this.scheduler = Executors.newSingleThreadScheduledExecutor(
+            this.scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1,
                     ThreadUtils.newThreadFactory("taskdistribution-node-keepalive"));
             this.scheduler.scheduleAtFixedRate(
                     () -> registerConfiguredNodes(nodeTable, properties),

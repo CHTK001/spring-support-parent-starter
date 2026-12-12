@@ -127,7 +127,9 @@ public class DatabaseBackupService {
      */
     @PostConstruct
     public void init() {
-        executor = Executors.newSingleThreadExecutor(r -> {
+        executor = new java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
             Thread thread = new Thread(r, "database-backup-worker");
             thread.setDaemon(true);
             return thread;

@@ -1,10 +1,11 @@
 -- =====================================================================
--- V3.4__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
+-- V3.5__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
 -- 2026-12-01 合并: 原 V3.1__init_all_datapool.sql（建表基线）与
 --   V3.2__init_backup_and_sync.sql（备份历史 / 同步任务 / 运行日志）
 --   按原顺序并入本文件并删除原文件；换新文件名以便存量库补跑新增内容。
 -- 通道: INIT 同步建表（表结构先于种子数据就位）
 -- 版本递进原因: FlywayLike 按「脚本名 + 版本」记账，命中成功记录即跳过。
+--   V3.4 -> V3.5 = 补 ms_backup_task / ms_backup_task_item（备份任务队列与表级进度）。
 --   V3.3 -> V3.4 = 补 datasource_info_cdc_supported（CDC 变更捕获开关）。
 --   注意：V3.3 在部分存量库已于 2026-12-02 记过账（当时文件名便已是 V3.3），
 --   只改 V3.3 内容不会重跑，必须再递进一个版本；文件内的补列语句本身带
@@ -401,6 +402,48 @@ CREATE TABLE IF NOT EXISTS `ms_backup_history` (
     PRIMARY KEY (`id`),
     KEY `ms_backup_history_idx_create_time` (`create_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据库备份历史';
+
+-- ----------------------------------------------------------
+-- 1.1 数据库备份任务队列（备份中心「加入队列」的持久化台账）
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `ms_backup_task` (
+    `id`                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `task_datasource_id` BIGINT       DEFAULT NULL            COMMENT '目标数据源 ID，空=宿主默认库',
+    `task_tables`        LONGTEXT     DEFAULT NULL            COMMENT '选表 JSON 数组，空=全部',
+    `task_include_data`  TINYINT      NOT NULL DEFAULT 1      COMMENT '是否导出数据: 1 是 / 0 仅表结构',
+    `task_resume_mode`   VARCHAR(16)  NOT NULL DEFAULT 'RESUME' COMMENT '中断恢复: RESUME 按表续跑 / RESTART 整任务重跑',
+    `task_status`        VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/RUNNING/SUCCESS/FAILED/INTERRUPTED/CANCELLED',
+    `task_attempt`       INT          NOT NULL DEFAULT 0      COMMENT '已尝试次数',
+    `task_next_run_at`   DATETIME     DEFAULT NULL            COMMENT '下次可执行时间',
+    `task_started_at`    DATETIME     DEFAULT NULL            COMMENT '开始时间',
+    `task_finished_at`   DATETIME     DEFAULT NULL            COMMENT '结束时间',
+    `task_backup_path`   VARCHAR(512) DEFAULT NULL            COMMENT '最近一次产物目录',
+    `task_error`         TEXT         DEFAULT NULL            COMMENT '失败原因',
+    `create_time`        DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time`        DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`id`),
+    KEY `ms_backup_task_idx_status_next` (`task_status`, `task_next_run_at`),
+    KEY `ms_backup_task_idx_create_time` (`create_time`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据库备份任务队列';
+
+-- ----------------------------------------------------------
+-- 1.2 数据库备份任务表级进度（按表续跑依据）
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `ms_backup_task_item` (
+    `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `task_id`     BIGINT       NOT NULL                COMMENT '任务 ID',
+    `table_name`  VARCHAR(255) NOT NULL                COMMENT '表名',
+    `item_status` VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/DONE/FAILED/SKIPPED',
+    `item_rows`   BIGINT       DEFAULT 0               COMMENT '导出/预估行数',
+    `backup_path` VARCHAR(512) DEFAULT NULL            COMMENT '该表产物目录',
+    `item_error`  TEXT         DEFAULT NULL            COMMENT '失败原因',
+    `started_at`  DATETIME     DEFAULT NULL            COMMENT '开始时间',
+    `finished_at` DATETIME     DEFAULT NULL            COMMENT '结束时间',
+    `create_time` DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (`id`),
+    KEY `ms_backup_task_item_idx_task` (`task_id`, `item_status`),
+    UNIQUE KEY `ms_backup_task_item_uk_task_table` (`task_id`, `table_name`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据库备份任务表级进度';
 
 -- ----------------------------------------------------------
 -- 2. 数据同步任务

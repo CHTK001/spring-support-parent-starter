@@ -78,7 +78,7 @@ public class DlServiceController implements DisposableBean {
     /**
      * 快照推送线程（守护线程，宿主关闭即停）
      */
-    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+    private final ScheduledExecutorService scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
         Thread thread = new Thread(runnable, "datalake-service-stream");
         thread.setDaemon(true);
         return thread;

@@ -1,23 +1,18 @@
-/*
- * Decompiled with CFR 0.152.
- */
 package com.chua.starter.docker.spi;
 
-import com.chua.starter.docker.spi.RegistryConfig;
 import java.util.List;
 import java.util.Map;
 
 public interface DockerRegistryProvider {
-    public String type();
+   String type();
 
-    public String displayName();
+   String displayName();
 
-    public List<Map<String, Object>> search(RegistryConfig var1, String var2, int var3);
+   List<Map<String, Object>> search(RegistryConfig cfg, String keyword, int limit);
 
-    public List<String> tags(RegistryConfig var1, String var2);
+   List<String> tags(RegistryConfig cfg, String image);
 
-    public String pullRef(RegistryConfig var1, String var2);
+   String pullRef(RegistryConfig cfg, String image);
 
-    public boolean test(RegistryConfig var1);
+   boolean test(RegistryConfig cfg);
 }
-

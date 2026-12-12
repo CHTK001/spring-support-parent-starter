@@ -59,7 +59,7 @@ public class AsyncTaskSseController {
     /**
      * 心跳线程
      */
-    private final ScheduledExecutorService pinger = Executors.newSingleThreadScheduledExecutor(runnable -> {
+    private final ScheduledExecutorService pinger = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
         Thread thread = new Thread(runnable, "asynctask-sse-ping");
         thread.setDaemon(true);
         return thread;

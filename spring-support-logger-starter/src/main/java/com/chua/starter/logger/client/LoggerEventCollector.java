@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public class LoggerEventCollector {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(LoggerEventCollector.class);
+    /** 队列丢弃告警限频（毫秒）。 */
+    private static final long DROP_WARN_INTERVAL_MS = 60_000L;
+
     /**
      * 本模块包前缀（防递归）
      */
@@ -37,6 +41,8 @@ public class LoggerEventCollector {
     private final AtomicLong accepted = new AtomicLong();
     private final AtomicLong droppedByQueue = new AtomicLong();
     private final AtomicLong droppedByFilter = new AtomicLong();
+    /** 限频：上一次“队列满丢弃”告警时间。 */
+    private final AtomicLong lastDropWarnAt = new AtomicLong();
 
     /**
      * @param capacity 队列容量
@@ -65,7 +71,19 @@ public class LoggerEventCollector {
             return true;
         }
         droppedByQueue.incrementAndGet();
+        warnDropped();
         return false;
+    }
+
+    /** 队列满丢弃：每 60 秒最多告警一条，带积压与累计丢弃数。 */
+    private void warnDropped() {
+        long now = System.currentTimeMillis();
+        long previous = lastDropWarnAt.get();
+        if (now - previous < DROP_WARN_INTERVAL_MS || !lastDropWarnAt.compareAndSet(previous, now)) {
+            return;
+        }
+        LOG.warn("[logger] 采集队列已满，日志事件被丢弃: 积压={}, 累计丢弃={}, 已入队={}",
+                queue.size(), droppedByQueue.get(), accepted.get());
     }
 
     /**
