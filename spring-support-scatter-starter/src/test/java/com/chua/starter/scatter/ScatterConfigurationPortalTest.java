@@ -90,6 +90,8 @@ class ScatterConfigurationPortalTest {
         assertFalse(props.getManagement().isEnabled());
         assertFalse(props.getManagement().isWriteEnabled());
         assertTrue(props.isForwardStreaming());
+        assertFalse(props.getCluster().isEnabled());
+        assertEquals(3000L, props.getCluster().getTimeoutMillis());
     }
 
     @Test
@@ -105,6 +107,20 @@ class ScatterConfigurationPortalTest {
         assertFalse(props.isEnabled());
         assertEquals("udp", props.getProtocol());
         assertEquals(9700, props.getPort());
+    }
+
+    @Test
+    void clusterConfigBindsAndDefaultsOff() {
+        ScatterProperties props = new ScatterProperties();
+        assertFalse(props.getCluster().isEnabled());
+        StandardEnvironment env = new StandardEnvironment();
+        env.getPropertySources().addFirst(new MapPropertySource("cluster", Map.of(
+                "plugin.scatter.cluster.enabled", "true",
+                "plugin.scatter.cluster.timeout-millis", "4500")));
+        BindResult<ScatterProperties> result = Binder.get(env).bind(ScatterProperties.PREFIX, ScatterProperties.class);
+        assertTrue(result.isBound());
+        assertTrue(result.get().getCluster().isEnabled());
+        assertEquals(4500L, result.get().getCluster().getTimeoutMillis());
     }
 
     @Test

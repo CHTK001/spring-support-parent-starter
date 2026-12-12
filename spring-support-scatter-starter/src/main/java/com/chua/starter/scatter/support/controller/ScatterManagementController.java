@@ -1,6 +1,8 @@
 package com.chua.starter.scatter.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.common.support.network.client.ClientResponse;
+import com.chua.common.support.network.client.HttpClientFactory;
 import com.chua.common.support.network.discovery.Discovery;
 import com.chua.common.support.scatter.Scatter;
 import com.chua.common.support.scatter.ScatterMemberInfo;
@@ -14,6 +16,8 @@ import com.chua.starter.scatter.support.filter.SelfBalanceFilter;
 import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
 import com.chua.starter.scatter.support.runtime.ScatterRuntimeState;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -290,13 +295,17 @@ public class ScatterManagementController {
         String kw = keyword == null ? "" : keyword.trim().toLowerCase(java.util.Locale.ROOT);
         List<ScatterMemberInfo> filtered = new ArrayList<>();
         for (ScatterMemberInfo member : all) {
-            if (member == null) continue;
+            if (member == null) {
+                continue;
+            }
             if (protocol != null && !protocol.isBlank()
                     && !protocol.equalsIgnoreCase(member.getProtocol())) continue;
             if (!kw.isEmpty()) {
                 String hay = (member.getServerId() + " " + member.getHost() + ":" + member.getPort()
                         + " " + member.getProtocol()).toLowerCase(java.util.Locale.ROOT);
-                if (!hay.contains(kw)) continue;
+                if (!hay.contains(kw)) {
+                    continue;
+                }
             }
             filtered.add(member);
         }
@@ -363,7 +372,9 @@ public class ScatterManagementController {
                 String hay = (item.get("serverId") + " " + item.get("host") + ":" + item.get("port")
                         + " " + item.get("protocol") + " " + item.get("metadata"))
                         .toLowerCase(java.util.Locale.ROOT);
-                if (!hay.contains(kw)) continue;
+                if (!hay.contains(kw)) {
+                    continue;
+                }
             }
             filtered.add(item);
         }
@@ -494,6 +505,337 @@ public class ScatterManagementController {
         body.put("memberCount", stats == null ? 0 : stats.getMemberCount());
         body.put("syncFailures", stats == null ? 0L : stats.getSyncFailures());
         return ReturnResult.ok(body);
+    }
+
+    /**
+     * 跨节点聚合视图：本节点直读 + 对端逐台拉取管理面后汇总（只读）。
+     *
+     * <p>口径：按本节点服务池的 http 业务端点逐台拉
+     * {@code http://host:port/context-path/scatter/status}（含成员/转发统计）
+     * 与 {@code /scatter/health}；本节点不发 HTTP、直接用本地快照；
+     * 对端连接失败、非 200 或报文不可解析时标 {@code unreachable} 并保留原因，
+     * 不伪造转发数字。全局合计只累加可达节点，另给 {@code unreachableCount}。</p>
+     *
+     * <p>仅当 {@code plugin.scatter.cluster.enabled=true} 时可用；关闭时返回
+     * {@code enabled=false} 空视图（HTTP 200），由前端显式提示未开启。</p>
+     *
+     * @return 聚合视图
+     */
+    @GetMapping("/cluster")
+    public ReturnResult<Map<String, Object>> cluster() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        boolean enabled = properties != null && properties.getCluster() != null
+                && properties.getCluster().isEnabled();
+        body.put("enabled", enabled);
+        body.put("generatedAtMillis", System.currentTimeMillis());
+        body.put("selfNodeId", spec == null ? "" : spec.nodeId());
+        List<Map<String, Object>> nodes = new ArrayList<>();
+        Map<String, Object> totals = emptyTotals();
+        long unreachable = 0;
+        if (!enabled) {
+            body.put("nodes", nodes);
+            body.put("totals", totals);
+            body.put("unreachableCount", 0L);
+            return ReturnResult.ok(body);
+        }
+        long timeoutMillis = clusterTimeoutMillis();
+        Set<Discovery> entries = safePoolEntries();
+        if (entries != null) {
+            for (Discovery entry : entries) {
+                if (entry == null || !"http".equalsIgnoreCase(entry.getProtocol())) {
+                    continue;
+                }
+                Map<String, Object> view;
+                String ownerNodeId = metadataValue(entry, "owner-node-id");
+                boolean self = spec != null && spec.businessServerId().equals(entry.getServerId());
+                if (self) {
+                    view = localClusterNode();
+                } else {
+                    view = fetchRemoteClusterNode(entry, timeoutMillis);
+                }
+                if (ownerNodeId != null && !ownerNodeId.isBlank()) {
+                    view.put("ownerNodeId", ownerNodeId);
+                }
+                nodes.add(view);
+                if ("unreachable".equals(String.valueOf(view.get("reach")))) {
+                    unreachable++;
+                } else {
+                    addTotals(totals, view);
+                }
+            }
+        }
+        body.put("nodes", nodes);
+        body.put("totals", totals);
+        body.put("unreachableCount", unreachable);
+        return ReturnResult.ok(body);
+    }
+
+    /**
+     * 本节点聚合行（直读本地 status/health 快照，不发 HTTP）。
+     *
+     * @return 本节点聚合行
+     */
+    private Map<String, Object> localClusterNode() {
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("nodeId", spec.nodeId());
+        node.put("serverId", spec.businessServerId());
+        node.put("host", spec.announceHost());
+        node.put("port", spec.serverPort());
+        node.put("self", true);
+        node.put("reach", "local");
+        // 复用本节点 status()/health() 的真实快照口径
+        Object statusBody = status().getData();
+        if (statusBody instanceof Map<?, ?> statusMap) {
+            fillClusterNodeFromStatus(node, statusMap);
+        }
+        Object healthBody = health().getData();
+        if (healthBody instanceof Map<?, ?> healthMap) {
+            node.put("health", healthMap.get("health"));
+            node.put("healthReason", healthMap.get("reason"));
+        }
+        return node;
+    }
+
+    /**
+     * 从 status 报文（本地 Map 或对端 JSON）填充聚合行。
+     *
+     * @param node       聚合行
+     * @param statusMap  status 数据段
+     */
+    private void fillClusterNodeFromStatus(Map<String, Object> node, Map<?, ?> statusMap) {
+        Object meshObj = statusMap.get("mesh");
+        if (meshObj instanceof Map<?, ?> mesh) {
+            node.put("memberCount", longValue(mesh.get("memberCount")));
+            node.put("nodeCount", longValue(mesh.get("nodeCount")));
+            node.put("endpointCount", longValue(mesh.get("endpointCount")));
+            node.put("mode", mesh.get("mode"));
+        }
+        Object forwardObj = statusMap.get("forward");
+        if (forwardObj instanceof Map<?, ?> forward) {
+            node.put("forwarded", longValue(forward.get("forwarded")));
+            node.put("failed", longValue(forward.get("failed")));
+            node.put("local", longValue(forward.get("local")));
+            node.put("skipped", longValue(forward.get("skipped")));
+            node.put("retried", longValue(forward.get("retried")));
+            node.put("streamed", longValue(forward.get("streamed")));
+            node.put("streamBroken", longValue(forward.get("streamBroken")));
+            node.put("p95LatencyMillis", longValue(forward.get("p95LatencyMillis")));
+            node.put("avgLatencyMillis", longValue(forward.get("avgLatencyMillis")));
+            node.put("latencySamples", longValue(forward.get("latencySamples")));
+        }
+        Object managementObj = statusMap.get("management");
+        if (managementObj instanceof Map<?, ?> management) {
+            node.put("drained", Boolean.TRUE.equals(management.get("drained")));
+        }
+    }
+
+    /**
+     * 逐台拉取对端管理面（status + health）；失败只标 unreachable 并保留原因。
+     *
+     * @param entry         对端业务端点条目
+     * @param timeoutMillis 单台拉取超时（毫秒）
+     * @return 对端聚合行
+     */
+    private Map<String, Object> fetchRemoteClusterNode(Discovery entry, long timeoutMillis) {
+        Map<String, Object> node = new LinkedHashMap<>();
+        String ownerNodeId = metadataValue(entry, "owner-node-id");
+        String nodeId = metadataValue(entry, "node-id");
+        node.put("nodeId", ownerNodeId != null && !ownerNodeId.isBlank() ? ownerNodeId
+                : (nodeId != null && !nodeId.isBlank() ? nodeId : entry.getServerId()));
+        node.put("serverId", entry.getServerId());
+        node.put("host", entry.getHost());
+        node.put("port", entry.getPort());
+        node.put("self", false);
+        String contextPath = metadataValue(entry, "context-path");
+        String base = "http://" + entry.getHost() + ":" + entry.getPort()
+                + (contextPath == null ? "" : contextPath) + "/scatter";
+        long startedNanos = System.nanoTime();
+        try {
+            ClientResponse statusResp = HttpClientFactory.of(base)
+                    .path("/status")
+                    .connectTimeout(timeoutMillis).readTimeout(timeoutMillis)
+                    .execute();
+            if (statusResp.getStatusCode() != 200) {
+                node.put("reach", "unreachable");
+                node.put("error", "对端 status 返回 HTTP " + statusResp.getStatusCode());
+                return node;
+            }
+            JsonNode root = readJson(statusResp.getBody());
+            JsonNode data = root == null ? null : root.path("data");
+            if (data == null || data.isMissingNode() || data.isNull()) {
+                node.put("reach", "unreachable");
+                node.put("error", "对端 status 报文缺少 data 段");
+                return node;
+            }
+            Map<String, Object> statusMap = new LinkedHashMap<>();
+            data.fields().forEachRemaining(e -> statusMap.put(e.getKey(), jsonValue(e.getValue())));
+            fillClusterNodeFromStatus(node, statusMap);
+            node.put("reach", "remote");
+            node.put("fetchedAtMillis", System.currentTimeMillis());
+            node.put("latencyMillis", (System.nanoTime() - startedNanos) / 1_000_000L);
+        } catch (Exception e) {
+            node.put("reach", "unreachable");
+            node.put("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            node.put("latencyMillis", (System.nanoTime() - startedNanos) / 1_000_000L);
+            return node;
+        }
+        try {
+            ClientResponse healthResp = HttpClientFactory.of(base)
+                    .path("/health")
+                    .connectTimeout(timeoutMillis).readTimeout(timeoutMillis)
+                    .execute();
+            if (healthResp.getStatusCode() == 200) {
+                JsonNode root = readJson(healthResp.getBody());
+                JsonNode data = root == null ? null : root.path("data");
+                if (data != null && !data.isMissingNode()) {
+                    node.put("health", data.path("health").asText(null));
+                    node.put("healthReason", data.path("reason").asText(null));
+                }
+            }
+        } catch (Exception ignored) {
+            // health 拉取失败不影响 status 已到：保留 reach=remote，健康未知
+        }
+        return node;
+    }
+
+    /**
+     * 解析对端 JSON 报文；失败返回 {@code null}。
+     *
+     * @param body 响应体字节
+     * @return JSON 根；解析失败返回 {@code null}
+     */
+    private JsonNode readJson(byte[] body) {
+        if (body == null || body.length == 0) {
+            return null;
+        }
+        try {
+            return new ObjectMapper().readTree(new String(body, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 把 JSON 节点转成普通 Map/List/标量（供 fillClusterNodeFromStatus 复用）。
+     *
+     * @param node JSON 节点
+     * @return 普通 Java 值
+     */
+    private Object jsonValue(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (node.isObject()) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            node.fields().forEachRemaining(e -> map.put(e.getKey(), jsonValue(e.getValue())));
+            return map;
+        }
+        if (node.isArray()) {
+            List<Object> list = new ArrayList<>();
+            for (JsonNode item : node) {
+                list.add(jsonValue(item));
+            }
+            return list;
+        }
+        if (node.isBoolean()) {
+            return node.booleanValue();
+        }
+        if (node.isNumber()) {
+            return node.isFloatingPointNumber() ? node.doubleValue() : node.longValue();
+        }
+        return node.asText();
+    }
+
+    /**
+     * 读取条目元数据值。
+     *
+     * @param entry    服务条目
+     * @param key      元数据键
+     * @return 元数据值；缺失返回 {@code null}
+     */
+    private static String metadataValue(Discovery entry, String key) {
+        if (entry == null || entry.getMetadata() == null) {
+            return null;
+        }
+        return entry.getMetadata().get(key);
+    }
+
+    /**
+     * 安全读取本节点服务池条目（异常降级为空集）。
+     *
+     * @return 服务池条目；读取失败返回空集
+     */
+    private Set<Discovery> safePoolEntries() {
+        try {
+            ScatterServiceDiscovery discovery = scatter == null ? null : scatter.discovery();
+            if (discovery == null || spec == null) {
+                return Set.of();
+            }
+            Set<Discovery> entries = discovery.getServiceAll(spec.servicePath());
+            return entries == null ? Set.of() : entries;
+        } catch (Exception e) {
+            log.warn("[Scatter] 聚合读取服务池失败: {}", e.getMessage());
+            return Set.of();
+        }
+    }
+
+    /**
+     * 聚合拉取超时（配置归一：&le;0 用 3000，上限 10000）。
+     *
+     * @return 生效超时（毫秒）
+     */
+    private long clusterTimeoutMillis() {
+        long configured = properties == null || properties.getCluster() == null
+                ? 0L : properties.getCluster().getTimeoutMillis();
+        if (configured <= 0) {
+            return 3000L;
+        }
+        return Math.min(configured, 10000L);
+    }
+
+    /**
+     * 空合计行（键与聚合行同口径）。
+     *
+     * @return 合计行
+     */
+    private static Map<String, Object> emptyTotals() {
+        Map<String, Object> totals = new LinkedHashMap<>();
+        totals.put("forwarded", 0L);
+        totals.put("failed", 0L);
+        totals.put("local", 0L);
+        totals.put("skipped", 0L);
+        totals.put("retried", 0L);
+        totals.put("streamed", 0L);
+        totals.put("streamBroken", 0L);
+        totals.put("latencySamples", 0L);
+        totals.put("memberCount", 0L);
+        totals.put("nodeCount", 0L);
+        totals.put("endpointCount", 0L);
+        return totals;
+    }
+
+    /**
+     * 把一行可达节点的计数累加进合计（缺失字段按 0）。
+     *
+     * @param totals 合计行
+     * @param node   可达节点行
+     */
+    private static void addTotals(Map<String, Object> totals, Map<String, Object> node) {
+        totals.keySet().forEach(key -> totals.put(key,
+                longValue(totals.get(key)) + longValue(node.get(key))));
+    }
+
+    /**
+     * 把任意数值读成 long（null/非数值按 0）。
+     *
+     * @param value 原值
+     * @return 长整型值
+     */
+    private static long longValue(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        return 0L;
     }
 
     /**
@@ -649,6 +991,10 @@ public class ScatterManagementController {
         config.put("metadata", properties.getMetadata() == null ? Map.of() : properties.getMetadata());
         config.put("managementEnabled", properties.getManagement() != null
                 && properties.getManagement().isEnabled());
+        config.put("clusterEnabled", properties.getCluster() != null
+                && properties.getCluster().isEnabled());
+        config.put("clusterTimeoutMillis", properties.getCluster() == null ? 3000L
+                : properties.getCluster().getTimeoutMillis());
         config.put("writeEnabled", properties.getManagement() != null
                 && properties.getManagement().isWriteEnabled());
         return config;

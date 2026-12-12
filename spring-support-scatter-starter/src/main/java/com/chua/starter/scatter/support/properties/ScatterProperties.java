@@ -395,6 +395,17 @@ public class ScatterProperties {
     private Management management = new Management();
 
     /**
+     * 跨节点聚合配置：从本节点视角逐台拉取对端 {@code /scatter/status} 与 {@code /scatter/health}。
+     *
+     * <p>缺省关闭：聚合端点 {@code GET /scatter/cluster} 不装配。开启后按组网成员的
+     * 业务端点（protocol=http）拼 {@code http://host:port/context-path/scatter/status}，
+     * 本节点直读不发 HTTP，对端失败显式标 {@code unreachable} 并保留原因，不伪造数据。</p>
+     *
+     * <p>示例：{@code plugin.scatter.cluster.enabled=true}</p>
+     */
+    private Cluster cluster = new Cluster();
+
+    /**
      * 管理面配置：只读端点与成员事件桥的开关。
      *
      * <p>{@code enabled=true} 时在 Servlet Web 宿主上暴露
@@ -416,5 +427,22 @@ public class ScatterProperties {
          * 写操作只作用于本进程实例。</p>
          */
         private boolean writeEnabled = false;
+    }
+
+    /**
+     * 跨节点聚合配置：逐台拉取对端管理面状态后汇总。
+     */
+    @Data
+    public static class Cluster {
+
+        /**
+         * 是否启用跨节点聚合端点（{@code GET /scatter/cluster}），缺省 {@code false}。
+         */
+        private boolean enabled = false;
+
+        /**
+         * 单台对端拉取超时（毫秒）；&le;0 用缺省 {@code 3000}，上限 {@code 10000}。
+         */
+        private long timeoutMillis = 3000;
     }
 }
