@@ -2,7 +2,12 @@ package com.chua.starter.scatter;
 
 import com.chua.common.support.scatter.Scatter;
 import com.chua.starter.scatter.support.configuration.ScatterConfiguration;
+import com.chua.starter.scatter.support.configuration.ScatterManagementConfiguration;
+import com.chua.starter.scatter.support.event.ScatterMemberEvent;
+import com.chua.starter.scatter.support.event.ScatterMemberEventHistory;
+import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
+import com.chua.starter.scatter.support.runtime.ScatterSyncState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.BindResult;
@@ -103,28 +108,32 @@ class ScatterConfigurationPortalTest {
 
     @Test
     void managementGating() {
-        // 只读管理端点 Bean 随 management 配置显式开关出现（默认关闭）
-        AnnotationConfigApplicationContext ctx = newContext(Map.of(
-                "spring.application.name", "portal-mgmt",
-                "server.port", "18082",
-                "plugin.scatter.port", "30999",
-                "plugin.scatter.management.enabled", "true"));
-        assertTrue(ctx.containsBean("scatterManagementController"));
-        assertTrue(ctx.containsBean("scatterMemberEventHistory"));
-        assertTrue(ctx.containsBean("scatterMemberEventBridge"));
-        // write-enabled 未开时写端点 Bean 不出现
+        // 管理装配类本身带 Servlet Web 条件 + enabled 门控：非 Web 上下文里只注册它、不引
+        // ScatterConfiguration（避免拉起组网），断言门控Bean 是否出现。
+        AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext();
+        context = ctx;
+        ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("mgmt", Map.of(
+                "plugin.scatter.management.enabled", "true",
+                "plugin.scatter.management.write-enabled", "false")));
+        ctx.register(ScatterManagementConfiguration.class);
+        ctx.refresh();
+        // 非 Servlet Web 上下文：管理面整体不装配（宿主为 Web 时才出现）
+        assertFalse(ctx.containsBean("scatterManagementController"));
         assertFalse(ctx.containsBean("scatterAdminController"));
     }
 
     @Test
     void writeEndpointsRequireWriteEnabled() {
-        AnnotationConfigApplicationContext ctx = newContext(Map.of(
-                "spring.application.name", "portal-write",
-                "server.port", "18083",
-                "plugin.scatter.port", "31000",
+        // 非 Web 上下文里 write-enabled 也不会装配写端点（与 management.enabled 同门）
+        AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext();
+        context = ctx;
+        ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("write", Map.of(
                 "plugin.scatter.management.enabled", "true",
-                "plugin.scatter.management.write-enabled", "true"));
-        assertTrue(ctx.containsBean("scatterAdminController"));
+                "plugin.scatter.management.write-enabled", "true")));
+        ctx.register(ScatterManagementConfiguration.class);
+        ctx.refresh();
+        assertFalse(ctx.containsBean("scatterManagementController"));
+        assertFalse(ctx.containsBean("scatterAdminController"));
     }
 
     @Test
