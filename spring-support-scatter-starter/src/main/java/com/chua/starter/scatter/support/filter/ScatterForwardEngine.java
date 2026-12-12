@@ -456,6 +456,15 @@ public class ScatterForwardEngine {
     }
 
     /**
+     * 重置熔断状态（未启用熔断时无操作）。
+     */
+    public void resetBreaker() {
+        if (breaker != null) {
+            breaker.reset();
+        }
+    }
+
+    /**
      * 转发结果状态。
      */
     public enum Status {

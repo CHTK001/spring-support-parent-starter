@@ -1,5 +1,6 @@
 package com.chua.starter.datapool.support.support;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;
@@ -115,7 +116,7 @@ public final class JdbcDriverSupport {
                 new URLClassLoader("jdbc-driver:" + jarFile.getName(), new URL[]{url}, ClassLoader.getPlatformClassLoader());
         try {
             Class<?> clazz = Class.forName(driverClassName.trim(), true, loader);
-            Object instance = clazz.getDeclaredConstructor().newInstance();
+            Object instance = ReflectUtils.newInstance(clazz.getDeclaredConstructor());
             if (!(instance instanceof Driver driver)) {
                 throw new IllegalStateException(
                         driverClassName + " 不是 java.sql.Driver 的实现（实际类型 " + instance.getClass().getName() + "）");

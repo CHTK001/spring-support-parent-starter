@@ -75,6 +75,28 @@ public class ScatterMemberEventHistory {
     }
 
     /**
+     * 记录一次运行期管理操作（admin 事件，如 drain/strategy/weight/reset/sync）。
+     *
+     * <p>与成员事件同列入历史，类型用 {@code ADMIN} 并在 {@code metadata.detail}
+     * 放操作摘要；供时间线区分「谁动了什么」。</p>
+     *
+     * @param action 操作名（如 {@code drain}）
+     * @param detail 操作摘要（含操作人/前后值）
+     */
+    public void recordAdmin(String action, String detail) {
+        Discovery marker = Discovery.builder()
+                .id("admin:" + action)
+                .serverId("admin:" + action)
+                .protocol("admin")
+                .metadata(java.util.Map.of("detail", detail == null ? "" : detail))
+                .build();
+        events.addFirst(new ScatterMemberEvent("admin", Event.UPDATE, marker, System.currentTimeMillis()));
+        while (events.size() > CAPACITY) {
+            events.removeLast();
+        }
+    }
+
+    /**
      * 复制成员条目的关键字段，避免历史条目被后续原地更新污染。
      *
      * @param discovery 原条目

@@ -1,5 +1,6 @@
 package com.chua.starter.datapool.support.support;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.datasource.support.middleware.MiddlewareClientProvider;
 import lombok.extern.slf4j.Slf4j;
 
@@ -122,7 +123,7 @@ public final class MiddlewareDriverSupport {
         MiddlewareClientProvider created = null;
         try {
             Class<?> clazz = Class.forName(className, true, loader);
-            Object instance = clazz.getDeclaredConstructor().newInstance();
+            Object instance = ReflectUtils.newInstance(clazz.getDeclaredConstructor());
             if (!(instance instanceof MiddlewareClientProvider provider)) {
                 throw new IllegalStateException(className
                         + " 不是 MiddlewareClientProvider 的实现（实际类型 " + instance.getClass().getName() + "）");

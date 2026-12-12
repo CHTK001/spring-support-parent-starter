@@ -13,10 +13,14 @@
     <description>Logger 链路桥接：OpenTelemetry/OTLP 客户端装配、请求级 Span 埋点与本地查询</description>
 
     <dependencies>
-        <!-- OpenTelemetry SDK 封装、OTLP 导出、TraceContextProvider 与 OtnlEngine 实现 -->
+        <!-- OpenTelemetry SDK 封装、OTLP 导出、TraceContextProvider 与 OtnlEngine 实现。
+             显式写版本：父 POM 的 flattenMode=resolveCiFriendliesOnly 不展开
+             dependencyManagement 托管版本，省略版本会让已安装的扁平 POM
+             对跨仓（api）消费者报 version missing、传递依赖静默失效。 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-opentelemetry-starter</artifactId>
+            <version>${utils.version}</version>
         </dependency>
         <!-- 自动配置与条件注解 -->
         <dependency>

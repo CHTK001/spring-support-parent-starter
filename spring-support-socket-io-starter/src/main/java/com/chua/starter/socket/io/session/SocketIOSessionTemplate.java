@@ -599,7 +599,7 @@ public class SocketIOSessionTemplate implements SocketSessionTemplate {
     private SocketAuthFactory resolveAuthFactory(String className) {
         try {
             Class<?> type = Class.forName(className);
-            Object instance = type.getDeclaredConstructor().newInstance();
+            Object instance = com.chua.common.support.reflection.ReflectUtils.newInstance(type.getDeclaredConstructor());
             if (instance instanceof SocketAuthFactory factory) {
                 return factory;
             }

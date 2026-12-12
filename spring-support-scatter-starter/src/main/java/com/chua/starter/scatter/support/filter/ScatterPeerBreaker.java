@@ -125,6 +125,13 @@ public class ScatterPeerBreaker {
     }
 
     /**
+     * 重置全部对端熔断状态（指标重置时一并调用，也可单独使用）。
+     */
+    public void reset() {
+        states.clear();
+    }
+
+    /**
      * 对端熔断状态快照。
      *
      * @param serverId          对端实例标识

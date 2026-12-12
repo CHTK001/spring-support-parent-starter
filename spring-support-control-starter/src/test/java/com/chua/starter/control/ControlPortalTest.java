@@ -7,6 +7,9 @@ import com.chua.starter.control.configuration.ControlAutoConfiguration;
 import com.chua.starter.control.controller.ControlController;
 import com.chua.starter.control.properties.ControlProperties;
 import com.chua.webrtc.control.ControlService;
+import com.chua.webrtc.control.ControlEventListener;
+import com.chua.webrtc.model.ControlEvent;
+import dev.onvoid.webrtc.media.video.VideoTrack;
 import com.chua.webrtc.model.WebRtcPeer;
 import com.chua.webrtc.model.WebRtcSession;
 import com.chua.webrtc.model.WebRtcSignalingRequest;
@@ -192,6 +195,64 @@ class ControlPortalTest {
     }
 
     /**
+     * 最小采集替身：只提供已选屏幕状态，不触碰 Native 采集。
+     */
+    private static class FakeScreenCaptureService implements ScreenCaptureService {
+
+        private String selected;
+
+        @Override
+        public String spiName() {
+            return "test-capture";
+        }
+
+        @Override
+        public void start(VideoTrack track) {
+        }
+
+        @Override
+        public void stop(VideoTrack track) {
+        }
+
+        @Override
+        public void setCaptureRate(int fps) {
+        }
+
+        @Override
+        public void setResize(int width, int height) {
+        }
+
+        @Override
+        public void selectScreen(String screenId) {
+            this.selected = screenId;
+        }
+
+        @Override
+        public String selectedScreenId() {
+            return selected;
+        }
+
+        @Override
+        public boolean supportWindowMode() {
+            return false;
+        }
+
+        @Override
+        public ScreenInfo[] screens() {
+            return new ScreenInfo[0];
+        }
+
+        @Override
+        public void close() {
+        }
+
+        @Override
+        public VideoTrack videoTrack() {
+            return null;
+        }
+    }
+
+    /**
      * 最小 WebRtcService 替身：只提供门户断言需要的状态。
      */
     private static class FakeWebRtcService implements WebRtcService {
@@ -238,7 +299,48 @@ class ControlPortalTest {
 
         @Override
         public Extensions extensions() {
-            throw new UnsupportedOperationException();
+            return new Extensions() {
+                @Override
+                public ScreenCaptureService screenCaptureService() {
+                    return new FakeScreenCaptureService();
+                }
+
+                @Override
+                public ControlService controlService() {
+                    return new ControlService() {
+                        @Override
+                        public String spiName() {
+                            return "test";
+                        }
+
+                        @Override
+                        public void register(ControlEventListener listener) {
+                        }
+
+                        @Override
+                        public void unregister(ControlEventListener listener) {
+                        }
+
+                        @Override
+                        public java.util.List<ControlEventListener> listeners() {
+                            return List.of();
+                        }
+
+                        @Override
+                        public void onControlEvent(String sessionId, String peerId, String path, ControlEvent event) {
+                        }
+
+                        @Override
+                        public boolean isSupport(String sessionId) {
+                            return false;
+                        }
+
+                        @Override
+                        public void close() {
+                        }
+                    };
+                }
+            };
         }
     }
 }

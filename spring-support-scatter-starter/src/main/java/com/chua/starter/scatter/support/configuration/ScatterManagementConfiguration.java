@@ -66,11 +66,14 @@ public class ScatterManagementConfiguration {
     /**
      * 运行期控制端点（排空/恢复、策略热切换、权重调整）：仅 {@code plugin.scatter.management.write-enabled=true} 时装配。
      *
-     * @param scatter    scatter 聚合入口
-     * @param spec       节点规格
-     * @param properties scatter 配置
-     * @param state      运行期状态
-     * @param metrics    转发统计
+     * @param scatter        scatter 聚合入口
+     * @param spec           节点规格
+     * @param properties     scatter 配置
+     * @param state          运行期状态
+     * @param metrics        转发统计
+     * @param authService    鉴权服务（可选，宿主提供时写端点要求已认证）
+     * @param history        事件历史
+     * @param filterProvider Filter 提供器（取熔断重置）
      * @return 写操作端点控制器
      */
     @Bean
@@ -79,8 +82,12 @@ public class ScatterManagementConfiguration {
                                                          ScatterConfiguration.ScatterNodeSpec spec,
                                                          ScatterProperties properties,
                                                          ScatterRuntimeState state,
-                                                         ScatterMetrics metrics) {
-        return new ScatterAdminController(scatter, spec, properties, state, metrics);
+                                                         ScatterMetrics metrics,
+                                                         ObjectProvider<AuthService> authService,
+                                                         ScatterMemberEventHistory history,
+                                                         ObjectProvider<SelfBalanceFilter> filterProvider) {
+        return new ScatterAdminController(scatter, spec, properties, state, metrics,
+                authService.getIfAvailable(), history, filterProvider);
     }
 
     /**

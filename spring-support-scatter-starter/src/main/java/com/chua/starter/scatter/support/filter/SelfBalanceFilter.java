@@ -195,6 +195,13 @@ public class SelfBalanceFilter implements Filter {
         return engine.breakerSnapshot();
     }
 
+    /**
+     * 重置熔断状态（未启用熔断时无操作）。
+     */
+    public void resetBreaker() {
+        engine.resetBreaker();
+    }
+
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {

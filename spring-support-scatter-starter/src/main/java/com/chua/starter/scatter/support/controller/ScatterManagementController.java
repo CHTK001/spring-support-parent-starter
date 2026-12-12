@@ -149,6 +149,23 @@ public class ScatterManagementController {
             mesh.put("protocol", stats.getProtocol());
             mesh.put("mode", stats.getMode());
             mesh.put("memberCount", stats.getMemberCount());
+            // 拆分计数：控制面条目（tcp/udp）与业务端点条目（http），避免双条目误读为双节点
+            int meshNodes = 0;
+            int endpoints = 0;
+            if (stats.getMembers() != null) {
+                for (ScatterMemberInfo member : stats.getMembers()) {
+                    if (member == null) {
+                        continue;
+                    }
+                    if ("http".equalsIgnoreCase(member.getProtocol())) {
+                        endpoints++;
+                    } else {
+                        meshNodes++;
+                    }
+                }
+            }
+            mesh.put("nodeCount", meshNodes);
+            mesh.put("endpointCount", endpoints);
             mesh.put("discoveryRounds", stats.getDiscoveryRounds());
             mesh.put("roundFailures", stats.getRoundFailures());
             mesh.put("syncSuccesses", stats.getSyncSuccesses());
@@ -283,12 +300,73 @@ public class ScatterManagementController {
                 item.put("port", d == null ? 0 : d.getPort());
                 item.put("protocol", d == null ? "" : d.getProtocol());
                 item.put("weight", d == null ? 0D : d.getWeight());
+                try {
+                    item.put("metadata", d == null || d.getMetadata() == null ? Map.of() : d.getMetadata());
+                } catch (Exception ignored) {
+                    item.put("metadata", Map.of());
+                }
                 items.add(item);
             }
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("total", history == null ? 0 : history.size());
         body.put("items", items);
+        return ReturnResult.ok(body);
+    }
+
+    /**
+     * 故障与熔断诊断（鉴权失败帧、冷却中对端、失败率最高的对端；只读）。
+     *
+     * @return 诊断视图
+     */
+    @GetMapping("/faults")
+    public ReturnResult<Map<String, Object>> faults() {
+        ScatterStats stats = safeStats();
+        Map<String, Object> body = new LinkedHashMap<>();
+        long authFail = stats == null ? 0L : stats.getAuthFailFrames();
+        long rejected = stats == null ? 0L : stats.getRejectedMembers();
+        long roundFailures = stats == null ? 0L : stats.getRoundFailures();
+        body.put("authFailFrames", authFail);
+        body.put("rejectedMembers", rejected);
+        body.put("roundFailures", roundFailures);
+        body.put("syncFailures", stats == null ? 0L : stats.getSyncFailures());
+        body.put("heartbeatFailures", stats == null ? 0L : stats.getHeartbeatFailures());
+        List<Map<String, Object>> openBreakers = new ArrayList<>();
+        Map<String, Double> failureRates = new LinkedHashMap<>();
+        if (metrics != null) {
+            metrics.snapshot().peers().forEach((serverId, peer) -> failureRates.put(serverId, peer.failureRate()));
+        }
+        for (Map<String, Object> view : breakerViews()) {
+            if (Boolean.TRUE.equals(view.get("open"))) {
+                Map<String, Object> item = new LinkedHashMap<>(view);
+                item.put("failureRate", failureRates.getOrDefault(view.get("serverId"), 0D));
+                openBreakers.add(item);
+            }
+        }
+        body.put("openBreakers", openBreakers);
+        // 失败率最高的对端（无样本则空）
+        if (metrics != null) {
+            ScatterMetrics.ForwardStats snapshot = metrics.snapshot();
+            List<ScatterMetrics.PeerView> ranked = new ArrayList<>(snapshot.peers().values());
+            ranked.sort((a, b) -> Double.compare(b.failureRate(), a.failureRate()));
+            List<Map<String, Object>> top = new ArrayList<>();
+            for (ScatterMetrics.PeerView peer : ranked) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("serverId", peer.serverId());
+                item.put("forwarded", peer.forwarded());
+                item.put("failed", peer.failed());
+                item.put("failureRate", peer.failureRate());
+                item.put("avgLatencyMillis", peer.avgLatencyMillis());
+                top.add(item);
+                if (top.size() >= 5) {
+                    break;
+                }
+            }
+            body.put("topFailurePeers", top);
+        } else {
+            body.put("topFailurePeers", List.of());
+        }
+        body.put("healthy", authFail == 0 && openBreakers.isEmpty() && rejected == 0);
         return ReturnResult.ok(body);
     }
 

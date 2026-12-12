@@ -5,10 +5,16 @@ import com.chua.common.support.network.discovery.Discovery;
 import com.chua.common.support.scatter.Scatter;
 import com.chua.common.support.scatter.ScatterServiceDiscovery;
 import com.chua.common.support.scatter.discovery.AbstractScatterDiscovery;
+import com.chua.starter.common.support.oauth.AuthService;
+import com.chua.starter.common.support.oauth.CurrentUser;
 import com.chua.starter.scatter.support.configuration.ScatterConfiguration.ScatterNodeSpec;
+import com.chua.starter.scatter.support.event.ScatterMemberEventHistory;
+import com.chua.starter.scatter.support.filter.SelfBalanceFilter;
 import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
 import com.chua.starter.scatter.support.runtime.ScatterRuntimeState;
+import com.chua.starter.scatter.support.runtime.ScatterSyncState;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * scatter 运行期控制端点（写操作）：排空 / 恢复、策略热切换、业务权重调整。
@@ -61,6 +69,35 @@ public class ScatterAdminController {
     private final ScatterMetrics metrics;
 
     /**
+     * 写端点鉴权（宿主提供 {@code AuthService} 时要求已认证；无宿主实现放行）。
+     */
+    private final AuthService authService;
+
+    /**
+     * 事件历史（admin 操作与成员事件同列）。
+     */
+    private final ScatterMemberEventHistory history;
+
+    /**
+     * 同步任务状态（manual sync 后台执行）。
+     */
+    private final ScatterSyncState syncState = new ScatterSyncState();
+
+    /**
+     * 同步执行器（单线程守护）。
+     */
+    private final ExecutorService syncExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "scatter-admin-sync");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /**
+     * Filter 提供器（取熔断重置；可为 {@code null}）。
+     */
+    private final org.springframework.beans.factory.ObjectProvider<SelfBalanceFilter> filterProvider;
+
+    /**
      * 构造方法。
      *
      * @param scatter    scatter 聚合入口
@@ -70,7 +107,7 @@ public class ScatterAdminController {
      */
     public ScatterAdminController(Scatter scatter, ScatterNodeSpec spec,
                                   ScatterProperties properties, ScatterRuntimeState state) {
-        this(scatter, spec, properties, state, null);
+        this(scatter, spec, properties, state, null, null, null, null);
     }
 
     /**
@@ -85,11 +122,34 @@ public class ScatterAdminController {
     public ScatterAdminController(Scatter scatter, ScatterNodeSpec spec,
                                   ScatterProperties properties, ScatterRuntimeState state,
                                   ScatterMetrics metrics) {
+        this(scatter, spec, properties, state, metrics, null, null, null);
+    }
+
+    /**
+     * 构造方法（全量）。
+     *
+     * @param scatter        scatter 聚合入口
+     * @param spec           节点规格
+     * @param properties     scatter 配置
+     * @param state          运行期状态
+     * @param metrics        转发统计（可为 {@code null}）
+     * @param authService    鉴权服务（可为 {@code null}）
+     * @param history        事件历史（可为 {@code null}）
+     * @param filterProvider Filter 提供器（可为 {@code null}）
+     */
+    public ScatterAdminController(Scatter scatter, ScatterNodeSpec spec,
+                                  ScatterProperties properties, ScatterRuntimeState state,
+                                  ScatterMetrics metrics, AuthService authService,
+                                  ScatterMemberEventHistory history,
+                                  org.springframework.beans.factory.ObjectProvider<SelfBalanceFilter> filterProvider) {
         this.scatter = scatter;
         this.spec = spec;
         this.properties = properties;
         this.state = state;
         this.metrics = metrics;
+        this.authService = authService;
+        this.history = history;
+        this.filterProvider = filterProvider;
     }
 
     /**
@@ -98,7 +158,45 @@ public class ScatterAdminController {
      * @return 状态快照
      */
     @GetMapping("/state")
-    public ReturnResult<Map<String, Object>> state() {
+    public ReturnResult<Map<String, Object>> state(HttpServletRequest request) {
+        authorize(request);
+        return ReturnResult.ok(stateView());
+    }
+
+    /**
+     * 当前手动同步任务状态。
+     *
+     * @return 同步任务（尚未触发返回空）
+     */
+    @GetMapping("/sync/state")
+    public ReturnResult<Map<String, Object>> syncState(HttpServletRequest request) {
+        authorize(request);
+        Map<String, Object> view = stateView();
+        ScatterSyncState.Task task = syncState.current();
+        if (task != null) {
+            view.put("syncTaskId", task.taskId());
+            view.put("syncTaskState", task.state());
+            view.put("syncStartedAtMillis", task.startedAtMillis());
+            view.put("syncFinishedAtMillis", task.finishedAtMillis());
+            view.put("discoveryRounds", task.discoveryRounds());
+            view.put("syncError", task.error());
+        }
+        return ReturnResult.ok(view);
+    }
+
+    /**
+     * 取消运行中的手动同步（best-effort：仅标记，调度线程不可中断时等其跑完）。
+     *
+     * @return 操作后的状态
+     */
+    @PostMapping("/sync/cancel")
+    public ReturnResult<Map<String, Object>> syncCancel(HttpServletRequest request) {
+        authorize(request);
+        ScatterSyncState.Task task = syncState.current();
+        if (task != null && task.isRunning()) {
+            syncState.fail(task.taskId(), "已取消（手动）");
+            audit(request, "sync-cancel", "taskId=" + task.taskId());
+        }
         return ReturnResult.ok(stateView());
     }
 
@@ -108,13 +206,16 @@ public class ScatterAdminController {
      * @return 操作后的状态
      */
     @PostMapping("/drain")
-    public ReturnResult<Map<String, Object>> drain() {
+    public ReturnResult<Map<String, Object>> drain(HttpServletRequest request) {
+        authorize(request);
         if (!state.isDrained()) {
-            state.setWeightBeforeDrain(state.currentWeight());
+            double before = state.currentWeight();
+            state.setWeightBeforeDrain(before);
             state.setDrained(true);
             applyWeight(0.0D);
             state.setCurrentWeight(0.0D);
             log.info("[Scatter] 已进入排空: nodeId={}, 原权重={}", spec.nodeId(), state.weightBeforeDrain());
+            audit(request, "drain", "权重 " + before + " -> 0");
         }
         return ReturnResult.ok(stateView());
     }
@@ -125,13 +226,15 @@ public class ScatterAdminController {
      * @return 操作后的状态
      */
     @PostMapping("/undrain")
-    public ReturnResult<Map<String, Object>> undrain() {
+    public ReturnResult<Map<String, Object>> undrain(HttpServletRequest request) {
+        authorize(request);
         if (state.isDrained()) {
             double restore = state.weightBeforeDrain();
             state.setDrained(false);
             applyWeight(restore);
             state.setCurrentWeight(restore);
             log.info("[Scatter] 已解除排空: nodeId={}, 恢复权重={}", spec.nodeId(), restore);
+            audit(request, "undrain", "权重恢复为 " + restore);
         }
         return ReturnResult.ok(stateView());
     }
@@ -143,9 +246,13 @@ public class ScatterAdminController {
      * @return 操作后的状态
      */
     @PutMapping("/strategy")
-    public ReturnResult<Map<String, Object>> strategy(@RequestParam(value = "value", required = false) String value) {
+    public ReturnResult<Map<String, Object>> strategy(@RequestParam(value = "value", required = false) String value,
+                                                       HttpServletRequest request) {
+        authorize(request);
+        String before = state.strategyOverride();
         state.setStrategyOverride(value);
         log.info("[Scatter] 策略覆盖已更新: nodeId={}, override={}", spec.nodeId(), state.strategyOverride());
+        audit(request, "strategy", "策略 " + before + " -> " + state.strategyOverride());
         return ReturnResult.ok(stateView());
     }
 
@@ -156,47 +263,78 @@ public class ScatterAdminController {
      * @return 操作后的状态
      */
     @PutMapping("/weight")
-    public ReturnResult<Map<String, Object>> weight(@RequestParam("value") double value) {
+    public ReturnResult<Map<String, Object>> weight(@RequestParam("value") double value,
+                                                     HttpServletRequest request) {
+        authorize(request);
+        double before = state.currentWeight();
         double weight = Math.max(0.0D, Math.min(100.0D, value));
         applyWeight(weight);
         state.setCurrentWeight(weight);
         log.info("[Scatter] 业务权重已更新: nodeId={}, weight={}", spec.nodeId(), weight);
+        audit(request, "weight", "权重 " + before + " -> " + weight);
         return ReturnResult.ok(stateView());
     }
 
     /**
-     * 手动触发一次发现轮（立即与各节点对齐成员表，不必等下一周期）。
+     * 手动触发一次发现轮（任务化：立即受理，后台执行一轮，不阻塞请求线程）。
      *
-     * @return 操作后的状态（含本次轮次计数）
+     * @return 受理结果（含 taskId 与当前状态）
      */
     @PostMapping("/sync")
-    public ReturnResult<Map<String, Object>> syncNow() {
-        long rounds = -1L;
-        try {
+    public ReturnResult<Map<String, Object>> syncNow(HttpServletRequest request) {
+        authorize(request);
+        ScatterSyncState.Task task = syncState.submit();
+        if (task.isRunning()) {
             ScatterServiceDiscovery discovery = scatter.discovery();
             if (discovery instanceof AbstractScatterDiscovery) {
-                rounds = ((AbstractScatterDiscovery) discovery).triggerDiscoveryRound();
+                AbstractScatterDiscovery abstractDiscovery = (AbstractScatterDiscovery) discovery;
+                syncExecutor.execute(() -> {
+                    try {
+                        long rounds = abstractDiscovery.triggerDiscoveryRound();
+                        syncState.complete(task.taskId(), rounds);
+                        audit(request, "sync", "taskId=" + task.taskId() + " 完成 rounds=" + rounds);
+                    } catch (Exception e) {
+                        syncState.fail(task.taskId(), e.getMessage());
+                        audit(request, "sync-failed", "taskId=" + task.taskId() + " " + e.getMessage());
+                    }
+                });
+            } else {
+                syncState.fail(task.taskId(), "当前发现实现不支持手动触发");
             }
-        } catch (Exception e) {
-            throw new IllegalStateException("触发发现轮失败: " + e.getMessage(), e);
         }
         Map<String, Object> view = stateView();
-        view.put("discoveryRounds", rounds);
-        log.info("[Scatter] 已手动触发发现轮: nodeId={}, rounds={}", spec.nodeId(), rounds);
+        view.put("syncTaskId", task.taskId());
+        view.put("syncTaskState", task.state());
+        view.put("syncStartedAtMillis", task.startedAtMillis());
+        view.put("discoveryRounds", task.discoveryRounds());
+        log.info("[Scatter] 已受理手动发现轮: nodeId={}, taskId={}", spec.nodeId(), task.taskId());
+        audit(request, "sync-accepted", "taskId=" + task.taskId());
         return ReturnResult.ok(view);
     }
 
     /**
-     * 重置转发统计（本进程视角，重置点回到当前时刻）。
+     * 重置转发统计与熔断状态（本进程视角，重置点回到当前时刻；含熔断一并清零）。
      *
      * @return 操作后的状态
      */
     @PostMapping("/metrics/reset")
-    public ReturnResult<Map<String, Object>> resetMetrics() {
+    public ReturnResult<Map<String, Object>> resetMetrics(HttpServletRequest request) {
+        authorize(request);
         if (metrics != null) {
             metrics.reset();
-            log.info("[Scatter] 转发统计已重置: nodeId={}", spec.nodeId());
         }
+        if (filterProvider != null) {
+            try {
+                SelfBalanceFilter filter = filterProvider.getIfAvailable();
+                if (filter != null) {
+                    filter.resetBreaker();
+                }
+            } catch (Exception e) {
+                log.debug("[Scatter] 重置熔断状态失败: {}", e.getMessage());
+            }
+        }
+        log.info("[Scatter] 转发统计已重置: nodeId={}", spec.nodeId());
+        audit(request, "metrics-reset", "统计与熔断已重置");
         return ReturnResult.ok(stateView());
     }
 
@@ -242,5 +380,55 @@ public class ScatterAdminController {
         view.put("weightBeforeDrain", state.weightBeforeDrain());
         view.put("writeEnabled", true);
         return view;
+    }
+
+    /**
+     * 写端点鉴权：宿主提供 {@code AuthService} 时要求已认证；未提供则放行（兼容无鉴权宿主）。
+     *
+     * @param request 当前请求（可为 {@code null}）
+     */
+    private void authorize(HttpServletRequest request) {
+        if (authService == null) {
+            return;
+        }
+        CurrentUser user;
+        try {
+            user = authService.getCurrentUser();
+        } catch (Exception e) {
+            throw new IllegalStateException("写操作鉴权失败（无法确认操作人）", e);
+        }
+        if (user == null || !authService.isAuthenticated()) {
+            throw new IllegalStateException("写操作未授权：请先登录后重试");
+        }
+    }
+
+    /**
+     * 记录 admin 审计（操作人 + IP + 动作 + 摘要进事件历史与日志）。
+     *
+     * @param request 当前请求（可为 {@code null}）
+     * @param action  动作名
+     * @param detail  操作摘要
+     */
+    private void audit(HttpServletRequest request, String action, String detail) {
+        String operator = "anonymous";
+        if (authService != null) {
+            try {
+                CurrentUser user = authService.getCurrentUser();
+                if (user != null) {
+                    operator = user.getUsername() != null && !user.getUsername().isBlank()
+                            ? user.getUsername()
+                            : String.valueOf(user.getUserId());
+                }
+            } catch (Exception ignored) {
+                operator = "unknown";
+            }
+        }
+        String ip = request == null ? "-" : request.getRemoteAddr();
+        String summary = operator + "@" + ip + " " + (detail == null ? "" : detail);
+        if (history != null) {
+            history.recordAdmin(action, summary);
+        }
+        log.info("[Scatter][ADMIN] {} nodeId={} operator={} ip={} detail={}",
+                action, spec.nodeId(), operator, ip, detail);
     }
 }

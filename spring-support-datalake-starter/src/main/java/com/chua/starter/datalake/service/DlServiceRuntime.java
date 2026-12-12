@@ -162,6 +162,8 @@ public class DlServiceRuntime {
         if (instance == null) {
             Map<String, Object> idle = new LinkedHashMap<>();
             idle.put("running", false);
+            idle.put("degraded", false);
+            idle.put("healthy", false);
             idle.put("collectors", List.of());
             idle.put("received", 0L);
             idle.put("delivered", 0L);

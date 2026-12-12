@@ -412,7 +412,7 @@ public class BundleSpiAutoPublisher implements BundleLifecycleListener {
      */
     private Object instantiate(String symbolicName, Class<?> clazz) {
         try {
-            return clazz.getDeclaredConstructor().newInstance();
+            return ReflectUtils.newInstance(clazz.getDeclaredConstructor());
         } catch (Throwable ex) {
             log.warn("[OSGi] bundle {} SPI 实现 {} 实例化失败: {}", symbolicName, clazz.getName(), ex.getMessage());
             return null;

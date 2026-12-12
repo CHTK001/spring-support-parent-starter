@@ -13,10 +13,13 @@
     <description>Logger 链路桥接：SkyWalking OAP 地址绑定（引擎与上下文 SPI 由 utils 提供）</description>
 
     <dependencies>
-        <!-- SkyWalking OAP 客户端、SkywalkingSettings、TraceContextProvider 与 OtnlEngine 实现 -->
+        <!-- SkyWalking OAP 客户端、SkywalkingSettings、TraceContextProvider 与 OtnlEngine 实现。
+             显式写版本（同 logger-opentelemetry 桥）：flattenMode=resolveCiFriendliesOnly
+             不展开托管版本，省略会让已安装 POM 对跨仓消费者版本缺失。 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-skywalking-starter</artifactId>
+            <version>${utils.version}</version>
         </dependency>
         <!-- 自动配置与条件注解 -->
         <dependency>
