@@ -46,8 +46,14 @@ public class LoggerTcpServer implements SmartLifecycle {
     private final java.util.concurrent.atomic.AtomicLong parseFailed = new java.util.concurrent.atomic.AtomicLong();
     /** 入库失败批次数。 */
     private final java.util.concurrent.atomic.AtomicLong storeFailed = new java.util.concurrent.atomic.AtomicLong();
-    /** 限频告警时间戳。 */
-    private final java.util.concurrent.atomic.AtomicLong lastWarnAt = new java.util.concurrent.atomic.AtomicLong();
+    /** 已接收批次数（onMessage 命中主题后）。 */
+    private final java.util.concurrent.atomic.AtomicLong receivedBatches = new java.util.concurrent.atomic.AtomicLong();
+    /** 已接收事件总数。 */
+    private final java.util.concurrent.atomic.AtomicLong receivedEvents = new java.util.concurrent.atomic.AtomicLong();
+    /** 主题不匹配或空帧被丢弃的次数。 */
+    private final java.util.concurrent.atomic.AtomicLong ignoredFrames = new java.util.concurrent.atomic.AtomicLong();
+    /** 上次计数输出时间（毫秒），每 60 秒最多打一条。 */
+    private final java.util.concurrent.atomic.AtomicLong lastReportAt = new java.util.concurrent.atomic.AtomicLong();
 
     /**
      * @param properties 模块配置
@@ -76,8 +82,10 @@ public class LoggerTcpServer implements SmartLifecycle {
             @Override
             public void onMessage(String clientId, String topic, Object message) {
                 if (!TcpLoggerTransport.TOPIC.equals(topic) || message == null) {
+                    ignoredFrames.incrementAndGet();
                     return;
                 }
+                receivedBatches.incrementAndGet();
                 handle(String.valueOf(message));
             }
         });
@@ -128,14 +136,18 @@ public class LoggerTcpServer implements SmartLifecycle {
         return current == null ? -1 : current.getPort();
     }
 
-    /** 两类失败的限频告警（每 60 秒最多一条）：采集停摆时必须能在日志里看见。 */
-    private void warnThrottled(String template, Object... args) {
+    /**
+     * 成功接收后的限频计数输出（每 60 秒最多一条）。
+     * 该日志走 logback 输出端而非采集队列（logger 名以 {@code com.chua.starter.logger.} 开头会被采集器过滤），
+     * 不会形成自反馈；采集停摆时若只有此行没有入库计数，问题在 TCP 服务端分发之前。
+     */
+    private void reportReceived() {
         long now = System.currentTimeMillis();
-        long previous = lastWarnAt.get();
-        if (now - previous < 60_000L || !lastWarnAt.compareAndSet(previous, now)) {
-            return;
+        long previous = lastReportAt.get();
+        if (now - previous >= 60_000L && lastReportAt.compareAndSet(previous, now)) {
+            log.info("[logger] 接收端计数: 已收 {} 批/{} 条（解析失败 {} 批, 入库失败 {} 批, 忽略 {} 帧）",
+                    receivedBatches.get(), receivedEvents.get(), parseFailed.get(), storeFailed.get(), ignoredFrames.get());
         }
-        log.warn(template, args);
     }
 
     private void handle(String payload) {
@@ -145,16 +157,21 @@ public class LoggerTcpServer implements SmartLifecycle {
                 return;
             }
             List<LoggerEvent> list = Arrays.asList(events);
+            receivedEvents.addAndGet(list.size());
             try {
                 store.append(list);
             } catch (Exception e) {
                 storeFailed.incrementAndGet();
-                warnThrottled("[logger] 批次入库失败（不影响转发）: 原因={}, 累计入库失败批数={}", e.getMessage(), storeFailed.get());
+                // 失败原因必须可见：限频输出首行原因与累计次数（堆栈只在首次出现时打）
+                log.warn("[logger] 批次入库失败（不影响转发）: 原因={}, 累计入库失败批数={}, 累计解析失败批数={}, 已收 {} 批/{} 条, 已忽略 {} 帧",
+                        e, storeFailed.get(), parseFailed.get(), receivedBatches.get(), receivedEvents.get(), ignoredFrames.get());
             }
             bus.publish(list);
+            reportReceived();
         } catch (Exception e) {
             parseFailed.incrementAndGet();
-            warnThrottled("[logger] 收到无法解析的日志批次（忽略）: 原因={}, 累计解析失败批数={}", e.getMessage(), parseFailed.get());
+            log.warn("[logger] 收到无法解析的日志批次（忽略）: 原因={}, 累计解析失败批数={}, 累计入库失败批数={}, 已收 {} 批/{} 条, 已忽略 {} 帧",
+                    e, parseFailed.get(), storeFailed.get(), receivedBatches.get(), receivedEvents.get(), ignoredFrames.get());
         }
     }
 

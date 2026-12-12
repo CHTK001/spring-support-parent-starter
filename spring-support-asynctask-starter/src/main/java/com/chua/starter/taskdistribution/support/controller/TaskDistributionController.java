@@ -111,7 +111,7 @@ public class TaskDistributionController {
      */
     @GetMapping("/task/list")
     @Operation(summary = "查询任务清单")
-    @Permission(value = "taskdistribution:task:list")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public List<Map<String, Object>> listTasks() {
         List<TaskManager.TaskView> views = taskManager.getAllTasks();
         List<Map<String, Object>> result = new ArrayList<>();
@@ -136,7 +136,7 @@ public class TaskDistributionController {
      */
     @GetMapping("/task/{taskId}")
     @Operation(summary = "查询任务详情")
-    @Permission(value = "taskdistribution:task:get")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public Map<String, Object> getTask(@PathVariable String taskId) {
         Map<String, Object> result = new LinkedHashMap<>();
         Task<?> task = taskManager.getTask(taskId);
@@ -158,7 +158,7 @@ public class TaskDistributionController {
      */
     @PostMapping("/task/{taskId}/cancel")
     @Operation(summary = "取消任务")
-    @Permission(value = "taskdistribution:task:cancel")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public Map<String, Object> cancelTask(@PathVariable String taskId) {
         boolean ok = taskManager.cancel(taskId);
         dispatcherProvider.cancel(taskId);
@@ -176,7 +176,7 @@ public class TaskDistributionController {
      */
     @PostMapping("/task/{taskId}/pause")
     @Operation(summary = "暂停任务")
-    @Permission(value = "taskdistribution:task:pause")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public Map<String, Object> pauseTask(@PathVariable String taskId) {
         boolean ok = taskManager.pause(taskId);
         dispatcherProvider.pause(taskId);
@@ -194,7 +194,7 @@ public class TaskDistributionController {
      */
     @PostMapping("/task/{taskId}/resume")
     @Operation(summary = "恢复任务")
-    @Permission(value = "taskdistribution:task:resume")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public Map<String, Object> resumeTask(@PathVariable String taskId) {
         boolean ok = taskManager.resume(taskId);
         dispatcherProvider.resume(taskId);
@@ -212,7 +212,7 @@ public class TaskDistributionController {
      */
     @DeleteMapping("/task/{taskId}")
     @Operation(summary = "删除任务记录")
-    @Permission(value = "taskdistribution:task:delete")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public Map<String, Object> deleteTask(@PathVariable String taskId) {
         resultBuffer.remove(taskId);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -228,7 +228,7 @@ public class TaskDistributionController {
      */
     @GetMapping("/node/list")
     @Operation(summary = "查询节点清单")
-    @Permission(value = "taskdistribution:node:list")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public List<Map<String, Object>> listNodes() {
         List<NodeMeta> nodes = nodeTable.getAllNodesIncludingOffline();
         List<Map<String, Object>> result = new ArrayList<>();
@@ -255,7 +255,7 @@ public class TaskDistributionController {
      */
     @DeleteMapping("/node/{nodeId}")
     @Operation(summary = "注销节点")
-    @Permission(value = "taskdistribution:node:delete")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public Map<String, Object> removeNode(@PathVariable String nodeId) {
         nodeTable.unregister(nodeId);
         Map<String, Object> result = new LinkedHashMap<>();

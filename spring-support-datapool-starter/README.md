@@ -48,7 +48,7 @@ flowchart LR
     HUB -->|"TCP 探活 + 专用管理页"| MW
 ```
 
-> 完整类级架构、数据同步/备份/中间件分域图见 [`架构图.md`](架构图.md)。
+> 完整类级架构、数据同步/备份/中间件分域图见 [`架构图.md`](docs/架构图.md)。
 
 text2sql 只消费 common 的 `TextChatService` Bean；租户库连接只消费 common 的 `TenantDatasourceLookup` 契约，本模块不依赖 AI 或 API 租户实现。Word 文档导出直接使用 Word 模型，因此保留 `utils-support-word-starter` 必需依赖；PDF 渲染按 `DocumentProvider` SPI 取用，本模块不声明 PDF 实现依赖。
 

@@ -74,7 +74,7 @@ public class ControlProperties {
      * 下发给前端，页面连接时再拼到 ws 地址上。</p>
      *
      * <p>默认值：空字符串 {@code ""}。启用远控后为空（null 或空白）视为配置错误，
-     * 自动配置在 {@code @ConditionalOnProperty} 的 {@code onProperty} 阶段拒绝装配，
+     * 自动配置在 {@code ControlEnabledCondition} 阶段拒绝装配，
      * 不生成随机令牌，也不放行无令牌信令。</p>
      *
      * <p>示例：</p>

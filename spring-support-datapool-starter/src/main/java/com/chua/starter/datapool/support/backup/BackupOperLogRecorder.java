@@ -1,6 +1,7 @@
 package com.chua.starter.datapool.support.backup;
 
 import com.chua.spring.support.utils.RequestUtils;
+import com.chua.starter.common.support.logger.OperatorResolver;
 import com.chua.starter.common.support.oauth.AuthService;
 import com.chua.starter.common.support.oauth.CurrentUser;
 import com.chua.starter.datapool.support.entity.MsDatasource;
@@ -133,14 +134,25 @@ public class BackupOperLogRecorder {
     public OperLogContext capture() {
         String operator = null;
         try {
-            AuthService authService = authServiceProvider.getIfAvailable();
-            CurrentUser user = authService == null ? null : authService.getCurrentUser();
-            if (user != null) {
-                operator = user.getUsername() != null && !user.getUsername().isBlank()
-                        ? user.getUsername() : user.getUserId();
+            // 与 @SysLog 切面共用同一份解析：网关头/会话 → 请求令牌
+            operator = OperatorResolver.username();
+            if (operator == null) {
+                operator = OperatorResolver.userId();
             }
         } catch (RuntimeException e) {
-            log.debug("[backup-oper-log] 读取当前用户失败: {}", e.getMessage());
+            log.debug("[backup-oper-log] 解析当前操作人失败: {}", e.getMessage());
+        }
+        if (operator == null) {
+            try {
+                AuthService authService = authServiceProvider.getIfAvailable();
+                CurrentUser user = authService == null ? null : authService.getCurrentUser();
+                if (user != null) {
+                    operator = user.getUsername() != null && !user.getUsername().isBlank()
+                            ? user.getUsername() : user.getUserId();
+                }
+            } catch (RuntimeException e) {
+                log.debug("[backup-oper-log] 读取当前用户失败: {}", e.getMessage());
+            }
         }
         HttpServletRequest request = null;
         try {

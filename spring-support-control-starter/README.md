@@ -282,18 +282,18 @@ control:
 
 1. **覆盖 `WebRtcService` Bean**：`webRtcServer` 标注 `@ConditionalOnMissingBean(WebRtcService.class)`，宿主声明自己的服务 Bean 后本模块让位，适合替换信令实现、加统一鉴权、接管启停时机（仅支持单实例；自定义实例的令牌与启停由宿主自理）。
 2. **消费下游能力接口**（来自 `utils-support-webrtc-starter`，本模块只是使用方）：`com.chua.webrtc.spi.media.ScreenCaptureService`（采集，控制器与帧率设置使用）、`com.chua.webrtc.control.ControlService`（注入，支持 `register(ControlEventListener)` 监听事件）、`com.chua.webrtc.spi.WebRtcService`（`WebRtcServer` 标注 `@Spi("webrtc")` + `@SpiDefault`，供 SPI 体系按名发现）。
-3. **自定义控制事件解析**：`/control/event/send` 固定使用 `DefaultControlEventFactory`（支持 `mouse` / `keyboard` 两类）；需要更多事件类型应扩展下游 `ControlEvent` 体系，而不是改本模块。
+3. **自定义控制事件解析**：键鼠事件只经 WebRTC DataChannel 进入下游 `DefaultControlEventFactory`（支持 `mouse` / `keyboard` 两类）；需要更多事件类型应扩展下游 `ControlEvent` 体系，而不是在本模块新增 REST 直达通道。
 
 ## 9. 常见问题
 
 **Q1：引入 starter 后 `GET /control/sessions` 404 / 报 "No static resource control/sessions"？**
-`ControlAutoConfiguration` 只装配 `WebRtcServer`，不注册 `ControlController`。控制器在 `com.chua.starter.control.controller` 包下，需满足其一：宿主组件扫描覆盖该包（`scanBasePackages` 含 `com.chua.starter.control`）、显式 `@Import(ControlController.class)`、或经 monitor 的 `ControlRestConfiguration` 自动导入。同时确认 `control.webrtc.enabled` 未被关闭——控制器构造依赖 `WebRtcServer` 与 `ControlProperties` 两个 Bean，开关关闭时它们都不存在。
+先看是否显式启用：`ControlAutoConfiguration` 的 `ControlEnabledCondition` 要求 `control.webrtc.enabled=true` 且 `control.webrtc.token` 非空，缺省关闭时控制器不注册。另外接口要求当前用户为 `ADMIN`/`SUPER_ADMIN`，未登录回 401、无管理员角色回 403。
 
 **Q2：`control.webrtc.enabled=false` 到底关掉什么？**
-整个自动配置类被 `@ConditionalOnProperty` 短路：`WebRtcServer` Bean 与 `ControlProperties` 绑定都不发生，`/webrtc` 信令端口也不会绑定。已通过组件扫描 / `@Import` 注册的 `ControlController` 会因缺少 `WebRtcServer` 依赖而启动失败，关闭开关时需一并移除控制器注册（monitor 的 `ControlRestConfiguration` 带同名条件，会自动让位）。
+整模块不装配：`WebRtcService` Bean、`ControlProperties` 绑定、`/control/**` 控制器与 `/webrtc` 信令端口都不发生。本模块也不再依赖宿主侧组件扫描或手动导入控制器。
 
 **Q3：信令端口和 Web 端口是什么关系？被占用会怎样？**
 信令走独立端口 `control.webrtc.port`（默认 10000、路径 `/webrtc`），与 `server.port` 无关。端口被占用时 `AbstractServer#start()` 先按 `PortBindRetry` 策略重试绑定，仍失败则抛出；自动配置捕获后只记录 error 日志（"远程控制信令启动失败"），应用继续启动但远控不可用（`isRunning()` 为 `false`，`/control/config` 返回连不上的 `wsUrl`）。`auto-start: false` 时同理：Bean 已创建但未 `start()`，需自行调用。
 
-**Q4：token 为什么每次重启都变？与 Spring Boot 4 / 兄弟模块同用要注意什么？**
-`token` 为空时启动生成 `UUID.randomUUID().toString().replace("-", "")` 并回写 `ControlProperties`，内存态、不持久化，重启即失效——页面必须每次先 `GET /control/config` 取新 token。它只保护 `/webrtc` 信令握手（查询参数 `?token=`，不匹配回 403）；`/control/**` REST 没有方法级鉴权，访问控制依赖宿主自身的拦截器 / 网关。兼容性方面：本模块基于 Spring Boot `4.1.2` / Java 25，自动装配只走 `AutoConfiguration.imports`（Boot 3+/4 已移除 `spring.factories` 注册自动配置的方式），Servlet 用 `jakarta.servlet`，自动配置类为 `@Configuration(proxyBeanMethods = false)`；Boot 4.x + Jakarta 宿主可直接引入，Boot 2.x（`javax.*`）不兼容。与 monitor 等兄弟模块同用不会重复装配：`webRtcServer` 有 `@ConditionalOnMissingBean`，monitor 的 `ControlRestConfiguration` 也受 `control.webrtc.enabled` 同一开关控制。
+**Q4：token 怎么配？与 Spring Boot 4 / 兄弟模块同用要注意什么？**
+`token` 启用时必填且不自动生成；为空时 `ControlEnabledCondition` 直接拒绝装配。它只保护 `/webrtc` 信令握手（查询参数 `?token=`，不匹配回 403）；`/control/**` 只允许管理员访问，宿主未装配鉴权时拒绝。兼容性方面：本模块基于 Spring Boot `4.1.2` / Java 25，自动装配只走 `AutoConfiguration.imports`（Boot 3+/4 已移除 `spring.factories` 注册自动配置的方式），Servlet 用 `jakarta.servlet`，自动配置类为 `@Configuration(proxyBeanMethods = false)`；Boot 4.x + Jakarta 宿主可直接引入，Boot 2.x（`javax.*`）不兼容。与 monitor 等兄弟模块同用不会重复装配：`webRtcServer` 有 `@ConditionalOnMissingBean(WebRtcService.class)`，且整模块受同一启用开关控制。

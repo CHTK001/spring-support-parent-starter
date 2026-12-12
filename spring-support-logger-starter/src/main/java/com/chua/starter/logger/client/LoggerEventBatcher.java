@@ -33,6 +33,13 @@ public class LoggerEventBatcher implements SmartLifecycle {
     private volatile boolean running;
     private Thread worker;
 
+    /** 已发送批次数（诊断“collector 有事件、transport 没发”）。 */
+    private final java.util.concurrent.atomic.AtomicLong sentBatches = new java.util.concurrent.atomic.AtomicLong();
+    /** 已发送事件总数。 */
+    private final java.util.concurrent.atomic.AtomicLong sentEvents = new java.util.concurrent.atomic.AtomicLong();
+    /** 上次计数输出时间（毫秒），每 60 秒最多打一条。 */
+    private final java.util.concurrent.atomic.AtomicLong lastReportAt = new java.util.concurrent.atomic.AtomicLong();
+
     /**
      * @param appName         应用名（事件缺省时补戳）
      * @param instance        实例标识 pid@host（事件缺省时补戳）
@@ -147,8 +154,17 @@ public class LoggerEventBatcher implements SmartLifecycle {
         try {
             String payload = mapper.writeValueAsString(batch);
             transport.send(payload);
+            sentBatches.incrementAndGet();
+            sentEvents.addAndGet(batch.size());
+            long now = System.currentTimeMillis();
+            long previous = lastReportAt.get();
+            if (now - previous >= 60_000L && lastReportAt.compareAndSet(previous, now)) {
+                log.info("[logger] 批量发送计数: 已发 {} 批/{} 条, 队列积压 {} 条, 传输已发 {} 批/失败 {} 批",
+                        sentBatches.get(), sentEvents.get(), collector.backlog(),
+                        transport.sentBatches(), transport.failedBatches());
+            }
         } catch (Exception e) {
-            log.debug("[logger] 批次序列化/发送失败, size={}, cause={}", batch.size(), e.getMessage());
+            log.warn("[logger] 批次序列化失败, size={}, cause={}", batch.size(), e.getMessage(), e);
         }
     }
 }

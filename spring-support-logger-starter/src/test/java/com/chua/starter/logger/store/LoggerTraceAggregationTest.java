@@ -63,6 +63,18 @@ class LoggerTraceAggregationTest {
     }
 
     @Test
+    void streamMatchHitsOnlySameOtelTrace() {
+        MemoryLoggerEventStore store = new MemoryLoggerEventStore(1000);
+        store.append(List.of(event("INFO", "same", null), otherTraceEvent()));
+
+        LoggerPage page = store.query(null, null, null, null, OTEL_TRACE, null, null, null, 10);
+
+        assertEquals(1, page.getItems().size(), "同 otelTraceId 必须只命中同链路");
+        assertEquals("same", page.getItems().get(0).getMessage());
+        assertTrue(page.getItems().stream().allMatch(e -> OTEL_TRACE.equals(e.getOtelTraceId())));
+    }
+
+    @Test
     void keepsLoggerRequestTraceIdWhenOtelAbsent() {
         MemoryLoggerEventStore store = new MemoryLoggerEventStore(1000);
         LoggerEvent event = new LoggerEvent()

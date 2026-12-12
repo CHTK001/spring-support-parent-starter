@@ -845,10 +845,14 @@ public class PrometheusManageServiceImpl implements PrometheusManageService {
         String path = System.getenv("PATH");
         if (path != null) {
             for (String entry : path.split(";")) {
-                if (entry.isBlank()) continue;
+                if (entry.isBlank()) {
+                    continue;
+                }
                 for (String name : List.of("promtool.exe", "promtool")) {
                     Path candidate = Path.of(entry.trim()).resolve(name);
-                    if (Files.isRegularFile(candidate)) return candidate.toString();
+                    if (Files.isRegularFile(candidate)) {
+                        return candidate.toString();
+                    }
                 }
             }
         }

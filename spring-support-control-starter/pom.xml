@@ -38,6 +38,13 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- 门户测试：真实 Spring 上下文与控制器判定 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
 </project>

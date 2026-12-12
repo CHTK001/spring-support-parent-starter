@@ -12,7 +12,7 @@
 
 ## 能力概览
 
-Logger 数据路径及与 SkyWalking / OpenTelemetry 的边界、关联字段见[架构图](架构图.md)。APM Agent 与 Logger 请求标识分别保留；本模块不以 OAP 查询适配器替代 Agent 插桩。
+Logger 数据路径及与 SkyWalking / OpenTelemetry 的边界、关联字段见[架构图](docs/架构图.md)。APM Agent 与 Logger 请求标识分别保留；本模块不以 OAP 查询适配器替代 Agent 插桩。
 
 - **采集客户端**（client / both）
   - slf4j 绑定自动探测：按 classpath 注入 Logback 或 Log4j2 Appender（`frameworks=auto|logback|log4j2|none`）；Logback 同时覆盖关闭 additivity 的 logger 及其父级截断点。
