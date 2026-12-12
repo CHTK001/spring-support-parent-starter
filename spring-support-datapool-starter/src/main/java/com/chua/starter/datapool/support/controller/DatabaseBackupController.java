@@ -2,7 +2,6 @@ package com.chua.starter.datapool.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.task.backup.BackupVerifier;
-import com.chua.starter.common.support.annotations.Permission;
 import com.chua.common.support.task.backup.DatabaseToolConfig;
 import com.chua.common.support.task.backup.RestorePreflight;
 import com.chua.starter.datapool.support.backup.BackupEventStreamRegistry;
@@ -141,7 +140,6 @@ public class DatabaseBackupController {
      * @return 保存后的配置视图
      */
     @Operation(summary = "保存备份根目录")
-    @Permission("admin")
     @PutMapping("/config/backup-dir")
     public ReturnResult<Map<String, Object>> saveBackupDir(@RequestBody Map<String, String> body) {
         String path = body == null ? null : body.get("path");
@@ -286,7 +284,6 @@ public class DatabaseBackupController {
      * @return 是否受理
      */
     @Operation(summary = "触发备份")
-    @Permission("admin")
     @PostMapping("/run")
     public ReturnResult<Boolean> run(@RequestParam(required = false) Long datasourceId,
                                      @RequestBody(required = false) DatabaseBackupService.BackupRequest body) {
@@ -382,7 +379,6 @@ public class DatabaseBackupController {
      * @return 任务 ID
      */
     @Operation(summary = "加入备份队列")
-    @Permission("admin")
     @PostMapping("/queue")
     public ReturnResult<Long> enqueue(@RequestBody DatabaseBackupService.BackupRequest body,
                                       @RequestParam(required = false, defaultValue = "RESUME") String resumeMode) {
@@ -432,7 +428,6 @@ public class DatabaseBackupController {
      * @return 是否受理
      */
     @Operation(summary = "触发恢复")
-    @Permission("admin")
     @PostMapping("/restore")
     public ReturnResult<Boolean> restore(@RequestBody DatabaseBackupService.RestoreParams params) {
         return call("触发恢复", () -> {
@@ -473,7 +468,6 @@ public class DatabaseBackupController {
      * @return 删除的文件数
      */
     @Operation(summary = "删除备份产物")
-    @Permission("admin")
     @DeleteMapping("/files")
     public ReturnResult<Integer> delete(@RequestParam String target) {
         return call("删除备份产物", () -> databaseBackupService.deleteBackup(target));
