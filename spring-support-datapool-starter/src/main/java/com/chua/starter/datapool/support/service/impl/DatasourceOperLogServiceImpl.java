@@ -45,6 +45,10 @@ public class DatasourceOperLogServiceImpl implements DatasourceOperLogService {
         if (row == null || row.getDatasourceId() == null) {
             return;
         }
+        // 默认主数据源的哨兵 0 必须落库（备份日志/默认库操作靠它归属）；负值视为非法不上抛到业务。
+        if (row.getDatasourceId() < 0) {
+            return;
+        }
         try {
             if (row.getDetail() != null && row.getDetail().length() > MAX_DETAIL) {
                 row.setDetail(row.getDetail().substring(0, MAX_DETAIL));

@@ -912,8 +912,34 @@ public class DatabaseBackupService {
      * @return 校验结果
      */
     public BackupVerifier.VerificationResult verify(String target) {
+        long startedAt = System.currentTimeMillis();
+        BackupOperLogRecorder.OperLogContext context = operLogRecorder.capture();
         Path path = resolveBackupPath(target, true);
-        return backupManager.verifyBackup(path);
+        MsBackupHistory history = historyAt(path);
+        try {
+            BackupVerifier.VerificationResult result = backupManager.verifyBackup(path);
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    history == null ? null : history.getDatasourceId(),
+                    "BACKUP_VERIFY",
+                    "校验备份产物",
+                    absolutePosix(path),
+                    verifyDetail(history, path, result, null),
+                    result.success() ? 1 : 0,
+                    System.currentTimeMillis() - startedAt));
+            return result;
+        } catch (RuntimeException e) {
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    history == null ? null : history.getDatasourceId(),
+                    "BACKUP_VERIFY",
+                    "校验备份产物",
+                    absolutePosix(path),
+                    verifyDetail(history, path, null, e.getMessage()),
+                    0,
+                    System.currentTimeMillis() - startedAt));
+            throw e;
+        }
     }
 
     /**
@@ -923,20 +949,57 @@ public class DatabaseBackupService {
      * @return 删除的文件数
      */
     public int deleteBackup(String target) {
+        long startedAt = System.currentTimeMillis();
+        BackupOperLogRecorder.OperLogContext context = operLogRecorder.capture();
         if (!running.compareAndSet(false, true)) {
-            throw new IllegalStateException("已有备份/恢复/预检任务在执行中，不能删除产物");
+            String failure = "已有备份/恢复/预检任务在执行中，不能删除产物";
+            Path path = resolveQuietly(target);
+            MsBackupHistory history = path == null ? null : historyAt(path);
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    history == null ? null : history.getDatasourceId(),
+                    "BACKUP_DELETE",
+                    "删除备份产物",
+                    path == null ? target : absolutePosix(path),
+                    deleteDetail(history, path, failure, null),
+                    0,
+                    System.currentTimeMillis() - startedAt));
+            throw new IllegalStateException(failure);
         }
         try {
             Path root = backupDir().toAbsolutePath().normalize();
             // 产物可能已被保留策略清掉（目录不存在）：此时仍要允许「删除」，
             // 否则用户无法清掉这条指向已消失目录的无效历史。
             Path path = resolveBackupPath(target, false);
+            MsBackupHistory history = historyAt(path);
             int removed = deleteAllowed(path);
             cleanupEmptyDirs(root, path);
             // 无论是否删到文件都要清理失效历史：产物早已被保留策略清掉的记录，
             // 删除时 removed=0，但用户点「删除」的意图就是清掉这条无效记录。
             pruneHistoryFor(path);
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    history == null ? null : history.getDatasourceId(),
+                    "BACKUP_DELETE",
+                    "删除备份产物",
+                    absolutePosix(path),
+                    deleteDetail(history, path, null, removed),
+                    1,
+                    System.currentTimeMillis() - startedAt));
             return removed;
+        } catch (RuntimeException e) {
+            Path failedPath = resolveQuietly(target);
+            MsBackupHistory failedHistory = failedPath == null ? null : historyAt(failedPath);
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    failedHistory == null ? null : failedHistory.getDatasourceId(),
+                    "BACKUP_DELETE",
+                    "删除备份产物",
+                    failedPath == null ? target : absolutePosix(failedPath),
+                    deleteDetail(failedHistory, failedPath, e.getMessage(), null),
+                    0,
+                    System.currentTimeMillis() - startedAt));
+            throw e;
         } finally {
             running.set(false);
         }
@@ -1019,6 +1082,44 @@ public class DatabaseBackupService {
             return stale.size();
         } finally {
             running.set(false);
+        }
+    }
+
+    /**
+     * 按「产物是什么 / 产物在哪里」定位一条备份历史行。
+     *
+     * <p>先取历史行里与待删路径命中的那几条，再按最近一条归属到目标数据源。命中规则与
+     * {@link #pruneHistoryFor(Path)} 一致（含 archive 回退）；只有一条命中时其
+     * {@code datasourceId} 才补值，否则留默认主数据源，避免同目录多个库的产物
+     * （例如队列按表小批次落到同一批目录）被整批记在某一个数据源名下。</p>
+     *
+     * @param path 操作目标路径（脚本、目录或归档）
+     * @return 命中的历史行；没有命中返回 null
+     */
+    private MsBackupHistory historyAt(Path path) {
+        try {
+            String normalized = path.toAbsolutePath().normalize().toString().replace('\\', '/');
+            String originalBatch = originalBatchOfArchive(path);
+            MsBackupHistory hit = null;
+            int hits = 0;
+            for (MsBackupHistory row : backupHistoryMapper.selectList(null)) {
+                String stored = row.getBackupPath();
+                if (stored == null || stored.isBlank()) {
+                    continue;
+                }
+                String normalizedStored = stored.replace('\\', '/');
+                boolean match = matchesPath(normalizedStored, normalized)
+                        || matchesPath(normalized, normalizedStored)
+                        || (originalBatch != null && matchesPath(normalizedStored, originalBatch.replace('\\', '/')));
+                if (match) {
+                    ++hits;
+                    hit = row;
+                }
+            }
+            return hits == 1 ? hit : null;
+        } catch (RuntimeException e) {
+            log.debug("[database-backup] 定位历史行失败: {}", e.getMessage());
+            return null;
         }
     }
 
@@ -1409,6 +1510,88 @@ public class DatabaseBackupService {
                     costMs));
         } catch (RuntimeException e) {
             log.warn("[database-backup] 记录预检操作日志失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 校验明细：归属库、路径、文件数与错误摘要。
+     *
+     * @param history 命中的历史行（可为 null）
+     * @param path    产物路径
+     * @param result  校验结果（异常时为 null）
+     * @param failure 异常信息（成功为 null）
+     * @return 明细文本
+     */
+    private String verifyDetail(MsBackupHistory history, Path path, BackupVerifier.VerificationResult result,
+                                String failure) {
+        StringBuilder detail = new StringBuilder("产物：").append(truncate(absolutePosix(path), 320));
+        detail.append(historyLine(history));
+        if (result != null) {
+            detail.append("；文件 ").append(result.filesChecked())
+                    .append("；错误 ").append(result.errors() == null ? 0 : result.errors().size());
+        }
+        detail.append(errorLine(failure));
+        return detail.toString();
+    }
+
+    /**
+     * 删除明细：归属库、此前产物是否可恢复、删除文件数。
+     *
+     * @param history 命中的历史行（可为 null）
+     * @param path    待删路径（可为 null）
+     * @param failure 失败原因（成功为 null）
+     * @param removed 删除的文件数（失败/未执行为 null）
+     * @return 明细文本
+     */
+    private String deleteDetail(MsBackupHistory history, Path path, String failure, Integer removed) {
+        StringBuilder detail = new StringBuilder("产物：").append(truncate(path == null ? "" : absolutePosix(path), 320));
+        detail.append(historyLine(history));
+        if (removed != null) {
+            detail.append("；删除文件 ").append(removed);
+        }
+        detail.append(errorLine(failure));
+        return detail.toString();
+    }
+
+    /**
+     * 历史归属片段。
+     *
+     * @param history 命中的历史行（可为 null）
+     * @return 「；记录 #id（库名）」
+     */
+    private static String historyLine(MsBackupHistory history) {
+        if (history == null) {
+            return "；未匹配到历史记录";
+        }
+        String dbName = history.getDbName() == null || history.getDbName().isBlank() ? "" : "（" + history.getDbName() + "）";
+        return "；记录 #" + history.getId() + dbName;
+    }
+
+    /**
+     * 错误片段。
+     *
+     * @param failure 失败原因（可为 null）
+     * @return 「；错误：……」（无错误时为空串）
+     */
+    private static String errorLine(String failure) {
+        return failure == null || failure.isBlank() ? "" : "；错误：" + failure;
+    }
+
+    /**
+     * 目标路径的绝对文本（正斜杠归一化，便于日志检索）。
+     *
+     * @param path 路径
+     * @return 绝对路径文本
+     */
+    private static String absolutePosix(Path path) {
+        return path.toAbsolutePath().normalize().toString().replace('\\', '/');
+    }
+
+    private Path resolveQuietly(String target) {
+        try {
+            return resolveBackupPath(target, false);
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
