@@ -153,7 +153,7 @@ public final class ScatterNodeSynchronizer implements AutoCloseable {
                         .tags(tags)
                         .build());
             }
-            next.forEach(nodeTable::register);
+            next.values().forEach(nodeTable::register);
             Set<String> stale = new LinkedHashSet<>(registered);
             stale.removeAll(next.keySet());
             stale.forEach(nodeTable::unregister);
