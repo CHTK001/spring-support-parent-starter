@@ -380,15 +380,25 @@ public class DlServiceRuntime {
                 row.put("mappings", mappingsOf(collector));
                 row.put("status", status);
                 rows.add(row);
-                received += number(status == null ? null : status.get("received"));
-                delivered += number(status == null ? null : status.get("delivered"));
-                failed += number(status == null ? null : status.get("failed"));
-                dropped += number(status == null ? null : status.get("dropped"));
+                received += number(status == null ? null : firstPresent(status, "received", "eventCount"));
+                delivered += number(status == null ? null : firstPresent(status, "delivered", "eventCount"));
+                // 失败/丢弃兼容两类键名：被动采集器用 failed/dropped，脚本采集器用 failureCount/skippedCount；
+                // 只认前者会让主动实例的失败永远显示 0（卡片「失败」列不增长）。
+                failed += number(status == null ? null : firstPresent(status, "failed", "failureCount"));
+                dropped += number(status == null ? null : firstPresent(status, "dropped", "skippedCount"));
                 queueDepth += number(status == null ? null : status.get("queueDepth"));
             }
             Map<String, Object> result = new LinkedHashMap<>();
-            result.put("running", rows.stream().anyMatch(row -> Boolean.TRUE.equals(row.get("running"))));
+            boolean anyRunning = rows.stream().anyMatch(row -> Boolean.TRUE.equals(row.get("running")));
+            boolean allStopped = !rows.isEmpty()
+                    && rows.stream().noneMatch(row -> Boolean.TRUE.equals(row.get("running")));
+            boolean partialFailure = anyRunning && !allStopped
+                    && rows.stream().anyMatch(row -> !Boolean.TRUE.equals(row.get("running")));
+            result.put("running", anyRunning);
             result.put("collectors", rows);
+            // 部分失败：至少一个采集器没起来/掉线——UI 据此显示 warning 而不是把「任一在跑」说成整体健康
+            result.put("degraded", partialFailure);
+            result.put("healthy", anyRunning && !partialFailure);
             result.put("received", received);
             result.put("delivered", delivered);
             result.put("failed", failed);
@@ -473,6 +483,23 @@ public class DlServiceRuntime {
          */
         private static long number(Object value) {
             return value instanceof Number number ? number.longValue() : 0L;
+        }
+
+        /**
+         * 按优先级取第一个有数值的键（兼容被动采集器的 received/delivered 与脚本采集器的计数别名）。
+         *
+         * @param status 状态图
+         * @param keys   候选键名
+         * @return 第一个命中的值，都没有返回 null
+         */
+        private static Object firstPresent(Map<String, Object> status, String... keys) {
+            for (String key : keys) {
+                Object value = status.get(key);
+                if (value != null) {
+                    return value;
+                }
+            }
+            return null;
         }
     }
 }

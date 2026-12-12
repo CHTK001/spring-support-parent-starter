@@ -19,6 +19,12 @@
             <artifactId>utils-support-webrtc-starter</artifactId>
         </dependency>
 
+        <!-- 通用鉴权契约：远控 REST 的管理员校验只依赖 AuthService 契约 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+
         <!-- Web MVC 契约（spring-boot-webmvc，不带 Tomcat）：REST 会话 / 屏幕管理接口 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

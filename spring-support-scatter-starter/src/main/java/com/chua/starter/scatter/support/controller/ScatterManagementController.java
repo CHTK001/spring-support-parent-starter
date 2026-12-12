@@ -7,12 +7,18 @@ import com.chua.common.support.scatter.ScatterMemberInfo;
 import com.chua.common.support.scatter.ScatterServiceDiscovery;
 import com.chua.common.support.scatter.ScatterStats;
 import com.chua.starter.scatter.support.configuration.ScatterConfiguration.ScatterNodeSpec;
+import com.chua.starter.scatter.support.event.ScatterMemberEvent;
+import com.chua.starter.scatter.support.event.ScatterMemberEventHistory;
+import com.chua.starter.scatter.support.filter.ScatterPeerBreaker;
+import com.chua.starter.scatter.support.filter.SelfBalanceFilter;
 import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
 import com.chua.starter.scatter.support.runtime.ScatterRuntimeState;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
@@ -65,6 +71,16 @@ public class ScatterManagementController {
     private final ScatterRuntimeState state;
 
     /**
+     * self-balance Filter（取熔断快照；未装配时为空）。
+     */
+    private final ObjectProvider<SelfBalanceFilter> filterProvider;
+
+    /**
+     * 成员变更事件历史。
+     */
+    private final ScatterMemberEventHistory history;
+
+    /**
      * 构造方法。
      *
      * @param scatter    scatter 聚合入口
@@ -72,15 +88,36 @@ public class ScatterManagementController {
      * @param properties scatter 配置
      * @param metrics    self-balance 转发统计
      * @param state      运行期状态（可为 {@code null}）
+     * @param history    事件历史（可为 {@code null}）
      */
     public ScatterManagementController(Scatter scatter, ScatterNodeSpec spec,
                                        ScatterProperties properties, ScatterMetrics metrics,
-                                       ScatterRuntimeState state) {
+                                       ScatterRuntimeState state, ScatterMemberEventHistory history) {
+        this(scatter, spec, properties, metrics, state, history, null);
+    }
+
+    /**
+     * 构造方法（带 Filter 提供器）。
+     *
+     * @param scatter        scatter 聚合入口
+     * @param spec           节点规格
+     * @param properties     scatter 配置
+     * @param metrics        self-balance 转发统计
+     * @param state          运行期状态（可为 {@code null}）
+     * @param history        事件历史（可为 {@code null}）
+     * @param filterProvider Filter 提供器（可为 {@code null}）
+     */
+    public ScatterManagementController(Scatter scatter, ScatterNodeSpec spec,
+                                       ScatterProperties properties, ScatterMetrics metrics,
+                                       ScatterRuntimeState state, ScatterMemberEventHistory history,
+                                       ObjectProvider<SelfBalanceFilter> filterProvider) {
         this.scatter = scatter;
         this.spec = spec;
         this.properties = properties;
         this.metrics = metrics;
         this.state = state;
+        this.history = history;
+        this.filterProvider = filterProvider;
     }
 
     /**
@@ -150,8 +187,23 @@ public class ScatterManagementController {
             forward.put("p95LatencyMillis", snapshot.p95LatencyMillis());
             forward.put("avgLatencyMillis", snapshot.avgLatencyMillis());
             forward.put("latencySamples", snapshot.latencySamples());
+            forward.put("resetAtMillis", snapshot.resetAtMillis());
+            Map<String, Object> peersView = new LinkedHashMap<>();
+            snapshot.peers().forEach((serverId, peer) -> {
+                Map<String, Object> peerMap = new LinkedHashMap<>();
+                peerMap.put("serverId", peer.serverId());
+                peerMap.put("forwarded", peer.forwarded());
+                peerMap.put("failed", peer.failed());
+                peerMap.put("failureRate", peer.failureRate());
+                peerMap.put("avgLatencyMillis", peer.avgLatencyMillis());
+                peerMap.put("samples", peer.samples());
+                peersView.put(serverId, peerMap);
+            });
+            forward.put("peers", peersView);
         }
+        forward.put("breakers", breakerViews());
         body.put("forward", forward);
+        body.put("config", configView());
         Map<String, Object> management = new LinkedHashMap<>();
         management.put("writeEnabled", properties.getManagement() != null
                 && properties.getManagement().isWriteEnabled());
@@ -178,28 +230,65 @@ public class ScatterManagementController {
     }
 
     /**
-     * 服务池：本服务分组下登记的全部实例（tcp/udp 控制面条目与 http 业务条目并存）。
+     * 服务池：指定服务分组下登记的全部实例（tcp/udp 控制面条目与 http 业务条目并存）。
      *
+     * @param path 服务分组（发现路径），缺省为本节点分组
      * @return 服务池快照
      */
     @GetMapping("/pool")
-    public ReturnResult<Map<String, Object>> pool() {
-        List<Discovery> instances = new ArrayList<>();
+    public ReturnResult<Map<String, Object>> pool(
+            @RequestParam(value = "path", required = false) String path) {
+        String servicePath = path == null || path.isBlank() ? spec.servicePath() : normalizePath(path);
+        List<Map<String, Object>> instances = new ArrayList<>();
         try {
             ScatterServiceDiscovery discovery = scatter.discovery();
             if (discovery != null) {
-                Set<Discovery> all = discovery.getServiceAll(spec.servicePath());
+                Set<Discovery> all = discovery.getServiceAll(servicePath);
                 if (all != null) {
-                    instances.addAll(all);
+                    for (Discovery d : all) {
+                        instances.add(instanceView(d, servicePath));
+                    }
                 }
             }
         } catch (Exception e) {
             log.warn("[Scatter] 读取服务池失败: {}", e.getMessage());
         }
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("servicePath", spec.servicePath());
+        body.put("servicePath", servicePath);
         body.put("total", instances.size());
         body.put("instances", instances);
+        return ReturnResult.ok(body);
+    }
+
+    /**
+     * 成员变更事件历史（最新在前）。
+     *
+     * @param limit 最多返回条数，缺省 60（上限 200）
+     * @return 事件历史
+     */
+    @GetMapping("/events")
+    public ReturnResult<Map<String, Object>> events(
+            @RequestParam(value = "limit", required = false, defaultValue = "60") int limit) {
+        int capped = Math.max(1, Math.min(200, limit));
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (history != null) {
+            for (ScatterMemberEvent event : history.list(capped)) {
+                Discovery d = event.discovery();
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("occurredAtMillis", event.occurredAtMillis());
+                item.put("serviceName", event.serviceName());
+                item.put("event", event.event() == null ? "" : event.event().name());
+                item.put("serverId", d == null ? "" : d.getServerId());
+                item.put("host", d == null ? "" : d.getHost());
+                item.put("port", d == null ? 0 : d.getPort());
+                item.put("protocol", d == null ? "" : d.getProtocol());
+                item.put("weight", d == null ? 0D : d.getWeight());
+                items.add(item);
+            }
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("total", history == null ? 0 : history.size());
+        body.put("items", items);
         return ReturnResult.ok(body);
     }
 
@@ -216,5 +305,104 @@ public class ScatterManagementController {
             log.warn("[Scatter] 读取运行观测快照失败: {}", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 熔断状态视图（未装 Filter 或未启用熔断时返回空列表）。
+     *
+     * @return 熔断状态列表
+     */
+    private List<Map<String, Object>> breakerViews() {
+        if (filterProvider == null) {
+            return List.of();
+        }
+        try {
+            SelfBalanceFilter filter = filterProvider.getIfAvailable();
+            if (filter == null) {
+                return List.of();
+            }
+            List<Map<String, Object>> views = new ArrayList<>();
+            for (ScatterPeerBreaker.BreakerView view : filter.breakerSnapshot()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("serverId", view.serverId());
+                item.put("failures", view.failures());
+                item.put("open", view.open());
+                item.put("cooldownRemainingMillis", view.cooldownRemaining());
+                views.add(item);
+            }
+            return views;
+        } catch (Exception e) {
+            log.debug("[Scatter] 读取熔断状态失败: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * 生效配置视图（只读；令牌只给是否启用布尔，不回显原文）。
+     *
+     * @return 生效配置
+     */
+    private Map<String, Object> configView() {
+        Map<String, Object> config = new LinkedHashMap<>();
+        if (properties == null) {
+            return config;
+        }
+        config.put("protocol", properties.getProtocol());
+        config.put("autoDiscovery", properties.isAutoDiscovery());
+        config.put("subnet", properties.getSubnet());
+        config.put("seeds", properties.getSeeds() == null ? List.of() : properties.getSeeds());
+        config.put("autoDiscoveryIntervalMillis", properties.getAutoDiscoveryInterval());
+        config.put("heartbeatIntervalMillis", properties.getHeartbeatInterval());
+        config.put("failRemoveCount", properties.getFailRemoveCount());
+        config.put("persistenceEnabled", properties.isPersistenceEnabled());
+        config.put("authEnabled", properties.getAuthToken() != null && !properties.getAuthToken().isBlank());
+        config.put("forwardTimeoutMillis", properties.getForwardTimeoutMillis());
+        config.put("forwardRetries", properties.getForwardRetries());
+        config.put("forwardBreakerThreshold", properties.getForwardBreakerThreshold());
+        config.put("forwardBreakerCooldownMillis", properties.getForwardBreakerCooldownMillis());
+        config.put("routingMetadataKey", properties.getRoutingMetadataKey());
+        config.put("routingHeader", properties.getRoutingHeader());
+        config.put("routingFallbackNormal", properties.isRoutingFallbackNormal());
+        config.put("forwardExcludePrefixes",
+                properties.getForwardExcludePrefixes() == null ? List.of() : properties.getForwardExcludePrefixes());
+        config.put("metadata", properties.getMetadata() == null ? Map.of() : properties.getMetadata());
+        config.put("managementEnabled", properties.getManagement() != null
+                && properties.getManagement().isEnabled());
+        config.put("writeEnabled", properties.getManagement() != null
+                && properties.getManagement().isWriteEnabled());
+        return config;
+    }
+
+    /**
+     * 服务池条目视图（含 uriSpec 与元数据，字段与 {@link Discovery} 对齐）。
+     *
+     * @param d           服务条目
+     * @param servicePath 查询的服务分组
+     * @return 条目视图
+     */
+    private Map<String, Object> instanceView(Discovery d, String servicePath) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", d.getId());
+        item.put("serverId", d.getServerId());
+        item.put("scatterId", d.getScatterId());
+        item.put("host", d.getHost());
+        item.put("port", d.getPort());
+        item.put("protocol", d.getProtocol());
+        item.put("weight", d.getWeight());
+        String uri = d.getUriSpec();
+        item.put("uriSpec", uri == null || uri.isBlank() ? servicePath : uri);
+        item.put("env", d.getEnv());
+        item.put("metadata", d.getMetadata() == null ? Map.of() : d.getMetadata());
+        return item;
+    }
+
+    /**
+     * 归一化服务分组路径（补前导斜杠）。
+     *
+     * @param path 原路径
+     * @return 归一化路径
+     */
+    private static String normalizePath(String path) {
+        return path.startsWith("/") ? path : "/" + path;
     }
 }

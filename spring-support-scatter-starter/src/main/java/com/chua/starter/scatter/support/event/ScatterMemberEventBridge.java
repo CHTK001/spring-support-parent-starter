@@ -39,14 +39,32 @@ public class ScatterMemberEventBridge implements ServiceDiscoveryListener, Initi
     private boolean subscribed;
 
     /**
+     * 事件历史（管理面只读视图）；为空表示不记录。
+     */
+    private final ScatterMemberEventHistory history;
+
+    /**
      * 构造方法。
      *
      * @param scatter   scatter 聚合入口
      * @param publisher Spring 事件发布器
      */
     public ScatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher) {
+        this(scatter, publisher, null);
+    }
+
+    /**
+     * 构造方法（带历史记录）。
+     *
+     * @param scatter   scatter 聚合入口
+     * @param publisher Spring 事件发布器
+     * @param history   事件历史（可为 {@code null}）
+     */
+    public ScatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher,
+                                     ScatterMemberEventHistory history) {
         this.scatter = scatter;
         this.publisher = publisher;
+        this.history = history;
     }
 
     /**
@@ -86,7 +104,10 @@ public class ScatterMemberEventBridge implements ServiceDiscoveryListener, Initi
             return;
         }
         try {
-            publisher.publishEvent(new ScatterMemberEvent(serverName, event, discovery));
+            if (history != null) {
+                history.record(serverName, event, discovery);
+            }
+            publisher.publishEvent(new ScatterMemberEvent(serverName, event, discovery, System.currentTimeMillis()));
         } catch (Exception e) {
             log.debug("[Scatter] 发布成员事件失败: {}", e.getMessage());
         }

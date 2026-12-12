@@ -5,16 +5,15 @@ import com.chua.common.support.network.server.ServerSetting;
 import com.chua.starter.control.properties.ControlProperties;
 import com.chua.starter.control.controller.ControlController;
 import com.chua.webrtc.server.WebRtcServer;
+import com.chua.webrtc.spi.WebRtcService;
 import com.chua.webrtc.spi.media.ScreenCaptureService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-
-import java.util.UUID;
 
 /**
  * WebRTC 远程控制自动配置。
@@ -37,8 +36,30 @@ import java.util.UUID;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ControlProperties.class)
 @Import(ControlController.class)
-@ConditionalOnProperty(prefix = ControlProperties.PREFIX, name = "enabled", havingValue = "true", matchIfMissing = true)
+@Conditional(ControlAutoConfiguration.ControlEnabledCondition.class)
 public class ControlAutoConfiguration {
+
+    /**
+     * 远控启用条件：{@code control.webrtc.enabled=true} 且令牌非空。
+     *
+     * <p>在自动配置条件评估阶段完成判定；令牌缺失直接拒绝装配，
+     * 不生成随机令牌，也不放行无令牌信令。自定义 {@code WebRtcService}
+     * Bean 仍可由宿主提供，但本模块不会为其补配置。</p>
+     */
+    static class ControlEnabledCondition implements org.springframework.context.annotation.Condition {
+
+        @Override
+        public boolean matches(org.springframework.context.annotation.ConditionContext context,
+                               org.springframework.core.type.AnnotatedTypeMetadata metadata) {
+            boolean enabled = context.getEnvironment().getProperty(
+                    ControlProperties.PREFIX + ".enabled", Boolean.class, false);
+            if (!enabled) {
+                return false;
+            }
+            String token = context.getEnvironment().getProperty(ControlProperties.PREFIX + ".token");
+            return token != null && !token.isBlank();
+        }
+    }
 
     /**
      * 创建 WebRTC 远控服务器。
@@ -47,21 +68,17 @@ public class ControlAutoConfiguration {
      * @return WebRtcServer
      */
     @Bean(destroyMethod = "stop")
-    @ConditionalOnMissingBean(WebRtcServer.class)
-    public WebRtcServer webRtcServer(ControlProperties properties) {
+    @ConditionalOnMissingBean(WebRtcService.class)
+    public WebRtcService webRtcServer(ControlProperties properties) {
+        validateProperties(properties);
         ServerSetting setting = ServerSetting.defaults();
         setting.setHost(properties.getHost());
         setting.setPort(properties.getPort());
         setting.setProtocol(ProtocolType.WS.name());
         WebRtcServer server = new WebRtcServer(setting);
         server.setAutoClose(true);
-        // 信令端口不经过 Spring 鉴权，启动时生成/下发一次性令牌；页面先走 /control/config 取令牌
-        String token = properties.getToken();
-        if (token == null || token.isBlank()) {
-            token = UUID.randomUUID().toString().replace("-", "");
-            properties.setToken(token);
-        }
-        server.setSignalingToken(token);
+        // 信令通道不经过 Spring 鉴权，令牌由配置显式提供；缺失已在启用条件中拒绝装配
+        server.setSignalingToken(properties.getToken());
         try {
             server.extensions().screenCaptureService().setCaptureRate(properties.getFrameRate());
         } catch (Exception e) {
@@ -80,5 +97,28 @@ public class ControlAutoConfiguration {
             }
         }
         return server;
+    }
+
+    /**
+     * 校验远控数值配置，避免非法端口或帧率被原样传入下游。
+     *
+     * @param properties 远控配置
+     */
+    private static void validateProperties(ControlProperties properties) {
+        if (properties.getToken() == null || properties.getToken().isBlank()) {
+            throw new IllegalStateException("control.webrtc.token 不能为空");
+        }
+        if (properties.getPort() < 1 || properties.getPort() > 65535) {
+            throw new IllegalStateException("control.webrtc.port 必须在 1-65535 之间");
+        }
+        if (properties.getFrameRate() < 1 || properties.getFrameRate() > 60) {
+            throw new IllegalStateException("control.webrtc.frame-rate 必须在 1-60 之间");
+        }
+        if (properties.getWidth() < 16 || properties.getWidth() > 16384) {
+            throw new IllegalStateException("control.webrtc.width 必须在 16-16384 之间");
+        }
+        if (properties.getHeight() < 16 || properties.getHeight() > 16384) {
+            throw new IllegalStateException("control.webrtc.height 必须在 16-16384 之间");
+        }
     }
 }

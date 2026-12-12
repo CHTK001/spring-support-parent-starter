@@ -61,12 +61,12 @@ public class LoggerEventCollector {
         if (event == null) {
             return false;
         }
+        accepted.incrementAndGet();
         String logger = event.getLogger();
         if (logger != null && (logger.startsWith(SELF_PREFIX) || logger.startsWith(TRANSPORT_PREFIX))) {
             droppedByFilter.incrementAndGet();
             return false;
         }
-        accepted.incrementAndGet();
         if (queue.offer(event)) {
             return true;
         }

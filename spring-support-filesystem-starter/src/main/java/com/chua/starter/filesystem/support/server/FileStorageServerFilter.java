@@ -53,6 +53,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -4076,6 +4077,42 @@ var search=document.getElementById('search');
             }
         }
 
+        // 200 直吐流式 passthrough：纯下载/预览无转换场景直接分块拷贝到响应流，
+        // 不再 readAllBytes 整份进堆（大文件下载/视频整播的堆峰值主要来自这里）。
+        // 带 format/inner/图片处理等会改写字节的参数仍走下面的整读链路。
+        if (canPassthroughStream(request)) {
+            String streamName = fileNameOf(key);
+            boolean streamDownload = boolParam(request, "download")
+                    || !setting.isOpenPreview();
+            long streamed;
+            try (InputStream in = result.getInputStream(); OutputStream out = response.getOutputStream()) {
+                streamed = copyAtMost(in, out, Long.MAX_VALUE);
+            } catch (Exception e) {
+                  // 与整读链路同口径：读不出且能列出非空子项 → 该 key 实为目录，回列表而非 500
+                ListObjectResult fallback = storage.listObject(ListObjectRequest.builder()
+                        .filePath(key)
+                        .limit(intParam(request, "limit", Integer.MAX_VALUE))
+                        .offset(intParam(request, "offset", 0))
+                        .build());
+                if (fallback.getResultCode() == ObjectResult.ResultCode.SUCCESS
+                        && fallback.getMetadata() != null && !fallback.getMetadata().isEmpty()) {
+                    return writeList(bucket, key, fallback, request, response);
+                }
+                log.error("直吐对象失败: {} - {}", key, e.getMessage(), e);
+                return error(response, 500, "Read Object Failed");
+            }
+            // Content-Length 用实读字节数：声明长度与 rawOutput 字节不一致会让浏览器
+            // 按声明值裁剪/等待（metadata 可能已过期，实读才是本响应真相）
+            response.setStatus(200)
+                    .setHeader("Accept-Ranges", setting.isOpenRange() ? "bytes" : "none")
+                    .setHeader("Content-Length", String.valueOf(streamed))
+                    .setHeader("Content-Disposition", buildDisposition(streamDownload, streamName))
+                    .setContentType(resolveContentType(streamName));
+            applyValidators(response, result.getMetadata(), streamed);
+            response.end();
+            return CompletableFuture.completedFuture(null);
+        }
+
         byte[] data;
         try (InputStream in = result.getInputStream()) {
             data = in.readAllBytes();
@@ -4460,6 +4497,47 @@ var search=document.getElementById('search');
        * @param request 请求
        * @return true 表示可以按 Range 只读目标区间
        */
+    /**
+     * 判断该请求是否可走 200 直吐流式 passthrough（不整读进内存）。
+     *
+     * <p>门禁与 {@link #canServeRange} 同源：预览/下载开关、令牌直吐、图片处理、
+     * 以及所有会改写字节的参数（format=pdf/docx/xlsx/archive/cad、inner 下钻）
+     * 一律不走——passthrough 只吐对象原始字节，语义与整读链路的 200 分支一致。</p>
+     *
+     * @param request 请求
+     * @return true 表示可流式直吐
+     */
+    private boolean canPassthroughStream(ServerRequest request) {
+        if (canServeRange(request)) {
+            return true;
+        }
+        boolean wantPreview = boolParam(request, "preview");
+        boolean wantDownload = boolParam(request, "download");
+        if (!setting.isOpenPreview() && !setting.isOpenDownload()) {
+            return false;
+        }
+        if (wantPreview && !setting.isOpenPreview()) {
+            return false;
+        }
+        if (wantDownload && !setting.isOpenDownload()) {
+            return false;
+        }
+        if (boolParam(request, "raw") && !isOneTimeTokenChannel(request)) {
+            return false;
+        }
+        if (boolParam(request, "config")
+                || stringParam(request, "format", "pdf") || stringParam(request, "format", "docx")
+                || stringParam(request, "format", "xlsx") || stringParam(request, "format", "archive")
+                || stringParam(request, "format", "cad")) {
+            return false;
+        }
+        if (request.getParams().get("inner") != null) {
+            return false;
+        }
+        FileOperationSetting ops = parseFileOps(request);
+        return ops == null || !ops.hasOperation();
+    }
+
     private boolean canServeRange(ServerRequest request) {
         boolean wantPreview = boolParam(request, "preview");
         boolean wantDownload = boolParam(request, "download");
@@ -4566,26 +4644,28 @@ var search=document.getElementById('search');
         // 等于把已失效的 Range 又用上了。
         String ifRange = request.getHeader("If-Range");
         if (ifRange != null && !ifRangeMatches(ifRange, probe.getMetadata())) {
-            byte[] whole;
-            try (InputStream in = probe.getInputStream()) {
-                whole = in.readAllBytes();
+            long whole;
+            try (InputStream in = probe.getInputStream(); OutputStream out = response.getOutputStream()) {
+                  // 整份流式直吐：不再 readAllBytes 进堆
+                whole = copyAtMost(in, out, Long.MAX_VALUE);
             } catch (Exception e) {
                 log.error("[FileStorage] If-Range 回退整读失败: {} - {}", key, e.getMessage(), e);
                 return error(response, 500, "Read Object Failed");
             }
             response.setStatus(200)
                     .setHeader("Accept-Ranges", "bytes")
-                    .setHeader("Content-Length", String.valueOf(whole.length))
+                    .setHeader("Content-Length", String.valueOf(whole))
                     .setHeader("X-FileStorage-Preview", wantRaw ? "raw" : "range-fallback")
                     .setHeader("Content-Disposition", buildDisposition(download, fileName))
                     .setContentType(resolveContentType(fileName));
-            applyValidators(response, probe.getMetadata(), whole.length);
-            response.setBody(whole).end();
+            applyValidators(response, probe.getMetadata(), whole);
+            response.end();
             return CompletableFuture.completedFuture(null);
         }
 
-        byte[] slice;
+        long written;
         try {
+            InputStream source;
             if (storage.supportsRange()) {
                   // 原生偏移读取：关掉探测流后按 offset/length 重新打开，只读区间
                 closeQuietly(probe.getInputStream());
@@ -4600,15 +4680,16 @@ var search=document.getElementById('search');
                             key, start, offsets[1] - 1, ranged.getMessage());
                     return error(response, 500, "Read Range Failed");
                 }
-                try (InputStream in = ranged.getInputStream()) {
-                    slice = readAtMost(in, length);
-                }
+                source = ranged.getInputStream();
             } else {
                   // 不支持偏移的存储：复用已打开流，过滤器内跳过前缀（语义一致，代价是多读前缀）
-                try (InputStream in = probe.getInputStream()) {
-                    skipFully(in, start);
-                    slice = readAtMost(in, length);
-                }
+                source = probe.getInputStream();
+                skipFully(source, start);
+            }
+            try (InputStream in = source; OutputStream out = response.getOutputStream()) {
+                  // 区间分块直写响应流，长区间不再整段进堆（此前 readAtMost 会把整段切片读进 byte[]）
+                written = copyAtMost(in, out, length);
+                out.flush();
             }
         } catch (Exception e) {
             log.error("[FileStorage] Range 读取异常: {} [{}-{}] - {}", key, start, offsets[1] - 1, e.getMessage(), e);
@@ -4616,14 +4697,14 @@ var search=document.getElementById('search');
         }
 
         response.setStatus(206)
-                .setHeader("Content-Range", "bytes " + start + "-" + (start + slice.length - 1) + "/" + totalSize)
+                .setHeader("Content-Range", "bytes " + start + "-" + (start + written - 1) + "/" + totalSize)
                 .setHeader("Accept-Ranges", "bytes")
-                .setHeader("Content-Length", String.valueOf(slice.length))
+                .setHeader("Content-Length", String.valueOf(written))
                 .setHeader("X-FileStorage-Preview", wantRaw ? "raw" : "range")
                 .setHeader("Content-Disposition", buildDisposition(download, fileName))
                 .setContentType(resolveContentType(fileName));
-        applyValidators(response, probe.getMetadata(), slice.length);
-        response.setBody(slice).end();
+        applyValidators(response, probe.getMetadata(), written);
+        response.end();
         return CompletableFuture.completedFuture(null);
     }
 
@@ -4664,17 +4745,35 @@ var search=document.getElementById('search');
        */
     private byte[] readAtMost(InputStream in, long limit) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.min(Math.max(limit, 0L), 1L << 20));
+        copyAtMost(in, out, limit);
+        return out.toByteArray();
+    }
+
+    /**
+     * 把输入流至多 {@code limit} 字节分块写入输出流，返回实际写入的字节数。
+     *
+     * <p>8KB 缓冲分块拷贝，不把区间整段读进内存——206 / 200 直吐都走这里。</p>
+     *
+     * @param in    输入流
+     * @param out   输出流
+     * @param limit 最多写入的字节数
+     * @return 实际写入字节数
+     * @throws IOException 读写失败
+     */
+    private long copyAtMost(InputStream in, OutputStream out, long limit) throws IOException {
         byte[] buffer = new byte[8192];
         long remaining = limit;
+        long written = 0L;
         while (remaining > 0L) {
             int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
             if (read < 0) {
                 break;
             }
             out.write(buffer, 0, read);
+            written += read;
             remaining -= read;
         }
-        return out.toByteArray();
+        return written;
     }
 
       /**

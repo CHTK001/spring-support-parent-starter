@@ -154,13 +154,14 @@ public class ScatterForwardEngine {
                 if (breaker != null) {
                     breaker.recordSuccess(target.getServerId());
                 }
-                recordForwarded(elapsedMillis(startNanos));
+                recordForwarded(target.getServerId(), elapsedMillis(startNanos));
                 return new Outcome(Status.DELIVERED, target, response, null);
             } catch (Exception e) {
                 lastError = e;
                 if (breaker != null) {
                     breaker.recordFailure(target.getServerId());
                 }
+                recordPeerFailed(target.getServerId(), elapsedMillis(startNanos));
                 log.warn("[Scatter] 转发 {} -> {}:{} 失败: {} ({})",
                         request.pathAndQuery(), target.getHost(), target.getPort(), e.getMessage(),
                         e.getCause() == null ? "-" : e.getCause().getMessage());
@@ -379,13 +380,14 @@ public class ScatterForwardEngine {
     }
 
     /**
-     * 记录一次转发成功。
+     * 记录一次转发成功（带对端）。
      *
+     * @param serverId      对端实例标识
      * @param latencyMillis 耗时（毫秒）
      */
-    private void recordForwarded(long latencyMillis) {
+    private void recordForwarded(String serverId, long latencyMillis) {
         if (metrics != null) {
-            metrics.recordForwarded(latencyMillis);
+            metrics.recordForwarded(serverId, latencyMillis);
         }
     }
 
@@ -399,13 +401,37 @@ public class ScatterForwardEngine {
     }
 
     /**
-     * 记录一次最终转发失败。
+     * 只记录按对端拆分的失败统计（全局失败在整次请求失败时统一记一次）。
+     *
+     * @param serverId      对端实例标识
+     * @param latencyMillis 耗时（毫秒）
+     */
+    private void recordPeerFailed(String serverId, long latencyMillis) {
+        if (metrics != null) {
+            metrics.recordPeerFailure(serverId, latencyMillis);
+        }
+    }
+
+    /**
+     * 记录一次最终转发失败（只记全局计数与样本，不拆对端）。
      *
      * @param latencyMillis 耗时（毫秒）
      */
     private void recordFailed(long latencyMillis) {
         if (metrics != null) {
             metrics.recordFailed(latencyMillis);
+        }
+    }
+
+    /**
+     * 记录一次最终转发失败（带对端）。
+     *
+     * @param serverId      对端实例标识
+     * @param latencyMillis 耗时（毫秒）
+     */
+    private void recordFailed(String serverId, long latencyMillis) {
+        if (metrics != null) {
+            metrics.recordFailed(serverId, latencyMillis);
         }
     }
 
@@ -418,6 +444,15 @@ public class ScatterForwardEngine {
         if (metrics != null) {
             metrics.recordSkipped(reason);
         }
+    }
+
+    /**
+     * 熔断状态快照（未启用熔断时返回空列表）。
+     *
+     * @return 各对端熔断状态；熔断未启用返回空
+     */
+    public java.util.List<ScatterPeerBreaker.BreakerView> breakerSnapshot() {
+        return breaker == null ? java.util.List.of() : breaker.snapshot();
     }
 
     /**

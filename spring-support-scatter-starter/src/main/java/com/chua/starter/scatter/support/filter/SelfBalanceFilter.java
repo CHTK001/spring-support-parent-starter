@@ -186,6 +186,15 @@ public class SelfBalanceFilter implements Filter {
         this.engine = new ScatterForwardEngine(options, routing, metrics);
     }
 
+    /**
+     * 熔断状态快照（未启用熔断或未装 Filter 时返回空列表）。
+     *
+     * @return 各对端熔断状态
+     */
+    public java.util.List<ScatterPeerBreaker.BreakerView> breakerSnapshot() {
+        return engine.breakerSnapshot();
+    }
+
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {

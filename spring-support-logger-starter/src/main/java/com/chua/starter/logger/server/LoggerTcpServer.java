@@ -42,6 +42,12 @@ public class LoggerTcpServer implements SmartLifecycle {
     private TcpSyncServer server;
     private SyncServerRegistrar registrar;
     private volatile boolean running;
+    /** 解析失败批次数（诊断“客户端在发、服务端收不到”）。 */
+    private final java.util.concurrent.atomic.AtomicLong parseFailed = new java.util.concurrent.atomic.AtomicLong();
+    /** 入库失败批次数。 */
+    private final java.util.concurrent.atomic.AtomicLong storeFailed = new java.util.concurrent.atomic.AtomicLong();
+    /** 限频告警时间戳。 */
+    private final java.util.concurrent.atomic.AtomicLong lastWarnAt = new java.util.concurrent.atomic.AtomicLong();
 
     /**
      * @param properties 模块配置
@@ -122,6 +128,16 @@ public class LoggerTcpServer implements SmartLifecycle {
         return current == null ? -1 : current.getPort();
     }
 
+    /** 两类失败的限频告警（每 60 秒最多一条）：采集停摆时必须能在日志里看见。 */
+    private void warnThrottled(String template, Object... args) {
+        long now = System.currentTimeMillis();
+        long previous = lastWarnAt.get();
+        if (now - previous < 60_000L || !lastWarnAt.compareAndSet(previous, now)) {
+            return;
+        }
+        log.warn(template, args);
+    }
+
     private void handle(String payload) {
         try {
             LoggerEvent[] events = mapper.readValue(payload, LoggerEvent[].class);
@@ -132,11 +148,13 @@ public class LoggerTcpServer implements SmartLifecycle {
             try {
                 store.append(list);
             } catch (Exception e) {
-                log.debug("[logger] 批次入库失败（不影响转发）: {}", e.getMessage());
+                storeFailed.incrementAndGet();
+                warnThrottled("[logger] 批次入库失败（不影响转发）: 原因={}, 累计入库失败批数={}", e.getMessage(), storeFailed.get());
             }
             bus.publish(list);
         } catch (Exception e) {
-            log.debug("[logger] 收到无法解析的日志批次（忽略）: {}", e.getMessage());
+            parseFailed.incrementAndGet();
+            warnThrottled("[logger] 收到无法解析的日志批次（忽略）: 原因={}, 累计解析失败批数={}", e.getMessage(), parseFailed.get());
         }
     }
 

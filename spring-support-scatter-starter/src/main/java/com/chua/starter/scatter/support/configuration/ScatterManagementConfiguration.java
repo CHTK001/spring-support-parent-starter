@@ -4,9 +4,12 @@ import com.chua.common.support.scatter.Scatter;
 import com.chua.starter.scatter.support.controller.ScatterAdminController;
 import com.chua.starter.scatter.support.controller.ScatterManagementController;
 import com.chua.starter.scatter.support.event.ScatterMemberEventBridge;
+import com.chua.starter.scatter.support.event.ScatterMemberEventHistory;
+import com.chua.starter.scatter.support.filter.SelfBalanceFilter;
 import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
 import com.chua.starter.scatter.support.runtime.ScatterRuntimeState;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.ApplicationEventPublisher;
@@ -29,12 +32,24 @@ import org.springframework.context.annotation.Configuration;
 public class ScatterManagementConfiguration {
 
     /**
+     * 成员变更事件历史（管理面只读时间线的来源）。
+     *
+     * @return 事件历史
+     */
+    @Bean
+    public ScatterMemberEventHistory scatterMemberEventHistory() {
+        return new ScatterMemberEventHistory();
+    }
+
+    /**
      * 只读管理端点：{@code GET /scatter/status|members|pool}。
      *
      * @param scatter    scatter 聚合入口
      * @param spec       节点规格
      * @param properties scatter 配置
      * @param metrics    self-balance 转发统计
+     * @param state      运行期状态（可为 {@code null}）
+     * @param history    事件历史（可为 {@code null}）
      * @return 管理端点控制器
      */
     @Bean
@@ -42,8 +57,10 @@ public class ScatterManagementConfiguration {
                                                                    ScatterConfiguration.ScatterNodeSpec spec,
                                                                    ScatterProperties properties,
                                                                    ScatterMetrics metrics,
-                                                                   ScatterRuntimeState state) {
-        return new ScatterManagementController(scatter, spec, properties, metrics, state);
+                                                                   ScatterRuntimeState state,
+                                                                   ScatterMemberEventHistory history,
+                                                                   ObjectProvider<SelfBalanceFilter> filterProvider) {
+        return new ScatterManagementController(scatter, spec, properties, metrics, state, history, filterProvider);
     }
 
     /**
@@ -53,6 +70,7 @@ public class ScatterManagementConfiguration {
      * @param spec       节点规格
      * @param properties scatter 配置
      * @param state      运行期状态
+     * @param metrics    转发统计
      * @return 写操作端点控制器
      */
     @Bean
@@ -60,19 +78,22 @@ public class ScatterManagementConfiguration {
     public ScatterAdminController scatterAdminController(Scatter scatter,
                                                          ScatterConfiguration.ScatterNodeSpec spec,
                                                          ScatterProperties properties,
-                                                         ScatterRuntimeState state) {
-        return new ScatterAdminController(scatter, spec, properties, state);
+                                                         ScatterRuntimeState state,
+                                                         ScatterMetrics metrics) {
+        return new ScatterAdminController(scatter, spec, properties, state, metrics);
     }
 
     /**
-     * 成员变更事件桥：把 utils 层回调转成 Spring 事件（发现实现不支持订阅时只记日志）。
+     * 成员变更事件桥：把 utils 层回调转成 Spring 事件并写入历史（发现实现不支持订阅时只记日志）。
      *
      * @param scatter   scatter 聚合入口
      * @param publisher Spring 事件发布器
+     * @param history   事件历史
      * @return 事件桥
      */
     @Bean
-    public ScatterMemberEventBridge scatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher) {
-        return new ScatterMemberEventBridge(scatter, publisher);
+    public ScatterMemberEventBridge scatterMemberEventBridge(Scatter scatter, ApplicationEventPublisher publisher,
+                                                               ScatterMemberEventHistory history) {
+        return new ScatterMemberEventBridge(scatter, publisher, history);
     }
 }

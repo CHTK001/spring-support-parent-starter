@@ -1,30 +1,34 @@
 package com.chua.starter.control.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.starter.common.support.oauth.AuthService;
+import com.chua.starter.common.support.oauth.CurrentUser;
 import com.chua.starter.control.model.ScreenView;
 import com.chua.starter.control.model.SessionView;
 import com.chua.starter.control.properties.ControlProperties;
-import com.chua.webrtc.model.ControlEvent;
-import com.chua.webrtc.model.DefaultControlEventFactory;
 import com.chua.webrtc.model.WebRtcSession;
 import com.chua.webrtc.server.WebRtcServer;
+import com.chua.webrtc.spi.WebRtcService;
 import com.chua.webrtc.spi.media.ScreenCaptureService;
 import jakarta.servlet.http.HttpServletRequest;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * WebRTC 远程控制 REST 接口。
@@ -37,8 +41,10 @@ import java.util.Map;
  *   <li>{@code DELETE /control/session/destroy/{sessionId}} — 销毁会话</li>
  *   <li>{@code GET  /control/screens} — 桌面采集源列表</li>
  *   <li>{@code GET  /control/config} — 信令地址与配置</li>
- *   <li>{@code POST /control/event/send} — 控制事件 REST 兜底通道</li>
  * </ul>
+ *
+ * <p>全部接口要求当前用户具备 {@code ADMIN} 或 {@code SUPER_ADMIN} 角色；
+ * 键鼠事件只走 WebRTC DataChannel，不再提供 REST 直达注入通道。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -46,18 +52,60 @@ import java.util.Map;
 @Slf4j
 @RestController
 @RequestMapping("/control")
-@RequiredArgsConstructor
 public class ControlController {
 
     /**
-     * WebRTC 服务器
+     * WebRTC 服务契约（实现类为 WebRtcServer 时才提供信令路径常量）
      */
-    private final WebRtcServer webRtcServer;
+    private final WebRtcService webRtcService;
 
     /**
      * 远程控制配置
      */
     private final ControlProperties properties;
+
+    /**
+     * 当前认证服务提供者；宿主未装配鉴权时取不到实例，控制器 fail-closed
+     */
+    private final ObjectProvider<AuthService> authServiceProvider;
+
+    /**
+     * 创建远控 REST 控制器。
+     *
+     * @param webRtcService        WebRTC 服务契约
+     * @param properties           远程控制配置
+     * @param authServiceProvider  当前认证服务提供者
+     */
+    public ControlController(WebRtcService webRtcService,
+                             ControlProperties properties,
+                             ObjectProvider<AuthService> authServiceProvider) {
+        this.webRtcService = webRtcService;
+        this.properties = properties;
+        this.authServiceProvider = authServiceProvider;
+    }
+
+    /**
+     * 要求当前用户为管理员，否则拒绝访问。
+     *
+     * <p>远控可读取桌面并注入键鼠，只对管理员开放。宿主未装配
+     * {@code AuthService}、当前用户为空或角色不含 {@code ADMIN}/{@code SUPER_ADMIN}
+     * 时一律拒绝，不降级放行。</p>
+     */
+    private void requireAdmin() {
+        AuthService authService = authServiceProvider.getIfAvailable();
+        CurrentUser currentUser = authService == null ? null : authService.getCurrentUser();
+        if (currentUser == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "远程控制接口需要管理员登录");
+        }
+        Set<String> roles = currentUser.getRoles();
+        boolean admin = roles != null
+                && (roles.contains("ADMIN") || roles.contains("SUPER_ADMIN")
+                || roles.stream().anyMatch(r -> r != null && r.equalsIgnoreCase("ADMIN"))
+                || roles.stream().anyMatch(r -> r != null && r.equalsIgnoreCase("SUPER_ADMIN")));
+        if (!admin) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "远程控制接口仅管理员可访问");
+        }
+    }
 
     /**
      * 获取活跃会话。
@@ -66,7 +114,8 @@ public class ControlController {
      */
     @GetMapping("/sessions")
     public ReturnResult<List<SessionView>> sessions() {
-        List<SessionView> views = webRtcServer.sessions().stream()
+        requireAdmin();
+        List<SessionView> views = webRtcService.sessions().stream()
                 .map(this::toSessionView)
                 .toList();
         return ReturnResult.ok(views);
@@ -80,8 +129,10 @@ public class ControlController {
      */
     @PostMapping("/session/create")
     public ReturnResult<SessionView> createSession(@RequestParam String sessionId) {
-        WebRtcSession session = webRtcServer.createSession(sessionId);
-        log.info("[webrtc] 创建远控会话: {}", sessionId);
+        requireAdmin();
+        String normalizedSessionId = requireSessionId(sessionId);
+        WebRtcSession session = webRtcService.createSession(normalizedSessionId);
+        log.info("[webrtc] 创建远控会话: {}", normalizedSessionId);
         return ReturnResult.ok(toSessionView(session));
     }
 
@@ -93,8 +144,10 @@ public class ControlController {
      */
     @DeleteMapping("/session/destroy/{sessionId}")
     public ReturnResult<Void> destroySession(@PathVariable String sessionId) {
-        webRtcServer.destroySession(sessionId);
-        log.info("[webrtc] 销毁远控会话: {}", sessionId);
+        requireAdmin();
+        String normalizedSessionId = requireSessionId(sessionId);
+        webRtcService.destroySession(normalizedSessionId);
+        log.info("[webrtc] 销毁远控会话: {}", normalizedSessionId);
         return ReturnResult.ok();
     }
 
@@ -105,8 +158,9 @@ public class ControlController {
      */
     @GetMapping("/screens")
     public ReturnResult<List<ScreenView>> screens() {
+        requireAdmin();
         try {
-            ScreenCaptureService capture = webRtcServer.extensions().screenCaptureService();
+            ScreenCaptureService capture = webRtcService.extensions().screenCaptureService();
             ScreenCaptureService.ScreenInfo[] screens = capture.screens();
             if (screens == null) {
                 return ReturnResult.ok(Collections.emptyList());
@@ -132,39 +186,34 @@ public class ControlController {
      */
     @GetMapping("/config")
     public ReturnResult<Map<String, Object>> config(HttpServletRequest request) {
+        requireAdmin();
         String scheme = request.isSecure() ? "wss" : "ws";
         String wsUrl = scheme + "://" + request.getServerName() + ":" + properties.getPort()
                 + WebRtcServer.SIGNALING_PATH;
-        return ReturnResult.ok(Map.of(
-                "host", properties.getHost(),
-                "port", properties.getPort(),
-                "path", WebRtcServer.SIGNALING_PATH,
-                "wsUrl", wsUrl,
-                "token", properties.getToken(),
-                "frameRate", properties.getFrameRate(),
-                "width", properties.getWidth(),
-                "height", properties.getHeight()
-        ));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("host", properties.getHost());
+        result.put("port", properties.getPort());
+        result.put("path", WebRtcServer.SIGNALING_PATH);
+        result.put("wsUrl", wsUrl);
+        result.put("token", properties.getToken());
+        result.put("frameRate", properties.getFrameRate());
+        result.put("width", properties.getWidth());
+        result.put("height", properties.getHeight());
+        result.put("running", webRtcService.isRunning());
+        return ReturnResult.ok(result);
     }
 
     /**
-     * 控制事件 REST 兜底通道（DataChannel 不可用时的备用入口）。
+     * 校验并归一会话 ID。
      *
-     * <p>事件 JSON 与 DataChannel 协议一致（字段平铺在根节点）：
-     * {@code {"type":"mouse","path":"control","timestamp":...,"x":..,"y":..,"button":"left","action":"press","delta":0}}</p>
-     *
-     * @param sessionId 会话 ID
-     * @param peerId    连接 ID
-     * @param body      控制事件 JSON
-     * @return 空响应
+     * @param sessionId 原始会话 ID
+     * @return 归一后的会话 ID
      */
-    @PostMapping("/event/send")
-    public ReturnResult<Void> sendEvent(@RequestParam(defaultValue = "rest") String sessionId,
-                                        @RequestParam(defaultValue = "rest") String peerId,
-                                        @RequestBody String body) {
-        ControlEvent event = new DefaultControlEventFactory().parse(body);
-        webRtcServer.extensions().controlService().onControlEvent(sessionId, peerId, event.path(), event);
-        return ReturnResult.ok();
+    private static String requireSessionId(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "远控会话 ID 不能为空");
+        }
+        return sessionId.trim();
     }
 
     /**
@@ -176,7 +225,7 @@ public class ControlController {
     private SessionView toSessionView(WebRtcSession session) {
         boolean capturing;
         try {
-            capturing = webRtcServer.extensions().screenCaptureService().videoTrack() != null;
+            capturing = webRtcService.extensions().screenCaptureService().videoTrack() != null;
         } catch (Exception e) {
             capturing = false;
         }

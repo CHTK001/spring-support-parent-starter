@@ -29,6 +29,11 @@ public class ScatterMetrics {
     private static final int LATENCY_SAMPLES = 256;
 
     /**
+     * 全局统计的重置点：本实例创建时刻（毫秒），重置后归零。全局计数与统计时刻同源。
+     */
+    private volatile long resetAtMillis = System.currentTimeMillis();
+
+    /**
      * 本地放行计数。
      */
     private final LongAdder local = new LongAdder();
@@ -74,6 +79,11 @@ public class ScatterMetrics {
     private final AtomicLong latencySamples = new AtomicLong();
 
     /**
+     * 按对端 serverId 拆分的转发统计（本节点视角，转发/失败均记录；含自节点转发前的调用记录）。
+     */
+    private final Map<String, PeerStats> peers = new ConcurrentHashMap<>();
+
+    /**
      * 记录一次本地放行。
      */
     public void recordLocal() {
@@ -91,6 +101,22 @@ public class ScatterMetrics {
     }
 
     /**
+     * 记录一次转发成功（带对端标识）。
+     *
+     * @param serverId      对端实例标识（为空只记全局）
+     * @param latencyMillis 转发耗时（毫秒）
+     */
+    public void recordForwarded(String serverId, long latencyMillis) {
+        recordForwarded(latencyMillis);
+        if (serverId != null && !serverId.isBlank()) {
+            PeerStats peer = peers.computeIfAbsent(serverId, key -> new PeerStats());
+            peer.forwarded.increment();
+            peer.latencyTotal.addAndGet(Math.max(0L, latencyMillis));
+            peer.samples.incrementAndGet();
+        }
+    }
+
+    /**
      * 记录一次转发失败。
      *
      * @param latencyMillis 失败前耗时（毫秒）
@@ -98,6 +124,32 @@ public class ScatterMetrics {
     public void recordFailed(long latencyMillis) {
         failed.increment();
         recordLatency(latencyMillis);
+    }
+
+    /**
+     * 记录一次转发失败（带对端标识）。
+     *
+     * @param serverId      对端实例标识（为空只记全局）
+     * @param latencyMillis 失败前耗时（毫秒）
+     */
+    public void recordFailed(String serverId, long latencyMillis) {
+        recordFailed(latencyMillis);
+        recordPeerFailure(serverId, latencyMillis);
+    }
+
+    /**
+     * 只记录按对端拆分的失败统计（不影响全局计数与时延样本）。
+     *
+     * @param serverId      对端实例标识（为空跳过）
+     * @param latencyMillis 失败前耗时（毫秒）
+     */
+    public void recordPeerFailure(String serverId, long latencyMillis) {
+        if (serverId != null && !serverId.isBlank()) {
+            PeerStats peer = peers.computeIfAbsent(serverId, key -> new PeerStats());
+            peer.failed.increment();
+            peer.latencyTotal.addAndGet(Math.max(0L, latencyMillis));
+            peer.samples.incrementAndGet();
+        }
     }
 
     /**
@@ -125,8 +177,36 @@ public class ScatterMetrics {
         long skippedTotal = skipped.values().stream().mapToLong(LongAdder::sum).sum();
         Map<String, Long> skippedByReason = new LinkedHashMap<>();
         skipped.forEach((reason, counter) -> skippedByReason.put(reason, counter.sum()));
+        Map<String, PeerView> peerViews = new LinkedHashMap<>();
+        peers.forEach((serverId, peer) -> {
+            long forwardedCount = peer.forwarded.sum();
+            long failedCount = peer.failed.sum();
+            long attempts = forwardedCount + failedCount;
+            long samples = peer.samples.get();
+            peerViews.put(serverId, new PeerView(serverId, forwardedCount, failedCount,
+                    peer.latencyTotal.get(), samples,
+                    attempts == 0 ? 0D : (double) failedCount / attempts));
+        });
         return new ForwardStats(local.sum(), forwarded.sum(), failed.sum(), retried.sum(), skippedTotal,
-                skippedByReason, percentile95Millis(), averageLatencyMillis(), latencySamples.get());
+                skippedByReason, percentile95Millis(), averageLatencyMillis(), latencySamples.get(),
+                peerViews, resetAtMillis);
+    }
+
+    /**
+     * 重置统计（全局与按对端拆分计数归零，重置点回到当前时刻）。
+     */
+    public void reset() {
+        local.reset();
+        forwarded.reset();
+        failed.reset();
+        retried.reset();
+        skipped.clear();
+        peers.clear();
+        latencyTotalMillis.set(0L);
+        latencySamples.set(0L);
+        latencyCursor.set(0);
+        Arrays.fill(latencies, 0L);
+        resetAtMillis = System.currentTimeMillis();
     }
 
     /**
@@ -193,16 +273,53 @@ public class ScatterMetrics {
      * @param p95LatencyMillis   p95 时延（毫秒）
      * @param avgLatencyMillis   平均时延（毫秒）
      * @param latencySamples     时延样本总数
+     * @param peers              按对端拆分的转发统计（防御性拷贝，不可变）
+     * @param resetAtMillis      统计重置点（本实例创建或最近一次重置的时刻，毫秒）
      */
     public record ForwardStats(long local, long forwarded, long failed, long retried, long skipped,
                                Map<String, Long> skippedByReason, long p95LatencyMillis,
-                               long avgLatencyMillis, long latencySamples) {
+                               long avgLatencyMillis, long latencySamples,
+                               Map<String, PeerView> peers, long resetAtMillis) {
 
         /**
          * 紧凑构造器：防御性拷贝，保证快照不可变。
          */
         public ForwardStats {
             skippedByReason = skippedByReason == null ? Map.of() : Map.copyOf(skippedByReason);
+            peers = peers == null ? Map.of() : Map.copyOf(peers);
         }
+    }
+
+    /**
+     * 按对端拆分的转发统计快照。
+     *
+     * @param serverId        对端实例标识
+     * @param forwarded       转发成功次数
+     * @param failed          转发失败次数
+     * @param latencyTotalMs  成功与失败样本的累计时延（毫秒）
+     * @param samples         时延样本数
+     * @param failureRate     失败率（0~1，无样本为 0）
+     */
+    public record PeerView(String serverId, long forwarded, long failed, long latencyTotalMs,
+                           long samples, double failureRate) {
+
+        /**
+         * 平均时延（毫秒，无样本为 0）。
+         *
+         * @return 平均时延
+         */
+        public double avgLatencyMillis() {
+            return samples == 0 ? 0D : (double) latencyTotalMs / samples;
+        }
+    }
+
+    /**
+     * 按对端拆分的内部计数器（线程安全）。
+     */
+    private static final class PeerStats {
+        private final LongAdder forwarded = new LongAdder();
+        private final LongAdder failed = new LongAdder();
+        private final AtomicLong latencyTotal = new AtomicLong();
+        private final AtomicLong samples = new AtomicLong();
     }
 }

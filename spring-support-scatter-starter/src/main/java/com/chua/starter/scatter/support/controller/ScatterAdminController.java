@@ -3,7 +3,10 @@ package com.chua.starter.scatter.support.controller;
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.network.discovery.Discovery;
 import com.chua.common.support.scatter.Scatter;
+import com.chua.common.support.scatter.ScatterServiceDiscovery;
+import com.chua.common.support.scatter.discovery.AbstractScatterDiscovery;
 import com.chua.starter.scatter.support.configuration.ScatterConfiguration.ScatterNodeSpec;
+import com.chua.starter.scatter.support.metrics.ScatterMetrics;
 import com.chua.starter.scatter.support.properties.ScatterProperties;
 import com.chua.starter.scatter.support.runtime.ScatterRuntimeState;
 import lombok.extern.slf4j.Slf4j;
@@ -53,6 +56,11 @@ public class ScatterAdminController {
     private final ScatterRuntimeState state;
 
     /**
+     * 转发统计（指标重置端点用；可为 {@code null}）。
+     */
+    private final ScatterMetrics metrics;
+
+    /**
      * 构造方法。
      *
      * @param scatter    scatter 聚合入口
@@ -62,10 +70,26 @@ public class ScatterAdminController {
      */
     public ScatterAdminController(Scatter scatter, ScatterNodeSpec spec,
                                   ScatterProperties properties, ScatterRuntimeState state) {
+        this(scatter, spec, properties, state, null);
+    }
+
+    /**
+     * 构造方法（带转发统计）。
+     *
+     * @param scatter    scatter 聚合入口
+     * @param spec       节点规格
+     * @param properties scatter 配置
+     * @param state      运行期状态
+     * @param metrics    转发统计（可为 {@code null}）
+     */
+    public ScatterAdminController(Scatter scatter, ScatterNodeSpec spec,
+                                  ScatterProperties properties, ScatterRuntimeState state,
+                                  ScatterMetrics metrics) {
         this.scatter = scatter;
         this.spec = spec;
         this.properties = properties;
         this.state = state;
+        this.metrics = metrics;
     }
 
     /**
@@ -137,6 +161,42 @@ public class ScatterAdminController {
         applyWeight(weight);
         state.setCurrentWeight(weight);
         log.info("[Scatter] 业务权重已更新: nodeId={}, weight={}", spec.nodeId(), weight);
+        return ReturnResult.ok(stateView());
+    }
+
+    /**
+     * 手动触发一次发现轮（立即与各节点对齐成员表，不必等下一周期）。
+     *
+     * @return 操作后的状态（含本次轮次计数）
+     */
+    @PostMapping("/sync")
+    public ReturnResult<Map<String, Object>> syncNow() {
+        long rounds = -1L;
+        try {
+            ScatterServiceDiscovery discovery = scatter.discovery();
+            if (discovery instanceof AbstractScatterDiscovery) {
+                rounds = ((AbstractScatterDiscovery) discovery).triggerDiscoveryRound();
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("触发发现轮失败: " + e.getMessage(), e);
+        }
+        Map<String, Object> view = stateView();
+        view.put("discoveryRounds", rounds);
+        log.info("[Scatter] 已手动触发发现轮: nodeId={}, rounds={}", spec.nodeId(), rounds);
+        return ReturnResult.ok(view);
+    }
+
+    /**
+     * 重置转发统计（本进程视角，重置点回到当前时刻）。
+     *
+     * @return 操作后的状态
+     */
+    @PostMapping("/metrics/reset")
+    public ReturnResult<Map<String, Object>> resetMetrics() {
+        if (metrics != null) {
+            metrics.reset();
+            log.info("[Scatter] 转发统计已重置: nodeId={}", spec.nodeId());
+        }
         return ReturnResult.ok(stateView());
     }
 

@@ -1,5 +1,7 @@
 package com.chua.starter.scatter.support.filter;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -96,6 +98,41 @@ public class ScatterPeerBreaker {
                 state.openUntil = System.currentTimeMillis() + cooldownMillis;
             }
         }
+    }
+
+    /**
+     * 生成各对端熔断状态快照（只读，供组网态势展示）。
+     *
+     * <p>仅包含失败计数大于 0 的对端，按失败次数降序排列；冷却中
+     * {@code open==true} 表示当前不参与转发候选。</p>
+     *
+     * @return 熔断状态快照列表；从未失败过的对端不在列表中
+     */
+    public List<BreakerView> snapshot() {
+        List<BreakerView> views = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        states.forEach((serverId, state) -> {
+            synchronized (state) {
+                if (state.failures > 0) {
+                    boolean open = now < state.openUntil;
+                    long remaining = Math.max(0L, state.openUntil - now);
+                    views.add(new BreakerView(serverId, state.failures, open, remaining));
+                }
+            }
+        });
+        views.sort((left, right) -> Integer.compare(right.failures(), left.failures()));
+        return views;
+    }
+
+    /**
+     * 对端熔断状态快照。
+     *
+     * @param serverId          对端实例标识
+     * @param failures          当前连续失败次数
+     * @param open              是否处于冷却期（不参与转发候选）
+     * @param cooldownRemaining 冷却剩余毫秒数（未冷却为 0）
+     */
+    public record BreakerView(String serverId, int failures, boolean open, long cooldownRemaining) {
     }
 
     /**
