@@ -15,6 +15,7 @@ import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.datalake.support.spi.stage.StageProcessor;
 import com.chua.datalake.support.subscriber.Subscriber;
 import com.chua.datalake.support.subscriber.WebhookSubscriber;
+import com.chua.datalake.support.spi.history.DeltaHistoryStore;
 import com.chua.starter.datalake.collector.HttpInboundCollector;
 import com.chua.starter.datalake.service.DlServiceRuntime;
 import lombok.extern.slf4j.Slf4j;
@@ -80,6 +81,11 @@ public class DatalakeManageController {
     private final DlServiceRuntime serviceRuntime;
 
     /**
+     * 历史存储（可选；装配层注入，管线保存时追加配置版本；未注入时仅保存不留版）
+     */
+    private volatile DeltaHistoryStore historyStore;
+
+    /**
      * 构造管理端点（无入站采集器，兼容手工装配）。
      *
      * @param server 数据湖服务端
@@ -117,6 +123,15 @@ public class DatalakeManageController {
         this.inboundCollector = inboundCollector;
         this.inboundToken = inboundToken;
         this.serviceRuntime = serviceRuntime;
+    }
+
+    /**
+     * 注入历史存储（装配层调用；可选，未注入时管线保存不写配置版本）。
+     *
+     * @param historyStore 历史存储，可为 null 表示关闭
+     */
+    public void setHistoryStore(DeltaHistoryStore historyStore) {
+        this.historyStore = historyStore;
     }
 
     /**
@@ -179,11 +194,28 @@ public class DatalakeManageController {
         }
         PipelineConfig config = parseDsl(dsl);
         pipelineManager().savePipeline(id.trim(), dsl);
+        recordPipelineVersion(id.trim(), dsl);
         log.info("[datalake-manage] 管线已保存: id={}, stages={}", id,
                 config == null || config.getStages() == null ? 0 : config.getStages().size());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", id.trim());
         return result;
+    }
+
+    /**
+     * 管线保存后追加一条配置版本（历史存储未装配时跳过，不影响保存本身）。
+     */
+    private void recordPipelineVersion(String pipelineId, String dsl) {
+        DeltaHistoryStore store = historyStore;
+        if (store == null) {
+            return;
+        }
+        try {
+            store.saveConfigVersion(pipelineId, dsl, null);
+        } catch (Exception e) {
+            log.warn("[datalake-manage] 管线配置版本写入失败（不影响保存）: pipeline={}, cause={}",
+                    pipelineId, e.getMessage(), e);
+        }
     }
 
     /**

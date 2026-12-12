@@ -3,12 +3,17 @@ package com.chua.starter.datalake.service;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.script.ScriptProvider;
 import com.chua.datalake.support.engine.DefaultPipelineEngine;
+import com.chua.datalake.support.model.DataEnvelope;
+import com.chua.datalake.support.model.DeltaEvent;
+import com.chua.datalake.support.model.DeltaTimeRange;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.spi.collection.ActiveCollector;
 import com.chua.datalake.support.spi.collection.PassiveCollector;
+import com.chua.datalake.support.spi.history.DeltaHistoryStore;
 import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.datalake.support.sink.StatisticSink;
 import com.chua.datalake.support.subscriber.AbstractDatalakeSubscriber;
+import com.chua.datalake.support.subscriber.PushPayload;
 import com.chua.datalake.support.subscriber.Subscriber;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
@@ -372,28 +377,105 @@ public class DlServiceController implements DisposableBean {
     }
 
     /**
-     * 全量重放：把位点重置到指定值（默认 0），后续实时投递从该位点继续。
+     * 真回放：按历史区间逐条重投递到指定订阅器，成功一条推进一位点（至少一次语义）。
+     *
+     * <p>区间口径与历史门户一致：请求体可带 {@code from}/{@code to}（seq 闭开区间，
+     * {@code from} 缺省 0 表示全量）；历史未装配时明确拒绝而不是假装已回放。
+     * 中途投递失败即停，已投条数与当前位点一并回报，便于从失败点续投。</p>
      *
      * @param id   订阅器标识
-     * @param body 请求体，可带 {@code from}
-     * @return 重置后的位点
+     * @param body 请求体，可带 {@code from}（起始 seq，闭）
+     * @param to   结束 seq（开），请求体 {@code to} 优先于查询参数
+     * @return 已投条数与回放后位点
      */
     @PostMapping("/subscribers/{id}/replay")
-    public Map<String, Object> replaySubscriber(@PathVariable("id") String id,
-                                                @RequestBody(required = false) Map<String, Object> body) {
-        long from = 0L;
-        if (body != null && body.get("from") instanceof Number number) {
-            from = number.longValue();
-        }
+    public Map<String, Object> replaySubscriber(
+            @PathVariable("id") String id,
+            @RequestBody(required = false) Map<String, Object> body,
+            @org.springframework.web.bind.annotation.RequestParam(value = "to", required = false) Long toParam) {
         Subscriber subscriber = findSubscriber(id);
-        if (!(subscriber instanceof AbstractDatalakeSubscriber abstractSubscriber)) {
-            throw new IllegalArgumentException("订阅器不支持位点重放: " + id);
+        if (subscriber == null) {
+            throw new IllegalArgumentException("订阅器不存在: " + id);
         }
-        abstractSubscriber.reset(from);
+        DeltaHistoryStore history = runtime.historyStore();
+        if (history == null) {
+            throw new IllegalArgumentException("历史回放未启用：宿主未装配 deltaLake 历史存储（需引入 spring-support-delta-lake-starter 且配置数据源）");
+        }
+        long from = 0L;
+        Long to = toParam;
+        if (body != null) {
+            if (body.get("from") instanceof Number number) {
+                from = number.longValue();
+            }
+            if (body.get("to") instanceof Number number) {
+                to = number.longValue();
+            }
+        }
+        if (from < 0) {
+            from = 0L;
+        }
+        List<DeltaEvent> events = history.readRange(DeltaTimeRange.ofSeq(from, to));
+        int delivered = 0;
+        String error = null;
+        for (DeltaEvent event : events) {
+            if (!accepts(subscriber, event)) {
+                continue;
+            }
+            DataEnvelope envelope = toEnvelope(event);
+            try {
+                subscriber.onPush(PushPayload.of(id, envelope));
+                // 按事件 seq 显式置位（订阅器内部 advance() 是 +1 计数，不能对齐全局 seq）；
+                // 已被订阅器自身 advance 的老实现，后续 advanceTo 只会在 seq 更大时前进，不冲突。
+                if (subscriber instanceof AbstractDatalakeSubscriber abstractSubscriber) {
+                    abstractSubscriber.advanceTo(event.getSeq());
+                }
+                delivered++;
+            } catch (Exception e) {
+                error = e.getMessage();
+                break;
+            }
+        }
+        long offset = subscriber instanceof AbstractDatalakeSubscriber abstractSubscriber
+                ? abstractSubscriber.currentOffset() : from;
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("subscriberId", id);
-        result.put("offset", abstractSubscriber.currentOffset());
+        result.put("delivered", delivered);
+        result.put("from", from);
+        result.put("to", to);
+        result.put("offset", offset);
+        if (error != null) {
+            result.put("error", error);
+        }
         return result;
+    }
+
+    /** 回放筛选：订阅器声明的主题为空表示全收；事件主题与之无交集时跳过（不投递、不推进）。 */
+    private boolean accepts(Subscriber subscriber, DeltaEvent event) {
+        java.util.Set<String> wanted = subscriber.topics();
+        if (wanted == null || wanted.isEmpty()) {
+            return true;
+        }
+        java.util.Set<String> actual = event.getTopics();
+        if (actual == null || actual.isEmpty()) {
+            return false;
+        }
+        return !java.util.Collections.disjoint(wanted, actual);
+    }
+
+    /** 历史事件还原为信封（回放投递用；payload 作业务数据，seq 作位点）。 */
+    private DataEnvelope toEnvelope(DeltaEvent event) {
+        DataEnvelope envelope = new DataEnvelope();
+        envelope.setSeq(event.getSeq());
+        envelope.setTraceId(event.getTraceId());
+        envelope.setPipelineId(event.getPipelineId());
+        envelope.setTopics(event.getTopics());
+        envelope.setParsed(event.getPayload() == null ? Map.of() : new LinkedHashMap<>(event.getPayload()));
+        java.time.LocalDateTime ingest = event.getIngestTime() != null ? event.getIngestTime() : event.getEventTime();
+        if (ingest != null) {
+            envelope.setTimestamp(ingest.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+        }
+        envelope.addTrace("delta-history replay seq=" + event.getSeq());
+        return envelope;
     }
 
     /**

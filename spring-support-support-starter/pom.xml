@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+    <artifactId>spring-support-support-starter</artifactId>
+    <description>认证对象分片分发 Spring 装配层：基于 utils-support-support-starter 的 TcpServer/TcpClient + keylog 传输 + ScriptMarker 门户，提供 Server/Client/Holder 自动配置；服务端身份认证当前为 appkey 模式，后续可经 SupportAuthenticator 契约接 oauth 各种协议</description>
+    <dependencies>
+        <!-- 核心底座：认证协议帧、服务端帧处理与客户端拉取重组（全部逻辑在此层，Spring 侧只装配） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-support-starter</artifactId>
+        </dependency>
+        <!-- 底层契约与传输：TcpServer/TcpClient、ServerSetting、KeyLogCodec、ScriptMarker -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 自动配置内核：@AutoConfiguration / 属性绑定 / 条件装配 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- 配置元数据：plugin.support.* 的 IDE 提示 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-configuration-processor</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 单元测试：真实回环 TCP + keylog + dynamic 标记器的门户回归 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 测试期动态标记器实现：真实上下文测试需要 dynamic 落点，仅 test 作用域 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-asm-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 测试：真实 Spring 上下文装配断言（普通 SpringApplication，不依赖离线缺失的 starter-test） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot</artifactId>
+        </dependency>
+    </dependencies>
+</project>

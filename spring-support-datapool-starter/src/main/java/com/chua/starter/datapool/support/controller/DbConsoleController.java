@@ -3156,6 +3156,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
         String table = fileTableName(file);
         FileEngine engine = new FileEngine();
         try {
+            engine.segmentKey(properties.getSegmentKey());
+            engine.autoIncrement(properties.getSegmentAutoIncrementColumn());
+            engine.rowConnector(properties.getSegmentRowConnector());
             engine.load(table, file, null);
             if (engine.supportsSql()) {
                 java.util.List<Map<String, Object>> rows = engine.querySql(
@@ -3292,6 +3295,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
         String table = fileTableName(file);
         FileEngine engine = new FileEngine();
         try {
+            engine.segmentKey(properties.getSegmentKey());
+            engine.autoIncrement(properties.getSegmentAutoIncrementColumn());
+            engine.rowConnector(properties.getSegmentRowConnector());
             engine.load(table, file, null);
             Object[] args = params == null ? new Object[0] : params;
             return engine.querySql(sql, args);

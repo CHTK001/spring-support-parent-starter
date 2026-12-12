@@ -100,6 +100,8 @@
          <module>spring-support-osgi-bundle-starter</module>
          <!-- 数据中台管理：/v2/datalake/** 管理端点 + 管线配置落库（宿主 datalake.enabled=true 时生效） -->
          <module>spring-support-datalake-starter</module>
+         <!-- deltaLake Spring 装配：历史版本/时间旅行存储 Bean 与端点（随 datalake.enabled=true 生效） -->
+         <module>spring-support-delta-lake-starter</module>
         <module>spring-support-discovery-starter</module>       <!-- 服务发现 -->
         <module>spring-support-docker-starter</module>          <!-- Docker 管理（用户指定迁回 parent） -->
         <!-- scatter 组网：去中心化服务发现 + self-balance 反向代理（谁用谁依赖） -->
@@ -130,6 +132,7 @@
         <!-- 服务器与中间件监控模块 -->
         <module>spring-support-datapool-starter</module>
         <module>spring-support-mcp-starter</module>              <!-- MCP 服务端通用传输：streamable-HTTP 端点与工具契约 -->
+        <module>spring-support-support-starter</module>       <!-- 认证对象分片分发装配：utils 底座 + Server/Client/Holder 自动配置（appkey，待接 oauth） -->
         <module>spring-support-control-starter</module>          <!-- WebRTC 远程控制：信令/桌面采集/键鼠注入 -->
         <!-- CDP 调试模块：headless Chromium + /ms/cdp REST + /ws/cdp WebSocket + 实时页面反向代理，
              独立成模块，宿主引入依赖即可使用；monitor-starter 作为聚合方依赖它 -->
@@ -753,6 +756,24 @@
                 <artifactId>spring-support-mcp-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 认证对象分片分发 Spring 装配层 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-support-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 认证对象分片分发底座核心（纯 Java） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-support-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
+            <!-- 动态脚本标记器实现：dynamic 落点，宿主按需引入 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-asm-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
             <!-- UEBA 用户实体行为分析模块 -->
             <dependency>
                 <groupId>com.chua</groupId>
@@ -813,6 +834,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-datalake-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
+            <!-- deltaLake 历史版本与时间旅行（门户 + JDBC 存储）：版本随 utils 体系 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-delta-lake-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>

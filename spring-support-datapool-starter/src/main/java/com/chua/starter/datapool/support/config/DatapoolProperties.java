@@ -278,6 +278,63 @@ public class DatapoolProperties {
     private String secretKey = "";
 
     /**
+     * 文件表（{@code type=file}）分片段落盘密钥（原文，内部 SHA-256 派生 AES-256 密钥）。
+     *
+     * <p>留空表示明文，与历史行为一致。配了之后：新写分段逐行加密、段文件名不透明化
+     * （序号加密，内存序号表解密建序）；旧明文段仍可直读，整表重写时顺带转密。
+     * 只加密文件名不加密内容等于没保护，因此内容与文件名同口径加密。</p>
+     *
+     * <p><strong>配了就不要换。</strong> 换密钥会让已写密文段全部解不开，
+     * 管理台打开该数据源时直接报错（不会静默返回空表）。密钥放配置文件或环境变量，
+     * 不要进代码库；与数据源口令的 {@code secretKey} 是两把独立的钥匙，不复用。</p>
+     *
+     * <p>默认值：空串（明文）。</p>
+     *
+     * <p>YAML 示例（推荐经环境变量注入，避免明文进配置仓库）：</p>
+     * <pre>
+     * plugin:
+     *   datapool:
+     *     segment-key: ${DATAPOOL_SEGMENT_KEY:change-me}
+     * </pre>
+     */
+    private String segmentKey = "";
+
+    /**
+     * 文件表可选自增主键列名（为空表示不启用）。
+     *
+     * <p>管理台文件表建引擎时透传给 {@code FileEngine.autoIncrement}：
+     * 启用后插入时该列为空自动回填水位，重启从存量最大值续号。</p>
+     *
+     * <p>默认值：空串（不启用，id 由调用方自给）。</p>
+     *
+     * <p>YAML 示例：</p>
+     * <pre>
+     * plugin:
+     *   datapool:
+     *     segment-auto-increment-column: id
+     * </pre>
+     */
+    private String segmentAutoIncrementColumn = "";
+
+    /**
+     * 文件表行转换连接器 SPI 名（为空表示直通）。
+     *
+     * <p>建引擎时经 {@code FileEngine.rowConnector(String)} 透传；连接器未注册时
+     * 引擎告警直通，不阻断管理台打开。规则（改名/丢列/补默认）由连接器
+     * 自身配置决定，内置 {@code file-row} 无规则时直通。</p>
+     *
+     * <p>默认值：空串（直通）。</p>
+     *
+     * <p>YAML 示例：</p>
+     * <pre>
+     * plugin:
+     *   datapool:
+     *     segment-row-connector: file-row
+     * </pre>
+     */
+    private String segmentRowConnector = "";
+
+    /**
      * 把密钥原文交给 {@code DatasourceSecrets}。
      *
      * <p>口令编解码是静态工具（服务层、连接构建处都要用，且不都走 Spring 注入），

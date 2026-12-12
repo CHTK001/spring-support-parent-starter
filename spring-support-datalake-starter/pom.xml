@@ -37,6 +37,11 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-subscribe-starter</artifactId>
         </dependency>
+        <!-- deltaLake 历史门户契约（DeltaHistoryStore）：运行时由 spring-support-delta-lake-starter 装配，未装配即关闭 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-delta-lake-starter</artifactId>
+        </dependency>
         <!-- 自动配置内核：条件装配与属性绑定 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

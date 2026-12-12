@@ -2,9 +2,10 @@ package com.chua.starter.datalake.service;
 
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
-import com.chua.datalake.support.collector.ScriptActiveCollector;
+import com.chua.datalake.support.model.DeltaEvent;
 import com.chua.datalake.support.spi.collection.ActiveCollector;
 import com.chua.datalake.support.spi.collection.PassiveCollector;
+import com.chua.datalake.support.spi.history.DeltaHistoryStore;
 import com.chua.datalake.support.spi.pipeline.PipelineEngine;
 import com.chua.starter.datalake.collector.HttpInboundCollector;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +38,11 @@ public class DlServiceRuntime {
     private final PipelineEngine engine;
 
     /**
+     * 历史存储（可选；装配层注入，未注入时历史功能整体关闭，不影响投递）
+     */
+    private volatile DeltaHistoryStore historyStore;
+
+    /**
      * 运行中的服务实例
      */
     private final Map<String, ServiceInstance> instances = new ConcurrentHashMap<>();
@@ -48,6 +54,20 @@ public class DlServiceRuntime {
      */
     public DlServiceRuntime(PipelineEngine engine) {
         this.engine = engine;
+    }
+
+    /**
+     * 注入历史存储（装配层调用；可选，未注入时历史留痕关闭）。
+     *
+     * @param historyStore 历史存储，可为 null 表示关闭
+     */
+    public void setHistoryStore(DeltaHistoryStore historyStore) {
+        this.historyStore = historyStore;
+    }
+
+    /** 历史存储（未注入返回 null）。 */
+    public DeltaHistoryStore historyStore() {
+        return historyStore;
     }
 
     /**
@@ -114,7 +134,40 @@ public class DlServiceRuntime {
         instance.lastTraceId = envelope.getTraceId();
         instance.lastEventAt = System.currentTimeMillis();
         instance.eventTotal.incrementAndGet();
+        recordHistory(instance, pipelineId, envelope);
         engine.execute(pipelineId, envelope);
+    }
+
+    /**
+     * 事件受理后先留痕进历史日志（append 时分配全局 seq 并回写信封痕迹）；
+     * 历史未装配或写入失败只告警，不阻断正常投递。
+     */
+    private void recordHistory(ServiceInstance instance, String pipelineId, DataEnvelope envelope) {
+        DeltaHistoryStore store = historyStore;
+        if (store == null) {
+            return;
+        }
+        try {
+            long ingestMillis = envelope.getTimestamp() > 0
+                    ? envelope.getTimestamp() : System.currentTimeMillis();
+            java.time.LocalDateTime ingest = java.time.LocalDateTime.ofInstant(
+                    java.time.Instant.ofEpochMilli(ingestMillis), java.time.ZoneId.systemDefault());
+            DeltaEvent event = DeltaEvent.builder()
+                    .traceId(envelope.getTraceId())
+                    .pipelineId(pipelineId)
+                    .serviceId(instance.definition == null ? null : instance.definition.id())
+                    .topics(envelope.getTopics())
+                    .eventTime(ingest)
+                    .ingestTime(ingest)
+                    .payload(envelope.getParsed() == null ? Map.of() : new LinkedHashMap<>(envelope.getParsed()))
+                    .build();
+            long seq = store.append(event);
+            envelope.setSeq(seq);
+            envelope.addTrace("delta-history seq=" + seq);
+        } catch (Exception e) {
+            log.warn("[datalake-service] 历史留痕失败（不阻断投递）: traceId={}, cause={}",
+                    envelope.getTraceId(), e.getMessage(), e);
+        }
     }
 
     /**
@@ -230,6 +283,9 @@ public class DlServiceRuntime {
         try {
             PassiveCollector collector = ServiceProvider.of(PassiveCollector.class).getNewExtension(type);
             if (collector != null) {
+                if (collector instanceof com.chua.datalake.support.spi.collection.ConfigurableCollector configurable) {
+                    configurable.configure(spec.config());
+                }
                 return collector;
             }
         } catch (RuntimeException e) {
@@ -254,8 +310,8 @@ public class DlServiceRuntime {
             if (collector == null) {
                 throw new IllegalArgumentException("不支持的主动采集器类型: " + type);
             }
-            if (collector instanceof ScriptActiveCollector script) {
-                script.configure(spec.config());
+            if (collector instanceof com.chua.datalake.support.spi.collection.ConfigurableCollector configurable) {
+                configurable.configure(spec.config());
             }
             return collector;
         } catch (IllegalArgumentException e) {

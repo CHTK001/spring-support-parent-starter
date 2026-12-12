@@ -5,6 +5,7 @@ import com.chua.datalake.support.lookup.ServiceLookup;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.server.DatalakeServerBuilder;
 import com.chua.datalake.support.sink.JdbcSink;
+import com.chua.datalake.support.spi.history.DeltaHistoryStore;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
 import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.starter.datalake.collector.HttpInboundCollector;
@@ -88,7 +89,9 @@ public class DatalakeManageAutoConfiguration {
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
     public DatalakeServer datalakeServer(ObjectProvider<PipelineManager> pipelineManagerProvider,
                                          ObjectProvider<ServiceLookup> serviceLookupProvider,
-                                         ObjectProvider<DataSource> dataSourceProvider) {
+                                         ObjectProvider<DataSource> dataSourceProvider,
+                                         ObjectProvider<com.chua.common.support.ai.chat.DecisionsClient> decisionsProvider,
+                                         org.springframework.core.env.Environment environment) {
         DatalakeServerBuilder builder = DatalakeServerBuilder.builder();
         PipelineManager pipelineManager = pipelineManagerProvider.getIfAvailable();
         if (pipelineManager != null) {
@@ -98,6 +101,18 @@ public class DatalakeManageAutoConfiguration {
         ServiceLookup lookup = serviceLookupProvider.getIfAvailable();
         if (lookup != null) {
             builder.serviceLookup(lookup);
+        }
+        String offsetPath = environment.getProperty("datalake.offset.base-path");
+        if (offsetPath != null && !offsetPath.isBlank()) {
+            builder.offsetBasePath(java.nio.file.Path.of(offsetPath.trim()));
+            log.info("[datalake-manage] 索引（订阅位点）根目录: {}", offsetPath.trim());
+        }
+        com.chua.common.support.ai.chat.DecisionsClient decisionsClient = decisionsProvider.getIfAvailable();
+        if (decisionsClient != null) {
+            builder.decisionsClient(decisionsClient);
+            log.info("[datalake-manage] 已注入编排决策客户端: {}", decisionsClient.getClass().getSimpleName());
+        } else {
+            log.info("[datalake-manage] 未装配决策客户端，编排决策段将 fail-closed（宿主需注册 DecisionsClient Bean 或装配 ai-starter）");
         }
         DatalakeServer server = builder.build();
         wireJdbcSinkDataSource(server, dataSourceProvider.getIfAvailable());
@@ -201,8 +216,15 @@ public class DatalakeManageAutoConfiguration {
     @Bean(destroyMethod = "stopAll")
     @ConditionalOnMissingBean(DlServiceRuntime.class)
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
-    public DlServiceRuntime dlServiceRuntime(DatalakeServer server) {
-        return new DlServiceRuntime(server.getPipelineEngine());
+    public DlServiceRuntime dlServiceRuntime(DatalakeServer server,
+                                             ObjectProvider<DeltaHistoryStore> historyStoreProvider) {
+        DlServiceRuntime runtime = new DlServiceRuntime(server.getPipelineEngine());
+        DeltaHistoryStore historyStore = historyStoreProvider.getIfAvailable();
+        if (historyStore != null) {
+            runtime.setHistoryStore(historyStore);
+            log.info("[datalake-manage] 已为服务运行时注入历史存储（事件留痕开启）");
+        }
+        return runtime;
     }
 
     /**
@@ -237,10 +259,17 @@ public class DatalakeManageAutoConfiguration {
     public DatalakeManageController datalakeManageController(DatalakeServer server,
                                                              ObjectProvider<HttpInboundCollector> inboundCollector,
                                                              org.springframework.core.env.Environment environment,
-                                                             ObjectProvider<DlServiceRuntime> serviceRuntime) {
+                                                             ObjectProvider<DlServiceRuntime> serviceRuntime,
+                                                             ObjectProvider<DeltaHistoryStore> historyStoreProvider) {
         String token = environment.getProperty("datalake.inbound.token", "");
-        return new DatalakeManageController(server, inboundCollector.getIfAvailable(), token,
+        DatalakeManageController controller = new DatalakeManageController(server, inboundCollector.getIfAvailable(), token,
                 serviceRuntime.getIfAvailable());
+        DeltaHistoryStore historyStore = historyStoreProvider.getIfAvailable();
+        if (historyStore != null) {
+            controller.setHistoryStore(historyStore);
+            log.info("[datalake-manage] 已为管理端点注入历史存储（管线保存写配置版本）");
+        }
+        return controller;
     }
 
     /**

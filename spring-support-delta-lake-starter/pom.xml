@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-delta-lake-starter</artifactId>
+    <description>deltaLake Spring 装配：历史版本/时间旅行存储 Bean 与 /v2/delta-history/** 端点（datalake.enabled=true 时生效）</description>
+
+    <dependencies>
+        <!-- deltaLake 门户与 JDBC 存储（utils 层）：DeltaHistoryStore / JdbcDeltaHistoryStore / HistorySink -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-delta-lake-starter</artifactId>
+        </dependency>
+        <!-- 数据湖服务端（DatalakeServer / SinkManager）：装配层接线 HistorySink 时读取已注册 Sink -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-starter</artifactId>
+        </dependency>
+        <!-- 数据湖 Sink 契约（DataSink / DataEnvelope）：HistorySink 的接口面 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+        </dependency>
+        <!-- 自动配置内核：条件装配与属性绑定 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- Spring Web 契约（MVC 注解，编译期需要）；库模块只带契约，不带容器 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+        </dependency>
+        <!-- 配置元数据生成（仅构建期） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-configuration-processor</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>
