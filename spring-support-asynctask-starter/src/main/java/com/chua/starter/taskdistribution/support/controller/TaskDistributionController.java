@@ -215,8 +215,9 @@ public class TaskDistributionController {
     @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public Map<String, Object> deleteTask(@PathVariable String taskId) {
         resultBuffer.remove(taskId);
+        boolean ok = taskManager.removeTask(taskId);
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("success", true);
+        result.put("success", ok);
         result.put("taskId", taskId);
         return result;
     }
