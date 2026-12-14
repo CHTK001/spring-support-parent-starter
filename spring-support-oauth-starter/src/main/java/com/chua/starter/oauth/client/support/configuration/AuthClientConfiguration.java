@@ -22,7 +22,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -345,9 +344,20 @@ public class AuthClientConfiguration
      * @throws BeansException 异常
     */
     public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) throws BeansException {
-        BeanDefinitionBuilder definitionBuilder1 = BeanDefinitionBuilder.genericBeanDefinition(WebRequest.class);
-        definitionBuilder1.addConstructorArgValue(authProperties);
-        registry.registerBeanDefinition(WebRequest.class.getTypeName(), definitionBuilder1.getBeanDefinition());
+        // WebRequest 改由下方 @Bean 方法注册：AOT 不支持在 BeanDefinition 里直接塞对象值，
+        // 后处理阶段只保留注册表后处理的空实现。
+    }
+
+    /**
+     * Web 请求门面：供认证过滤器与 MVC 参数解析器共用同一配置实例。
+     *
+     * @param authClientProperties Spring 管理的认证客户端配置
+     * @return Web 请求门面实例
+     */
+    @Bean
+    @ConditionalOnMissingBean(WebRequest.class)
+    public WebRequest webRequest(AuthClientProperties authClientProperties) {
+        return new WebRequest(authClientProperties);
     }
 
     @Override

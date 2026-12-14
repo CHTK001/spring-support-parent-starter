@@ -24,7 +24,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
@@ -127,7 +126,7 @@ public class ApiConfiguration implements EnvironmentAware  {
     @Bean("apiResponseEncodeResponseBodyAdvice")
     @ConditionalOnMissingBean
     @ConditionalOnProperty(name = "plugin.api.encode.enable", havingValue = "true", matchIfMissing = true)
-    public ApiResponseEncodeResponseBodyAdvice responseEncodeResponseBodyAdvice(@Lazy ApiResponseEncodeRegister apiResponseEncodeRegister) {
+    public ApiResponseEncodeResponseBodyAdvice responseEncodeResponseBodyAdvice(ApiResponseEncodeRegister apiResponseEncodeRegister) {
         /**
          * api响应encode响应主体advice。
          * @param apiResponseEncodeRegister api响应encode注册
@@ -145,7 +144,6 @@ public class ApiConfiguration implements EnvironmentAware  {
      * @return keylog服务端密钥提供器
      */
     @Bean("keyLogServerKeyProvider")
-    @Lazy
     @ConditionalOnMissingBean
     public KeyLogServerKeyProvider keyLogServerKeyProvider() {
         /**
@@ -162,7 +160,6 @@ public class ApiConfiguration implements EnvironmentAware  {
      * @return 编码注册器
      */
     @Bean("apiResponseEncodeRegister")
-    @Lazy
     @ConditionalOnMissingBean
     @ConditionalOnProperty(name = "plugin.api.encode.enable", havingValue = "true", matchIfMissing = true)
     public ApiResponseEncodeRegister apiResponseEncodeRegister(KeyLogServerKeyProvider keyLogServerKeyProvider) {
@@ -201,7 +198,6 @@ public class ApiConfiguration implements EnvironmentAware  {
      * @return 解码注册器
      */
     @Bean("apiRequestDecodeRegister")
-    @Lazy
     @ConditionalOnMissingBean
     @ConditionalOnProperty(name = "plugin.api.decode.enable", havingValue = "true", matchIfMissing = true)
     public ApiRequestDecodeRegister apiRequestDecodeRegister(KeyLogServerKeyProvider keyLogServerKeyProvider) {

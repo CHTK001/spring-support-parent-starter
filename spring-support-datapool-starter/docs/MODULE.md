@@ -39,7 +39,7 @@
 - ~~文件表只读分支生产验收收口~~（2026-12-14，证据：`DbConsoleController` file 五端点真实链路 15/15 与浏览器真点，报告 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；`filetable-prod-users` id=82 与复验 `filetable-prod2-users` id=83 已删除回读不存在；本地六格式探针全过，8082 宿主侧逐格式链路待后端恢复；复验后半程未稳定水合项见前端包 §6）
 - ~~文件表多格式实测（8082 宿主侧）~~（2026-12-14，证据：补 `utils-support-excel-starter`/`utils-support-dbf-starter`/`javadbf` 到 8082 lib 后六格式经五端点全通，id 90–95 均已删回读，报告 `03-数据中心\文件表生产级验收\` 下 `formats-8082-output.txt`；8848 后半程仍在前端包 §5）
 - ~~依赖瘦身：mongodb 驱动版本上提 parent 根 POM~~（2026-12-14，证据：5.13.0 inline 删除、5.15.0 由 spring-support-parent-starter dependencyManagement 单源托管；`mvn -o -llr clean compile` EXIT=0；debezium connector 版本缺失为本地仓 utils-support-debezium-starter 旧 POM 失效，与本次无关）
-- ~~P3C 逐文件深度审查修复 PostgresqlCsvLoader 裸构造器实例化~~（2026-12-14，证据：CopyManager 构造改为 `ReflectUtils.newInstance`，`copyIn` 目标异常解包与驱动缺失显式异常不变；编码 BOM=0/UTF8=OK/FFFD=0；单文件影子编译 `javac` EXIT=0、class 已产出，整模块 `mvn compile` 两次未落盘 class 未冒充 EXIT=0）
+- ~~P3C 逐文件深度审查修复 PostgresqlCsvLoader 裸构造器实例化~~（2026-12-14，证据：CopyManager 构造改为 `ReflectUtils.newInstance`，`copyIn` 目标异常解包与驱动缺失显式异常不变；编码 BOM=0/UTF8=OK/FFFD=0；单文件影子编译 `javac` EXIT=0 后整模块 `mvn compile` 已于 23:49 真落盘 class，退出码以命令回传为准）
 
 ## 5. 任务：进行中
 

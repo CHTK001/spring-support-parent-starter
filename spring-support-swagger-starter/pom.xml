@@ -16,10 +16,31 @@
       <artifactId>spring-support-common-starter</artifactId>
       <scope>provided</scope>
     </dependency>
-    <!-- Knife4j（OpenAPI3）：文档 UI 与 springdoc 增强的唯一运行时来源，宿主经本 starter 获得 -->
+    <!-- Knife4j（OpenAPI3）：文档 UI 的唯一运行时来源，宿主经本 starter 获得。
+         排除其传递的 SpringDoc webmvc-ui：2.3.0 的 Querydsl 自动配置引用了
+         Spring Data 4.1 已移除的 data.util.TypeInformation，会在 AOT 阶段失败；
+         下方显式补回 io.swagger 模型类与 SpringDoc 定制器接口，保证 Knife4j 自身装配不受影响。 -->
     <dependency>
       <groupId>com.github.xiaoymin</groupId>
       <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>org.springdoc</groupId>
+          <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- Swagger 模型类（io.swagger.v3.oas.models.*）：Knife4jConfiguration 的 OpenAPI 装配直接使用；
+         原先由 SpringDoc 传递带入，上面的排除把它一起带走，故在此显式声明（版本由根 POM 单源管理） -->
+    <dependency>
+      <groupId>io.swagger.core.v3</groupId>
+      <artifactId>swagger-models-jakarta</artifactId>
+    </dependency>
+    <!-- SpringDoc 定制器接口（GlobalOperationCustomizer 等）：本模块的兼容定制器与 Knife4j 入口直接实现；
+         排除 webmvc-ui 后仍需保留接口本身，版本由根 POM dependencyManagement 单源管理（与 Knife4j 传递的 SpringDoc 同线） -->
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-common</artifactId>
     </dependency>
     <!-- Swagger 3.x 注解（io.swagger.v3.oas.annotations.*）：版本由根 POM 单源管理 -->
     <dependency>

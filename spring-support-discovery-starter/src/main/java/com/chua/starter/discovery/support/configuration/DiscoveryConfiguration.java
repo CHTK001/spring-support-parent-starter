@@ -79,15 +79,12 @@ public class DiscoveryConfiguration implements EnvironmentAware, BeanDefinitionR
         DiscoveryListProperties properties = Binder.get(environment).bindOrCreate(DiscoveryListProperties.PRE, DiscoveryListProperties.class);
         if (!properties.isEnable()) {
             log.info("[Discovery] 服务状态 [{}]", disabled());
-            registry.registerBeanDefinition("discoveryService#embedd", BeanDefinitionBuilder.rootBeanDefinition(DiscoveryService.class, () -> {
-                        /**
-                         * discovery服务。
-                         * @param DefaultServiceDiscovery( 默认服务discovery(
-                         * @return discovery服务的结果
-                         */
-                        return new DiscoveryService(new DefaultServiceDiscovery());
-                    })
-                    .setAutowireMode(AutowireCapableBeanFactory.AUTOWIRE_BY_TYPE)
+            registry.registerBeanDefinition("defaultServiceDiscovery", BeanDefinitionBuilder.genericBeanDefinition(DefaultServiceDiscovery.class)
+                    .setAutowireMode(AutowireCapableBeanFactory.AUTOWIRE_CONSTRUCTOR)
+                    .getBeanDefinition());
+            registry.registerBeanDefinition("discoveryService#embedd", BeanDefinitionBuilder.genericBeanDefinition(DiscoveryService.class)
+                    .addConstructorArgReference("defaultServiceDiscovery")
+                    .setAutowireMode(AutowireCapableBeanFactory.AUTOWIRE_CONSTRUCTOR)
                     .getBeanDefinition());
             return;
         }

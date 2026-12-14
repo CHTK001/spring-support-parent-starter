@@ -7,6 +7,7 @@ import com.chua.starter.common.support.oauth.AuthService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Qualifier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -37,7 +38,7 @@ import java.util.List;
  * @author CH
  */
 @Slf4j
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "plugin.api.feature.enable", havingValue = "true", matchIfMissing = true)
 public class ApiFeatureConfiguration implements WebMvcConfigurer, SmartInitializingSingleton {
 
@@ -92,9 +93,12 @@ public class ApiFeatureConfiguration implements WebMvcConfigurer, SmartInitializ
      * 而构造器里的 {@code ObjectProvider<T>} 会被 AOT 生成代码误按 {@code T} 强转。
      * 本类真正的<strong>使用时机</strong>在 {@link #afterSingletonsInstantiated()}，
      * 那时全部单例已就绪，直接 {@link ObjectProvider#getObject()} 取真实实例即可。
-     * JVM 形态下行为不变（仍在扫描期取同一 Bean）。</p>
+     * 本类同时用 {@code @Configuration(proxyBeanMethods = false)} 关闭自身代理，
+     * 避免 AOT 生成代码引用不存在的 {@code $$SpringCGLIB} 子类；JVM 形态下行为不变
+     * （{@code @Bean} 方法仍按声明类型装配，配置类内部不再互调）。</p>
      */
     @Autowired
+    @Qualifier("requestMappingHandlerMapping")
     private ObjectProvider<RequestMappingHandlerMapping> requestMappingHandlerMappingProvider;
 
     /**

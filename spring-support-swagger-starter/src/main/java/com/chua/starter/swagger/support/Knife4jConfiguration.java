@@ -7,9 +7,7 @@ import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import lombok.extern.slf4j.Slf4j;
-import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration;
 import org.springframework.beans.BeansException;
-import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
 import org.springframework.boot.actuate.autoconfigure.endpoint.web.CorsEndpointProperties;
@@ -27,10 +25,13 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.type.AnnotationMetadata;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.ImportSelector;
 import org.springframework.core.env.Environment;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -46,9 +47,33 @@ import java.util.List;
 @Slf4j
 @EnableKnife4j
 @EnableConfigurationProperties(Knife4jProperties.class)
-@Import({MultipleOpenApiSupportConfiguration.class})
 @ConditionalOnProperty(prefix = "plugin.swagger", name = "enable", havingValue = "true", matchIfMissing = true)
 public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor, ApplicationContextAware {
+
+    /**
+     * SpringDoc 多分组支持：仅当宿主实际引入 SpringDoc 时才导入。
+     *
+     * <p>SpringDoc 2.3.0 的 Querydsl 自动配置引用了 Spring Data 4.1 已移除的
+     * {@code data.util.TypeInformation}，在 AOT 阶段会失败。无 SpringDoc 的宿主
+     * 在此直接跳过导入，Knife4j 自身的文档入口仍保留；引入 SpringDoc 的宿主
+     * 则保持原有行为。</p>
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration")
+    @Import(SpringDocSupportConfiguration.MultipleOpenApiRegistrar.class)
+    static class SpringDocSupportConfiguration {
+        /**
+         * 把 SpringDoc 的多分组配置按全限定名动态导入：
+         * 类不存在时条件本身不成立，本嵌套类根本不会被解析；
+         * 类存在时才真正注册其余文档装配。
+         */
+        static final class MultipleOpenApiRegistrar implements ImportSelector {
+            @Override
+            public String[] selectImports(AnnotationMetadata importingClassMetadata) {
+                return new String[]{"org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration"};
+            }
+        }
+    }
 
     /**
      * 刀4j配置属性
@@ -63,10 +88,17 @@ public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor
      */
     @Override
     public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) throws BeansException {
-        List<Knife4jProperties.Knife4j> knife4jList = knife4jProperties.getKnife4j();
-        if (CollectionUtils.isEmpty(knife4jList)) {
-            return;
-        }
+        // OpenAPI Bean 改由下方 @Bean 方法直接注册：AOT 不支持 InstanceSupplier，
+        // 这里不再注册定义，只保留注册表后处理的空实现。
+    }
+
+    /**
+     * Knife4j OpenAPI 定义：无分组配置时直接返回空定义，有分组/描述/版本时按属性构建。
+     *
+     * @return OpenAPI 定义
+     */
+    @Bean("knife4j-OpenAPI")
+    public OpenAPI knife4jOpenAPI() {
         OpenAPI openAPI = new OpenAPI();
         openAPI.setComponents(new Components());
         openAPI.setInfo(new Info()
@@ -74,8 +106,7 @@ public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor
                 .version(knife4jProperties.getVersion())
                 .termsOfService(knife4jProperties.getTermsOfService())
         );
-        registry.registerBeanDefinition("knife4j-OpenAPI", 
-                BeanDefinitionBuilder.genericBeanDefinition(OpenAPI.class, () -> openAPI).getBeanDefinition());
+        return openAPI;
     }
 
     /**
@@ -154,5 +185,23 @@ public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor
      */
     public ServiceInfoContributor knife4jServiceInfoContributor() {
         return registry -> registry.registerFlag("knife4j", "文档", true, "Knife4j接口文档");
+    }
+
+    /**
+     * Querydsl 兼容定制器：仅当 SpringDoc 在类路径上时注册，
+     * 使 {@code SpringDocConfiguration$QuerydslProvider} 的同名 Bean 条件退避。
+     *
+     * <p>注册类型必须是目标的精确类型
+     * {@code QuerydslPredicateOperationCustomizer}，只用接口类型时
+     * {@code @ConditionalOnMissingBean} 推导不出同名 Bean、不会退避。
+     * 本类实现的是 {@link org.springdoc.core.customizers.GlobalOperationCustomizer}
+     * 透传逻辑，注册时按目标类型窄化返回。</p>
+     *
+     * @return 透传的全局操作定制器
+     */
+    @Bean
+    @ConditionalOnClass(name = "org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer")
+    public com.chua.starter.swagger.support.customize.QuerydslCompatibilityCustomizer querydslCompatibilityCustomizer() {
+        return new com.chua.starter.swagger.support.customize.QuerydslCompatibilityCustomizer();
     }
 }

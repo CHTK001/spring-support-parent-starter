@@ -253,6 +253,7 @@ public class RedisConfiguration implements ApplicationContextAware, Ordered {
        * @return 配置完成的 redistemplate 实例
        */
     @Bean
+    @ConditionalOnMissingBean(RedisTemplate.class)
     @SuppressWarnings("all")
     public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory factory) {
    // 由于源码 auto配置 中是<Object, Object>，开发中一般直接使用<String,Object>
@@ -311,6 +312,7 @@ public class RedisConfiguration implements ApplicationContextAware, Ordered {
        * @return 配置完成的 字符串redistemplate 实例
        */
     @Bean("stringRedisTemplate")
+    @ConditionalOnMissingBean(StringRedisTemplate.class)
     public StringRedisTemplate stringRedisTemplate(RedisConnectionFactory factory) {
         StringRedisTemplate template = new StringRedisTemplate();
         template.setConnectionFactory(factory);
