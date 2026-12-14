@@ -26,6 +26,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`ControlAutoConfiguration` 全文与 imports 单行实测；`temp/module-quality-report.txt`）
 
 ## 5. 任务：进行中
 
@@ -37,7 +38,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`ControlAutoConfiguration`（imports 单行；Bean `webRtcServer` 在 `control.webrtc.port` 默认 10000 提供 `/webrtc`，`destroyMethod="stop"`）、`ControlController`、`ControlProperties`（`PREFIX` + `enabled/token`，端口/帧率数值在 Bean 方法内校验）。
+- 当前有效口径：启用须同时满足 `PREFIX.enabled=true` 且令牌非空（自定义 `ControlEnabledCondition`，enabled 默认 false）；启动失败（端口占用）只记 ERROR 并让宿主继续启动，远控降级不可用。
+- 易踩坑：§2「无总开关」为扫描误判——本模块无 `@ConditionalOnProperty` 行，开关在自定义 Condition 里，grep 注解数不能判装配；令牌仅空白即整模块不装配且 Bean 方法仍会抛 `IllegalStateException`，双保险不可去掉其一。
+- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`ControlAutoConfiguration.java` 全文与 imports 单行实测）。

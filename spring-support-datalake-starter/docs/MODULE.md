@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 一句话定位：数据中台管理装配：服务端 + `/v2/datalake/**` 管理面，管线配置可落库（`DatalakeManageAutoConfiguration` javadoc）。
+- 依赖方向：上游宿主 `DataSource`（JDBC 管线管理器发现条件 `L34-35`）与 `datalake.enabled=true` 开关；下游：开启后宿主获得服务端与管理端点。
+- 边界：归属本模块的是管理装配；管线引擎/Sink 实现归 utils 层 `datalake` SPI（经 `ServiceLookup` 发现），不归属采集业务（见 R1/R2）。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `DatalakeManageAutoConfiguration`（单行，实测）；排在数据源自动配置之后（`@AutoConfigureAfter` 三数据源配置）。
+- 协作契约（与相邻模块）：控制器条件统一 `@ConditionalOnProperty(datalake.enabled=true)` 而非 `@ConditionalOnBean(DatalakeServer)`（类注释记录 Boot4 下后者恒不命中致整组 404 的实证）；容器关闭时同步停服务端（`SmartLifecycle`）。
 
 ## 2. 功能矩阵
 
@@ -26,6 +26,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`DatalakeManageAutoConfiguration` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 - ~~订阅区间回放与主动计数口径核对（后端 `replay(from,to)` 已具备参数；服务层已聚合 `received/delivered/eventTotal`）~~（2026-12-14，证据：`DlServiceController#replaySubscriber`、`DlServiceRuntime#snapshot`；前端区间弹窗已接）
 
 ## 5. 任务：进行中
@@ -38,7 +39,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`DatalakeManageAutoConfiguration`（imports 单行；8 处 `@ConditionalOnProperty(datalake.enabled=true)` 同条件）、`DatalakeManageController`（`/v2/datalake/**`）、`DlServiceController`/`DlServiceRuntime`（服务实例运行时，§4/§5 已有区间回放与计数结论）。
+- 当前有效口径：未开 `datalake.enabled` 时管理面与服务端整体不装配；宿主已有自定义 `PipelineManager` 时不补默认 JDBC 管理器（`@ConditionalOnMissingBean`）。
+- 易踩坑：类注释已定案——控制器条件不得改回 `@ConditionalOnBean(DatalakeServer)`，Boot4 下跨自动配置类按已登记 Bean 判定恒假，端点整组 404 且无报错；新控制器必须跟同一属性条件。
+- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`DatalakeManageAutoConfiguration.java` L29–48、L89–258 条件行与 imports 单行实测；§5 增强真点复验未动）。

@@ -85,24 +85,31 @@ public class ApiFeatureConfiguration implements WebMvcConfigurer, SmartInitializ
     private final Environment environment;
 
     /**
-     * Spring MVC 请求映射处理器，用于枚举所有 控制器 方法
+     * Spring MVC 请求映射处理器提供者，用于枚举所有控制器方法。
+     *
+     * <p>用 {@link ObjectProvider} 延迟取真实 Bean，而不是 {@code @Lazy} 代理：
+     * AOT/native 镜像不支持运行期 CGLIB 增强，{@code @Lazy} 注入会生成
+     * {@code RequestMappingHandlerMapping$$SpringCGLIB} 子类并在首次调用时失败；
+     * 本类真正的<strong>使用时机</strong>在 {@link #afterSingletonsInstantiated()}，
+     * 那时全部单例已就绪，直接 {@link ObjectProvider#getObject()} 取真实实例即可。
+     * JVM 形态下行为不变（仍在扫描期取同一 Bean）。</p>
      */
-    private final RequestMappingHandlerMapping requestMappingHandlerMapping;
+    private final ObjectProvider<RequestMappingHandlerMapping> requestMappingHandlerMappingProvider;
 
     /**
-     * 构造器：注入 API 配置、Spring 环境与请求映射处理器。
+     * 构造器：注入 API 配置、Spring 环境与请求映射处理器提供者。
      *
-     * @param apiProperties                 API 配置属性
-     * @param environment                   Spring 环境对象
-     * @param requestMappingHandlerMapping  Spring MVC 请求映射处理器（@Lazy 打破
-     * webmvcconfigurer 与自定义版本映射 Bean 的装配环）
+     * @param apiProperties                      API 配置属性
+     * @param environment                        Spring 环境对象
+     * @param requestMappingHandlerMappingProvider 请求映射处理器提供者（延迟取用，打破
+     *                                          webmvcconfigurer 与自定义版本映射 Bean 的装配环）
      */
     public ApiFeatureConfiguration(ApiProperties apiProperties,
                                    Environment environment,
-                                   @Lazy RequestMappingHandlerMapping requestMappingHandlerMapping) {
+                                   ObjectProvider<RequestMappingHandlerMapping> requestMappingHandlerMappingProvider) {
         this.apiProperties = apiProperties;
         this.environment = environment;
-        this.requestMappingHandlerMapping = requestMappingHandlerMapping;
+        this.requestMappingHandlerMappingProvider = requestMappingHandlerMappingProvider;
     }
 
     /**
@@ -163,8 +170,8 @@ public class ApiFeatureConfiguration implements WebMvcConfigurer, SmartInitializ
      * 注册到 {@link ApiFeatureManager} 中。
      *
      * <p>不能在 {@code @PostConstruct} 中执行：创建期解析 {@code RequestMappingHandlerMapping}
-     * 会触发 {@code WebMvcConfigurer} 集合解析，与正在创建的自身形成循环引用
-     * （@Lazy 仅在构造期生效，初始化 期使用仍会触发）。</p>
+     * 会触发 {@code WebMvcConfigurer} 集合解析，与正在创建的自身形成循环引用。
+     * 因此字段只保存 {@link ObjectProvider}，到本回调期才取真实 Bean。</p>
      *
      * <p>查找顺序：先方法级注解，再类级注解。同一功能开关 value 重复注册时，
      * 后注册的会覆盖前者。</p>

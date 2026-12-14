@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 一句话定位：数据源中心：台账 CRUD/探测/连接构建与 MyBatis-Plus 映射，独立于监控模块供多系统复用（`DatapoolAutoConfiguration` javadoc）。
+- 依赖方向：上游以本模块组件/Mapper 扫描与 `DatapoolProperties` 为准；下游：监控、采集等宿主依赖后获得 `datasource` 服务信息标识与台账能力。
+- 边界：归属本模块的是数据源台账与运行时管理（§2 端点组）；不归属监控业务本身（见 R1/R2，monitor 只装配）。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `DatapoolAutoConfiguration`（单行，实测）；`@ComponentScan(datapool.support)` + `@MapperScan(...support.mapper)` + `@EnableScheduling`。
+- 协作契约（与相邻模块）：服务信息贡献者单 Bean `datapoolServiceInfoContributor` 登记 `datasource` 标志（含连接 TTL 读数）；SPI 提供见 §3（loader/cdc/connector 三索引）。
 
 ## 2. 功能矩阵
 
@@ -35,6 +35,7 @@
 
 - ~~备份中心增强后端（历史服务端状态/范围/内容筛选与排序、统计端点、操作人落库与 V3.7 增列）~~（2026-12-14，证据：`mvn -o -pl spring-support-datapool-starter -am compile` EXIT=0，源文件 BOM=0/FFFD=0；浏览器复验待共享窗口）
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`DatapoolAutoConfiguration` 全文与 imports 单行实测；`temp/module-quality-report.txt`）
 - ~~文件表只读分支生产验收收口~~（2026-12-14，证据：`DbConsoleController` file 五端点真实链路 15/15 与浏览器真点，报告 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；`filetable-prod-users` id=82 与复验 `filetable-prod2-users` id=83 已删除回读不存在；本地六格式探针全过，8082 宿主侧逐格式链路待后端恢复；复验后半程未稳定水合项见前端包 §6）
 - ~~文件表多格式实测（8082 宿主侧）~~（2026-12-14，证据：补 `utils-support-excel-starter`/`utils-support-dbf-starter`/`javadbf` 到 8082 lib 后六格式经五端点全通，id 90–95 均已删回读，报告 `03-数据中心\文件表生产级验收\` 下 `formats-8082-output.txt`；8848 后半程仍在前端包 §5）
 - ~~依赖瘦身：mongodb 驱动版本上提 parent 根 POM~~（2026-12-14，证据：5.13.0 inline 删除、5.15.0 由 spring-support-parent-starter dependencyManagement 单源托管；`mvn -o -llr clean compile` EXIT=0；debezium connector 版本缺失为本地仓 utils-support-debezium-starter 旧 POM 失效，与本次无关）
@@ -52,7 +53,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`DatapoolAutoConfiguration`（imports 单行；全包组件+Mapper 扫描）、`DatapoolProperties`（`enabled`/连接 TTL）、§4 已落的备份中心与文件表五端点（`DbConsoleController`）。
+- 当前有效口径：无 `@ConditionalOnProperty` 总开关行，随宿主装配生效（§2 原扫描行属实）；服务信息标志读 `properties.isEnabled()` 与 TTL 配置，改名需同步前端开关表。
+- 易踩坑：`@EnableScheduling` 在本配置内开启，引入即带定时副作用（R5，宿主评估）；新建子包组件须在本包扫描范围内存放，包外类静默漏装配。
+- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`DatapoolAutoConfiguration.java` 全文 39 行与 imports 单行实测；§5 备份/文件表复验未动）。

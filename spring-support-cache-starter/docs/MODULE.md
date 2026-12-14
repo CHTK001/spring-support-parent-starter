@@ -46,4 +46,4 @@
 - 关键类/入口：`CacheConfiguration`（唯一自动配置，imports 单行）、`CacheTemplate`（手动 put/get/evict）、`TenantedKeyGenerator`/`TenantIdProvider`（租户键）、`MultiLevelCacheManager`（多级回填）、`CacheProperties`（`PRE` 前缀 + `enabled` 开关）。
 - 当前有效口径：三级管理器同吃 `CacheProperties.PRE` + `enabled=true` 门控；缺 Caffeine 类时 Caffeine 管理器不装配（`@ConditionalOnClass`），宿主依赖选择决定实际生效层级。
 - 易踩坑：手动 `CacheTemplate` 与注解缓存键必须同源（都经 `TenantedKeyGenerator` 拼应用名/平台名/租户标识），在业务侧手拼裸 key 会与注解缓存互不命中；`CacheConfiguration` 排在 redis 缓存配置之后，改顺序会让多级管理器先于底层管理器装配。
-- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 协作契约与 §7 四槽（证据：上述类源码与 `AutoConfiguration.imports` 实测登记）；其余同类 §7 空槽按同法逐模块补（已补 ai-training/aliyun/asynctask/cdp/collect/configcenter 六份），不批量臆造。
+- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 协作契约与 §7 四槽（证据：上述类源码与 `AutoConfiguration.imports` 实测登记）；其余同类 §7 空槽按同法逐模块补（已补 ai-training/aliyun/asynctask/cdp/collect/configcenter/control/datalake/datapool 九份），不批量臆造。
