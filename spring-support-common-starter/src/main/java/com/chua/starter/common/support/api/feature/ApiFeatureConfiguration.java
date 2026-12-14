@@ -86,29 +86,27 @@ public class ApiFeatureConfiguration implements WebMvcConfigurer, SmartInitializ
     /**
      * Spring MVC 请求映射处理器提供者，用于枚举所有控制器方法。
      *
-     * <p>用 {@link ObjectProvider} 延迟取真实 Bean，而不是 {@code @Lazy} 代理：
-     * AOT/native 镜像不支持运行期 CGLIB 增强，{@code @Lazy} 注入会生成
+     * <p>用字段 {@link ObjectProvider} 延迟取真实 Bean，而不是 {@code @Lazy} 代理，
+     * 也不走构造器参数：AOT/native 镜像不支持运行期 CGLIB 增强，{@code @Lazy} 注入会生成
      * {@code RequestMappingHandlerMapping$$SpringCGLIB} 子类并在首次调用时失败；
+     * 而构造器里的 {@code ObjectProvider<T>} 会被 AOT 生成代码误按 {@code T} 强转。
      * 本类真正的<strong>使用时机</strong>在 {@link #afterSingletonsInstantiated()}，
      * 那时全部单例已就绪，直接 {@link ObjectProvider#getObject()} 取真实实例即可。
      * JVM 形态下行为不变（仍在扫描期取同一 Bean）。</p>
      */
-    private final ObjectProvider<RequestMappingHandlerMapping> requestMappingHandlerMappingProvider;
+    @Autowired
+    private ObjectProvider<RequestMappingHandlerMapping> requestMappingHandlerMappingProvider;
 
     /**
-     * 构造器：注入 API 配置、Spring 环境与请求映射处理器提供者。
+     * 构造器：注入 API 配置与 Spring 环境。
      *
-     * @param apiProperties                      API 配置属性
-     * @param environment                        Spring 环境对象
-     * @param requestMappingHandlerMappingProvider 请求映射处理器提供者（延迟取用，打破
-     *                                          webmvcconfigurer 与自定义版本映射 Bean 的装配环）
+     * @param apiProperties API 配置属性
+     * @param environment   Spring 环境对象
      */
     public ApiFeatureConfiguration(ApiProperties apiProperties,
-                                   Environment environment,
-                                   ObjectProvider<RequestMappingHandlerMapping> requestMappingHandlerMappingProvider) {
+                                   Environment environment) {
         this.apiProperties = apiProperties;
         this.environment = environment;
-        this.requestMappingHandlerMappingProvider = requestMappingHandlerMappingProvider;
     }
 
     /**
