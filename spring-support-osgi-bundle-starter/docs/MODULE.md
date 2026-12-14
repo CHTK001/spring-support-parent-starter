@@ -25,6 +25,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~依赖瘦身：configuration-processor optional→provided~~（2026-12-14，证据：仅构建期元数据生成，转 provided 不传递；`mvn -o -llr clean compile` EXIT=0）
 
 ## 5. 任务：进行中
 

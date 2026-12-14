@@ -35,12 +35,15 @@
 
 - ~~备份中心增强后端（历史服务端状态/范围/内容筛选与排序、统计端点、操作人落库与 V3.7 增列）~~（2026-12-14，证据：`mvn -o -pl spring-support-datapool-starter -am compile` EXIT=0，源文件 BOM=0/FFFD=0；浏览器复验待共享窗口）
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
-- ~~文件表只读分支生产验收收口~~（2026-12-14，证据：`DbConsoleController` file 五端点真实链路 15/15 与浏览器真点，报告 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；`filetable-prod-users` id=82 与复验 `filetable-prod2-users` id=83 已删除回读不存在；复验后半程未稳定水合项见前端包 §6）
+- ~~文件表只读分支生产验收收口~~（2026-12-14，证据：`DbConsoleController` file 五端点真实链路 15/15 与浏览器真点，报告 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；`filetable-prod-users` id=82 与复验 `filetable-prod2-users` id=83 已删除回读不存在；本地六格式探针全过，8082 宿主侧逐格式链路待后端恢复；复验后半程未稳定水合项见前端包 §6）
+- ~~依赖瘦身：mongodb 驱动版本上提 parent 根 POM~~（2026-12-14，证据：5.13.0 inline 删除、5.15.0 由 spring-support-parent-starter dependencyManagement 单源托管；`mvn -o -llr clean compile` EXIT=0；debezium connector 版本缺失为本地仓 utils-support-debezium-starter 旧 POM 失效，与本次无关）
+- ~~P3C 逐文件深度审查修复 PostgresqlCsvLoader 裸构造器实例化~~（2026-12-14，证据：CopyManager 构造改为 `ReflectUtils.newInstance`，`copyIn` 目标异常解包与驱动缺失显式异常不变；编码 BOM=0/UTF8=OK/FFFD=0；单文件影子编译 `javac` EXIT=0、class 已产出，整模块 `mvn compile` 两次未落盘 class 未冒充 EXIT=0）
 
 ## 5. 任务：进行中
 
 - 备份中心增强浏览器复验（2026-12-14 开始；代码已落：服务端筛选/排序/统计、操作人、前端统计带与批量动作；阻塞：共享 8848/8082 间歇不可达，下一步：稳定窗口内真点搜索/导出/调度/配置/工具并截图）
 - 文件表多格式实测（2026-12-14 开始；范围：`tsv/json/json5/xlsx/xls/dbf` 经 `/ms/monitor/db` 五端点只读链路与写拒绝；阻塞：8082 间歇不可达）
+- MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：employees 示例库经 datapool 管理台五端点对 JDBC/file 的只读链路复验；本地 Engine 探针已 44/44 落 `03-数据中心\文件表生产级验收\文件表生产级验收.md`「MySQL 官方例子全 Engine 实测」章节；阻塞：8082 间歇不可达）
 
 ## 6. 任务：未完成
 

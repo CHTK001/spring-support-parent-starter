@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 一句话定位：异步任务装配与任务分发端点：asynctask 主装配 + taskdistribution 分发配置（双域同模块，见 §2 端点行）。
+- 依赖方向：上游以本模块四组自动配置为准（见装配入口）；下游：宿主按开关装配后获得 `/v2/asynctask` 与 `/v2/taskdistribution` 端点组。
+- 边界：归属本模块的是任务执行装配与分发端点；存储 DDL 在本模块 `db/init/V2.0__init_all_asynctask.sql`，不归属业务规则本身（见 R1/R2）。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 5 类（实测）：`AsyncTaskAutoConfiguration`、`AsyncTaskBridgeConfiguration`、`AsyncTaskConfiguration`、`AsyncTaskMybatisConfiguration`、`TaskDistributionAutoConfiguration`。
+- 协作契约（与相邻模块）：分发域独立开关 `plugin.taskdistribution.enabled`（缺省 true）与存储类型 `store-type`（file/db 分支）；asynctask 域开关经 `AsyncTaskProperties.PRE`（enabled/push.sse/store-type）。
 
 ## 2. 功能矩阵
 
@@ -26,6 +26,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：imports 5 行与双域配置类源码实测；`temp/module-quality-report.txt`）
 
 ## 5. 任务：进行中
 
@@ -37,7 +38,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`AsyncTaskAutoConfiguration`（`enabled` 缺省 true）、`AsyncTaskSseController`（`push.sse`，imports 外的端点类）、`TaskDistributionAutoConfiguration`（`plugin.taskdistribution.enabled` 缺省 true，`store-type` file/db 二选一装配）、`AsyncTaskProperties`/`TaskDistributionProperties`（双配置绑定）。
+- 当前有效口径：两域开关独立，任一域关掉不影响另一域；`store-type=mybatis` 走 MyBatis 装配（`AsyncTaskMybatisConfiguration`），缺省按注解 `matchIfMissing` 口径（见各配置类）。
+- 易踩坑：imports 共 5 行，漏任何一行对应子域静默不装配（Boot 对 imports 缺类只过滤不报错）；分发域配置类在 `taskdistribution.support.configuration` 包，扫包时勿按 asynctask 包名漏检。
+- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：imports 5 行实测、`TaskDistributionAutoConfiguration` L60/L69/L82/L96、`AsyncTaskSseController` L46）。

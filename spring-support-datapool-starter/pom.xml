@@ -113,11 +113,10 @@
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
         </dependency>
-        <!-- MongoDB 写操作：驱动由部署壳/OSGi provider 提供，本模块只编译期引用 -->
+        <!-- MongoDB 写操作：驱动由部署壳/OSGi provider 提供，本模块只编译期引用（版本由 parent 根 POM dependencyManagement 单源托管） -->
         <dependency>
             <groupId>org.mongodb</groupId>
             <artifactId>mongodb-driver-sync</artifactId>
-            <version>5.13.0</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>

@@ -1,0 +1,36 @@
+{
+  "reflection": [
+    {
+      "condition": {
+        "typeReached": "org.springframework.core.io.support.SpringFactoriesLoader"
+      },
+      "type": "org.springframework.boot.webmvc.WebMvcWebApplicationTypeDeducer",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "condition": {
+        "typeReached": "org.springframework.boot.webmvc.WebMvcWebApplicationTypeDeducer"
+      },
+      "type": "org.springframework.web.servlet.DispatcherServlet"
+    },
+    {
+      "condition": {
+        "typeReached": "org.springframework.boot.webmvc.WebMvcWebApplicationTypeDeducer"
+      },
+      "type": "org.springframework.web.context.ConfigurableWebApplicationContext"
+    }
+  ],
+  "resources": [
+    {
+      "condition": {
+        "typeReached": "org.springframework.core.io.support.SpringFactoriesLoader"
+      },
+      "glob": "META-INF/spring.factories"
+    }
+  ]
+}

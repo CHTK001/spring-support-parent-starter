@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 配置开关（共 1 处 ConditionalOnProperty） | 支持 | datalake.enabled（详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/delta-history（含 /range-page、/export、/shards） |
-| 历史分页/导出/分片统计端点 | 支持 | `DeltaHistoryController#rangePage/exportCsv/shards`（2026-12-14）；utils 门户测试 5/5，194 部署与浏览器真点另行复验 |
+| 历史分页/导出/分片统计端点 | 支持 | `DeltaHistoryController#rangePage/exportCsv/shards`（2026-12-14）；utils 门户测试 5/5；194 部署后 `/range-page`、`/shards`、`/export`（8 列分隔）真实回读 |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -31,7 +31,7 @@
 
 ## 5. 任务：进行中
 
-- 增强端点 194 部署与真链路复验（2026-12-14 开始，阻塞：整包已部署且 `/range-page`、`/shards` 实测 200，但 CSV 导出分隔符修复包部署后服务未再就绪（18196 无监听、日志停在 14:53 Started），且 192.168.200.200 Docker 当前 0 容器；下一步：先恢复 18196 就绪并复验 `/export` 列数，再真点分页/导出）
+- 增强端点浏览器真点复验（2026-12-14 开始，阻塞：18196 已就绪且 `/range-page`、`/export`、`/shards` 接口复验通过，但 9222 新页登录截图全白未挂载、9223 已回收；下一步：登录态通道稳定后在共享 8848 点分页/导出/分片并回读）
 
 ## 6. 任务：未完成
 

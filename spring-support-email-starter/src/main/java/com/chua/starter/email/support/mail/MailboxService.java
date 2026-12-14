@@ -1,5 +1,6 @@
 package com.chua.starter.email.support.mail;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.message.MessageEnvironment;
 import com.chua.common.support.task.message.MessagePush;
@@ -1027,7 +1028,7 @@ public class MailboxService {
                 .set("sms.regionId", region);
         try {
             Constructor<?> constructor = push.getClass().getConstructor(MessageEnvironment.class);
-            return (MessagePush) constructor.newInstance(environment);
+            return (MessagePush) ReflectUtils.newInstance(constructor, environment);
         } catch (ReflectiveOperationException e) {
             return push;
         }

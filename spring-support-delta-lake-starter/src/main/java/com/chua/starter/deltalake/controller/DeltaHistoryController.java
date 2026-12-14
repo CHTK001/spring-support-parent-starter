@@ -1,5 +1,6 @@
 package com.chua.starter.deltalake.controller;
 
+import com.chua.common.support.lang.json.Json;
 import com.chua.datalake.support.model.DeltaConfigVersion;
 import com.chua.datalake.support.model.DeltaEvent;
 import com.chua.datalake.support.model.DeltaPage;
@@ -133,7 +134,7 @@ public class DeltaHistoryController {
                     csv(event.getSource()),
                     csv(event.getEventTime()),
                     csv(event.getIngestTime()),
-                    csv(event.getPayload() == null ? "{}" : String.valueOf(event.getPayload())))))
+                    csv(event.getPayload() == null ? "{}" : Json.toJson(event.payloadCopy())))))
                     .append('\n');
         }
         byte[] body = sb.toString().getBytes(StandardCharsets.UTF_8);

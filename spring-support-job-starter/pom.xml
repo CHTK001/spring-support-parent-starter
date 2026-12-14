@@ -13,6 +13,10 @@
 
     <artifactId>spring-support-job-starter</artifactId>
     <description>任务模块: @Job + Scheduler/Executor/SINGLE 三模式；MyBatis/Redis 选主实现已合并（provided），默认 MyBatis</description>
+    <properties>
+        <!-- GraalVM Native 主类（根 native profile 消费，默认调度入口） -->
+        <chua.native.mainClass>com.chua.starter.job.JobSchedulerApplication</chua.native.mainClass>
+    </properties>
 
     <dependencies>
         <!-- 共享契约：ReturnResult、异常与鉴权工具 -->
@@ -96,5 +100,25 @@
                 </configuration>
             </plugin>
         </plugins>
-</build>
+    </build>
+
+    <profiles>
+        <!-- GraalVM Native 宿主覆盖：默认仍是 starter 库；激活 -Pnative 时只解除 Boot 插件 skip，
+             让根 pluginManagement 的 process-aot 按 chua.native.mainClass 生效。
+             三个启动类的独立 native 二进制仍需宿主侧分别指定 mainClass，不在此伪造多入口。 -->
+        <profile>
+            <id>native</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-maven-plugin</artifactId>
+                        <configuration>
+                            <skip>false</skip>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

@@ -30,6 +30,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~P3C 逐文件深度审查修复 MailboxService 裸构造器实例化~~（2026-12-14，证据：短信推送环境构造改为 `ReflectUtils.newInstance`，受检异常回退原样保留；编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 
 ## 5. 任务：进行中
 

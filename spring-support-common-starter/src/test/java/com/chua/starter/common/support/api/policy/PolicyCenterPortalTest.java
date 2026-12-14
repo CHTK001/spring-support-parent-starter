@@ -11,9 +11,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.cors.CorsConfiguration;
 
+import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>只经门户的公开 API 断言业务结论：保存即落存储且模块应用完成
  * （CORS 属性变、Codec 全局开关变、路径过滤器配置变），动态 CORS 源
  * 在属性变更后立刻按新方法/来源判定，文件存储重启后读回。
- * 不 mock 产品逻辑；请求对象用 Spring Mock（仅替身 servlet 容器）。</p>
+ * 不 mock 产品逻辑；请求对象用 JDK 动态代理（仅替身 servlet 容器，不新增测试依赖）。</p>
  */
 class PolicyCenterPortalTest {
 
@@ -75,8 +75,7 @@ class PolicyCenterPortalTest {
         assertEquals(Set.of("GET", "POST"), corsProperties.getAllowedMethods());
 
         DynamicCorsConfigurationSource source = new DynamicCorsConfigurationSource(corsProperties);
-        HttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/x");
-        request.setRequestURI("/api/x");
+        HttpServletRequest request = request("/api/x");
         CorsConfiguration config = source.getCorsConfiguration(request);
         assertNotNull(config, "动态源必须给出配置");
         assertEquals(List.of("GET", "POST"), config.getAllowedMethods(),
@@ -205,9 +204,30 @@ class PolicyCenterPortalTest {
      * @param uri 请求 URI
      * @return 模拟请求
      */
-    private MockHttpServletRequest request(String uri) {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
-        request.setRequestURI(uri);
-        return request;
+    private HttpServletRequest request(String uri) {
+        return (HttpServletRequest) Proxy.newProxyInstance(
+                getClass().getClassLoader(),
+                new Class<?>[]{HttpServletRequest.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getRequestURI" -> uri;
+                    case "getMethod" -> "OPTIONS";
+                    case "getHeader" -> null;
+                    case "getHeaders" -> java.util.Collections.emptyEnumeration();
+                    case "getHeaderNames" -> java.util.Collections.emptyEnumeration();
+                    case "toString" -> "PolicyCenterPortalTestRequest[" + uri + "]";
+                    default -> {
+                        Class<?> type = method.getReturnType();
+                        if (type == boolean.class) {
+                            yield false;
+                        }
+                        if (type == int.class) {
+                            yield 0;
+                        }
+                        if (type == long.class) {
+                            yield 0L;
+                        }
+                        yield null;
+                    }
+                });
     }
 }

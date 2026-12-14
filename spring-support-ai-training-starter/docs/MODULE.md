@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 一句话定位：AI 训练任务装配与端点：`TrainAutoConfiguration` 总装配 + `/v2/train` 控制器（类名以源码为准）。
+- 依赖方向：上游以本模块自动配置与配置绑定为准（见 §2 开关行）；下游：宿主开启 `plugin.ai.training.enabled`（缺省 true）后获得训练端点。
+- 边界：归属本模块的是训练装配与 `/v2/train` 端点；不归属模型推理与渠道业务（见规则.md R1/R2）。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `com.chua.starter.ai.training.support.config.TrainAutoConfiguration`（单行，实测）。
+- 协作契约（与相邻模块）：前端/宿主经 `/v2/train` 调用；开关 `plugin.ai.training.enabled` 默认 true（`TrainAutoConfiguration` L28 注解原文）。
 
 ## 2. 功能矩阵
 
@@ -26,6 +26,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`TrainAutoConfiguration`/`TrainController` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 
 ## 5. 任务：进行中
 
@@ -37,7 +38,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`TrainAutoConfiguration`（imports 单行登记）、`TrainController`（`@RestController @RequestMapping("/v2/train")`）、`TrainProperties`（总开关注释指向 `plugin.ai.training`）。
+- 当前有效口径：`plugin.ai.training.enabled` 缺省 true（`havingValue="true", matchIfMissing=true`），置 false 整模块不装配。
+- 易踩坑：本模块 `META-INF/services/com.chua.starter.ai.training.support.spi.TrainProvider` 为 JDK SPI 索引，与本仓 `ServiceProvider` 口径不同，盘点 SPI 时勿混计；改名 imports 类须同步更新登记行（写错类名 Boot 静默跳过）。
+- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`TrainAutoConfiguration.java` L28、`TrainController.java` L42-43、imports 单行实测）；其余同类空槽逐模块同法补。

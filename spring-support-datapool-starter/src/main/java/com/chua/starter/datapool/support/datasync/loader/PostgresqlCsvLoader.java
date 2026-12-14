@@ -1,5 +1,6 @@
 package com.chua.starter.datapool.support.datasync.loader;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.starter.datapool.support.model.DatasourceJdbcInfo;
 import lombok.extern.slf4j.Slf4j;
@@ -71,7 +72,7 @@ public class PostgresqlCsvLoader implements JdbcCsvLoader {
         String copySql = "COPY " + targetTable + " (" + columnList + ") FROM STDIN WITH (FORMAT csv, HEADER true)";
         log.info("[bulk-import] PostgreSQL COPY 直灌表 {}，文件 {}，列 {} 个", targetTable, csvFile, columns.size());
         try (Connection connection = JdbcUtils.getConnection(target.url(), props)) {
-            Object copyManager = copyManagerConstructor.newInstance(baseConnectionType.cast(connection));
+            Object copyManager = ReflectUtils.newInstance(copyManagerConstructor, baseConnectionType.cast(connection));
             try (Reader reader = Files.newBufferedReader(csvFile, StandardCharsets.UTF_8)) {
                 try {
                     return ((Number) copyIn.invoke(copyManager, copySql, reader)).longValue();
