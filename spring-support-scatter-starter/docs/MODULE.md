@@ -2,23 +2,28 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：
-- 协作契约（与相邻模块）：
+- 一句话定位：scatter 组网与自平衡转发的管理面（成员/拓扑/服务池/健康/熔断诊断、跨节点聚合与运行期写操作），供宿主 JVM 内查看本节点视角的组网态势。
+- 依赖方向：上游依赖 utils 的 scatter 契约与发现实现、common 的 OAuth 契约；下游为 monitor/system 等宿主装配后通过 `/scatter/**` 暴露。
+- 边界：归属本模块——组网成员、转发统计、熔断、健康与聚合的只读管理面及排空/策略/权重/同步等运行期写操作；不归属——渠道、账号、消息等业务规则（见规则.md R1/R2），宿主只装配不复制业务。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
+- 协作契约（与相邻模块）：与 utils `Scatter`/`ScatterServiceDiscovery` 契约协作取成员与服务池；与 common OAuth 契约做写端点鉴权与审计，不自建用户体系。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 待扫描填充 | 未实测 | 待扫端点/入口后填真实功能行 |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | enabled、self-balance、write-enabled（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /scatter/admin,/scatter,/events/stream |
+| 成员服务端排序与分页 | 支持 | `ScatterManagementController.members` 的 `sort/order/page/pageSize`，前端 `getScatterMembersPage` 透传（`serviceManage.ts`） |
+| 健康结构化检查 | 支持 | `ScatterManagementController.health` 的 `checks[]`（scheduler/lastRound/members），老字段不变 |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 待扫描填充 | - | - | spring-support-scatter-starter | 未实测 | 待扫 `META-INF/extensions` 索引与 `@Spi` 后填 |
+| 本模块无 SPI 提供与消费 | - | - | spring-support-scatter-starter | 未实测 | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
 
 ## 4. 任务：已完成
 
@@ -30,11 +35,11 @@
 
 ## 6. 任务：未完成
 
-- 功能矩阵与 SPI 矩阵待扫描填充（原因：模块文档新建；前置：扫端点/入口与 SPI 索引后逐行填依据）
+- 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`ScatterManagementController`（只读管理面与聚合）、`ScatterAdminController`（写端点）、`ScatterForwardEngine`/`SelfBalanceFilter`（转发与熔断）、`ScatterMetrics`（转发统计与分钟时序）。
+- 当前有效口径：成员排序在服务端过滤后、分页前执行（`sort/order`）；健康端点除老字段外还有 `checks[]` 三项结构化结论；写端点走宿主既有鉴权与审计。
+- 易踩坑：`getWeight()` 是原始 `double`（不可判 null）；发现间隔方法是 `getAutoDiscoveryInterval()`；成员排序方向缺省数值型降序、`serverId` 升序。
+- 最近一次大任务结论：组网管理面增强已落地（成员服务端排序、健康结构化检查），门户测试 10/10 通过；浏览器逐控件生产级验收仍未打通，不以登录通过冒充面板通过。
