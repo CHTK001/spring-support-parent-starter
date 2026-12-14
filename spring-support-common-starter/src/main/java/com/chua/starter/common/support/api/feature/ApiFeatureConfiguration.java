@@ -11,7 +11,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -189,7 +188,7 @@ public class ApiFeatureConfiguration implements WebMvcConfigurer, SmartInitializ
      */
     private void scanApiFeatures() {
         List<HandlerAnnotationScanner.ScannedHandler<ApiFeature>> scanned =
-                new HandlerAnnotationScanner(requestMappingHandlerMapping).scan(ApiFeature.class);
+                new HandlerAnnotationScanner(requestMappingHandlerMappingProvider.getObject()).scan(ApiFeature.class);
         ApiFeatureManager featureManager = apiFeatureManager();
 
         int count = 0;
