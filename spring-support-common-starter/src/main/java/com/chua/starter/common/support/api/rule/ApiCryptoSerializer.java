@@ -1,6 +1,6 @@
 package com.chua.starter.common.support.api.rule;
 
-import com.chua.common.support.lang.algorithm.cipher.Sm2Cipher;
+import com.chua.common.support.lang.algorithm.cipher.Sm2AsymmetricCipher;
 import com.chua.common.support.lang.algorithm.crypto.Hex;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.utils.StringUtils;
@@ -111,7 +111,7 @@ public class ApiCryptoSerializer extends JsonSerializer<String> implements Conte
      */
     private String sm2Encrypt(String data, String publicKeyHex) {
         try {
-            byte[] encrypted = Sm2Cipher.create("bc")
+            byte[] encrypted = Sm2AsymmetricCipher.create("bc")
                     .encrypt(Hex.decodeHex(publicKeyHex), data.getBytes(StandardCharsets.UTF_8));
             return Hex.encodeHexString(encrypted);
         } catch (Exception e) {

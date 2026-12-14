@@ -1,6 +1,6 @@
 package com.chua.starter.oauth.client.support.algorithm;
 
-import com.chua.common.support.lang.algorithm.cipher.Sm4Cipher;
+import com.chua.common.support.lang.algorithm.cipher.Sm4SymmetricCipher;
 import com.chua.common.support.lang.algorithm.crypto.Hex;
 import com.chua.common.support.lang.json.Json;
 import com.chua.starter.oauth.client.support.execute.AuthClientExecute;
@@ -32,7 +32,7 @@ public final class TokenCipher {
     /**
      * SM4 加密解密器（线程安全、单例初始化）
      */
-    private static volatile Sm4Cipher SM4;
+    private static volatile Sm4SymmetricCipher SM4;
 
     /**
      * 私有构造函数，防止实例化
@@ -45,11 +45,11 @@ public final class TokenCipher {
      *
      * @return SM4 加密解密器
      */
-    private static Sm4Cipher cipher() {
+    private static Sm4SymmetricCipher cipher() {
         if (null == SM4) {
             synchronized (TokenCipher.class) {
                 if (null == SM4) {
-                    SM4 = Sm4Cipher.create("bc");
+                    SM4 = Sm4SymmetricCipher.create("bc");
                 }
             }
         }

@@ -2,7 +2,7 @@ package com.chua.starter.mybatis.interceptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.chua.common.support.lang.algorithm.cipher.AesCipher;
+import com.chua.common.support.lang.algorithm.cipher.AesSymmetricCipher;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.starter.common.support.annotations.Crypto;
 import lombok.extern.slf4j.Slf4j;
@@ -141,7 +141,7 @@ public class CryptoInterceptor implements Interceptor {
                     continue;
                 }
 
-                AesCipher aesCipher = AesCipher.create("jdk");
+                AesSymmetricCipher aesCipher = AesSymmetricCipher.create("jdk");
                 String processedValue;
                 if (encrypt) {
                     processedValue = java.util.Base64.getEncoder().encodeToString(

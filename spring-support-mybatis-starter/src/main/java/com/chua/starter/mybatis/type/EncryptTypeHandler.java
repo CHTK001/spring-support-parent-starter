@@ -2,7 +2,7 @@ package com.chua.starter.mybatis.type;
 
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
-import com.chua.common.support.lang.algorithm.cipher.AesCipher;
+import com.chua.common.support.lang.algorithm.cipher.AesSymmetricCipher;
 import com.chua.common.support.lang.algorithm.crypto.Hex;
 import com.chua.common.support.utils.StringUtils;
 import com.google.common.base.Preconditions;
@@ -36,7 +36,7 @@ public class EncryptTypeHandler extends BaseTypeHandler<String> {
     /**
      * aescodec
     */
-    private static AesCipher aesCodec;
+    private static AesSymmetricCipher aesCodec;
     /**
      * 密码
     */
@@ -147,14 +147,14 @@ public class EncryptTypeHandler extends BaseTypeHandler<String> {
      *
      * @return 获取encryptor的结果
      */
-    private static AesCipher getEncryptor() {
+    private static AesSymmetricCipher getEncryptor() {
         if (aesCodec != null) {
             return aesCodec;
         }
         // 构建 AES
         password = System.getProperty(ENCRYPTOR_PROPERTY_NAME);
         Preconditions.checkArgument(!password.isEmpty(), "配置项(%s)不能为空", ENCRYPTOR_PROPERTY_NAME);
-        aesCodec = AesCipher.create("jdk");
+        aesCodec = AesSymmetricCipher.create("jdk");
         return aesCodec;
     }
 

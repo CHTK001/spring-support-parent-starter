@@ -26,10 +26,11 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~订阅区间回放与主动计数口径核对（后端 `replay(from,to)` 已具备参数；服务层已聚合 `received/delivered/eventTotal`）~~（2026-12-14，证据：`DlServiceController#replaySubscriber`、`DlServiceRuntime#snapshot`；前端区间弹窗已接）
 
 ## 5. 任务：进行中
 
-- 增强：订阅区间回放透传 + 主动采集器计数补齐（2026-12-14 开始，下一步：核对 replay 参数与 ScriptActiveCollector 计数口径，阻塞：无）
+- 增强前端真点复验（2026-12-14 开始，阻塞：数据源归 192.168.200.200 Docker 后后端需整包部署；下一步：部署后在共享 8848 真点区间回放、服务卡计数并回读位点）
 
 ## 6. 任务：未完成
 

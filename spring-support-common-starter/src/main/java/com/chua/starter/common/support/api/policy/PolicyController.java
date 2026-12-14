@@ -1,0 +1,239 @@
+package com.chua.starter.common.support.api.policy;
+
+import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.starter.common.support.annotations.Permission;
+import com.chua.starter.common.support.annotations.SysLog;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 统一策略中心管理端点（{@code /v2/policy-center/**}）。
+ *
+ * <p>与 system 既有 {@code /v2/policy/**}（限流/黑白名单业务）并行：本端点只管
+ * 策略中心的配置台账与热更新回执，业务规则仍在各自模块。读端点任意登录用户可读，
+ * 写端点要求 {@code admin}（与全局 {@code @Permission} 口径一致；
+ * 宿主未装配权限拦截时按登录态放行）。</p>
+ *
+ * <p>密钥类键（{@code CodecRequestKey} 等）回显一律掩码，保存后只回
+ * {@code applied/requiresRestart} 与模块名，不回显原文。</p>
+ */
+@Tag(name = "统一策略中心")
+@RestController
+@RequestMapping("/v2/policy-center")
+@RequiredArgsConstructor
+public class PolicyController {
+
+    /**
+     * 密钥类键名（回显掩码）。
+     */
+    private static final List<String> SECRET_KEYS = List.of("CodecRequestKey", "codecRequestKey", "secret", "apiKey");
+
+    /**
+     * 策略中心。
+     */
+    private final PolicyCenter center;
+
+    /**
+     * 策略存储（台账展示）。
+     */
+    private final PolicyStore store;
+
+    /**
+     * 模块台账列表。
+     *
+     * @return 模块列表（含键名与当前配置）
+     */
+    @Operation(summary = "策略模块列表")
+    @GetMapping("/modules")
+    public ReturnResult<List<Map<String, Object>>> modules() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PolicyModule module : center.modules().values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", module.name());
+            row.put("displayName", module.displayName());
+            row.put("keys", module.keys());
+            row.put("config", maskSecrets(center.config(module.name())));
+            result.add(row);
+        }
+        return ReturnResult.ok(result);
+    }
+
+    /**
+     * 模块完整配置（密钥掩码）。
+     *
+     * @param module 模块键
+     * @return 配置映射
+     */
+    @Operation(summary = "模块配置")
+    @GetMapping("/modules/{module}")
+    public ReturnResult<Map<String, Object>> moduleConfig(@PathVariable String module) {
+        return ReturnResult.ok(maskSecrets(center.config(module)));
+    }
+
+    /**
+     * 全部策略行（台账）。
+     *
+     * @return 策略行列表
+     */
+    @Operation(summary = "策略行台账")
+    @GetMapping("/rows")
+    public ReturnResult<List<Map<String, Object>>> rows() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PolicyRow row : store.listAll()) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("module", row.getModule());
+            view.put("configKey", row.getConfigKey());
+            view.put("configValue", isSecret(row.getConfigKey()) ? "******" : row.getConfigValue());
+            view.put("valueType", row.getValueType());
+            view.put("description", row.getDescription());
+            view.put("enabled", row.getEnabled());
+            view.put("updatedAt", row.getUpdatedAt());
+            result.add(view);
+        }
+        return ReturnResult.ok(result);
+    }
+
+    /**
+     * 保存单键并热更新。
+     *
+     * @param body 请求体：{module, key, value, valueType?, description?}
+     * @return 应用结果（含 applied / requiresRestart / message）
+     */
+    @Operation(summary = "保存策略并热更新")
+    @PostMapping("/save")
+    @SysLog
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> save(@RequestBody Map<String, Object> body) {
+        String module = stringOf(body.get("module"));
+        String key = stringOf(body.get("key"));
+        if (module.isBlank() || key.isBlank()) {
+            return ReturnResult.error("module 与 key 不能为空");
+        }
+        PolicyApplyResult result = center.save(module, key, body.get("value"),
+                stringOf(body.get("valueType")), stringOf(body.get("description")));
+        return ReturnResult.ok(applyView(module, result));
+    }
+
+    /**
+     * 整模块配置保存（前端表单提交口径）。
+     *
+     * @param module 模块键
+     * @param config 键 → 值
+     * @return 应用结果
+     */
+    @Operation(summary = "整模块保存")
+    @PutMapping("/modules/{module}")
+    @SysLog
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> saveModule(@PathVariable String module,
+                                                          @RequestBody Map<String, Object> config) {
+        PolicyApplyResult last = null;
+        for (Map.Entry<String, Object> entry : config.entrySet()) {
+            last = center.save(module, entry.getKey(), entry.getValue(), null, "");
+        }
+        if (last == null) {
+            last = new PolicyApplyResult(module, false, false, "空配置");
+        }
+        return ReturnResult.ok(applyView(module, last));
+    }
+
+    /**
+     * 删除单键并回落默认。
+     *
+     * @param module 模块键
+     * @param key    键名
+     * @return 应用结果
+     */
+    @Operation(summary = "删除策略键")
+    @DeleteMapping("/keys")
+    @SysLog
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> delete(@RequestParam String module, @RequestParam String key) {
+        PolicyApplyResult result = center.delete(module, key);
+        return ReturnResult.ok(applyView(module, result));
+    }
+
+    /**
+     * 触发模块重新应用当前配置（手工改文件后的补救）。
+     *
+     * @param module 模块键
+     * @return 应用结果
+     */
+    @Operation(summary = "重新应用模块配置")
+    @PostMapping("/modules/{module}/apply")
+    @SysLog
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> apply(@PathVariable String module) {
+        PolicyModule target = center.modules().get(module);
+        if (target == null) {
+            return ReturnResult.ok(applyView(module,
+                    new PolicyApplyResult(module, false, false, "模块未注册")));
+        }
+        PolicyApplyResult result = target.apply("manual", center.config(module));
+        return ReturnResult.ok(applyView(module, result));
+    }
+
+    /**
+     * 应用结果视图（不回显密钥）。
+     *
+     * @param module 模块键
+     * @param result 应用结果
+     * @return 视图映射
+     */
+    private Map<String, Object> applyView(String module, PolicyApplyResult result) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("module", module);
+        view.put("applied", result.applied());
+        view.put("requiresRestart", result.requiresRestart());
+        view.put("message", result.message());
+        view.put("config", maskSecrets(center.config(module)));
+        return view;
+    }
+
+    /**
+     * 密钥掩码。
+     *
+     * @param config 配置
+     * @return 掩码后的副本
+     */
+    private Map<String, Object> maskSecrets(Map<String, Object> config) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        config.forEach((key, value) -> view.put(key, isSecret(key) ? "******" : value));
+        return view;
+    }
+
+    /**
+     * 是否密钥键。
+     *
+     * @param key 键名
+     * @return true 表示密钥
+     */
+    private boolean isSecret(String key) {
+        return key != null && SECRET_KEYS.stream().anyMatch(key::equalsIgnoreCase);
+    }
+
+    /**
+     * 值转文本。
+     *
+     * @param value 原值
+     * @return 文本（null 转空串）
+     */
+    private String stringOf(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+}

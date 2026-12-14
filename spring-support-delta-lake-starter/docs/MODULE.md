@@ -13,7 +13,8 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 配置开关（共 1 处 ConditionalOnProperty） | 支持 | datalake.enabled（详见模块 README 开关表） |
-| HTTP 端点 | 支持 | /v2/delta-history |
+| HTTP 端点 | 支持 | /v2/delta-history（含 /range-page、/export、/shards） |
+| 历史分页/导出/分片统计端点 | 支持 | `DeltaHistoryController#rangePage/exportCsv/shards`（2026-12-14）；utils 门户测试 5/5，194 部署与浏览器真点另行复验 |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -26,10 +27,11 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~历史分页/导出与分片统计端点（/range-page、/export、/shards）~~（2026-12-14，证据：`mvn -o -q compile` EXIT=0；utils `DeltaHistoryStoreTest` 5/5）
 
 ## 5. 任务：进行中
 
-- 增强：历史分页/导出与分片统计端点（2026-12-14 开始，下一步：控制器透传分页参数与分片统计，阻塞：依赖 utils 门户先落地）
+- 增强端点 194 部署与真链路复验（2026-12-14 开始，阻塞：数据源归 192.168.200.200 Docker 后需先盘点容器与映射再整包部署；下一步：部署后核 `/range-page`、`/export`、`/shards` 真实响应）
 
 ## 6. 任务：未完成
 

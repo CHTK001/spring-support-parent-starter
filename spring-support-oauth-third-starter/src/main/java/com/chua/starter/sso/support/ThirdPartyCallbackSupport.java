@@ -1,6 +1,6 @@
 package com.chua.starter.sso.support;
 
-import com.chua.common.support.lang.algorithm.cipher.AesCipher;
+import com.chua.common.support.lang.algorithm.cipher.AesSymmetricCipher;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.starter.sso.support.SystemCallbackPolicy;
@@ -60,7 +60,7 @@ public final class ThirdPartyCallbackSupport {
      * @return 随机凭证，通过重定向属性 {@code redirectParam} 下发
      */
     public static String encryptRedirectParam(LoginResult loginResult, SsoProperties props, SsoTicketStore tickets) {
-        String encrypt = AesCipher.create("jdk").encryptToString(
+        String encrypt = AesSymmetricCipher.create("jdk").encryptToString(
                 props.getThirdPartyCallbackKey().getBytes(StandardCharsets.UTF_8),
                 Json.toJson(loginResult));
         return tickets.issue(TICKET_PREFIX, encrypt);
@@ -87,7 +87,7 @@ public final class ThirdPartyCallbackSupport {
             return null;
         }
         try {
-            String json = AesCipher.create("jdk").decryptToString(
+            String json = AesSymmetricCipher.create("jdk").decryptToString(
                     props.getThirdPartyCallbackKey().getBytes(StandardCharsets.UTF_8), encrypted);
             LoginResult loginResult = Json.fromJson(json, LoginResult.class);
             if (null == loginResult || loginResult.getSecondFactor() == null && StringUtils.isBlank(loginResult.getAccessToken())) {

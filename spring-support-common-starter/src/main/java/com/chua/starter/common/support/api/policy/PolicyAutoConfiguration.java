@@ -1,0 +1,202 @@
+package com.chua.starter.common.support.api.policy;
+
+import com.chua.starter.common.support.api.cors.ApiCorsProperties;
+import com.chua.starter.common.support.api.policy.modules.CodecPolicyModule;
+import com.chua.starter.common.support.api.policy.modules.CorsPolicyModule;
+import com.chua.starter.common.support.api.policy.modules.NoncePolicyModule;
+import com.chua.starter.common.support.api.policy.modules.PathPolicyModule;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+
+/**
+ * 统一策略中心装配（{@code plugin.policy.enable}，默认开启；关闭时各模块回落 YAML）。
+ *
+ * <p>装配内容：策略存储（默认文件模式）、{@link PolicyCenter} 台账、
+ * 内置模块适配（cors/codec/nonce/path）、路径穿透过滤器注册、管理端点。
+ * 外部模块（system 的限流/名单、oauth、common-ai 审查）以 {@link PolicyModule}
+ * Bean 形式注册进来，本类统一收集后注册进台账，不复制它们的业务实现。</p>
+ *
+ * <p>存储不可用时（file 引擎未装配）整体降级：台账仍在内存工作，
+ * 配置经 {@code plugin.policy.*} 与各 {@code plugin.api.*} 仍生效，
+ * 只是重启不保。装配条件里对 datasource 做 {@code @ConditionalOnClass}，
+ * 没引 utils datasource 的宿主直接走内存存储，不拖垮启动。</p>
+ */
+@Slf4j
+@Configuration(proxyBeanMethods = false)
+@AutoConfiguration
+@EnableConfigurationProperties({PolicyProperties.class, PathTraversalProperties.class})
+@ConditionalOnProperty(prefix = "plugin.policy", name = "enable", matchIfMissing = true)
+public class PolicyAutoConfiguration {
+
+    /**
+     * 路径解析：{@code ~} 展开为 user.home。
+     *
+     * @param raw 原始路径
+     * @return 解析后的路径
+     */
+    static Path resolvePath(String raw) {
+        String value = raw == null || raw.isBlank() ? "~/.chua/policy/policy.csv" : raw.trim();
+        if (value.startsWith("~/")) {
+            value = System.getProperty("user.home") + value.substring(1);
+        } else if ("~".equals(value)) {
+            value = System.getProperty("user.home");
+        }
+        return Paths.get(value);
+    }
+
+    /**
+     * 策略存储（文件模式；file 引擎未装配时回落内存）。
+     *
+     * @param properties 策略中心配置
+     * @return 存储实现
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnClass(name = "com.chua.datasource.support.engine.FileEngine")
+    public PolicyStore policyStore(PolicyProperties properties) {
+        Path file = resolvePath(properties.getFile());
+        FilePolicyStore store = new FilePolicyStore(file);
+        if (!store.available()) {
+            log.warn("[policy] 文件策略存储不可用（{}），回落内存存储，重启不保", file);
+        }
+        return store;
+    }
+
+    /**
+     * 策略存储兜底（未引 datasource 时）。
+     *
+     * @return 内存存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PolicyStore memoryPolicyStore() {
+        return new MemoryPolicyStore();
+    }
+
+    /**
+     * 策略中心门户。
+     *
+     * @param store 存储
+     * @return 策略中心
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PolicyCenter policyCenter(PolicyStore store) {
+        return new PolicyCenter(store);
+    }
+
+    /**
+     * 路径穿透过滤器 Bean（path 模块写回目标）。
+     *
+     * @param properties 路径穿透 YAML 配置
+     * @return 过滤器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PathTraversalFilter pathTraversalFilter(PathTraversalProperties properties) {
+        return new PathTraversalFilter(properties);
+    }
+
+    /**
+     * 路径穿透过滤器注册（Nonce 之后、業務过滤器之前）。
+     *
+     * @param filter 过滤器
+     * @return 注册 Bean
+     */
+    @Bean("policyPathTraversalFilterRegistration")
+    @ConditionalOnMissingBean(name = "policyPathTraversalFilterRegistration")
+    public FilterRegistrationBean<PathTraversalFilter> policyPathTraversalFilterRegistration(PathTraversalFilter filter) {
+        FilterRegistrationBean<PathTraversalFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setName("policyPathTraversalFilter");
+        registration.addUrlPatterns("/*");
+        // ApiVersion(MIN) < Nonce(MIN+1) < CodecTrace(MIN+2) < 本过滤器(MIN+3)
+        registration.setOrder(Integer.MIN_VALUE + 3);
+        registration.setAsyncSupported(true);
+        return registration;
+    }
+
+    /**
+     * CORS 策略模块。
+     *
+     * @param corsProperties CORS 属性
+     * @return 模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(CorsPolicyModule.class)
+    public CorsPolicyModule corsPolicyModule(ApiCorsProperties corsProperties) {
+        return new CorsPolicyModule(corsProperties);
+    }
+
+    /**
+     * Codec 策略模块。
+     *
+     * @return 模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(CodecPolicyModule.class)
+    public CodecPolicyModule codecPolicyModule() {
+        return new CodecPolicyModule();
+    }
+
+    /**
+     * Nonce 策略模块。
+     *
+     * @return 模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(NoncePolicyModule.class)
+    public NoncePolicyModule noncePolicyModule() {
+        return new NoncePolicyModule();
+    }
+
+    /**
+     * Path 策略模块。
+     *
+     * @param filter 路径穿透过滤器
+     * @return 模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(PathPolicyModule.class)
+    public PathPolicyModule pathPolicyModule(PathTraversalFilter filter) {
+        return new PathPolicyModule(filter);
+    }
+
+    /**
+     * 启动加载：把台账模块全部注册进策略中心，并按文件配置逐个应用一次。
+     *
+     * @param center   策略中心
+     * @param modules  容器内全部策略模块 Bean（含外部模块）
+     * @return 策略中心（供端点注入）
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PolicyCenterRegistrar policyCenterRegistrar(PolicyCenter center,
+                                                       ObjectProvider<List<PolicyModule>> modules) {
+        center.registerAll(modules.getIfAvailable());
+        List<com.chua.starter.common.support.api.policy.PolicyApplyResult> results = center.loadAllOnStartup();
+        long ok = results.stream().filter(r -> r.applied()).count();
+        log.info("[policy] 策略中心启动加载完成: 模块={} 已生效={}", results.size(), ok);
+        return new PolicyCenterRegistrar(center);
+    }
+
+    /**
+     * 策略中心保持器（启动加载的承载 Bean）。
+     *
+     * @param center 策略中心
+     */
+    public record PolicyCenterRegistrar(PolicyCenter center) {
+    }
+}

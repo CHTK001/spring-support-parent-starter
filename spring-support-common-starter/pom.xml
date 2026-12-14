@@ -63,6 +63,13 @@
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
 
+        <!-- 策略中心文件存储：FileEngine（Engine SPI 的 file 扩展）+ FileSystem 实现。
+             策略行默认走文件模式 CRUD；宿主未引该依赖时走内存存储兜底（见 MemoryPolicyStore） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasource-starter</artifactId>
+        </dependency>
+
         <!-- 日志/链路/服务信息支撑类已迁至 spring-support-logger-starter（包名保持
              com.chua.starter.common.support.* 不变）。common 依赖 logger 并传递给
              全部使用方，外部 import 无需任何改动；方向：common -> logger，禁止反向 -->
