@@ -35,7 +35,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- 统一策略中心 OAuth 适配（2026-12-14 开始）：`OauthPolicyModule` 已注册（动态白名单/`useDefaultWhitelist` 热更，装配期项回 `requiresRestart`）；待编译与真实链路复验（阻塞：heavy 编译槽位）
 
 ## 6. 任务：未完成
 

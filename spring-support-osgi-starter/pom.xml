@@ -35,11 +35,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-webmvc</artifactId>
         </dependency>
-        <!-- 配置元数据生成（仅构建期，optional） -->
+        <!-- 配置元数据生成（仅构建期，provided 不传递） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
         <!-- 实时日志不依赖 socket：插件操作日志（OsgiLogEvent，契约在 logger-starter）
              经 Spring 事件发布，由 socket-starter 侧的 SocketOsgiLogBridge 监听广播。

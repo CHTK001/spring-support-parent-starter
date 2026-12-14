@@ -125,14 +125,15 @@ public class DeltaHistoryController {
         List<DeltaEvent> events = store.readRange(new DeltaTimeRange(from, to, seqFrom, seqTo));
         StringBuilder sb = new StringBuilder("\uFEFFseq,traceId,pipelineId,serviceId,source,eventTime,ingestTime,payload\n");
         for (DeltaEvent event : events) {
-            sb.append(csv(event.getSeq()))
-                    .append(csv(event.getTraceId()))
-                    .append(csv(event.getPipelineId()))
-                    .append(csv(event.getServiceId()))
-                    .append(csv(event.getSource()))
-                    .append(csv(event.getEventTime()))
-                    .append(csv(event.getIngestTime()))
-                    .append(csv(event.getPayload() == null ? "{}" : String.valueOf(event.getPayload())))
+            sb.append(String.join(",", List.of(
+                    csv(event.getSeq()),
+                    csv(event.getTraceId()),
+                    csv(event.getPipelineId()),
+                    csv(event.getServiceId()),
+                    csv(event.getSource()),
+                    csv(event.getEventTime()),
+                    csv(event.getIngestTime()),
+                    csv(event.getPayload() == null ? "{}" : String.valueOf(event.getPayload())))))
                     .append('\n');
         }
         byte[] body = sb.toString().getBytes(StandardCharsets.UTF_8);

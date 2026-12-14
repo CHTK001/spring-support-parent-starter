@@ -30,15 +30,15 @@
 - ~~明文默认拒绝与配置透传（清单年龄/源码上限）回归~~（2026-12-13，证据：`plaintextServerIsRejectedByDefault` 用例）
 - ~~生产级双进程复验与截图更新~~（2026-12-14，证据：上下文测试 3/3、双进程探针 14/14、`10-双进程复验证据页.png`）
 - ~~只读状态查询装配（状态快照透出）~~（2026-12-14，证据：`SupportObjectStatusQuery` Bean、上下文测试 3/3）
+- ~~只读 HTTP 状态端点与单对象手动刷新~~（2026-12-14，证据：`SupportObjectController` 的 `/v1/support/objects` 与 `/refresh`、上下文测试 3/3、双进程探针 17/17）
 
 ## 5. 任务：进行中
 
-- 只读 HTTP 状态端点（开始日期：2026-12-14；阻塞：需定管理路径与鉴权口径；下一步：确认路径后映射 `SupportObjectStatusQuery`）
+- 暂无
 
 ## 6. 任务：未完成
 
-- HTTP 只读管理端点（原因：已有状态查询 Bean，但尚未映射 HTTP 路径；前置：定管理路径与权限口径）
-- 刷新、回滚、下线写操作端点（原因：需权限口径与审计；前置：管理端点路径与鉴权设计完成）
+- 回滚、下线写操作端点（原因：需权限口径与审计；前置：管理端点路径与鉴权设计完成）
 - 依赖作用域收口（原因：`spring-boot` 当前 compile 声明且本地 POM 出现 asm 版本警告；前置：根 POM 单源托管并跑 `dependency:tree` 复核）
 
 ## 7. 上下文说明（大任务后必更新）
@@ -46,4 +46,4 @@
 - 关键类/入口：配置 `SupportProperties`（前缀 `plugin.support`）；装配 `SupportAutoConfiguration`（`supportPayloadStore/supportAuthenticator/supportTcpServer/supportObjectClient/supportObjectHolders` 五个 Bean）。
 - 当前有效口径：服务端与客户端可独立开关，宿主同类型 Bean 优先于默认装配；种子源码走单行 Base64 避免多行属性转义；缺 keylog 私钥默认拒绝启动，只有显式 `allow-plaintext=true` 才允许明文；清单验签密钥与 appkey 密钥分离。
 - 易踩坑：`@ConditionalOnMissingBean` 在自动配置解析期读不到用户 `@Bean` 方法定义，宿主覆盖普通类型没问题，但不要依赖它做细粒度条件；客户端端口必须指向已启动服务端真实端口，同进程回环时先定端口再启动上下文；不要把 `spring-boot` 测试依赖误加 compile 作用域。
-- 最近一次大任务结论：上下文测试 3/3 与双进程探针 14/14 全过；管理端点与页面仍未立项，顺序应为状态接口 → 只读端点 → 页面逐控件验收。
+- 最近一次大任务结论：上下文测试 3/3 与双进程探针 17/17 全过；只读 HTTP 端点与手动刷新已落地，剩余写操作需权限与审计口径，页面仍应建在真实端点之后逐控件验收。

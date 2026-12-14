@@ -26,6 +26,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~P3C 逐文件深度审查分类 JobObjectContext 日志拼接命中~~（2026-12-14，证据：`JobObjectContext.log:215` 为动态 format 门面传参，第一占位符已参数化，非直拼日志，保持不改；见全仓 P3C 报告五次增量续查复扫）
 
 ## 5. 任务：进行中
 

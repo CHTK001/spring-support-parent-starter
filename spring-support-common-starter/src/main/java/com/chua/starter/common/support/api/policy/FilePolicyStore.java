@@ -68,7 +68,7 @@ public class FilePolicyStore implements PolicyStore {
                 log.warn("[policy] file 引擎 SPI 返回非 FileEngine 实例，策略文件存储不可用: {}",
                         created == null ? "null" : created.getClass().getName());
             }
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             log.warn("[policy] 策略文件存储初始化失败（策略中心将仅内存+配置生效）: {}", e.getMessage());
         }
         this.engine = created;
@@ -81,7 +81,13 @@ public class FilePolicyStore implements PolicyStore {
      * @return 引擎实例，未注册返回 null
      */
     private static Engine newFileEngine() {
-        return Engine.create("file");
+        // getNewExtension 每次新建实例：SPI 缓存的 create("file") 是单例，
+        // 多个 FilePolicyStore 共用会互相覆盖 load 状态（测试与多宿主同进程时尤甚）。
+        try {
+            return com.chua.common.support.spi.ServiceProvider.of(Engine.class).getNewExtension("file");
+        } catch (RuntimeException e) {
+            return Engine.create("file");
+        }
     }
 
     /**
@@ -153,9 +159,10 @@ public class FilePolicyStore implements PolicyStore {
             return 0;
         }
         String now = now();
-        String existing = get(module, configKey);
+        boolean exists = listAll().stream()
+                .anyMatch(row -> module.equals(row.getModule()) && configKey.equals(row.getConfigKey()));
         try {
-            if (existing == null) {
+            if (!exists) {
                 return engine.executeSql("insert into " + TABLE
                                 + "(module, configKey, configValue, valueType, description, enabled, updatedAt)"
                                 + " values(?, ?, ?, ?, ?, ?, ?)",

@@ -10,6 +10,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -81,9 +82,23 @@ public class PolicyAutoConfiguration {
      * @return 内存存储
      */
     @Bean
-    @ConditionalOnMissingBean
+    @ConditionalOnMissingBean(PolicyStore.class)
+    @ConditionalOnMissingClass("com.chua.datasource.support.engine.FileEngine")
     public PolicyStore memoryPolicyStore() {
         return new MemoryPolicyStore();
+    }
+
+    /**
+     * 策略管理端点（{@code /v2/policy-center/**}）。
+     *
+     * @param center 策略中心
+     * @param store  策略存储
+     * @return 控制器
+     */
+    @Bean
+    @ConditionalOnMissingBean(PolicyController.class)
+    public PolicyController policyController(PolicyCenter center, PolicyStore store) {
+        return new PolicyController(center, store);
     }
 
     /**
