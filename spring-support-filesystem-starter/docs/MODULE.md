@@ -39,11 +39,11 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~门户测试 `FileStorageServerFilterPortalTest`~~（2026-12-14，证据：`mvn -o test` Tests run: 6, Failures: 0, Errors: 0, Skipped: 0；覆盖 206 原生下推/skip 双路、416、If-Range 回退、200 直吐、zip 流式可解）
 
 ## 5. 任务：进行中
 
-- 206/200 直吐与 zip 打包流式化（2026-12-14 开始，阻塞/下一步：`FileStorageServerFilter` 的 `copyAtMost` 分块拷贝 + `canPassthroughStream` 门禁已落盘且 `mvn -o -q compile` EXIT=0，真实对象存储后端运行时与浏览器验收未跑；补齐证据后移 §4）
-- 门户测试 `FileStorageServerFilterPortalTest`（2026-12-14 开始，阻塞/下一步：离线直调 doFilter 断言 206/passthrough/zip 流式契约，内存存储双实现对照 supportsRange；跑通 mvn test 后移 §4）
+- 206/200 直吐与 zip 打包流式化（2026-12-14 开始，阻塞/下一步：`FileStorageServerFilter` 的 `copyAtMost` 分块拷贝 + `canPassthroughStream` 门禁已落盘且 `mvn -o -q compile` EXIT=0，门户测试 6/6 已过；真实对象存储后端运行时与浏览器验收未跑，补齐证据后移 §4）
 
 ## 6. 任务：未完成
 

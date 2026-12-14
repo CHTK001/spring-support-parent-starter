@@ -75,9 +75,10 @@ class FileStorageServerFilterPortalTest {
 
     private StubResponse dispatch(FileStorageServerFilter filter, StubRequest request) throws Exception {
         StubResponse response = new StubResponse();
-        CompletableFuture<Void> done = new CompletableFuture<>();
-        filter.doFilter(request, response, (req, resp) -> done.complete(null));
-        done.join();
+        // ReactiveFilterChain 的 doFilter 返回 CompletionStage（非函数式 void），
+        // 链尾直接放行：返回已完成阶段
+        ReactiveFilterChain chain = (req, resp) -> CompletableFuture.completedFuture(null);
+        filter.doFilter(request, response, chain).toCompletableFuture().join();
         return response;
     }
 
@@ -246,7 +247,16 @@ class FileStorageServerFilterPortalTest {
 
         @Override
         public GetObjectResult getObject(String key) {
-            return getObject(GetObjectRequest.builder().key(key).build());
+            // GetObjectRequest.getKey() 只拼 filePath/fileName、忽略 key 字段，
+            // 故按真实拼法拆成两段再走请求版（与 FileSystemFileStorage 同口径）
+            int slash = key.lastIndexOf('/');
+            if (slash < 0) {
+                return getObject(GetObjectRequest.builder().fileName(key).build());
+            }
+            return getObject(GetObjectRequest.builder()
+                    .filePath(key.substring(0, slash))
+                    .fileName(key.substring(slash + 1))
+                    .build());
         }
 
         @Override
@@ -331,6 +341,7 @@ class FileStorageServerFilterPortalTest {
         @Override public String getParam(String name) { return params.get(name); }
         @Override public String getContentType() { return null; }
         @Override public long getContentLength() { return -1L; }
+        @Override public byte[] getBody() { return new byte[0]; }
         @Override public String getBodyString() { return null; }
         @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[0]); }
         @Override public String getRemoteAddress() { return "127.0.0.1"; }
@@ -391,12 +402,6 @@ class FileStorageServerFilterPortalTest {
         @Override public ServerResponse sse() { setContentType("text/event-stream"); return this; }
         @Override public void sseEvent(String event, String data) { /* 桩忽略 */ }
         @Override public void sseClose() { end(); }
-        @Override public void complete() { /* 桩无通道写出 */ }
-        @Override public boolean isSseMode() { return false; }
-        @Override public boolean isChannelClosed() { return false; }
-        @Override public void setResult(Object result) { /* 桩忽略 */ }
-        @Override public Object getResult() { return null; }
-        @Override public ServerResponse setAsyncWriter(java.util.function.BiConsumer<java.nio.ByteBuffer, java.nio.ByteBuffer> w) { return this; }
-        @Override public ServerResponse setSendfilePath(java.nio.file.Path p) { return this; }
+        @Override public ServerResponse reset() { return this; }
     }
 }
