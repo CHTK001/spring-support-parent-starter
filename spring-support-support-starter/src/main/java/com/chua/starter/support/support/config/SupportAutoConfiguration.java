@@ -196,4 +196,36 @@ public class SupportAutoConfiguration {
         supportClient.registeredObjectIds().forEach(id -> holders.put(id, supportClient.holder(id)));
         return java.util.Collections.unmodifiableMap(holders);
     }
+
+    /**
+     * 只读状态查询：供宿主管理端点/Actuator 映射使用，不直接暴露可写内部状态。
+     *
+     * @param client 客户端（可缺失）
+     * @return 状态查询对象
+     */
+    @Bean
+    @ConditionalOnMissingBean(SupportObjectStatusQuery.class)
+    public SupportObjectStatusQuery supportObjectStatusQuery(ObjectProvider<SupportObjectClient> client) {
+        return new SupportObjectStatusQuery(client.getIfAvailable());
+    }
+
+    /** 只读状态查询门面：实时从客户端快照派生，不缓存业务结论。 */
+    public static final class SupportObjectStatusQuery {
+
+        private final SupportObjectClient client;
+
+        SupportObjectStatusQuery(SupportObjectClient client) {
+            this.client = client;
+        }
+
+        /** 全部状态（客户端未装配时为空）。 */
+        public List<com.chua.support.support.client.SupportObjectStatus> all() {
+            return client == null ? List.of() : client.statuses();
+        }
+
+        /** 单对象状态，未登记返回 null。 */
+        public com.chua.support.support.client.SupportObjectStatus get(String objectId) {
+            return client == null ? null : client.status(objectId);
+        }
+    }
 }

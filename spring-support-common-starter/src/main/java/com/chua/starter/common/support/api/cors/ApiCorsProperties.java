@@ -22,6 +22,9 @@ import java.util.Set;
  *         - /v2/**
  *       allowed-origins:           # 允许的来源域名白名单（空 = 不放行任何跨域来源）
  *         - https://example.com
+ *       allowed-methods:           # 允许的方法（空 = 全部方法；显式列表只放行列出的）
+ *         - GET
+ *         - POST
  *       allow-credentials: false   # 是否允许携带凭证（默认 false；开启前必须配好来源白名单）
  * </pre>
  *
@@ -63,6 +66,16 @@ public class ApiCorsProperties {
      * <p>YAML：{@code plugin.api.cors.allowed-origins}，默认空集合（不放行任何跨域来源）。</p>
      */
     private Set<String> allowedOrigins = new HashSet<>();
+
+    /**
+     * 允许跨域的方法（HTTP 方法可配置）。
+     * <p>空集合表示放行全部方法（GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS…）；
+     * 显式列表时只放行列出的（预检请求始终按配置判定）。策略中心热更新时
+     * 通过 {@link #setAllowedMethods(Set)} 生效，宿主无需重启即可收紧/放宽。
+     * </p>
+     * <p>YAML：{@code plugin.api.cors.allowed-methods}，默认空集合（全部方法）。</p>
+     */
+    private Set<String> allowedMethods = new HashSet<>();
 
     /**
      * 是否允许跨域请求携带凭证（Cookie / Authorization）
@@ -125,6 +138,24 @@ public class ApiCorsProperties {
      */
     public void setAllowedOrigins(Set<String> allowedOrigins) {
         this.allowedOrigins = allowedOrigins;
+    }
+
+    /**
+     * 获取允许的方法（空 = 全部方法）
+     *
+     * @return allowedMethods
+     */
+    public Set<String> getAllowedMethods() {
+        return allowedMethods;
+    }
+
+    /**
+     * 设置允许的方法（空 = 全部方法）
+     *
+     * @param allowedMethods 允许的 HTTP 方法集合
+     */
+    public void setAllowedMethods(Set<String> allowedMethods) {
+        this.allowedMethods = allowedMethods;
     }
 
     /**
