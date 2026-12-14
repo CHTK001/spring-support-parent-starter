@@ -29,6 +29,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~codec 旧名切换（ThirdPartyCallbackSupport 的 `AesCipher`→`AesSymmetricCipher`）~~（2026-12-14，证据：spring-support-oauth-third-starter mvn -o compile EXIT=0；换票凭证 CAS 核销→解密顺序与线格式不变）
 
 ## 5. 任务：进行中
 

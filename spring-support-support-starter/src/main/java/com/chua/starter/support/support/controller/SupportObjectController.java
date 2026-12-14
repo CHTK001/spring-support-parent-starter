@@ -63,7 +63,6 @@ public class SupportObjectController {
         SupportObjectClient holder = client.getIfAvailable();
         SupportPayloadStore payload = store.getIfAvailable();
         boolean known = (holder != null && holder.registeredObjectIds().contains(objectId))
-                || (payload != null && payload.manifest(objectId, payload.current(objectId) == null ? 0 : payload.current(objectId).version()) != null)
                 || (payload != null && payload.current(objectId) != null);
         if (!known) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "object not found: " + objectId);

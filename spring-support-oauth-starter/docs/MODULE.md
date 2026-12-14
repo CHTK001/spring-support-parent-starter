@@ -31,6 +31,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~codec 旧名切换（TokenCipher 的 `Sm4Cipher`→`Sm4SymmetricCipher`）~~（2026-12-14，证据：spring-support-oauth-starter mvn -o compile EXIT=0；SM4/ECB+Hex 线格式不变，令牌互通性不变）
 
 ## 5. 任务：进行中
 

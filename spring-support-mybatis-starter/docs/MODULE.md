@@ -25,6 +25,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~codec 旧名切换（`AesCipher`→`AesSymmetricCipher`，EncryptTypeHandler/CryptoInterceptor 同步改类型）~~（2026-12-14，证据：spring-support-mybatis-starter mvn -o compile EXIT=0）
 
 ## 5. 任务：进行中
 

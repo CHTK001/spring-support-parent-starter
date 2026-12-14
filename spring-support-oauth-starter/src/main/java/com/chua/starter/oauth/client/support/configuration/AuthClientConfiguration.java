@@ -14,8 +14,11 @@ import com.chua.starter.oauth.client.support.oauth.OauthAuthService;
 import com.chua.starter.oauth.client.support.properties.AuthClientProperties;
 import com.chua.starter.oauth.client.support.provider.UserStatisticProvider;
 import com.chua.starter.oauth.client.support.ratelimit.RateLimitFilter;
+import com.chua.starter.common.support.api.policy.PolicyModule;
+import com.chua.starter.oauth.client.support.policy.OauthPolicyModule;
 import com.chua.starter.oauth.client.support.runtime.OauthClientRuntimeContext;
 import com.chua.starter.oauth.client.support.web.WebRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
@@ -227,6 +230,21 @@ public class AuthClientConfiguration
          * @return 认证过滤器的结果
          */
         return new AuthFilter(new WebRequest(getSpringBean()), requestMappingHandlerMapping);
+    }
+
+    /**
+     * OAuth 策略模块（注册进统一策略中心）：只管可热更的动态白名单与内置白名单开关，
+     * 装配期配置如实回执需重启。宿主未装策略中心时本 Bean 仍可独立存在，不影响鉴权。
+     *
+     * @param properties OAuth 配置持有者
+     * @param authFilterProvider AuthFilter（可缺失时直写属性）
+     * @return 策略模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(OauthPolicyModule.class)
+    public PolicyModule oauthPolicyModule(AuthClientProperties properties,
+                                          ObjectProvider<AuthFilter> authFilterProvider) {
+        return new OauthPolicyModule(properties, authFilterProvider);
     }
 
     /**

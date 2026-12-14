@@ -26,6 +26,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
+        <!-- WebMVC 契约：只读管理端点注解与响应状态（容器由宿主提供，不带入 Tomcat） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
+        </dependency>
         <!-- 配置元数据：plugin.support.* 的 IDE 提示 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
