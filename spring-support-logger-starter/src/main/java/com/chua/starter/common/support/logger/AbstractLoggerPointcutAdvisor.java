@@ -233,10 +233,30 @@ public abstract class AbstractLoggerPointcutAdvisor extends StaticMethodMatcherP
         }
 
         try {
-            return Json.prettyFormat(params);
+            return maskSensitiveParams(Json.prettyFormat(params));
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    /**
+     * 脱敏请求参数中的敏感字段值。
+     *
+     * <p>登录等接口的参数对象会原样序列化进操作日志，详情页可直接读到
+     * {@code password} 等明文。按与登录扩展信息清理同一口径的键名片段
+     * （{@code password/passwd/salt/totp/secret/credential/card/token}）匹配，
+     * 命中键的值替换为 {@code ***}，只改日志副本，不触碰业务入参本身。</p>
+     *
+     * @param json 参数 JSON 文本
+     * @return 脱敏后的 JSON；入参为空原样返回
+     */
+    static String maskSensitiveParams(String json) {
+        if (json == null || json.isEmpty()) {
+            return json;
+        }
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
+                "(?i)(\"(?:[^\"\\\\]|\\\\.)*(?:password|passwd|salt|totp|secret|credential|card|token)(?:[^\"\\\\]|\\\\.)*\"\\s*:\\s*)\"(?:[^\"\\\\]|\\\\.)*\"");
+        return pattern.matcher(json).replaceAll("$1\"***\"");
     }
 
     /**
