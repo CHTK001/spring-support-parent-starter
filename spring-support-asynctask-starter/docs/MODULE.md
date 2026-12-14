@@ -28,6 +28,7 @@
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：imports 5 行与双域配置类源码实测；`temp/module-quality-report.txt`）
 - ~~任务派发页同进程复跑收口（29/31，业务全过）~~（2026-12-14，证据：`D:\ch\验收报告\02-监控\任务派发页生产级验收\任务派发页生产级验收.md` 同进程复跑收口节 + 同目录 `04-detail-drawer.png`/`10-deleted.png`/`result.json`，种子 `monitor-1797251844665-2`）
+- ~~任务派发页筛选/关键词/暗色补测（34/35，业务全过）~~（2026-12-14，证据：同报告筛选/关键词/暗色补测节 + `04-filter-failed.png`/`05-keyword-empty.png`/`12-dark.png`/`13-deleted.png`/`result.json`，种子 `monitor-1797256843877-3`）
 
 ## 5. 任务：进行中
 
