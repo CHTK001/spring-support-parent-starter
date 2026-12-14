@@ -29,11 +29,11 @@
 - ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 - ~~操作日志参数敏感字段脱敏（基类唯一落点）~~（2026-12-14，证据：`AbstractLoggerPointcutAdvisor.maskSensitiveParams`，提交 `ec593f372`；`mvn install` SUCCESS；反射探针 MASK_OK/NULL_OK；编码 BOM=False、FFFD=0）
 - ~~18170 部署新 logger jar 并落库复验~~（2026-12-14，证据：`D:\apps\system\lib` 替换 269246 字节 SHA256 `EAA2FCEA…739B`、备份 `.bak-20261214-logmask`；真实登录后 `/v2/log/page` 首行与详情弹窗均为 `password:"***"`、无明文，报告 `04-系统\系统管理与IP归属验收\系统管理与IP归属验收.md` 复验节）
+- ~~8787 单类注入脱敏并双轮落库复验~~（2026-12-14，证据：旧包单轮注入 `AbstractLoggerPointcutAdvisor`+`OperatorResolver` 两类、条目 155→156、类哈希逐条一致，备份 `.bak-20261214-logmask-inject2`；同步端口固化 19392；连续两轮真实登录最新行均为 `password:"***"`，报告同上 8787 复核节）
 
 ## 5. 任务：进行中
 
 - Logger 六页生产级浏览器验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性，下一步先验 Stats 单页）
-- 8787 logger jar 更新（开始 2026-12-14；阻塞：8787 当前停机且 jar 仍为旧包 256397 字节，需用户确认重启时机后整包替换 `D:\monitor\tmp\webacc-1120\app\BOOT-INF\lib` 内 logger jar 并重启验证，禁止与旧 classes 混源启动）
 
 ## 6. 任务：未完成
 
