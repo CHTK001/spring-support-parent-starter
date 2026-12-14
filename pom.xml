@@ -1608,6 +1608,111 @@
                 <!-- 版本单源：spring-support-datapool-starter MongoDB 写操作编译期契约使用（与 utils 根 POM 5.15.0 同线），子模块不再写 inline 版本 -->
                 <version>5.15.0</version>
             </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-api</artifactId>
+                <!-- 版本单源：与 utils 根 POM kafka.version=4.3.1 同线（Debezium 3.6.3 在 4.4.0 启动即 NoClassDefFoundError）；本地仓无 4.2.2，须托管防止落到 debezium 默认版 -->
+                <version>4.3.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-runtime</artifactId>
+                <version>4.3.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-json</artifactId>
+                <version>4.3.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-file</artifactId>
+                <version>4.3.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-transforms</artifactId>
+                <version>4.3.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>kafka-clients</artifactId>
+                <!-- 版本单源：与 connect-* 同线 4.3.1（utils 根 POM kafka.version 口径）；connect-api 传递的 4.2.2 本地仓无 jar，托管防落入缺失版 -->
+                <version>4.3.1</version>
+            </dependency>
+            <dependency>
+                <groupId>at.yawk.lz4</groupId>
+                <artifactId>lz4-java</artifactId>
+                <!-- 版本单源：与 utils 根 POM 同线 1.12.0；kafka-clients 传递的 1.11.2 本地仓仅 POM 无 jar，托管防离线解析失败 -->
+                <version>1.12.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.jakarta.rs</groupId>
+                <artifactId>jackson-jakarta-rs-json-provider</artifactId>
+                <!-- 版本单源：Boot 4 的 Jackson 2 BOM 不含 jakarta.rs 提供者，显式钉本地仓已有的 2.21.8（connect-runtime 传递的 2.21.7 无 jar） -->
+                <version>2.21.8</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.jakarta.rs</groupId>
+                <artifactId>jackson-jakarta-rs-base</artifactId>
+                <!-- 版本单源：与 json-provider 同族同版 2.21.8（传递 2.21.7 无 jar） -->
+                <version>2.21.8</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.module</groupId>
+                <artifactId>jackson-module-jakarta-xmlbind-annotations</artifactId>
+                <!-- 版本单源：与 jakarta.rs 同族 2.21.8（json-provider 传递的 2.21.7 本地仓无 jar） -->
+                <version>2.21.8</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-server</artifactId>
+                <!-- 版本单源：与 jetty-ee10-servlet 同线 12.0.34（ee10 传递的 12.1.14 本地仓无 jar，整族须同版） -->
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-http</artifactId>
+                <!-- 版本单源：jetty 整族同版 12.0.34（server/http/io/util/security/session/client 须同版，禁混版） -->
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-io</artifactId>
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-util</artifactId>
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-client</artifactId>
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-security</artifactId>
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-session</artifactId>
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-alpn-client</artifactId>
+                <!-- 版本单源：jetty 整族同版 12.0.34（alpn-client 传递 12.1.14 无 jar） -->
+                <version>12.0.34</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.module</groupId>
+                <artifactId>jackson-module-blackbird</artifactId>
+                <!-- 版本单源：与 jakarta.rs 同族 2.21.8（datapool 直接引用，传递 2.21.7 无 jar） -->
+                <version>2.21.8</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
     <!-- 构建配置 -->
@@ -1908,7 +2013,6 @@
                                      用本地 reflect-config 补（见 native-metadata/） -->
                                 <configFiles combine.children="append">
                                     <configFile>${project.parent.basedir}/native-metadata</configFile>
-                                    <configFile>${project.parent.basedir}/native-metadata/validator-reflect-config.json</configFile>
                                 </configFiles>
                                 <!-- 元数据仓保持开启（Logback 等库靠它拿到 init 配置）；仓内无对应版本的库
                                      （hibernate-validator 9.1.5 只有 7.0.4 元数据）会错版套用并在分析期

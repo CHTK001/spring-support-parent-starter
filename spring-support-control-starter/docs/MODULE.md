@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 一句话定位：WebRTC 远程控制装配：`WebRtcServer`（`/webrtc` 信令）+ 控制器，桌面采集/键鼠注入经 SPI 能力（`ControlAutoConfiguration` javadoc）。
+- 依赖方向：上游 `ControlProperties`（`PREFIX.enabled/token`）与 WebRTC SPI（`utils` 层 `WebRtcService`/`ScreenCaptureService`）；下游：开启且令牌非空的宿主获得信令服务。
+- 边界：归属本模块的是装配与信令服务装配；不归属桌面采集/键鼠注入实现本身（经 SPI 能力的 `ScreenCaptureService`/`ControlService`，见 R1/R2）。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `ControlAutoConfiguration`（单行，实测）；`@Import(ControlController.class)` + 自定义条件 `ControlEnabledCondition`（非 `@ConditionalOnProperty`，代码条件）。
+- 协作契约（与相邻模块）：自定义 `WebRtcService` Bean 可由宿主提供，本模块 `@ConditionalOnMissingBean` 只在缺失时补默认服务器；信令令牌缺失拒绝装配、不自动补。
 
 ## 2. 功能矩阵
 
