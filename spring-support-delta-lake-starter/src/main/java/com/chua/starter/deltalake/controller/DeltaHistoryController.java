@@ -2,10 +2,15 @@ package com.chua.starter.deltalake.controller;
 
 import com.chua.datalake.support.model.DeltaConfigVersion;
 import com.chua.datalake.support.model.DeltaEvent;
+import com.chua.datalake.support.model.DeltaPage;
+import com.chua.datalake.support.model.DeltaShardStat;
 import com.chua.datalake.support.model.DeltaTimeRange;
 import com.chua.datalake.support.spi.history.DeltaHistoryStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,7 +19,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,6 +91,77 @@ public class DeltaHistoryController {
     }
 
     /**
+     * 分页区间读（管理台分页浏览）：总数与区间读同口径，行按 seq 升序截断。
+     */
+    @GetMapping("/range-page")
+    public Map<String, Object> rangePage(
+            @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam(value = "seqFrom", required = false) Long seqFrom,
+            @RequestParam(value = "seqTo", required = false) Long seqTo,
+            @RequestParam(value = "pageNum", defaultValue = "1") int pageNum,
+            @RequestParam(value = "pageSize", defaultValue = "20") int pageSize) {
+        DeltaPage page = store.readRangePage(new DeltaTimeRange(from, to, seqFrom, seqTo), pageNum, pageSize);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("rows", page.rows().stream().map(this::toRow).toList());
+        out.put("total", page.total());
+        out.put("pageNum", page.pageNum());
+        out.put("pageSize", page.pageSize());
+        out.put("totalPages", page.totalPages());
+        out.put("hasNext", page.hasNext());
+        return out;
+    }
+
+    /**
+     * 区间导出（CSV）：与区间读同窗，带 BOM 头供 Excel 打开；全量区间导出上限在门户层整段读，
+     * 大区间请先用时间/位点窗收窄。
+     */
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> exportCsv(
+            @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam(value = "seqFrom", required = false) Long seqFrom,
+            @RequestParam(value = "seqTo", required = false) Long seqTo) {
+        List<DeltaEvent> events = store.readRange(new DeltaTimeRange(from, to, seqFrom, seqTo));
+        StringBuilder sb = new StringBuilder("\uFEFFseq,traceId,pipelineId,serviceId,source,eventTime,ingestTime,payload\n");
+        for (DeltaEvent event : events) {
+            sb.append(csv(event.getSeq()))
+                    .append(csv(event.getTraceId()))
+                    .append(csv(event.getPipelineId()))
+                    .append(csv(event.getServiceId()))
+                    .append(csv(event.getSource()))
+                    .append(csv(event.getEventTime()))
+                    .append(csv(event.getIngestTime()))
+                    .append(csv(event.getPayload() == null ? "{}" : String.valueOf(event.getPayload())))
+                    .append('\n');
+        }
+        byte[] body = sb.toString().getBytes(StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"delta-history.csv\"")
+                .contentLength(body.length)
+                .body(body);
+    }
+
+    /**
+     * 分片盘点：每张物理分片表的行数与受理时刻跨度（只读，不建表不删表）。
+     */
+    @GetMapping("/shards")
+    public List<Map<String, Object>> shards() {
+        List<DeltaShardStat> stats = store.shardStats();
+        List<Map<String, Object>> out = new ArrayList<>(stats.size());
+        for (DeltaShardStat stat : stats) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("tableName", stat.tableName());
+            row.put("rowCount", stat.rowCount());
+            row.put("earliest", stat.earliest());
+            row.put("latest", stat.latest());
+            out.add(row);
+        }
+        return out;
+    }
+
+    /**
      * 保存一条配置版本（管线 DSL 等；追加不覆盖）。
      */
     @PostMapping("/config/{bizKey}/version")
@@ -133,5 +211,13 @@ public class DeltaHistoryController {
 
     private String stringOf(Object v) {
         return v == null ? null : String.valueOf(v);
+    }
+
+    private static String csv(Object v) {
+        String s = v == null ? "" : String.valueOf(v);
+        if (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r")) {
+            return "\"" + s.replace("\"", "\"\"") + "\"";
+        }
+        return s;
     }
 }

@@ -72,6 +72,12 @@ public class SupportProperties {
 
         /** 是否允许明文传输（默认禁止）；源码分发默认必须走 keylog。 */
         private boolean allowPlaintext = false;
+
+        /** 存储类型：memory（默认，重启即丢）/ file（按目录持久化并支持回滚）。 */
+        private String storeType = "memory";
+
+        /** file 存储根目录；storeType=file 时必填绝对或相对路径。 */
+        private String storeDir = "";
     }
 
     /**
@@ -110,6 +116,9 @@ public class SupportProperties {
 
         /** 单对象源码字节上限。 */
         private int maxSourceBytes = 8 * 1024 * 1024;
+
+        /** 拉取失败最大退避间隔（毫秒）；<=0 表示固定间隔不退避。 */
+        private long maxBackoffMillis = 60_000L;
 
         /** 拉取间隔（毫秒）。 */
         private long intervalMillis = 5000L;

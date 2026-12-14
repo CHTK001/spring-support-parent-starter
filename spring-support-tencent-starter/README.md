@@ -349,3 +349,18 @@ public class AcmeTencentWechatPayGateway implements TencentWechatPayGateway {
 
 **Q4：Spring Boot 4 下自动装配失效或通知验签失败？**
 本模块只提供 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（Boot 2.7+ 标准机制，Boot 4 继续支持），无 `spring.factories` 条目，不受 Boot 4 移除该机制影响；排查时确认 imports 文件在 classpath、组件扫描未排除 `com.chua.starter.tencent.support`。通知验签失败另需确认：`api-v3-key` 正确、`Wechatpay-Serial/Timestamp/Nonce/Signature` 请求头与**原始报文 body** 完整传入 `TencentWechatNotifyRequest`、平台证书可自动下载、回调地址外网可达。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README 开关表） |
+| SPI 提供（索引文件 user×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+

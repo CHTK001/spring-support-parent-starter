@@ -336,3 +336,18 @@ public class BundleBootstrap {
 **3. 与 Spring Boot 4 兼容性如何？** 注册机制是 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（Boot 2.7+ 标准；本模块**没有** `spring.factories`，不依赖已移除的旧注册方式），Boot 4 下正常生效。父工程已随 Spring Boot `4.1.2` 升级（Java 25 基线）；本模块仅依赖 `spring-boot-autoconfigure` 与配置处理器，未引入 servlet/jakarta 相关 API；代码使用 `record` 等 API，需 Java 17+。
 
 **4. 与兄弟模块会冲突吗？** 本模块不监听任何端口、无网络服务；OSGi 管理端口属于本模块直接依赖的 `spring-support-osgi-starter`（SSH 默认 `8122`，Telnet 回退 `6666`，由 `plugin.osgi.shell.protocol` 决定）。注意开关组合：`plugin.bundle.enabled=true` 而 OSGi 任一总开关不满足、且宿主没有替代启动器时，本模块会因缺少 `OsgiLauncher` Bean 而无法装配。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.bundle.enabled（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+

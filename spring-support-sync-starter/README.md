@@ -526,3 +526,19 @@ public SyncClientInfoCustomizer tenantCustomizer() {
 8. **不要当 RPC 用**：`SyncDataExchangeService#request()` 即发即忘、不等待远端回执；可靠往返用主题 handler + `sync/response` 自行编排，或改用 `spring-support-rpc-starter`。
 9. **心跳/重连参数按网络调整**：`heartbeat-interval` 单位是秒、`reconnect-interval` 单位是毫秒，注意单位差异；弱网环境适当调大 `connect-timeout` 与 `reconnect-interval`。
 10. **DataSync 桥接已内置**：`utils-support-datasync-starter` 是本模块 compile 依赖，桥接随 sync 一起发布；关闭桥接用 `plugin.sync.datasync.enabled=false`（见 9.3）。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | plugin.sync.data-sync.enabled、plugin.sync.datasync.enabled（详见模块 README 开关表） |
+| SPI 提供（索引文件 server×0、sync×0) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 开启 |
+

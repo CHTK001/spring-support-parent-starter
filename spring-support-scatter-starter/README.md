@@ -570,3 +570,21 @@ public class ClusterInfoService {
 
 **Q7：和 discovery-starter 怎么选？**
 有注册中心诉求（集中管理、强一致、跨机房元数据）→ discovery-starter；纯对等组网 + 实例间互为备份转发、不想引入任何中心组件 → 本模块。二者底层同源，可共存，但同一个服务池不要混用两套注册口径。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | enabled、self-balance、write-enabled（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /scatter/admin,/scatter,/events/stream |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 未声明（看模块默认） |
+

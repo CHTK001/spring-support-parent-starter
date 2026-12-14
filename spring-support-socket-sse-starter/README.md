@@ -365,3 +365,19 @@ public class PushController {
 2. **启动报 `未找到协议 [sse] 的 SPI 实现`？** `META-INF/extensions/com.chua.socket.support.spi.SocketProvider` 未随 jar 打包（或 native-image 裁掉了该资源），确认依赖完整且未被裁剪。
 3. **原生 `EventSource` 连不上，或推送“攒一批才吐”、连接被掐断？** 内置端点仅 POST（token 走请求头），`EventSource` 只发 GET；改用支持 POST 的 SSE 客户端（`fetch` 流式解析、`@microsoft/fetch-event-source`）或按第 6 节自建 GET 桥接端点。控制器与独立服务均已设 `Cache-Control: no-cache`、`X-Accel-Buffering: no`；仍攒批则检查网关 `proxy_buffering` 与读超时（心跳 15s 硬编码）。嵌入模式超时 = `ping-timeout`（默认 60000ms，`<=0` 回落 30 分钟）；事件总线 `SseEmitter(0L)` 永不超时；`sse-server` 无该超时，靠心跳探活。
 4. **与 Spring Boot 4 的兼容性、与兄弟模块共存？** 父 POM 继承 `spring-boot-starter-parent:4.1.2`；模块只用 `jakarta.servlet`、Spring MVC `SseEmitter`、`@AutoConfiguration`/`AutoConfiguration.imports`，无 `javax.*` 遗留，要求 Servlet Web 宿主。多协议部署时各协议模板共存于 Map，`@Primary socketSessionTemplate` 指向第一个；socketio 单协议部署不受本模块影响（`sseSocketController` 返回 `null` 不注册）。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /sse,/connect |
+| SPI 提供（索引文件 spi×2) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+

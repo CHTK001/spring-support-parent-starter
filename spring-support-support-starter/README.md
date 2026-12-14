@@ -92,3 +92,20 @@ long version = supportObjectClient.currentVersion("demo.object");
 ## 构建与测试
 
 真实上下文测试 `SupportContextPortalTest` 覆盖：同进程 Server+Client 经 keylog 回环建对象、注册表与监听触发、`plugin.support.enabled=false` 时零装配、缺私钥时明文默认拒绝。测试使用普通 `SpringApplication` 上下文，不依赖离线仓缺失的 `spring-boot-starter-test`。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | plugin.support.client.enabled、plugin.support.enabled、plugin.support.server.enabled（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+

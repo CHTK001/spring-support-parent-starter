@@ -388,3 +388,22 @@ curl -N "http://your-logger-server:8080/v2/logger/stream?level=ERROR"
 - **随包迁移能力**：`LogConfiguration`（参数日志过滤器）与 `ServiceInfoAutoConfiguration`（服务信息端点 / 横幅）不在本模块 `AutoConfiguration.imports` 清单中，属随包迁移的历史能力，需宿主通过组件扫描或显式 `@Import` 装配后，对应配置项才会真正生效。
 - **链路汇聚默认关闭**：`plugin.log.portal.enabled` 默认 `false`，关闭时不分配缓冲、不起线程、不改动任何现有 appender；开启后输出到 `plugin.log.portal.file`。
 - **隐私与凭据**：本页所有口令 / 密钥均为占位符（如 `change-me`），接入时请替换为真实凭据并纳入配置中心 / 环境变量管理。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.log.enable、plugin.log.portal.enabled、plugin.service-info.auth.enable、plugin.service-info.enable（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /service-info,/v2/logger,/stats/stream,/ingest,/trace/register,/trace/report,/trace/unblock,/sdk.js,/stream,/v2/logger/trace/diagnostics,/v2… |
+| SPI 提供（索引文件 console×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 关闭 |
+| $key | 关闭 |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+

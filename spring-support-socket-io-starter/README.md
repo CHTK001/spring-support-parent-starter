@@ -422,3 +422,18 @@ public class ChatListener implements SocketListener {
 - `sendToUser` 失败：需配置 `plugin.socket.auth-factory` 建立用户身份，否则 `supportsUserTargeting()` 为 `false`；鉴权配置写错会**拒绝所有连接**（失败关闭），不会降级为匿名。
 - 客户端断线重连后收不到广播：本模块已设 `randomSession=true` 并关闭 SO_LINGER（`setSoLinger(-1)`），避免轮询会话被陈旧 `io` cookie 复用或 RST 重置；若仍异常检查前端连接重建逻辑。
 - Spring Boot 4 兼容：父 POM 继承 `spring-boot-starter-parent:4.1.2`，编译目标 Java 25，本模块随仓库基线构建，无独立适配层；自动配置登记采用 Boot 2.7+ 的 `AutoConfiguration.imports` 机制（本模块该文件只有注释），无 `spring.factories`（Boot 3/4 已移除）。netty-socketio 使用独立 netty 线程（`boss-count` / `work-count`）与独立端口，不与宿主 Web 容器共享；宿主同时使用 WebFlux/Netty 时注意端口不要冲突。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
+| SPI 提供（索引文件 spi×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| （无） | 无独立开关 |
+

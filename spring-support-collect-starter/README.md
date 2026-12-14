@@ -434,3 +434,28 @@ spring:
 - **定时排期不生效**：确认 `plugin.collect.enable` 与 `plugin.job.enable` 未关闭。排期实现随本模块装配，在 job 自动配置之后、采集本地兜底之前按契约注册，核心不再按实现类名反射查找调度器。持久化由 job-starter 内置的 MyBatis 台账实现；流程修改后仍在派发时读取最新 DSL。
 - **表没建**：建表不是本模块自动装配的职责，由 `plugin.datasource.script` 扫描 `classpath*:db/init/*.sql` 执行，ONCE 语义（空库才建，已有库不动结构）。
 - **Boot 4 兼容性**：本模块随父 POM 基于 Spring Boot 4.1.2 / Java 25 构建，宿主需同为 Boot 4 / Jakarta 命名空间；自动装配只走 `AutoConfiguration.imports`，无 `spring.factories`。Tomcat MIME 定制使用 Boot 4 新类型（`org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory`），宿主改用 Undertow 等容器时 `yamlMimeMappings` 不会命中。执行派发使用虚拟线程（Java 21+）。MyBatis-Plus 集成由 `spring-support-mybatis-starter` 统一提供，勿在宿主重复引入旧版 `mybatis-plus-boot-starter` 造成双装配。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 10 处 ConditionalOnProperty） | 支持 | datalake.enabled、enable、plugin.collect.agent.enable、plugin.collect.ai.enable、plugin.collect.enable、plugin.collect.functi…（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /v2/collect/alert-rule,/v2/collect/category,/v2/collect/datasource,/v2/collect/designer,/v2/collect/execution,/v2/collect/field,/v2/collect/… |
+| SPI 提供（Spi 注解） | 支持 | 注解名：渠道名 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+

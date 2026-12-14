@@ -310,3 +310,18 @@ public class MyUebaConfig {
 
 **Q4：与 Spring Boot 4 的兼容性如何？会不会与兄弟模块冲突？**
 本模块随父 POM 基于 `spring-boot-starter-parent:4.1.2` 构建，使用 `@AutoConfiguration` + `AutoConfiguration.imports` 注册机制（无 `spring.factories`），该机制在 Boot 2.7+ 通用；父 POM `java.version=25`，宿主需运行在 **JDK 25+**。模块本身极简（2 个类、3 个 Bean），不携带 Controller / 定时任务 / 表迁移，不会与其它 starter 冲突；唯一全局副作用是 `ueba.model.dir` 系统属性——同一 JVM 构建多个不同模型目录的引擎时后建覆盖先建，建议每进程只保留一个引擎实例或统一目录。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.ueba.enabled（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+

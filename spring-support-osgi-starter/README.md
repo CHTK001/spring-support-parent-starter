@@ -821,3 +821,23 @@ public class MyExtensions {
 7. **安装插件返回「插件已安装…但启动失败」？** 安装（落框架）与启动（解析依赖）是两步：启动失败（如缺少 `Import-Package`）时接口返回业务错误并携带 Felix 的真实解析原因（不再是笼统的「系统繁忙」），bundle 仍处于 INSTALLED 状态，可卸载或修复依赖后重装；查询不存在的 bundle 返回 400 与「bundle 不存在: <名字>」，而不是 success=true 空数据。
 8. **批量接口部分失败算成功吗？** 算——批量启停/卸载是「逐项尽力执行」：HTTP 200 + `successCount`/`failureCount` + `items` 里逐项给出 `success` 与失败原因，某项失败不影响其余项；只有参数本身非法（目标列表为空、超过 100 个）才整体 400。批量 `batch-start` 对已 ACTIVE 的项直接记成功；`batch-uninstall` 只摘框架不删 jar，要删文件再调 `POST /osgi/jars/{fileName}/delete`。
 9. **操作进度和日志怎么拿？** REST 端点是同步的，不提供进度轮询接口；每次变更操作发出三条实时日志事件（`start`/`success`/`failure`，含耗时 `duration`），引入 socket-starter 后经全局 socket 推送，前端 `socket.subscribe("osgi", "operation-log", …)` 订阅即可；未引入 socket 时降级为服务端本地日志。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 5 处 ConditionalOnProperty） | 支持 | plugin.osgi.deploy.enabled、plugin.osgi.endpoint.enabled、plugin.osgi.server.enabled、plugin.osgi.shell.enabled、plugin.osgi…（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /osgi |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+

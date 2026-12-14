@@ -12,29 +12,47 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 异步线程池 MDC 透传 | 支持 | `AsyncThreadPoolConfiguration` 两个执行器均 `setTaskDecorator(new MdcTaskDecorator())` |
-| 默认 RestTemplate trace 拦截器 | 支持 | `CommonConfiguration#restTemplate` 挂 `RestTemplateTraceIdInterceptor`；`MessageConverterWebMvcConfigurer` 去重追加 |
-| 默认 CloseableHttpClient trace 拦截器 | 支持 | `CommonConfiguration#closeableHttpClient` 用 `addRequestInterceptorFirst(new HttpClientTraceIdInterceptor())`，缺失才建 |
-| 功能矩阵全量扫描 | 未实测 | 待扫端点/入口后逐行填依据 |
+| 跨域 CORS | 支持 | `ApiCorsConfiguration` + `plugin.api.cors.*`（`enable` 默认 true；`allowed-origins` 默认空=不放行任何跨域来源） |
+| 请求解密 | 支持（默认关） | `plugin.api.decode.enable=false`；`codec-type=aes/keylog`、`codec-request-key`、`keylog-key-file` |
+| 响应加密 | 支持（默认关） | `plugin.api.encode.enable=false`、`response-enable`、`white-list` 不加密路径白名单 |
+| 防重放（nonce 一次性） | 支持 | `NonceUtils`：`x-nonce` 仅可使用一次 + 时间戳窗口 + MD5 签名，已用 nonce 缓存拒绝重放 |
+| 机器人嗅探挑战 | 支持 | `BotSniffFilter`，`plugin.security.sniff.enabled` 默认 true；utils `BotSniffGuard` 同一判定引擎 |
+| 安全响应头 / 请求指纹 | 支持 | `plugin.api.security.header.enable`、`plugin.security.fingerprint.*` |
+| 黑白名单（内部接口/灰度） | 支持 | `plugin.api.internal.global-allowed-ips/global-allowed-services`、`plugin.api.gray.*-white-list` |
+| 幂等（once 语义） | 支持 | `IdempotentTemplate`：acquire / release / complete 内存幂等键 |
+| 统一响应 / 版本路由 / 平台标识 / 弃用告警 | 支持 | `plugin.api.uniform`、`version.enable`、`platform.enable`、`deprecated.enable` |
+| 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关） |
+| 验证码 / Actuator 认证 / SPI 短名映射 | 支持 | `plugin.captcha.enable`、`plugin.actuator.enable-auth`、`plugin.api.spi.enable` |
+| 配置开关（共 17 处 ConditionalOnProperty） | 支持 | enable、plugin.actuator.enable-auth、plugin.actuator.enable、plugin.api.cors.enable、plugin.api.decode.enable、plugin.api.enc…（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /api/admin,${plugin.api.feature.path:/api/features},${plugin.captcha.context-path:/v1/},/v1/option |
+| SPI 提供（索引文件 dispatcher×1、ast×1、spi×1、invoker×2、formatter×2、media×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 待扫描填充 | - | - | spring-support-common-starter | 未实测 | 待扫 `META-INF/extensions` 索引与 `@Spi` 后填 |
+| dispatcher | event-bean | EventBeanDispatcherProvider | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.concurrent.dispatcher |
+| ast | spring | SpelExpressionParser | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.lang.ast |
+| spi | webclient | WebClientHttpClientExecutor | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.network.client.spi |
+| invoker | - | HttpClientInvoker | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.network.invoker |
+| invoker | - | SoapInvoker | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.network.invoker |
+| formatter | - | DateFormatter | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media.formatter |
+| formatter | - | NoneFormatter | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media.formatter |
+| media | - | XmlMediaTypeHandler | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media |
 
 ## 4. 任务：已完成
 
 - ~~默认 RestTemplate/HttpClient 统一挂 trace 拦截器并发版 194~~（2026-12-14，证据：mvn compile SUCCESS；194 8082 providers/stats/traces 200；本地探针 12/12）
+- ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 
 ## 5. 任务：进行中
 
-- 重新发版升级到 194 并重跑真实链路（开始 2026-12-14；下一步：停 PID 精确替换 logger/common jar，保留 utils-common 热补方法后重启 8082 并复测 providers/stats/traces 与三处透传探针）
 - 配合 Logger 六页生产级验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性）
 
 ## 6. 任务：未完成
 
-- 功能矩阵与 SPI 矩阵全量扫描填充（原因：文档新建；前置：扫端点/入口与 SPI 索引后逐行填依据）
+- 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
 
 ## 7. 上下文说明（大任务后必更新）
 

@@ -26,3 +26,19 @@ Logger 的 OpenTelemetry/OTLP 桥接。只把它加进宿主，日志就能与 O
 - 不依赖 `spring-support-apm-starter`，也不提供 `ApmProvider`；APM 页面与本模块无关。
 - 只做装配与埋点，Span 的存储/导出/查询仍由 `utils-support-opentelemetry-starter` 提供。
 - 未配置 `endpoint` 时数据只在进程内存，重启即丢；跨进程追踪需配 OTLP 接收端。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | plugin.logger.opentelemetry.enabled、plugin.logger.opentelemetry.instrument-http（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 开启 |
+

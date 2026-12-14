@@ -5,32 +5,43 @@
 - 一句话定位：
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 待扫描填充 | 未实测 | 待扫端点/入口后填真实功能行 |
+| 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
+| HTTP 端点 | 支持 | /ms/monitor,/ms/datasource/database-backup,/stream,/ms/datasource/metric,/ms/datasource/oper-log,/ms/datasource/tunnel,/ms/monitor/db,struct… |
+| SPI 提供（索引文件 loader×2、cdc×2、connector×5) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 待扫描填充 | - | - | spring-support-datapool-starter | 未实测 | 待扫 `META-INF/extensions` 索引与 `@Spi` 后填 |
+| loader | mysql | MysqlCsvLoader | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.datasync.loader |
+| loader | postgresql | PostgresqlCsvLoader | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.datasync.loader |
+| cdc | datasource-mysql | MysqlCdcCapabilityProbe | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.cdc |
+| cdc | datasource-postgresql | PostgresqlCdcCapabilityProbe | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.cdc |
+| connector | datasource-app | AppDatasourceConnector | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.connector |
+| connector | datasource-calcite | CalciteDatasourceConnector | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.connector |
+| connector | datasource-file | FileDatasourceConnector | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.connector |
+| connector | datasource-jdbc | JdbcDatasourceConnector | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.connector |
+| connector | datasource-socket | SocketDatasourceConnector | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.connector |
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 
 ## 5. 任务：进行中
 
-- 暂无
+- 备份中心增强后端缺口核查（2026-12-14 开始；阻塞：共享 8082 间歇不可达；下一步：核对历史元数据五列、重试/批量/统计端点现状，缺口才补服务端，不新建第二套备份引擎）
 
 ## 6. 任务：未完成
 
-- 功能矩阵与 SPI 矩阵待扫描填充（原因：模块文档新建；前置：扫端点/入口与 SPI 索引后逐行填依据）
+- 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
 
 ## 7. 上下文说明（大任务后必更新）
 

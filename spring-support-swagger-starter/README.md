@@ -360,3 +360,20 @@ plugin:
 
 **Q4：导出 markdown/word 报「未找到 OpenApiDocumentProvider SPI」或启动后没生成 `swagger-export.html`？**
 内置 SPI 实现只有 `OpenApiHtmlProvider`（`html`），其余格式需自定义 SPI（见第 8 节）。没生成文件再依次检查：`plugin.swagger.export.enabled`（缺省 true）与组件扫描、`download-after-start` 是否为 `false`、容器中是否存在 `OpenAPI` Bean（springdoc 未启用时 Runner 告警跳过）、输出后缀对应的 SPI 是否存在；`title`/`version` 仅在原 OpenAPI 信息为空时回填，不会覆盖业务配置。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | plugin.swagger.enable、plugin.swagger.export.enabled（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | ${plugin.swagger.export.path:/chua/swagger/export} |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 开启 |
+

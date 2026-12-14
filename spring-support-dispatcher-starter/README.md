@@ -541,3 +541,20 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 6. **运行时要求**：JDK 21+（虚拟线程）；`@QueueListener` 的 `concurrency > 1` 通过 `Semaphore` + 虚拟线程包装实现，本地实现忽略 `group`。
 7. **凭据安全**：示例中的 `your-username` / `your-password` / `your-token` 均为占位符；真实凭据请通过环境变量或配置中心注入，不要把明文口令提交进代码库或 YAML。
 8. **变更后先冒烟**：调整 `type`、`delay-threads`、死信参数后，先在测试环境验证收发、重试与死信转移链路，再发布生产。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | enable、plugin.queue.audit.enabled、plugin.queue.enable（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+

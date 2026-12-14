@@ -12,29 +12,29 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| MDC traceId/parentTraceId 透传（线程池、HttpClient、RestTemplate） | 支持 | `com.chua.starter.common.support.log.MdcTaskDecorator`、`HttpClientTraceIdInterceptor`、`RestTemplateTraceIdInterceptor`；探针 `temp/logger-ui-accept/TracePropagationProbe.java` 12/12 |
-| 请求入口接收父链路 | 支持 | `MdcHandlerFilter` 读取 `x-parent-trace-id` 写入 MDC |
-| 功能矩阵全量扫描 | 未实测 | 待扫端点/入口后逐行填依据 |
+| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.log.enable、plugin.log.portal.enabled、plugin.service-info.auth.enable、plugin.service-info.enable（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /service-info,/v2/logger,/stats/stream,/ingest,/trace/register,/trace/report,/trace/unblock,/sdk.js,/stream,/v2/logger/trace/diagnostics,/v2… |
+| SPI 提供（索引文件 console×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| `com.chua.common.support.trace.TraceContextProvider`（消费） | skywalking / opentelemetry | 由桥接模块提供 | spring-support-logger-opentelemetry-starter / spring-support-logger-skywalking-starter | 支持 | `TraceContexts` 按名读取并写入 MDC |
-| 待扫描填充 | - | - | spring-support-logger-starter | 未实测 | 待扫 `META-INF/extensions` 索引与 `@Spi` 后填 |
+| console | - | DefaultConsole | spring-support-logger-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.watchlog.console |
 
 ## 4. 任务：已完成
 
 - ~~traceId + parentTraceId 三处埋点（线程池、HttpClient、RestTemplate）与 194 发版复测~~（2026-12-14，证据：mvn compile SUCCESS；本地探针 12/12；194 热补后 8082 providers/stats/traces 200）
+- ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 
 ## 5. 任务：进行中
 
-- 重新发版升级到 194 并重跑真实链路（开始 2026-12-14；下一步：停 PID 精确替换 logger/common jar，保留 utils-common 热补方法后重启 8082 并复测 providers/stats/traces 与三处透传探针）
 - Logger 六页生产级浏览器验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性，下一步先验 Stats 单页）
 
 ## 6. 任务：未完成
 
-- 功能矩阵与 SPI 矩阵全量扫描填充（原因：文档新建；前置：扫端点/入口与 SPI 索引后逐行填依据）
+- 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
 
 ## 7. 上下文说明（大任务后必更新）
 

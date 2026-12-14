@@ -777,3 +777,30 @@ Spring Boot 4 的自动配置导入要求类带 `@AutoConfiguration`，缺失时
 
 **Q4：与兄弟模块 / Seata 冲突？**
 `dynamicDataSource` 为 `@Primary`，容器中自定义同类型 Bean 时注意限定符；`h2DataSource`/`sqliteDataSource` 带 `@ConditionalOnMissingBean(DataSource.class)`，宿主已有主数据源时自动让位；引入 Seata 时设置 `seata.enable-auto-data-source-proxy=false`，避免与本模块的 `SeataDataSourcePostProcessor` 重复代理。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 限流（@RateLimiter + actuator CRUD） | 支持 | `RateLimiterFlow`（utils 编排）+ `ConcurrentEndpoint` 管理端点 + `ConcurrentRateLimiterConfig` 落库 |
+| 动态多数据源 / @DS 路由 / 分组负载 | 支持 | `plugin.datasource.runtime.enabled`（默认开） |
+| ShardingSphere 分库分表 / Calcite 联邦查询 | 支持 | `plugin.datasource.partition.*`、`plugin.datasource.calcite.enabled` |
+| H2 / SQLite 嵌入引擎（provided） | 降级 | 生产模块不携带，仅测试/临时环境（`plugin.h2.*` / `plugin.sqlite.*`） |
+| 配置开关（共 8 处 ConditionalOnProperty） | 支持 | enable、enabled、plugin.datasource.calcite.enabled、plugin.datasource.enc.enabled、plugin.datasource.graceful-shutdown.enabl…（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /ms/ds-runtime/materialized,/ms/ds-runtime/partition,/ms/ds-runtime |
+| SPI 提供（索引文件 dispatcher×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+| $key | 关闭 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+

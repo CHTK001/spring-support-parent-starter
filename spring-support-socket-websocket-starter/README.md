@@ -356,3 +356,18 @@ room:                                  # 房间信令（WebRTC P2P）可选，�
 
 **Q4：二进制帧 / 分片消息收不到？广播不全？有连接鉴权吗？**
 `DelegatingWebSocketHandler` 继承 `TextWebSocketHandler`，只处理文本帧且 `supportsPartialMessages()=false`，二进制需求需自行扩展处理器。`WebSocketSessionManager` 是单机内存会话表，`broadcast` 只覆盖本进程连接，跨实例需自行桥接。模块未注册 `HandshakeInterceptor`，连接鉴权请自行添加握手拦截器或在 `onConnect` 中校验后关闭会话。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+

@@ -5,10 +5,12 @@ import com.chua.common.support.network.server.impl.JdkTcpServer;
 import com.chua.common.support.network.tcp.JdkTcpClient;
 import com.chua.support.support.client.SupportObjectClient;
 import com.chua.support.support.client.SupportObjectHolder;
+import com.chua.support.support.server.FileSupportPayloadStore;
 import com.chua.support.support.server.InMemorySupportPayloadStore;
 import com.chua.support.support.server.SupportTcpServerFactory;
 import com.chua.support.support.spi.AppKeySupportAuthenticator;
 import com.chua.support.support.spi.SupportAuthenticator;
+import com.chua.support.support.spi.SupportMarkerResolver;
 import com.chua.support.support.spi.SupportPayloadStore;
 import com.chua.support.support.spi.SupportUpdateListener;
 import lombok.extern.slf4j.Slf4j;
@@ -51,8 +53,8 @@ public class SupportAutoConfiguration {
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "plugin.support.server", name = "enabled", havingValue = "true", matchIfMissing = true)
     public SupportPayloadStore supportPayloadStore(SupportProperties properties) {
-        InMemorySupportPayloadStore store = new InMemorySupportPayloadStore();
         SupportProperties.Server server = properties.getServer();
+        SupportPayloadStore store = createStore(server);
         Map<String, String> sources = server.getSourcesBase64();
         if (sources != null) {
             sources.forEach((objectId, base64) -> {
@@ -70,6 +72,20 @@ public class SupportAutoConfiguration {
             log.info("[support] 种子源码已发布: {}", sources.keySet());
         }
         return store;
+    }
+
+    private SupportPayloadStore createStore(SupportProperties.Server server) {
+        String type = server.getStoreType() == null ? "" : server.getStoreType().trim().toLowerCase(java.util.Locale.ROOT);
+        if (type.isBlank() || type.equals("memory")) {
+            return new InMemorySupportPayloadStore();
+        }
+        if (type.equals("file")) {
+            if (server.getStoreDir() == null || server.getStoreDir().isBlank()) {
+                throw new IllegalStateException("plugin.support.server.store-dir 未配置，file 存储无法启动");
+            }
+            return new FileSupportPayloadStore(java.nio.file.Path.of(server.getStoreDir()));
+        }
+        throw new IllegalStateException("不支持的 plugin.support.server.store-type: " + server.getStoreType());
     }
 
     /**
@@ -128,7 +144,8 @@ public class SupportAutoConfiguration {
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "plugin.support.client", name = "enabled", havingValue = "true", matchIfMissing = true)
     public SupportObjectClient supportObjectClient(SupportProperties properties,
-                                                   ObjectProvider<SupportUpdateListener> listeners) {
+                                                   ObjectProvider<SupportUpdateListener> listeners,
+                                                   ObjectProvider<SupportMarkerResolver> markerResolvers) {
         SupportProperties.Client clientConfig = properties.getClient();
         JdkTcpClient transport = new JdkTcpClient();
         if (clientConfig.getPublicKeyBinding() != null && !clientConfig.getPublicKeyBinding().isBlank()) {
@@ -137,9 +154,11 @@ public class SupportAutoConfiguration {
             transport.encrypt("keylog", clientKey);
         }
         int port = clientConfig.getPort();
+        SupportMarkerResolver resolver = markerResolvers.getIfAvailable();
         SupportObjectClient client = new SupportObjectClient(transport, clientConfig.getHost(), port,
                 clientConfig.getAppKey(), clientConfig.getSecret(), clientConfig.getManifestVerifySecret(),
-                clientConfig.getManifestMaxAgeMillis(), clientConfig.getMaxSourceBytes());
+                clientConfig.getManifestMaxAgeMillis(), clientConfig.getMaxSourceBytes(),
+                clientConfig.getMaxBackoffMillis(), resolver);
         if (clientConfig.getRegistrations() != null) {
             for (SupportProperties.Registration registration : clientConfig.getRegistrations()) {
                 if (registration.getObjectId() == null || registration.getObjectId().isBlank()) {

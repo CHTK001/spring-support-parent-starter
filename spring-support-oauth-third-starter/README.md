@@ -230,3 +230,22 @@ Gitee=2（`binder` + `callback`）、Github=1、Google=1、Wechat=2、Oidc=1、�
 `spring-support-oauth-starter`、`spring-support-mybatis-starter`、`spring-support-swagger-starter`、Nimbus OIDC SDK、JustAuth；
 系统设置读取只依赖本模块的 `SsoSettingService` 窄契约，由宿主实现，不依赖 API 层。
 Web / Servlet（`spring-web`、`spring-webmvc`、`jakarta.servlet-api`）按 `provided` 引入，运行时由宿主提供。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 第三方登录/绑定/解绑/回调编排（SSO） | 支持 | GitHub/Gitee/Google/OIDC/微信回调全链路；无独立总开关，随 system 装配 |
+| 一次性换票（redirectParam） | 支持 | 回调后前端调换票端点取 `accessToken`，凭证一次性 |
+| 待绑定身份（bindToken） | 支持 | 未绑定身份落绑定页，账密核验后完成绑定 |
+| 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
+| HTTP 端点 | 支持 | /v2/user,/v2/user/third/wechat_mini,/v2/third/login/gitee,/v2/third/login/github,/v2/third/login/google,/v2/third/login/oidc,/v2/third/login… |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| （无） | 无独立开关 |
+

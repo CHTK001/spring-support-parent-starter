@@ -300,3 +300,19 @@ control:
 
 **Q4：token 怎么配？与 Spring Boot 4 / 兄弟模块同用要注意什么？**
 `token` 启用时必填且不自动生成；为空时 `ControlEnabledCondition` 直接拒绝装配。它只保护 `/webrtc` 信令握手（查询参数 `?token=`，不匹配回 403）；`/control/**` 只允许管理员访问，宿主未装配鉴权时拒绝。兼容性方面：本模块基于 Spring Boot `4.1.2` / Java 25，自动装配只走 `AutoConfiguration.imports`（Boot 3+/4 已移除 `spring.factories` 注册自动配置的方式），Servlet 用 `jakarta.servlet`，自动配置类为 `@Configuration(proxyBeanMethods = false)`；Boot 4.x + Jakarta 宿主可直接引入，Boot 2.x（`javax.*`）不兼容。与 monitor 等兄弟模块同用不会重复装配：`webRtcServer` 有 `@ConditionalOnMissingBean(WebRtcService.class)`，且整模块受同一启用开关控制。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
+| HTTP 端点 | 支持 | /control |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| （无） | 无独立开关 |
+

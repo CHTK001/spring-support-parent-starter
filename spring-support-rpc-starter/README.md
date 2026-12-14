@@ -410,3 +410,19 @@ plugin:
 
 **Q4：与 Spring Boot 4 及兄弟模块的兼容性如何？**
 本模块随父 pom `spring-support-parent-starter`（4.0.0.51，继承 `spring-boot-starter-parent:4.1.2`）构建；自动装配使用 Boot 2.7+ 的 `META-INF/spring/...AutoConfiguration.imports` 机制（Boot 4 延续支持），`@Bean` 工厂方法返回类型解析经 `SpringCompatUtils` 适配，监控端点依赖宿主具备 web 环境（`spring-boot-webmvc`），并提供 native-image 反射/资源配置。与兄弟 starter 并存时：`/v2/rpc/monitor/*` 端点需自行注册才存在，不会与 `swagger` 的端点冲突；`socket-*`、`sync`、`queue`、`message` 等模块走各自通道，与本模块无自动装配交集，可按场景并存。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.rpc.enable（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /v2/rpc/monitor |
+| SPI 提供（索引文件 rpc×2、rpc×2) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+

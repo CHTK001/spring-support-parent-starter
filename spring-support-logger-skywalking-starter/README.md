@@ -18,3 +18,18 @@ Logger 的 SkyWalking 桥接：把 `plugin.logger.skywalking.*` 写入进程级 
 
 - 不依赖 `spring-support-apm-starter`，不提供 `ApmProvider`；APM 页面不再由本模块供数。
 - 不安装 SkyWalking Agent：只读 Agent 已产生的上下文；链路数据由 Agent 上报 OAP。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.logger.skywalking.url（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+

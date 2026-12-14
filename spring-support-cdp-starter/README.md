@@ -398,3 +398,19 @@ public class DemoService {
 
 **Q5：与 Spring Boot 4 的兼容性？**
 本模块随父 POM 构建于 Spring Boot **4.1.2**（jakarta 命名空间、Java 25）：使用 `@AutoConfiguration` + `AutoConfiguration.imports`（无 `spring.factories` 回退）、`jakarta.servlet` / `jakarta.annotation`、JDK 原生 `java.net.http.WebSocket`（无 Netty 依赖）。请勿把本模块混入 Boot 2.x / javax 体系的应用。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
+| HTTP 端点 | 支持 | /events |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| （无） | 无独立开关 |
+

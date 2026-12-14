@@ -567,3 +567,19 @@ curl -N http://127.0.0.1:8080/ms/datasource/metric/stream/1
 - **合并数据源无单一连接串**：`CalciteDatasourceConnector#jdbcInfo` 抛 `UnsupportedOperationException`；`create`/`update` 拒绝外部直接写这类记录，只能经 `POST /ms/datasource/merge` 产生。
 - **REST 接口无内置鉴权**：本模块控制器不含 `@Permission`，台账中可能存有口令（未配密钥时为明文）；生产环境必须把 `/ms/datasource/**`、`/ms/monitor/db/**`、`/ms/monitor/middleware/**` 置于网关鉴权之后。
 - **Nginx 管理作用于目标主机**：`LocalNginxExecutor`（裸进程 / systemd）与 `SshNginxExecutor` 二选一，写配置/重载/重启全部作用于目标主机，路径与命令不受本模块约束。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
+| HTTP 端点 | 支持 | /ms/monitor,/ms/datasource/database-backup,/stream,/ms/datasource/metric,/ms/datasource/oper-log,/ms/datasource/tunnel,/ms/monitor/db,struct… |
+| SPI 提供（索引文件 loader×2、cdc×2、connector×5) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| （无） | 无独立开关 |
+

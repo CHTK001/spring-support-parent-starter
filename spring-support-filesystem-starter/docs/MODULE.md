@@ -5,32 +5,49 @@
 - 一句话定位：
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 待扫描填充 | 未实测 | 待扫端点/入口后填真实功能行 |
+| 路径穿透防护 | 支持 | `FileStorageServerFilter` 统一筛查 `..` 段、反斜杠、NUL 字节与双重编码，命中 400 |
+| 统一对象存储抽象（多 Provider） | 支持 | `FileStorageTemplate`，Provider 经 SPI 选择 |
+| 内置 HTTP 文件服务器 + 分片上传 | 支持 | `FileStorageServerProperties`（`allowed-origins` 默认 `*`） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | enable、mode（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /ms/monitor/file-assets,/v2/file/collab,/{id}/hub,/{id}/events,/v2/file/dir,/v2/file,/v2/file/upload-task,/simple,/task/{taskId}/chunk,/even… |
+| SPI 提供（索引文件 storage×1、spi×6、spi×2、spi×2) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 待扫描填充 | - | - | spring-support-filesystem-starter | 未实测 | 待扫 `META-INF/extensions` 索引与 `@Spi` 后填 |
+| storage | - | LocalFileStorage | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.storage |
+| spi | - | NoneImageFilterProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | GrayscaleImageFilterProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | SepiaImageFilterProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | InvertImageFilterProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | BlurImageFilterProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | SaturateImageFilterProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | SshRemoteFileReader | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | FtpRemoteFileReader | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | NoneUrlPreviewProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
+| spi | - | ServerUrlPreviewProvider | spring-support-filesystem-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.filesystem.support.spi |
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 
 ## 5. 任务：进行中
 
 - 206/200 直吐与 zip 打包流式化（2026-12-14 开始，阻塞/下一步：`FileStorageServerFilter` 的 `copyAtMost` 分块拷贝 + `canPassthroughStream` 门禁已落盘且 `mvn -o -q compile` EXIT=0，真实对象存储后端运行时与浏览器验收未跑；补齐证据后移 §4）
+- 门户测试 `FileStorageServerFilterPortalTest`（2026-12-14 开始，阻塞/下一步：离线直调 doFilter 断言 206/passthrough/zip 流式契约，内存存储双实现对照 supportsRange；跑通 mvn test 后移 §4）
 
 ## 6. 任务：未完成
 
-- 功能矩阵与 SPI 矩阵待扫描填充（原因：模块文档新建；前置：扫端点/入口与 SPI 索引后逐行填依据）
+- 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
 
 ## 7. 上下文说明（大任务后必更新）
 

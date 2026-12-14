@@ -694,3 +694,46 @@ ParameterLogFilter 的装配条件是 `matchIfMissing=false`，不显式配置 `
 > | `com.chua.mysql.support.binlog` | `utils-support-mysql-starter` | `com.chua.mysql.support.binlog` |
 > | `com.chua.sharding.v5.support.builder` | `utils-support-shardingv5-starter` | `com.chua.shardingv5.support.builder` |
 > | `com.chua.spring.support.configuration.spi` / `com.chua.spring.support.plugin.integration` | `utils-support-spring-starter` | `com.chua.spring.support.configuration.spi` / `com.chua.spring.support.plugin.integration` |
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 跨域 CORS | 支持 | `ApiCorsConfiguration` + `plugin.api.cors.*`（`enable` 默认 true；`allowed-origins` 默认空=不放行任何跨域来源） |
+| 请求解密 | 支持（默认关） | `plugin.api.decode.enable=false`；`codec-type=aes/keylog`、`codec-request-key`、`keylog-key-file` |
+| 响应加密 | 支持（默认关） | `plugin.api.encode.enable=false`、`response-enable`、`white-list` 不加密路径白名单 |
+| 防重放（nonce 一次性） | 支持 | `NonceUtils`：`x-nonce` 仅可使用一次 + 时间戳窗口 + MD5 签名，已用 nonce 缓存拒绝重放 |
+| 机器人嗅探挑战 | 支持 | `BotSniffFilter`，`plugin.security.sniff.enabled` 默认 true；utils `BotSniffGuard` 同一判定引擎 |
+| 安全响应头 / 请求指纹 | 支持 | `plugin.api.security.header.enable`、`plugin.security.fingerprint.*` |
+| 黑白名单（内部接口/灰度） | 支持 | `plugin.api.internal.global-allowed-ips/global-allowed-services`、`plugin.api.gray.*-white-list` |
+| 幂等（once 语义） | 支持 | `IdempotentTemplate`：acquire / release / complete 内存幂等键 |
+| 统一响应 / 版本路由 / 平台标识 / 弃用告警 | 支持 | `plugin.api.uniform`、`version.enable`、`platform.enable`、`deprecated.enable` |
+| 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关） |
+| 验证码 / Actuator 认证 / SPI 短名映射 | 支持 | `plugin.captcha.enable`、`plugin.actuator.enable-auth`、`plugin.api.spi.enable` |
+| 配置开关（共 17 处 ConditionalOnProperty） | 支持 | enable、plugin.actuator.enable-auth、plugin.actuator.enable、plugin.api.cors.enable、plugin.api.decode.enable、plugin.api.enc…（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /api/admin,${plugin.api.feature.path:/api/features},${plugin.captcha.context-path:/v1/},/v1/option |
+| SPI 提供（索引文件 dispatcher×1、ast×1、spi×1、invoker×2、formatter×2、media×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 未声明（看模块默认） |
+| $key | 关闭 |
+| $key | 开启 |
+| $key | 开启 |
+

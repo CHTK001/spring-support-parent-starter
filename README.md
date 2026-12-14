@@ -370,3 +370,73 @@ mvn -Pnative native:compile
 
 在 GraalVM JDK（如 Corretto 25 / GraalVM for JDK 25）上运行时，本项目可直接使用，无需修改。
 
+## 附录 C：全模块能力矩阵（2026-12-14）
+
+矩阵按代码扫描填充（`@ConditionalOnProperty`、`@RequestMapping`、`META-INF/extensions` 索引）：开关列为条件装配处数，SPI 列为索引/注解数。逐模块明细见各模块 `README.md` 的「能力矩阵 / 配置开关」与 `docs/MODULE.md` §2/§3。
+
+| 模块 | 一句话定位 | 开关 | SPI | 文档 |
+| --- | --- | --- | --- | --- |
+| spring-support-datasource-starter | 动态多数据源路由、`@DS` 切换、分组负载、脚本初始化、SQL 监控、Calcite/Sharding | 8 处 | 1 索引 | [README](spring-support-datasource-starter/README.md) · [MODULE.md](spring-support-datasource-starter/docs/MODULE.md) |
+| spring-support-common-starter | Web 公共底座：统一响应/加解密、CORS、防重放、嗅探、灰度、功能开关、权限拦截、验证码 | 17 处 | 6 索引 | [README](spring-support-common-starter/README.md) · [MODULE.md](spring-support-common-starter/docs/MODULE.md) |
+| spring-support-mail-starter | SMTP 发送实现（`spring.mail.*` 直连真实发送器） | — | — | [README](spring-support-mail-starter/README.md) · [MODULE.md](spring-support-mail-starter/docs/MODULE.md) |
+| spring-support-email-starter | 邮件域完整能力：IMAP/POP3、附件/内联图、草稿/移动/标星、临时邮箱 | — | 1 索引 | [README](spring-support-email-starter/README.md) · [MODULE.md](spring-support-email-starter/docs/MODULE.md) |
+| spring-support-oauth-third-starter | 第三方登录（SSO）：回调编排、绑定/解绑、一次性换票、待绑定身份 | — | — | [README](spring-support-oauth-third-starter/README.md) · [MODULE.md](spring-support-oauth-third-starter/docs/MODULE.md) |
+| spring-support-collect-starter | 采集调度一体化：可视化流程编排 + 作业台账 + 排期/告警 | 10 处 | 1 注解 | [README](spring-support-collect-starter/README.md) · [MODULE.md](spring-support-collect-starter/docs/MODULE.md) |
+| spring-support-cache-starter | Caffeine 多级缓存、`@Cacheable` 增强、租户级键、`CacheTemplate` | 1 处 | — | [README](spring-support-cache-starter/README.md) · [MODULE.md](spring-support-cache-starter/docs/MODULE.md) |
+| spring-support-mybatis-starter | MyBatis-Plus 增强：分页/乐观锁/逻辑删除、`@DataScope`、慢 SQL、XML 热重载 | 2 处 | 1 注解 | [README](spring-support-mybatis-starter/README.md) · [MODULE.md](spring-support-mybatis-starter/docs/MODULE.md) |
+| spring-support-tshark-starter | 网络抓包业务：会话捕获、SQLite 报文存储与检索 | — | — | [README](spring-support-tshark-starter/README.md) · [MODULE.md](spring-support-tshark-starter/docs/MODULE.md) |
+| spring-support-oauth-starter | 单点登录客户端：令牌校验、白名单、权限判定、登录页、会话控制、AK/SK 与 AppKey | 4 处 | 3 注解 | [README](spring-support-oauth-starter/README.md) · [MODULE.md](spring-support-oauth-starter/docs/MODULE.md) |
+| spring-support-redis-starter | Redis 集成：Redisson、统一模板、7 档 TTL 缓存、分布式锁、KV 引擎 | 2 处 | 1 索引 | [README](spring-support-redis-starter/README.md) · [MODULE.md](spring-support-redis-starter/docs/MODULE.md) |
+| spring-support-filesystem-starter | 统一对象存储抽象 + 内置 HTTP 文件服务器（路径穿透防护）+ 分片上传 | 2 处 | 4 索引 | [README](spring-support-filesystem-starter/README.md) · [MODULE.md](spring-support-filesystem-starter/docs/MODULE.md) |
+| spring-support-swagger-starter | springdoc + Knife4j 文档聚合与导出；v3/v1 注解收敛提供方 | 2 处 | — | [README](spring-support-swagger-starter/README.md) · [MODULE.md](spring-support-swagger-starter/docs/MODULE.md) |
+| spring-support-dispatcher-starter | 消息分发：`MessageQueueTemplate`、死信门户、SPI 传输选择 | 3 处 | — | [README](spring-support-dispatcher-starter/README.md) · [MODULE.md](spring-support-dispatcher-starter/docs/MODULE.md) |
+| spring-support-socket-starter | 前后端订阅发布：统一会话、协议 SPI、实例发现 | 1 处 | 1 索引 | [README](spring-support-socket-starter/README.md) · [MODULE.md](spring-support-socket-starter/docs/MODULE.md) |
+| spring-support-socket-websocket-starter | Spring 原生 WebSocket（同端口） | 1 处 | — | [README](spring-support-socket-websocket-starter/README.md) · [MODULE.md](spring-support-socket-websocket-starter/docs/MODULE.md) |
+| spring-support-socket-io-starter | Socket.IO 协议实现（独立端口） | — | 1 索引 | [README](spring-support-socket-io-starter/README.md) · [MODULE.md](spring-support-socket-io-starter/docs/MODULE.md) |
+| spring-support-socket-rsocket-starter | RSocket 别名实现（WebSocket 文本通道 JSON 事件） | — | 1 索引 | [README](spring-support-socket-rsocket-starter/README.md) · [MODULE.md](spring-support-socket-rsocket-starter/docs/MODULE.md) |
+| spring-support-socket-sse-starter | SSE 服务端单向推送 + 独立事件总线 | 1 处 | 1 索引 | [README](spring-support-socket-sse-starter/README.md) · [MODULE.md](spring-support-socket-sse-starter/docs/MODULE.md) |
+| spring-support-rpc-starter | RPC 门面：`@RpcService`/`@RpcResource`，协议经 SPI 选择 | 1 处 | 2 索引 | [README](spring-support-rpc-starter/README.md) · [MODULE.md](spring-support-rpc-starter/docs/MODULE.md) |
+| spring-support-sync-starter | 客户端/服务端双向同步通道，协议经 SPI 选择 | 2 处 | 2 索引 | [README](spring-support-sync-starter/README.md) · [MODULE.md](spring-support-sync-starter/docs/MODULE.md) |
+| spring-support-osgi-starter | Apache Felix OSGi 运行时：Gogo shell、目录热部署、服务桥接 | 5 处 | — | [README](spring-support-osgi-starter/README.md) · [MODULE.md](spring-support-osgi-starter/docs/MODULE.md) |
+| spring-support-osgi-bundle-starter | Bundle 生命周期：按 Maven 坐标安装/升级/卸载/查询 | 1 处 | — | [README](spring-support-osgi-bundle-starter/README.md) · [MODULE.md](spring-support-osgi-bundle-starter/docs/MODULE.md) |
+| spring-support-datalake-starter | 数据湖：管线编排、采集器、订阅与指标/SSE | 2 处 | — | [README](spring-support-datalake-starter/README.md) · [MODULE.md](spring-support-datalake-starter/docs/MODULE.md) |
+| spring-support-delta-lake-starter | Delta Lake 表格式读写与历史查询 | 1 处 | — | [README](spring-support-delta-lake-starter/README.md) · [MODULE.md](spring-support-delta-lake-starter/docs/MODULE.md) |
+| spring-support-discovery-starter | 服务发现 SPI 多协议装配 + 统一 `DiscoveryService` 门面 | — | — | [README](spring-support-discovery-starter/README.md) · [MODULE.md](spring-support-discovery-starter/docs/MODULE.md) |
+| spring-support-docker-starter | Docker 管理：容器/镜像/网络/卷/模板/SSE 回显，主机令牌契约 | — | — | [README](spring-support-docker-starter/README.md) · [MODULE.md](spring-support-docker-starter/docs/MODULE.md) |
+| spring-support-scatter-starter | Scatter 集群组网：自研 gossip 服务发现与转发 | 3 处 | — | [README](spring-support-scatter-starter/README.md) · [MODULE.md](spring-support-scatter-starter/docs/MODULE.md) |
+| spring-support-configcenter-starter | 远程配置中心客户端（Nacos/Apollo/ZK/Redis）+ 热更新 | 1 处 | — | [README](spring-support-configcenter-starter/README.md) · [MODULE.md](spring-support-configcenter-starter/docs/MODULE.md) |
+| spring-support-datasearch-starter | 公共数据服务：天气/定位/台风/汇率/节假日/IP 归属地 | 1 处 | 40 注解 | [README](spring-support-datasearch-starter/README.md) · [MODULE.md](spring-support-datasearch-starter/docs/MODULE.md) |
+| spring-support-logger-starter | 日志采集/检索：服务端存储、查询、链路汇聚与诊断端点 | 4 处 | 1 索引 | [README](spring-support-logger-starter/README.md) · [MODULE.md](spring-support-logger-starter/docs/MODULE.md) |
+| spring-support-tencent-starter | 腾讯微信：五种支付下单/查单/退款/通知验签 + 小程序登录 | 1 处 | 1 索引 | [README](spring-support-tencent-starter/README.md) · [MODULE.md](spring-support-tencent-starter/docs/MODULE.md) |
+| spring-support-aliyun-starter | 支付宝开放平台：下单/查单/退款/转账/通知验签 + 登录 | 1 处 | 1 索引 | [README](spring-support-aliyun-starter/README.md) · [MODULE.md](spring-support-aliyun-starter/docs/MODULE.md) |
+| spring-support-ssh-starter | Apache SSHD 服务端：SSH/SFTP 登录服务（默认关闭） | 2 处 | — | [README](spring-support-ssh-starter/README.md) · [MODULE.md](spring-support-ssh-starter/docs/MODULE.md) |
+| spring-support-job-starter | 分布式任务调度：`@Job` + `@Scheduled`，三角色选主 | 4 处 | 6 索引 | [README](spring-support-job-starter/README.md) · [MODULE.md](spring-support-job-starter/docs/MODULE.md) |
+| spring-support-asynctask-starter | 异步任务与任务分发：状态机/取消/进度/超时/重播 + 远端派发 | 5 处 | — | [README](spring-support-asynctask-starter/README.md) · [MODULE.md](spring-support-asynctask-starter/docs/MODULE.md) |
+| spring-support-tunnel-starter | 内网穿透统一入口：`TunnelProvider` SPI | 1 处 | — | [README](spring-support-tunnel-starter/README.md) · [MODULE.md](spring-support-tunnel-starter/docs/MODULE.md) |
+| spring-support-tunnel-ngrok-starter | ngrok 官方 Agent SDK 实现 | 1 处 | — | [README](spring-support-tunnel-ngrok-starter/README.md) · [MODULE.md](spring-support-tunnel-ngrok-starter/docs/MODULE.md) |
+| spring-support-tunnel-cloudflared-starter | Cloudflare Tunnel（cloudflared 子进程） | 1 处 | — | [README](spring-support-tunnel-cloudflared-starter/README.md) · [MODULE.md](spring-support-tunnel-cloudflared-starter/docs/MODULE.md) |
+| spring-support-tunnel-tailscale-starter | Tailscale Funnel（tailscale CLI 子进程） | 1 处 | — | [README](spring-support-tunnel-tailscale-starter/README.md) · [MODULE.md](spring-support-tunnel-tailscale-starter/docs/MODULE.md) |
+| spring-support-datapool-starter | 数据源中心：台账 CRUD、连通探测、Web 管理器、备份与同步 | — | 3 索引 | [README](spring-support-datapool-starter/README.md) · [MODULE.md](spring-support-datapool-starter/docs/MODULE.md) |
+| spring-support-mcp-starter | MCP 服务端通用传输：streamable-HTTP 端点与工具契约 | 1 处 | — | [README](spring-support-mcp-starter/README.md) · [MODULE.md](spring-support-mcp-starter/docs/MODULE.md) |
+| spring-support-support-starter | 认证对象分片分发装配：Server/Client/Holder + appkey 默认认证 | 3 处 | — | [README](spring-support-support-starter/README.md) · [MODULE.md](spring-support-support-starter/docs/MODULE.md) |
+| spring-support-control-starter | WebRTC 远程控制：信令、桌面采集、键鼠注入 | — | — | [README](spring-support-control-starter/README.md) · [MODULE.md](spring-support-control-starter/docs/MODULE.md) |
+| spring-support-cdp-starter | CDP 调试：内嵌 headless Chromium，REST + WS + SSE 事件流 | — | — | [README](spring-support-cdp-starter/README.md) · [MODULE.md](spring-support-cdp-starter/docs/MODULE.md) |
+| spring-support-ai-training-starter | AI 训练平台 REST 接入：数据上传、异步调度、进度与超参数 | 1 处 | — | [README](spring-support-ai-training-starter/README.md) · [MODULE.md](spring-support-ai-training-starter/docs/MODULE.md) |
+| spring-support-ueba-starter | UEBA 行为分析：异常流量检测、行为序列、风险融合 | 1 处 | — | [README](spring-support-ueba-starter/README.md) · [MODULE.md](spring-support-ueba-starter/docs/MODULE.md) |
+| spring-support-logger-opentelemetry-starter | Logger 链路桥接：OTel 客户端装配 + 请求级 Span | 2 处 | — | [README](spring-support-logger-opentelemetry-starter/README.md) · [MODULE.md](spring-support-logger-opentelemetry-starter/docs/MODULE.md) |
+| spring-support-logger-skywalking-starter | Logger 链路桥接：SkyWalking OAP 地址绑定 | 1 处 | — | [README](spring-support-logger-skywalking-starter/README.md) · [MODULE.md](spring-support-logger-skywalking-starter/docs/MODULE.md) |
+
+### 安全类能力速查（对应常见提问）
+
+| 提问 | 结论 | 落点 |
+| --- | --- | --- |
+| CORS | 支持 | `spring-support-common-starter`：`plugin.api.cors.enable`（默认开）、`allowed-origins` 默认空=不放行任何跨域来源；filesystem 文件服务器另有 `allowed-origins`（默认 `*`） |
+| 限流 | 支持 | `spring-support-datasource-starter`：`ConcurrentEndpoint` 管理端点 + `RateLimiterFlow`（utils 编排）+ `ConcurrentRateLimiterConfig` 落库；dispatcher 另有消息限流 |
+| 黑白名单 | 支持 | common-starter：`plugin.api.internal.global-allowed-ips/services` 内部白名单、`plugin.api.gray.*-white-list` 灰度白名单、加解密 `white-list` 不加密路径 |
+| 路径穿透 | 支持 | `spring-support-filesystem-starter`：请求路径与文件动作参数统一筛查 `..`、反斜杠、NUL 与双重编码，命中 400 |
+| 防重放 | 支持 | common-starter：`NonceUtils`（`x-nonce` 一次性 + 时间戳窗口 + 签名，已用 nonce 缓存拒绝）；嗅探挑战 nonce 同为一次性 |
+| 请求/响应加密 | 支持（默认关） | common-starter：`plugin.api.decode.enable`（请求解密）、`plugin.api.encode.enable`（响应加密），算法 `aes/keylog`，含白名单与 keylog 文件 |
+| once 判断（幂等） | 支持 | common-starter：`IdempotentTemplate`（acquire/release/complete）；请求级 once 由 Nonce 一次性复用承担 |
+| 机器人嗅探 | 支持 | common-starter：`BotSniffFilter`（`plugin.security.sniff.enabled` 默认开），两段式挑战/拒绝，判定引擎在 utils `BotSniffGuard` |
+| SSO | 支持 | `spring-support-oauth-starter`（令牌校验/白名单/权限/登录页，address 支持 `discovery://`）+ `spring-support-oauth-third-starter`（GitHub/Gitee/Google/OIDC/微信回调、绑定解绑、一次性换票） |
+

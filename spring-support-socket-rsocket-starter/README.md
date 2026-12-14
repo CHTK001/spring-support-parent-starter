@@ -417,3 +417,18 @@ public class EventHandler implements SocketListener {
 **Q4：`@OnConnect` / `@OnDisconnect` 不触发，`sendToUser` 收不到消息**
 
 `EventListenerProcessor` 只扫描 `@OnEvent`；连接/断开回调需覆写 `afterConnectionEstablished` / `afterConnectionClosed`，或用 `RsocketSyncServer` 手动回调。本实现连接时不建立用户身份（不调 `setUser`），`sendToUser` 按 `user.getUserId()` 匹配通常为空，需在握手后自行 `session.setUser(...)`。`getOnlineSession(type, roomId)` 按会话属性 `roomId` 过滤，而该属性从未被写入，传 `roomId` 通常返回空列表。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
+| SPI 提供（索引文件 spi×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| （无） | 无独立开关 |
+

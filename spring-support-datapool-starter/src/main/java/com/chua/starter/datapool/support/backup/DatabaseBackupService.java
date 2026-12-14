@@ -325,6 +325,31 @@ public class DatabaseBackupService {
      */
     public BackupHistoryPage historyPage(int pageSize, int offset, Long datasourceId,
                                          String dbName, String keyword) {
+        return historyPage(pageSize, offset, datasourceId, dbName, keyword, null, null, null, null);
+    }
+
+    /**
+     * 分页查询备份历史（带状态/范围/导出内容过滤与排序）。
+     *
+     * <p>状态与排序此前只在前端当前页内生效，翻页后会「看起来像没过滤」；本次把它们下沉到
+     * 服务端，和关键字一样参与总数计算。{@code status} 只认 success/failure，
+     * {@code scope} 只认 database/table，{@code includeData} 只认 true/false，其余值视为不限，
+     * 避免旧前端传来的空串把查询误收窄成 0 条。</p>
+     *
+     * @param pageSize     每页条数（1~500）
+     * @param offset       跳过条数（≥0）
+     * @param datasourceId 数据源中心 ID（可选）
+     * @param dbName       数据库名（可选，优先于 datasourceId）
+     * @param keyword      可选关键字
+     * @param status       success / failure（可选）
+     * @param scope        database / table（可选）
+     * @param includeData  true=含数据 / false=仅结构（可选）
+     * @param order        timeDesc（默认）/ timeAsc / costDesc
+     * @return 当前页记录与过滤后的总数
+     */
+    public BackupHistoryPage historyPage(int pageSize, int offset, Long datasourceId,
+                                         String dbName, String keyword,
+                                         String status, String scope, Boolean includeData, String order) {
         int capped = Math.min(Math.max(pageSize, 1), 500);
         int skip = Math.max(offset, 0);
         String filterDb = (dbName != null && !dbName.isBlank()) ? dbName.trim() : null;
@@ -346,7 +371,6 @@ public class DatabaseBackupService {
             pageQuery.eq(MsBackupHistory::getDbName, filterDb);
         }
         if (kw != null) {
-            var like = "%" + kw + "%";
             countQuery.and(w -> w.like(MsBackupHistory::getDbName, kw)
                     .or().like(MsBackupHistory::getBackupPath, kw)
                     .or().like(MsBackupHistory::getErrorMessage, kw));
@@ -354,13 +378,99 @@ public class DatabaseBackupService {
                     .or().like(MsBackupHistory::getBackupPath, kw)
                     .or().like(MsBackupHistory::getErrorMessage, kw));
         }
+        // 状态过滤：只认 success/failure；其余（含空串）视为不过滤，避免旧请求把结果收窄成空。
+        String st = status == null ? "" : status.trim().toLowerCase(Locale.ROOT);
+        if ("success".equals(st)) {
+            countQuery.eq(MsBackupHistory::getSuccess, 1);
+            pageQuery.eq(MsBackupHistory::getSuccess, 1);
+        } else if ("failure".equals(st)) {
+            countQuery.eq(MsBackupHistory::getSuccess, 0);
+            pageQuery.eq(MsBackupHistory::getSuccess, 0);
+        }
+        // 范围过滤：database / table（历史里还有空值旧行，只在显式传参时才收窄）。
+        String sc = scope == null ? "" : scope.trim().toLowerCase(Locale.ROOT);
+        if ("database".equals(sc) || "table".equals(sc)) {
+            countQuery.eq(MsBackupHistory::getBackupScope, sc);
+            pageQuery.eq(MsBackupHistory::getBackupScope, sc);
+        }
+        // 导出内容过滤：true=含数据(1) / false=仅结构(0)。
+        if (includeData != null) {
+            int flag = includeData ? 1 : 0;
+            countQuery.eq(MsBackupHistory::getIncludeData, flag);
+            pageQuery.eq(MsBackupHistory::getIncludeData, flag);
+        }
         long total = backupHistoryMapper.selectCount(countQuery);
-        List<MsBackupHistory> rows = backupHistoryMapper.selectList(pageQuery
-                .orderByDesc(MsBackupHistory::getCreateTime)
-                .orderByDesc(MsBackupHistory::getId)
+        String ord = order == null ? "" : order.trim().toLowerCase(Locale.ROOT);
+        var ordered = pageQuery;
+        if ("timeasc".equals(ord)) {
+            ordered = ordered.orderByAsc(MsBackupHistory::getCreateTime).orderByAsc(MsBackupHistory::getId);
+        } else if ("costdesc".equals(ord)) {
+            ordered = ordered.orderByDesc(MsBackupHistory::getDurationMillis).orderByDesc(MsBackupHistory::getId);
+        } else {
+            ordered = ordered.orderByDesc(MsBackupHistory::getCreateTime).orderByDesc(MsBackupHistory::getId);
+        }
+        List<MsBackupHistory> rows = backupHistoryMapper.selectList(ordered
                 .last("LIMIT " + capped + " OFFSET " + skip));
         fillAvailability(rows);
         return new BackupHistoryPage(rows, total);
+    }
+
+    /**
+     * 备份历史统计（同范围：按数据源/库名过滤，不带关键字与筛选）。
+     *
+     * <p>统计带只回答「这个目标最近备份得怎么样」：总数、成功、失败、成功率、总大小、
+     * 最近一次失败时间与原因。口径与 {@link #historyPage} 的范围解析共用
+     * （{@code dbName} 优先于 {@code datasourceId}，外部数据源仍按解析出的库名收窄）。</p>
+     *
+     * @param datasourceId 数据源中心 ID（可选）
+     * @param dbName       数据库名（可选）
+     * @return 统计视图（字段为 null 表示尚无样本，前端显示「暂无数据」而不是 0）
+     */
+    public BackupHistoryStats historyStats(Long datasourceId, String dbName) {
+        String filterDb = (dbName != null && !dbName.isBlank()) ? dbName.trim() : null;
+        if (filterDb == null && isExternalDatasource(datasourceId)) {
+            try {
+                filterDb = extractDbName(resolveConnection(datasourceId)[0]);
+            } catch (Exception e) {
+                throw new IllegalArgumentException("无法解析目标数据源的历史范围", e);
+            }
+            if (filterDb == null || filterDb.isBlank()) {
+                throw new IllegalArgumentException("目标数据源没有可用于过滤历史的库名");
+            }
+        }
+        var query = Wrappers.<MsBackupHistory>lambdaQuery();
+        if (filterDb != null && !filterDb.isBlank()) {
+            query.eq(MsBackupHistory::getDbName, filterDb);
+        }
+        List<MsBackupHistory> rows = backupHistoryMapper.selectList(query
+                .orderByDesc(MsBackupHistory::getCreateTime)
+                .orderByDesc(MsBackupHistory::getId));
+        long total = rows.size();
+        long success = rows.stream().filter(r -> Integer.valueOf(1).equals(r.getSuccess())).count();
+        long failure = total - success;
+        long totalBytes = rows.stream().mapToLong(r -> r.getTotalSizeBytes() == null ? 0L : r.getTotalSizeBytes()).sum();
+        MsBackupHistory lastFailure = rows.stream()
+                .filter(r -> !Integer.valueOf(1).equals(r.getSuccess()))
+                .findFirst().orElse(null);
+        Double successRate = total == 0 ? null : (double) success / (double) total;
+        return new BackupHistoryStats(total, success, failure, successRate, totalBytes,
+                lastFailure == null ? null : lastFailure.getCreateTime(),
+                lastFailure == null ? null : lastFailure.getErrorMessage());
+    }
+
+    /**
+     * 备份历史统计视图。
+     *
+     * @param total          总条数
+     * @param success        成功条数
+     * @param failure        失败条数
+     * @param successRate    成功率（0~1，无样本时为 null）
+     * @param totalBytes     产物总字节数
+     * @param lastFailureAt  最近一次失败的落库时间（无失败时为 null）
+     * @param lastFailureMsg 最近一次失败的原因（无失败时为 null）
+     */
+    public record BackupHistoryStats(long total, long success, long failure, Double successRate,
+                                     long totalBytes, LocalDateTime lastFailureAt, String lastFailureMsg) {
     }
 
     /**

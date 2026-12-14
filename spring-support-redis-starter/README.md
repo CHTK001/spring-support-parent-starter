@@ -345,3 +345,19 @@ try {
 
 **Q4：锁不生效 / Spring Boot 4 兼容注意？**
 先确认拿到的是哪种实现：容器有 `RedissonClient` 时是 `RedissonLockTemplate`（真实分布式锁），缺失时降级 `NoopLockTemplate`（启动日志 `>>>>> 未检测到 RedissonClient，使用 NoopLockTemplate`，所有锁操作空跑）。锁 key 统一有 `lock:` 前缀。Boot 4 另注意：Spring Data Redis 4.x 缓存写默认异步，本模块 `createRedisCacheManager` 已强制 `immediateWrites(true)`，自行构建 `CacheManager` 时务必保留该设置，否则 `@CacheEvict` 可能到不了 Redis；监听容器的 topic 序列化器必须在 `addMessageListener` 之后设置，改动顺序会收不到消息。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | enabled、plugin.redis.server.enable（详见模块 README 开关表） |
+| SPI 提供（索引文件 dispatcher×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+

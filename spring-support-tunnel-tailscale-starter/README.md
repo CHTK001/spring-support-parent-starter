@@ -295,3 +295,18 @@ curl -X POST http://127.0.0.1:8080/ms/tunnel \
 - **持久化目录**：`store-dir` 建议指向挂载盘并纳入备份；容器化部署必须挂载该目录，否则重启后持久化映射丢失，`auto-start-stored` 无从恢复。
 - **失败策略**：默认 `fail-fast=false`，启动失败只打 ERROR 日志、应用照常起来——若隧道是关键依赖，生产建议 `fail-fast: true` 让启动立刻失败，并配套告警。
 - **变更管理**：升级宿主机 `tailscale` CLI 或调整 `binary`/`auth-key` 后，需重启应用进程使新配置生效；滚动发布时先摘流量再重启，避免隧道空窗。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.tailscale.enable（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+

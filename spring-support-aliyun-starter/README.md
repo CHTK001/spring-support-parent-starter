@@ -399,3 +399,18 @@ public class CustomAliyunAlipayGateway implements AliyunAlipayGateway {
 
 **Q4：宿主已有 `AlipayClient` Bean 会冲突吗？与 Spring Boot 4 兼容性如何？**
 本模块 `alipayClient` 只有 `@ConditionalOnProperty`，**没有** `@ConditionalOnMissingBean`，`enabled=true` 时会与宿主 Bean **并存**，按类型注入报 `NoUniqueBeanDefinitionException`，需 `@Primary` / `@Qualifier` 消歧，或保持 `enabled=false` 只走网关 SPI。Boot 兼容：仓库基线 Spring Boot 4.1.2，本模块用 Boot 2.7+ 的 imports 机制注册，无 Controller / 定时任务 / 表迁移，宿主副作用仅限 3 个 Bean 与 SPI 登记；`alipay-sdk-java` 与 Boot 无直接耦合，升级 Boot 无需额外适配。高并发提示：默认网关每次调用新建 `AlipayClient`，需要池化时按第 8 节实现自己的网关并登记为 `@Spi("custom")`。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.aliyun.alipay.enabled（详见模块 README 开关表） |
+| SPI 提供（索引文件 user×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+

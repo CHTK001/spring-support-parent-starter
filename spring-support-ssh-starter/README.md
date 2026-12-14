@@ -364,3 +364,19 @@ public class SshStatusDemo {
 
 **Q4：与 Spring Boot 4 兼容性 / 客户端提示 host key 变更？**
 本模块通过 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册 `SshAutoConfiguration`（`@AutoConfiguration` 注解），这是 Boot 2.7+ 并在 4.x 延续的标准机制；本模块**没有** `spring.factories`，不依赖已被 Boot 3+/4 移除的旧注册方式；SSHD 版本由父 pom 统一管理，随仓库升级到 Boot 4.1.2 无需本模块单独改版。host key 由 `SimpleGeneratorHostKeyProvider(Paths.get("hostkey.ser"))` 生成，落盘路径是**相对工作目录**的 `hostkey.ser`：更换应用工作目录会生成新密钥，客户端会看到 host key 变更告警；固定部署目录或把 `hostkey.ser` 纳入持久化可避免。Windows 下 `root-directory` 默认 `/tmp` 会解析为当前盘符根下 `\tmp`，目录不存在时 SFTP 操作失败，建议显式配置绝对路径（如 `D:/sftp-root`）。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | 、plugin.ssh.server.enabled（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 开启 |
+

@@ -453,3 +453,23 @@ plugin:
 **Q3：Spring Boot 4 兼容性？** 本模块随父 pom 基于 Boot 4.1.2 构建，自动配置只走 `META-INF/spring/...AutoConfiguration.imports`（Boot 4 已不读 `spring.factories` 的自动配置项），Jakarta/Servlet 命名空间；Boot 4.x 可直接依赖，Boot 2.x/3.x 不保证兼容。
 
 **Q4：上传非图片被拒 / 跨域预检失败 / 任务重启丢失？** 默认白名单仅图片，放开需配 `upload.allowed-extensions` 并自评回显（存储型 XSS）风险；预检失败通常是前端新增自定义头未加进 `storage-server.cors.allowed-headers`；上传任务保存在内存（`UploadTaskManager` 的 `ConcurrentHashMap`），重启即清空，协同文档靠 `collab.persist-seconds` 定时刷盘，最多丢一个间隔的改动；历史版本另由 `collab.backup-*` 异步做内容寻址备份，关闭备份只影响回退能力。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 路径穿透防护 | 支持 | `FileStorageServerFilter` 统一筛查 `..` 段、反斜杠、NUL 字节与双重编码，命中 400 |
+| 统一对象存储抽象（多 Provider） | 支持 | `FileStorageTemplate`，Provider 经 SPI 选择 |
+| 内置 HTTP 文件服务器 + 分片上传 | 支持 | `FileStorageServerProperties`（`allowed-origins` 默认 `*`） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | enable、mode（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /ms/monitor/file-assets,/v2/file/collab,/{id}/hub,/{id}/events,/v2/file/dir,/v2/file,/v2/file/upload-task,/simple,/task/{taskId}/chunk,/even… |
+| SPI 提供（索引文件 storage×1、spi×6、spi×2、spi×2) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+

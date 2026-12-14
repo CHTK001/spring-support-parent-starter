@@ -99,3 +99,23 @@ plugin:
 ## 8. 与 job 的关系
 
 `spring-support-job-starter` 依赖本模块：`@Job` 的执行可经 `JobTaskAdapter` 提交为异步任务，从而获得取消、进度与统一超时；`@Job` 方法、`JobHandler` Bean、治理 UI 均不变。多实例「同一周期任务只跑一次」仍由 job 的选主负责。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 5 处 ConditionalOnProperty） | 支持 | enabled、plugin.taskdistribution.enabled、plugin.taskdistribution.store-type、push.sse、store-type（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /v2/asynctask,/stream,/v2/taskdistribution |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+| $key | 开启 |
+

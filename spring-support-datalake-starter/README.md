@@ -205,3 +205,20 @@ curl "$BASE/v2/datalake/sinks"
 8. **本模块不开设任何监听端口**：构建 `DatalakeServer` 时未注入 API 服务端；管理端点挂载在宿主应用的 Web 容器上。
 9. **鉴权**：`/v2/datalake/**` 沿用宿主统一接口鉴权体系，本模块不设免鉴权白名单。
 10. **扩展通道不随本模块带入**：cdc / mqtt / webhook / query 等数据接入通道是独立的底层扩展包，本 starter 刻意不依赖；需要时另行引入对应模块。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | 、datalake.enabled（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /v2/datalake,/stream |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+

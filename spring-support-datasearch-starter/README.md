@@ -276,3 +276,19 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 
 **Q4：启动报 `Ambiguous handler methods mapped`？**
 宿主里还有旧的同路径控制器（如 api 侧 `SysIpController` 同样映射 `/v2/ip/lookup`）。部署侧保留一处即可；本模块 Bean 带 `@ConditionalOnMissingBean`，宿主自建同名控制器时自动退让。引入 `spring-support-monitor-starter` 的宿主由 `DatasearchConflictResolve` 自动移走旧控制器。另注意：日志出现 `Cannot find cache named 'redis-cache-600'` 不是本模块抛的——本模块 IP 归属地直接消费 `IpPosition` SPI + 进程内缓存，不走 `IptablesService`。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enabled（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /v2/exchange-rate,/v2/holiday,/v2/ip,/v2/location,/v2/typhoon,/v2/weather |
+| SPI 提供（Spi 注解） | 支持 | 注解名：100milionseek、agnes、aihubmix、anthropic、billing、chatgpt、coarena、commandcode、copilot、custom、deepseek、expression、grok-cli、host、minimax、minimax-platform、mistral、modelscope、moonshot、moss、new-api、ollama、openai、opencode、opencode-console、openrouter、ppio、qianfan、registry、runcrate、sensenova、shusheng、stepfun、sub2api、tokenrhythm、trae-cn、volc-plan、xai、xiaomi-mimo、zai |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+

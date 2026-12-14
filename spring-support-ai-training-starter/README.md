@@ -330,3 +330,19 @@ public class TrainWatcher {
 - **鉴权取决于宿主装配**：训练端点均标注 `@Permission("admin")`，但注解是否实际拦截取决于宿主是否装配了对应鉴权体系；公网暴露前务必确认鉴权链路真实生效。
 - **事件监听异常被吞**：`TrainLifecycleEvent` 监听器抛出的 `RuntimeException` 仅 `log.warn`，不会中断训练也不会通知调用方；监控/告警逻辑不要依赖异常传播，需在监听器内部自行兜底。
 - **目录权限与默认路径**：`upload-path` 保存时自动创建，`data-root-path` / `save-path` 需进程可写；Windows 默认落在 `C:\aias\file`，Linux/Mac 默认落在 `~/.aias/file`，生产建议显式配置到独立数据盘并纳入备份/清理策略。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.ai.training.enabled（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /v2/train |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+

@@ -176,6 +176,10 @@ public class DatabaseBackupController {
      * @param datasourceId 数据源中心 ID（可选）
      * @param dbName       数据库名（可选，优先于 datasourceId）
      * @param keyword      关键字（可选；匹配库名 / 备份目录 / 错误信息）
+     * @param status       success / failure（可选，其余值视为不限）
+     * @param scope        database / table（可选）
+     * @param includeData  true=含数据 / false=仅结构（可选）
+     * @param order        timeDesc（默认）/ timeAsc / costDesc
      * @return 当前页记录与总数
      */
     @Operation(summary = "分页查询备份历史")
@@ -185,13 +189,32 @@ public class DatabaseBackupController {
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String dbName,
-            @RequestParam(required = false) String keyword) {
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) Boolean includeData,
+            @RequestParam(required = false) String order) {
         return call("分页查询备份历史", () -> {
             int size = Math.min(Math.max(pageSize, 1), 500);
             int offset = (Math.max(pageNum, 1) - 1) * size;
-            var page = databaseBackupService.historyPage(size, offset, datasourceId, dbName, keyword);
+            var page = databaseBackupService.historyPage(size, offset, datasourceId, dbName, keyword, status, scope, includeData, order);
             return new BackupHistoryPageVO(page.records(), page.total(), pageNum, size);
         });
+    }
+
+    /**
+     * 备份历史统计（同范围：按数据源/库名过滤）。
+     *
+     * @param datasourceId 数据源中心 ID（可选）
+     * @param dbName       数据库名（可选，优先于 datasourceId）
+     * @return 总数/成功/失败/成功率/总大小/最近失败
+     */
+    @Operation(summary = "备份历史统计")
+    @GetMapping("/history/stats")
+    public ReturnResult<DatabaseBackupService.BackupHistoryStats> historyStats(
+            @RequestParam(required = false) Long datasourceId,
+            @RequestParam(required = false) String dbName) {
+        return call("备份历史统计", () -> databaseBackupService.historyStats(datasourceId, dbName));
     }
 
     /**

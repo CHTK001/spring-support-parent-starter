@@ -468,3 +468,18 @@ ngrok 与 cloudflared 可同时引入，用 `plugin.tunnel.providers` 决定 `/m
 
 **Q4：与 Spring Boot 4 的兼容性？**
 本模块随父 pom `spring-support-parent-starter`（Spring Boot 4.1.2）构建：注册文件是 Boot 3+ 风格的 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（本模块**没有** `spring.factories`，Boot 4 不再读取它）；隧道建立监听 `ApplicationReadyEvent`（`WebServerInitializedEvent` 在 Boot 4.x 已移除）；使用 `jakarta.*` 命名空间。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.ngrok.enable（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+

@@ -363,3 +363,18 @@ client.close();
 **`server.port=0`（随机端口）会怎样？** 启动期默认隧道跳过（`resolveLocalPort` 读到 `0` 返回 -1，日志「无法解析本地 server.port，跳过隧道建立」）；统一入口的按需映射不受影响，它使用映射记录里的显式 `localPort`。`auto-start` 管「启动期是否为 `server.port` 建默认隧道」，`auto-start-stored` 管「重启时是否恢复页面创建的持久化映射」；两者同时使用时建议 `auto-start=false`，避免同一端口重复建隧道。
 
 **与 Spring Boot 4 的兼容性与兄弟模块冲突？** 本模块随父 POM 升级到 Spring Boot 4.1.2，基于 Jakarta 命名空间（`jakarta.annotation.PreDestroy`），不能与 `javax.*` 旧栈混用；`@ConfigurationProperties` 绑定与 `Duration`（`40s`）写法在 Boot 4 下行为不变。与 ngrok/tailscale 提供方可同时引入，用 `plugin.tunnel.providers` 裁剪；两套映射配置字段互不污染（`applyInput` 会清空 ngrok 专属字段）。Quick Tunnel 域名每次启动随机变化，需稳定地址用 `hostname`（CNAME 指向 `<隧道ID>.cfargotunnel.com`）或 `named` 模式 token；启动失败先看 `[Cloudflared] 隧道启动失败: ...` 日志与 `fail-fast` 行为，公网 530 通常是 cloudflared 进程退出或本机 `localPort` 服务不存活。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.cloudflared.enable（详见模块 README 开关表） |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 开启 |
+

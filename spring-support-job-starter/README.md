@@ -445,3 +445,21 @@ SPI 注册位于 `META-INF/extensions/<接口全限定名>`（内容格式 `alia
 - **任务登记成功了，却永远不被派发？** 检查两层「分组」概念：`@Job(group=...)` / `sys_job.sys_job_group` 必须等于 `plugin.job.cluster.group`（Leader 只扫同组任务）；选主租约键 `cluster.election-namespace` 是另一概念，同集群所有节点取值必须一致（通常留空按 `spring.application.name` 推导），否则会分裂成多个各自当 Leader 的集群。另注意 `@Job` 方法必须无参、`value` 全局唯一，触发方式优先级 cron > fixedDelay > fixedRate。
 - **Spring Boot 4 兼容性？** 核心和扩展均通过 `META-INF/spring/...AutoConfiguration.imports` 登记 `@AutoConfiguration`，按扩展在前、核心兜底在后的顺序装配；生命周期使用 `jakarta.annotation`。`pool.virtual=true`（默认）依赖 JDK 21+ 虚拟线程，需限流时可设 `false` 回退平台线程池。
 
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | cluster.resolver、enable、manage.enable、role（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /v2/job |
+| SPI 提供（索引文件 cache×0、cluster×0、dispatch×0、glue×0、log×0、log×0) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+

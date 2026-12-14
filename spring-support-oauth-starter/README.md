@@ -587,3 +587,25 @@ public class AcmeProtocol extends AbstractProtocol {
 
 **Q4：与 Spring Boot 4.x 的兼容性与已知坑？**
 仓库父 pom 已是 `spring-boot-starter-parent` 4.1.2。本模块使用 Jakarta Servlet 命名空间；自动装配只通过 `AutoConfiguration.imports` 注册（`spring.factories` 仅承载 SPI 登记，不再承担自动装配——这也是 Boot 4 的要求）。其它易踩的坑：权限注解**只有 `@Permission`**（`@RequiredRole` 等从未存在，写了编译不过）；**没有 `protocol: websocket`**；`block-address` 与 `whitelist` 是两套东西，写 `exclude-address` 不生效；ALWAYS 白名单 6 条规则无视任何配置（防自锁设计）；`request.login(...)` 恒抛 `ServletException`，用户名密码登录走 `AuthClientExecute#getAccessToken` 或 `POST /v1/users/login`；`/v1/users/**` 与 `/login` 由本模块提供，宿主已有同名控制器会 `ConflictingBeanDefinitionException`；认证信息有缓存（默认 6 小时），权限变更/踢人在缓存窗口内可能不立即生效，可调 `AbstractProtocol#invalidateCache`；`AuthSessionUtils` 依赖请求上下文，非 Web 线程取值返回空而不抛异常。
+
+## 能力矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 单点登录客户端（令牌校验/白名单/权限/登录页） | 支持 | `plugin.oauth.enable` 默认开；`plugin.oauth.address` 支持 `discovery://` |
+| AK/SK 与 AppKey 凭据校验 | 支持 | `plugin.oauth.ak-sk.enabled`、`plugin.oauth.ai-app-key.enabled` |
+| 临时令牌 | 支持（默认关） | `plugin.oauth.temp.open=false` |
+| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.oauth.ai-app-key.enabled、plugin.oauth.ak-sk.enabled、plugin.oauth.enable、plugin.oauth.temp.open（详见模块 README 开关表） |
+| HTTP 端点 | 支持 | /oauth/whitelist,${plugin.oauth.login-page:/login},/v1/users,${plugin.oauth.login-form-action:/login/form} |
+| SPI 提供（Spi 注解） | 支持 | 注解名：default、static、web |
+| 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+
+## 配置开关
+
+| 开关 | 不配置时 |
+| --- | --- |
+| $key | 未声明（看模块默认） |
+| $key | 未声明（看模块默认） |
+| $key | 开启 |
+| $key | 关闭 |
+
