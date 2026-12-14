@@ -34,10 +34,14 @@ public class MdcHandlerFilter implements Filter {
             
  // 设置追踪标识
             String traceId = httpRequest.getHeader(MdcConstant.X_TRACE_ID);
+            String parentTraceId = httpRequest.getHeader(MdcConstant.X_PARENT_TRACE_ID);
             if (StringUtils.isEmpty(traceId)) {
                 traceId = UUID.randomUUID().toString().replace("-", "");
             }
             MDC.put(MdcConstant.TRACE_ID, traceId);
+            if (StringUtils.isNotEmpty(parentTraceId)) {
+                MDC.put(MdcConstant.PARENT_TRACE_ID, parentTraceId);
+            }
             TraceContexts.captureIfAvailable();
 
             // 回写响应头：客户端可据此 traceId 在链路汇聚日志里检索整条链路

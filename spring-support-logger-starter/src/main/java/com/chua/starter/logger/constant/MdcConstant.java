@@ -17,9 +17,19 @@ public class MdcConstant {
     public static final String X_TRACE_ID = "x-trace-id";
 
     /**
+     * x-父追踪-标识：发起方 traceId，接收方据此把本方 traceId 挂到父链路下。
+     */
+    public static final String X_PARENT_TRACE_ID = "x-parent-trace-id";
+
+    /**
      * 追踪-标识
      */
     public static final String TRACE_ID = "traceId";
+
+    /**
+     * 父追踪-标识：提交任务/发起请求时的 traceId；与当前 {@link #TRACE_ID} 成对透传。
+     */
+    public static final String PARENT_TRACE_ID = "parentTraceId";
 
     /** SkyWalking trace id；与 Logger 自有 traceId 分开存放。 */
     public static final String SKYWALKING_TRACE_ID = "skywalkingTraceId";

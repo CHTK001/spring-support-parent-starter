@@ -4,7 +4,11 @@ import com.chua.starter.common.support.actuator.ActuatorProperties;
 import com.chua.starter.common.support.api.permission.PermissionRules;
 import com.chua.starter.common.support.oauth.AuthService;
 import com.chua.starter.common.support.oauth.CurrentUser;
+import com.chua.starter.common.support.log.HttpClientTraceIdInterceptor;
+import com.chua.starter.common.support.log.RestTemplateTraceIdInterceptor;
 import com.chua.starter.logger.server.LoggerIdentityProvider;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.springframework.beans.factory.ObjectProvider;
 import com.chua.starter.common.support.properties.*;
 import com.chua.starter.common.support.utils.NonceUtils;
@@ -133,12 +137,22 @@ public class CommonConfiguration {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5000);
         factory.setReadTimeout(30000);
-        /**
-         * RestTemplate。
-         * @param factory 工厂
-         * @return RestTemplate的结果
-         */
-        return new RestTemplate(factory);
+        RestTemplate restTemplate = new RestTemplate(factory);
+        restTemplate.getInterceptors().add(new RestTemplateTraceIdInterceptor());
+        return restTemplate;
+    }
+
+    /**
+     * Spring 侧统一 HttpClient：挂 trace 拦截器后，业务代码直接注入即可透传当前/父 traceId。
+     * 宿主已有同类型 Bean 时不覆盖，避免与既有连接池配置冲突。
+     */
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean(CloseableHttpClient.class)
+    @Lazy
+    public CloseableHttpClient closeableHttpClient() {
+        return HttpClientBuilder.create()
+                .addRequestInterceptorFirst(new HttpClientTraceIdInterceptor())
+                .build();
     }
 
     /**
