@@ -123,7 +123,15 @@ public class PathTraversalFilter extends OncePerRequestFilter {
         if (uri == null || uri.isEmpty()) {
             return false;
         }
-        String lower = uri.toLowerCase(Locale.ROOT);
+        // 先剥 PROTOCOL 头：完整 URL 的 http:// 本身含 //，不得参与后续形态判定，
+        // 否则正常请求（如 http://host/v2/...）会被双斜杠规则全量误拦。
+        String pathPart = uri;
+        int schemeEnd = uri.indexOf("://");
+        if (schemeEnd >= 0) {
+            int pathStart = uri.indexOf('/', schemeEnd + 3);
+            pathPart = pathStart >= 0 ? uri.substring(pathStart) : "";
+        }
+        String lower = pathPart.toLowerCase(Locale.ROOT);
         if (lower.contains("\\\\")) {
             return true;
         }
@@ -131,11 +139,10 @@ public class PathTraversalFilter extends OncePerRequestFilter {
         if (lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c")) {
             return true;
         }
-        // 双斜杠（协议头 http:// 除外，本切片是 path 部分，出现即判穿透）
-        if (uri.contains("//")) {
+        if (pathPart.contains("//")) {
             return true;
         }
-        for (String segment : uri.split("/")) {
+        for (String segment : pathPart.split("/")) {
             if ("..".equals(segment) || "%2e%2e".equalsIgnoreCase(segment)) {
                 return true;
             }

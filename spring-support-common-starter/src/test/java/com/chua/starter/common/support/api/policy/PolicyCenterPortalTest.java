@@ -155,6 +155,23 @@ class PolicyCenterPortalTest {
     }
 
     /**
+     * 路径穿透判定：完整 URL 的协议头双斜杠不算穿透，真双斜杠/上跳仍拦。
+     */
+    @Test
+    void pathTraversalJudgement() {
+        assertFalse(PathTraversalFilter.isTraversal("http://127.0.0.1:8082/ms/server/host"),
+                "完整 URL 的 http:// 协议头不得判穿透");
+        assertFalse(PathTraversalFilter.isTraversal("/ms/server/host"),
+                "正常路径不得判穿透");
+        assertTrue(PathTraversalFilter.isTraversal("/ms//server/host"),
+                "path 段双斜杠必须判穿透");
+        assertTrue(PathTraversalFilter.isTraversal("/ms/../secret"),
+                ".. 段必须判穿透");
+        assertTrue(PathTraversalFilter.isTraversal("/ms/%2e%2e/secret"),
+                "%2e%2e 段必须判穿透");
+    }
+
+    /**
      * 未注册模块保存只落存储并如实回执未生效（不伪装）。
      */
     @Test
