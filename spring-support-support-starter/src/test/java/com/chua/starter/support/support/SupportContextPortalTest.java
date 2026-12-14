@@ -136,11 +136,13 @@ class SupportContextPortalTest {
         assertEquals("spring-secret", properties.getServer().getAppKeys().get("portal-app"));
         assertEquals(OBJECT_ID, properties.getClient().getRegistrations().get(0).getObjectId());
 
-        // 定时轮询之外立刻手动拉一轮：把失败原因收进 FAILURES，避免只看超时
+        // 定时轮询之外立刻手动拉一轮：把失败原因收进 FAILURES，避免只看超时。
+        // 冷启动编译慢时手动拉取可能落在单飞窗口内被跳过，故在窗口内有界重试。
         client.pollOnce();
         long deadline = System.currentTimeMillis() + 10_000;
         while (client.get(OBJECT_ID) == null && System.currentTimeMillis() < deadline) {
-            Thread.sleep(80);
+            Thread.sleep(200);
+            client.pollOnce();
         }
         Object instance = client.get(OBJECT_ID);
         assertNotNull(instance, "上下文定时拉取应在窗口内建对象，失败原因=" + FAILURES);

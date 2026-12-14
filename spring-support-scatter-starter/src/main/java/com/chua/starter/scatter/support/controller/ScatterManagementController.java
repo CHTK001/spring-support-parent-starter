@@ -271,12 +271,16 @@ public class ScatterManagementController {
      * 成员表（含组网控制面条目与已登记的业务端点条目）。
      *
      * <p>无参数时返回全量（旧契约）；带 {@code keyword/protocol/page/pageSize}
-     * 时在服务端过滤分页，返回 {@code {total,page,pageSize,items}}。</p>
+     * 时在服务端过滤排序分页，返回 {@code {total,page,pageSize,items}}。
+     * {@code sort} 仅在分页口径生效：{@code serverId|weight|heartbeatFailures|lastSeenAtMillis}，
+     * 缺省按节点；数值型为空按 0 处理，方向见 {@code order}（默认升序，weight/heartbeatFailures/lastSeenAtMillis 默认降序）。</p>
      *
      * @param keyword  关键字（匹配 serverId/host:port/协议），可空
      * @param protocol 协议过滤（tcp/udp/http/admin），可空
      * @param page     页码（从 1 起），缺省 1
      * @param pageSize 每页条数（上限 500），缺省 500 等价全量
+     * @param sort     排序键，可空
+     * @param order    排序方向（asc/desc），可空
      * @return 成员快照（带分页参数时为分页视图，否则为数组）
      */
     @GetMapping("/members")
@@ -284,11 +288,14 @@ public class ScatterManagementController {
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "protocol", required = false) String protocol,
             @RequestParam(value = "page", required = false) Long page,
-            @RequestParam(value = "pageSize", required = false) Long pageSize) {
+            @RequestParam(value = "pageSize", required = false) Long pageSize,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order) {
         ScatterStats stats = safeStats();
         List<ScatterMemberInfo> all = stats == null || stats.getMembers() == null
                 ? List.of() : new ArrayList<>(stats.getMembers());
-        boolean paged = keyword != null || protocol != null || page != null || pageSize != null;
+        boolean paged = keyword != null || protocol != null || page != null || pageSize != null
+                || sort != null || order != null;
         if (!paged) {
             return ReturnResult.ok(all);
         }
@@ -309,6 +316,7 @@ public class ScatterManagementController {
             }
             filtered.add(member);
         }
+        sortMembers(filtered, sort, order);
         int size = pageSize == null ? 500 : (int) Math.max(1, Math.min(500, pageSize));
         int pg = page == null ? 1 : (int) Math.max(1, Math.min(Integer.MAX_VALUE, page));
         int from = Math.min((pg - 1) * size, filtered.size());
@@ -319,6 +327,35 @@ public class ScatterManagementController {
         body.put("pageSize", size);
         body.put("items", filtered.subList(from, to));
         return ReturnResult.ok(body);
+    }
+
+    /**
+     * 成员服务端排序（仅分页口径调用）。
+     *
+     * @param members 待排序列表（原地排序）
+     * @param sort    排序键（{@code serverId|weight|heartbeatFailures|lastSeenAtMillis}），可空
+     * @param order   方向（{@code asc|desc}），可空；数值型缺省降序，serverId 缺省升序
+     */
+    private void sortMembers(List<ScatterMemberInfo> members, String sort, String order) {
+        String key = sort == null || sort.isBlank() ? "serverId" : sort.trim();
+        boolean ascending;
+        if (order != null && !order.isBlank()) {
+            ascending = !"desc".equalsIgnoreCase(order.trim());
+        } else {
+            ascending = "serverId".equalsIgnoreCase(key);
+        }
+        java.util.Comparator<ScatterMemberInfo> comparator = switch (key) {
+            case "weight" -> java.util.Comparator.comparingDouble(
+                    (ScatterMemberInfo m) -> m == null ? 0D : m.getWeight());
+            case "heartbeatFailures" -> java.util.Comparator.comparingLong(
+                    (ScatterMemberInfo m) -> m == null ? 0L : (long) m.getHeartbeatFailures());
+            case "lastSeenAtMillis" -> java.util.Comparator.comparingLong(
+                    (ScatterMemberInfo m) -> m == null ? 0L : m.getLastSeenAtMillis());
+            default -> java.util.Comparator.comparing(
+                    (ScatterMemberInfo m) -> m == null || m.getServerId() == null ? "" : m.getServerId(),
+                    String.CASE_INSENSITIVE_ORDER);
+        };
+        members.sort(ascending ? comparator : comparator.reversed());
     }
 
     /**
@@ -504,7 +541,36 @@ public class ScatterManagementController {
         body.put("roundAgeMillis", lastRound > 0 ? now - lastRound : -1L);
         body.put("memberCount", stats == null ? 0 : stats.getMemberCount());
         body.put("syncFailures", stats == null ? 0L : stats.getSyncFailures());
+        List<Map<String, Object>> checks = new ArrayList<>();
+        checks.add(healthCheck("scheduler", schedulerAlive,
+                schedulerAlive ? "调度在转" : "调度未启动或无轮次"));
+        boolean recentRound = lastRound > 0 && now - lastRound < Math.max(120_000L,
+                (properties == null || properties.getAutoDiscoveryInterval() <= 0
+                        ? 30_000L : properties.getAutoDiscoveryInterval()) * 4L);
+        checks.add(healthCheck("lastRound", recentRound,
+                recentRound ? "最近一轮正常" : "最近一轮过旧或未开始"));
+        boolean membersOk = body.get("memberCount") instanceof Number count && count.intValue() > 0;
+        checks.add(healthCheck("members", membersOk,
+                membersOk ? "成员非空" : "成员为空，组网尚未发现实例"));
+        body.put("checks", checks);
         return ReturnResult.ok(body);
+    }
+
+    /**
+     * 健康检查项视图。
+     *
+     * @param name    检查名（scheduler/lastRound/members）
+     * @param passed  是否通过
+     * @param message 结论文案
+     * @return 检查项视图
+     */
+    private Map<String, Object> healthCheck(String name, boolean passed, String message) {
+        Map<String, Object> check = new LinkedHashMap<>();
+        check.put("name", name);
+        check.put("passed", passed);
+        check.put("status", passed ? "UP" : "DOWN");
+        check.put("message", message);
+        return check;
     }
 
     /**
