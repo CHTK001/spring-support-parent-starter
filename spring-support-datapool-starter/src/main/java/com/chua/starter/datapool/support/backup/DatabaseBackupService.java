@@ -691,7 +691,7 @@ public class DatabaseBackupService {
         BackupResult result = null;
         String failure = null;
         try {
-            result = executeBackup(request, null);
+            result = executeBackup(request, null, logContext == null ? null : logContext.operator());
             if (result != null && !result.isSuccess()
                     && !BackupEvent.PHASE_FAILURE.equals(currentStatus.get("phase"))) {
                 publishFailure(TYPE_BACKUP, result.getErrorMessage());
@@ -726,12 +726,29 @@ public class DatabaseBackupService {
      * @return 备份结果
      */
     private BackupResult executeBackup(BackupRequest request, BackupHistoryStore historyStore) {
+        return executeBackup(request, historyStore, null);
+    }
+
+    /**
+     * 按请求范围执行备份，并把触发人写进历史元数据。
+     *
+     * <p>操作人必须在触发线程捕获（后台线程没有请求上下文）：直接备份由
+     * {@code triggerBackup} 传入已捕获的上下文，队列按表子任务用 no-op 存储落不了历史，
+     * 这里的操作人只对真实落库的那条记录生效。</p>
+     *
+     * @param request      备份请求
+     * @param historyStore 历史存储（队列按表子任务传 no-op）
+     * @param operator     触发人（可为 null）
+     * @return 备份结果
+     */
+    private BackupResult executeBackup(BackupRequest request, BackupHistoryStore historyStore, String operator) {
         DbBackupHistoryStore.useMeta(new DbBackupHistoryStore.HistoryMeta(
                 request.datasourceId(),
                 request.scope(),
                 request.tables().isEmpty() ? null : Json.toJson(request.tables()),
                 request.mode(),
-                Boolean.FALSE.equals(request.includeData()) ? 0 : 1));
+                Boolean.FALSE.equals(request.includeData()) ? 0 : 1,
+                operator));
         try {
             if ("table".equals(request.scope())) {
                 if (request.tables().isEmpty()) {

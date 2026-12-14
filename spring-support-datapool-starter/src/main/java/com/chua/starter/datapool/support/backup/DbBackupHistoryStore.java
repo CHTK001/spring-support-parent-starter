@@ -46,8 +46,13 @@ public class DbBackupHistoryStore implements BackupHistoryStore {
      * @param tables       选表 JSON 数组（空 = 整库）
      * @param mode         备份模式：auto / native / jdbc
      * @param includeData  是否导出数据：1 是 / 0 仅结构
+     * @param operator     触发人（触发线程捕获；后台线程取不到时为 null）
      */
-    public record HistoryMeta(Long datasourceId, String scope, String tables, String mode, Integer includeData) {
+    public record HistoryMeta(Long datasourceId, String scope, String tables, String mode, Integer includeData, String operator) {
+        /** 兼容旧调用（无操作人）。 */
+        public HistoryMeta(Long datasourceId, String scope, String tables, String mode, Integer includeData) {
+            this(datasourceId, scope, tables, mode, includeData, null);
+        }
     }
 
     /**
@@ -130,6 +135,7 @@ public class DbBackupHistoryStore implements BackupHistoryStore {
             entity.setBackupTables(meta.tables());
             entity.setBackupMode(meta.mode());
             entity.setIncludeData(meta.includeData());
+            entity.setOperator(meta.operator());
         }
         entity.setSuccess(record.success() ? 1 : 0);
         entity.setBackupPath(record.backupPath());

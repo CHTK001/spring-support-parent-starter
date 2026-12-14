@@ -588,6 +588,8 @@ public class BackupQueueService {
             task.setTaskBackupPath(backupPath);
         }
         taskMapper.updateById(task);
+        // 顺序要紧：recordHistory 需要入队时捕获的操作人，recordOperLog 会把同一份上下文取出消费；
+        // 若先记操作日志再记历史，操作人就只剩空值了。
         recordHistory(task, status, error, backupPath, fileCount, totalSize, finishedAt);
         recordOperLog(task, status, error, fileCount);
         scheduleNextByPolicy();
@@ -656,12 +658,15 @@ public class BackupQueueService {
                     java.time.Duration.between(startedAt, finishedAt).toMillis());
             String dbName = backupService.dbNameOf(task.getTaskDatasourceId());
             List<String> tables = readTables(task.getTaskTables());
+            // 只读不消费：同一份上下文还要给后面的 recordOperLog 用，这里只是借它取操作人。
+            BackupOperLogRecorder.OperLogContext context = taskContexts.get(task.getId());
             DbBackupHistoryStore.useMeta(new DbBackupHistoryStore.HistoryMeta(
                     task.getTaskDatasourceId(),
                     tables.isEmpty() ? "database" : "table",
                     task.getTaskTables(),
                     "auto",
-                    task.getTaskIncludeData() == null || task.getTaskIncludeData() == 1 ? 1 : 0));
+                    task.getTaskIncludeData() == null || task.getTaskIncludeData() == 1 ? 1 : 0,
+                    context == null ? null : context.operator()));
             historyStore.append(new BackupHistoryRecord(
                     "queue-" + task.getId() + "-" + DateTimeFormatter.ofPattern("yyyyMMddHHmmss").format(finishedAt),
                     dbName,

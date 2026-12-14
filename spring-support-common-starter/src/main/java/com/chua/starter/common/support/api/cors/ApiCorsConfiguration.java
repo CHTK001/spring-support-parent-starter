@@ -12,6 +12,7 @@ import org.springframework.web.filter.CorsFilter;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -154,8 +155,17 @@ public class ApiCorsConfiguration  {
         }
         // 是否发送Cookie：默认关闭；打开前必须确认白名单已配好
         config.setAllowCredentials(corsProperties.isAllowCredentials());
-        // 放行所有请求方式
-        config.addAllowedMethod("*");
+        // 允许的方法：空配置放行全部方法，显式列表只放行列出的（策略热更新生效点）
+        Set<String> allowedMethods = corsProperties.getAllowedMethods();
+        if (allowedMethods == null || allowedMethods.isEmpty()) {
+            config.addAllowedMethod("*");
+        } else {
+            for (String method : allowedMethods) {
+                if (method != null && !method.isBlank()) {
+                    config.addAllowedMethod(method.trim().toUpperCase());
+                }
+            }
+        }
         config.setExposedHeaders(exposedHeaders);
         // 放行所有请求头部信息
         config.addAllowedHeader("*");

@@ -81,6 +81,12 @@ public class MsBackupHistory implements Serializable {
     private Integer includeData;
 
     /**
+     * 触发人（用户名优先，无鉴权时为空；队列任务在入队/重试的请求线程捕获后带入）
+     */
+    @Schema(description = "触发人（用户名优先，无鉴权时为空）")
+    private String operator;
+
+    /**
      * 结果: 1 成功 / 0 失败
      */
     @Schema(description = "结果: 1 成功 / 0 失败")
