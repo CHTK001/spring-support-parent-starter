@@ -291,6 +291,7 @@ public class PolicyController {
             view.put("applied", entry.applied());
             view.put("requiresRestart", entry.requiresRestart());
             view.put("at", entry.at().toString());
+            view.put("traceId", entry.traceId());
             result.add(view);
         }
         return ReturnResult.ok(result);
