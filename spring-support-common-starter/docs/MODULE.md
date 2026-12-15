@@ -49,6 +49,7 @@
 
 ## 4. 任务：已完成
 
+- ~~通用热更新 SPI 收敛（`HotUpdateFlow` 门面 + `HotUpdateState/HotUpdateConfigAsset` 瘦身载体 + `HotUpdateLoaderInitializer/HotUpdateConfigParser/HotUpdateRefresher` 三 SPI；setting 走 `SettingHotUpdateRefresher` 只经 `GlobalSettingFactory.set`、不再直调 `Upgrade`；`PolicyChangeEvent` 全量事件推送 + `PolicyTraceContext` 请求头优先串联）~~（2026-12-15，证据：四类门户测试 39/39 `EXIT=0`（`temp/hotupdate-test2.log`，聚合 9 + 灰度 10 + 策略中心 16 + 热更新 4，`@Test` 计数一致）；SPI 索引 `HotUpdateRefresher/HotUpdateConfigParser` 已登记）
 - ~~策略中心 UI/功能增强（保存前校验 `PolicyModule.validate` + `/validate`、整模块逐键回执、变更审计流水 `/audit`、灰度策略模块 `gray`、文件外部变更感知 `reloadIfChanged` + `plugin.policy.watch-interval-ms` 轮询、聚合失败明细 `AggregateResult`；前端孤儿行徽标/审计区/逐键失败提示）~~（2026-12-15，证据：三类门户测试 35/35 `EXIT=0`（`temp/policy-enh-test5.log`，聚合 9 + 灰度 10 + 策略中心 16，`@Test` 计数一致）；编译 `EXIT=0`；前端定向 vue-tsc 本轮两文件零错误（宿主全量 62 个既有基线错误在 ReTabs/JobView 等无关文件））
 - ~~接口聚合注解与参数上限、聚合执行门面（`@ApiAggregate` + `AggregateProperties` + `AggregateExecutor`/`ApiAggregateAdvisor`，批量入参转发；`plugin.policy.aggregate.*`）~~（2026-12-15，证据：`ApiAggregatePortalTest` 8/8、聚合+灰度+策略中心三类 30/30 `EXIT=0`（`temp/aggregate-test4.log`）；编译 `EXIT=0`）
 - ~~灰度评估器与策略注册集成测试（`ApiGrayPortalTest` 评估器+拦截器路径 10/10；`PolicyCenterPortalTest` 新增 registerAll/启动加载 2 例达 12/12；`ApiAggregatePortalTest.policyAutoConfigurationCollectsExternalModules` 真实 Spring 上下文收集验）~~（2026-12-15，证据：三类合计 30/30，`@Test` 计数 8+10+12 与 surefire 一致）
@@ -59,7 +60,7 @@
 
 ## 5. 任务：进行中
 
-- 策略中心页签浏览器验收（2026-12-15 开始；待起宿主真点：保存前校验拦截、逐键回执、孤儿行徽标、审计区）
+- 策略中心页签浏览器验收（2026-12-15 开始；待起宿主真点：保存前校验拦截、逐键回执、孤儿行徽标、审计区、回放步进、旧页签深链）
 - 配合 Logger 六页生产级验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性）
 
 ## 6. 任务：未完成
@@ -73,4 +74,5 @@
 - 易踩坑：`addExecInterceptorFirst` 只收执行链处理器，`HttpRequestInterceptor` 必须走 `addRequestInterceptorFirst`；194 上若只换 common/logger 而不补 utils-common 的 `ReflectUtils.forNameWithoutInit`，8082 会启动失败。
 - 最近一次大任务结论：2026-12-14 已把 common/logger 两个 jar 发到 194 exploded lib，并热补 utils-common 的 `ReflectUtils`，8082 已恢复。
 - 策略中心口径（2026-12-15 实测）：`PolicyCenter` 是唯一门户，只管台账/存取/应用回执；CORS 走 `DynamicCorsConfigurationSource` 实时组装（方法空=全部、来源空=不放行、`/ws/**` 全放行）；Codec/Nonce 写回 `GlobalSettingFactory` 的 `config` 分组运行时对象复用既有 upgrade 链；路径穿透是新过滤器（`plugin.policy.path-traversal.*`），完整 URL 必须先剥协议头再判双斜杠；存储默认 FileEngine 文件模式（`~/.chua/policy/policy.csv`），未引 datasource 时回落内存。system 限流/名单、oauth 配置、AI 审查业务不在本模块复制，各以 `PolicyModule` 适配器注册，装配期项如实回 `requiresRestart`。证据：`PolicyCenterPortalTest` 12/12、`mvn -o -q compile` EXIT=0；194 单类热补后 8082 200。
-- 接口聚合口径（2026-12-15）：`@ApiAggregate` 只标在恰好一个集合入参的方法上；`ApiAggregateAdvisor`（静态匹配 + 单 advice，与 `@Watch` 同构）命中后由 `AggregateExecutor` 转发——逐 target 调同名单元素方法（经 `ReflectUtils.invokeProxy` 解包异常，不走吞异常返 null 的 `invoke`，否则单个失败静默变空结果）、拍平、按 target 声明序整批去重保序合并（`key` 属性优先）。超限整次拒绝、部分失败按容错位跳过或整批抛，并行池为本模块自带守护池。全局 `plugin.policy.aggregate.enable=false` 时注解不生效。证据：`ApiAggregatePortalTest` 8/8、`ApiGrayPortalTest` 10/10、`PolicyCenterPortalTest` 12/12（聚合+灰度+策略中心 30/30）。坑：`PolicyAutoConfiguration` 的 `corsPolicyModule` 直接注入 `ApiCorsProperties` Bean——脱离宿主的单测上下文必须自备该 Bean，否则 refresh 失败。
+- 接口聚合口径（2026-12-15）：`@ApiAggregate` 只标在恰好一个集合入参的方法上；`ApiAggregateAdvisor`（静态匹配 + 单 advice，与 `@Watch` 同构）命中后由 `AggregateExecutor` 转发——逐 target 调同名单元素方法（经 `ReflectUtils.invokeProxy` 解包异常，不走吞异常返 null 的 `invoke`，否则单个失败静默变空结果）、拍平、按 target 声明序整批去重保序合并（`key` 属性优先）。超限整次拒绝、部分失败按容错位跳过或整批抛，并行池为本模块自带守护池。全局 `plugin.policy.aggregate.enable=false` 时注解不生效。证据：`ApiAggregatePortalTest` 9/9、`ApiGrayPortalTest` 10/10、`PolicyCenterPortalTest` 16/16（聚合+灰度+策略中心+热更新 39/39）。坑：`PolicyAutoConfiguration` 的 `corsPolicyModule`/`grayPolicyModule` 直接注入属性 Bean——脱离宿主的单测上下文必须自备，否则 refresh 失败。
+- 热更新与事件口径（2026-12-15）：通用热更新只经 `HotUpdateFlow`（load→parse→validate→refresh），五接口均为 SPI（`hotupdate-loader/parser/refresher` + `setting`/`policy` 实现名），载体 `HotUpdateState/HotUpdateConfigAsset` 为瘦身 record（防御拷贝）。setting 域统一走 `SettingHotUpdateRefresher`（只经 `GlobalSettingFactory.set` 落字段 + 既有 `Upgrade` 自升级链，业务不再直调 `Upgrade.upgrade`）；策略域走 `PolicyHotUpdateParser/Refresher` 复用 `PolicyCenter.validate/save`。每次 save/delete/reload 发 `PolicyChangeEvent` 并写审计（共用 `PolicyTraceContext`：请求头 `X-Trace-Id` 优先 → MDC `policy.traceId` → 既有 `traceId` → 新生成），控制器四写端点已透传并回 `traceId`。前端回放区把审计流水按时间序拼 `ReFlowGraph` 事件链只读回放；system 旧五页签（热更新/限流/名单保留/灰度/接口管控）可写入口收敛到策略中心深链，不再双写。

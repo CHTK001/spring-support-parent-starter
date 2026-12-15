@@ -1,6 +1,8 @@
 package com.chua.starter.common.support.api.policy;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ApplicationEventPublisherAware;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -23,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 不因策略文件缺失而报错。</p>
  */
 @Slf4j
-public class PolicyCenter {
+public class PolicyCenter implements ApplicationEventPublisherAware {
 
     /**
      * 模块台账（键 → 模块实现）。
@@ -47,6 +49,34 @@ public class PolicyCenter {
     private final java.util.Deque<PolicyAuditEntry> audit = new java.util.ArrayDeque<>();
 
     private static final int AUDIT_LIMIT = 500;
+
+    /**
+     * 事件发布器（容器装配注入；无容器时为 null，只记审计不发事件）。
+     */
+    private volatile ApplicationEventPublisher publisher;
+
+    @Override
+    public void setApplicationEventPublisher(ApplicationEventPublisher publisher) {
+        this.publisher = publisher;
+    }
+
+    /**
+     * 发布一次策略变更事件（无发布器时静默跳过，不拖垮保存）。
+     */
+    private void publishChange(String module, String configKey, String action,
+                               String text, PolicyApplyResult result, String traceId) {
+        ApplicationEventPublisher current = publisher;
+        if (current == null) {
+            return;
+        }
+        try {
+            current.publishEvent(new PolicyChangeEvent(this, module, configKey, action,
+                    PolicyAuditEntry.summarize(configKey, text),
+                    result.applied(), result.requiresRestart(), traceId));
+        } catch (RuntimeException e) {
+            log.warn("[policy] 变更事件发布失败: {}.{} - {}", module, configKey, e.getMessage());
+        }
+    }
 
     /**
      * 构造。
@@ -187,7 +217,9 @@ public class PolicyCenter {
         store.put(module, configKey, text, valueType == null ? inferType(value) : valueType, description);
         memory.computeIfAbsent(module, key -> new ConcurrentHashMap<>()).put(configKey, normalize(text));
         PolicyApplyResult result = applyTo(module);
-        appendAudit(module, configKey, "save", text, result);
+        String traceId = PolicyTraceContext.current(null);
+        appendAudit(module, configKey, "save", text, result, traceId);
+        publishChange(module, configKey, "save", text, result, traceId);
         return result;
     }
 
@@ -205,26 +237,34 @@ public class PolicyCenter {
             mirror.remove(configKey);
         }
         PolicyApplyResult result = applyTo(module);
-        appendAudit(module, configKey, "delete", "", result);
+        String traceId = PolicyTraceContext.current(null);
+        appendAudit(module, configKey, "delete", "", result, traceId);
+        publishChange(module, configKey, "delete", "", result, traceId);
         return result;
     }
 
     /**
      * 追记一条变更审计（密钥只记掩码；环形上限见 {@link #AUDIT_LIMIT}）。
+     * 日志带 traceId=MDC 串联键，同一请求的审计/事件/业务日志可按 traceId 对齐。
      */
     private void appendAudit(String module, String configKey, String action,
                              String text, PolicyApplyResult result) {
+        appendAudit(module, configKey, action, text, result, PolicyTraceContext.current(null));
+    }
+
+    private void appendAudit(String module, String configKey, String action,
+                             String text, PolicyApplyResult result, String traceId) {
         PolicyAuditEntry entry = new PolicyAuditEntry(module, configKey, action,
                 PolicyAuditEntry.summarize(configKey, text),
-                result.applied(), result.requiresRestart(), java.time.Instant.now());
+                result.applied(), result.requiresRestart(), java.time.Instant.now(), traceId);
         synchronized (audit) {
             audit.addLast(entry);
             while (audit.size() > AUDIT_LIMIT) {
                 audit.removeFirst();
             }
         }
-        log.info("[policy] 变更审计: {}.{} {} applied={} requiresRestart={}",
-                module, configKey, action, result.applied(), result.requiresRestart());
+        log.info("[policy] 变更审计: {}.{} {} applied={} requiresRestart={} traceId={}",
+                module, configKey, action, result.applied(), result.requiresRestart(), traceId);
     }
 
     /**
@@ -264,7 +304,12 @@ public class PolicyCenter {
             return List.of();
         }
         log.info("[policy] 检测到策略文件外部变更，已重载并重新应用全部模块");
-        return loadAllOnStartup();
+        List<PolicyApplyResult> results = loadAllOnStartup();
+        String traceId = PolicyTraceContext.current(null);
+        for (PolicyApplyResult one : results) {
+            publishChange(one.module(), "", "reload", "", one, traceId);
+        }
+        return results;
     }
 
     /**

@@ -284,6 +284,26 @@ public class PolicyAutoConfiguration {
     }
 
     /**
+     * 通用热更新编排门面（load → parse → validate → refresh 一条线）。
+     *
+     * <p>装配 policy 解析器与刷新器、setting 刷新器；业务经本门面触发热更新，
+     * 不再各自直调 {@code GlobalSettingFactory.set} 或 {@code Upgrade.upgrade}。</p>
+     *
+     * @param center 策略中心
+     * @return 热更新门面
+     */
+    @Bean
+    @ConditionalOnMissingBean(com.chua.starter.common.support.api.hotupdate.HotUpdateFlow.class)
+    public com.chua.starter.common.support.api.hotupdate.HotUpdateFlow hotUpdateFlow(PolicyCenter center) {
+        com.chua.starter.common.support.api.hotupdate.HotUpdateFlow flow =
+                new com.chua.starter.common.support.api.hotupdate.HotUpdateFlow();
+        flow.setParser(new PolicyHotUpdateParser(center));
+        flow.registerRefresher(new PolicyHotUpdateRefresher(center));
+        flow.registerRefresher(new com.chua.starter.common.support.api.hotupdate.SettingHotUpdateRefresher());
+        return flow;
+    }
+
+    /**
      * 策略中心保持器（启动加载的承载 Bean）。
      *
      * @param center 策略中心

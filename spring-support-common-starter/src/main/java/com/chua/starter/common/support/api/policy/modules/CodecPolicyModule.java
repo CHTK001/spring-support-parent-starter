@@ -100,9 +100,39 @@ public class CodecPolicyModule implements PolicyModule {
         if (config.containsKey("CodecResponseOpen")) {
             response.setCodecResponseOpen(PolicyValues.bool(config, "CodecResponseOpen", response.isCodecResponseOpen()));
         }
-        // upgrade 自升级：Setting 的 upgrade 把新值刷进同一实例，Register.check 读到的即最新值
-        setting.upgrade(setting);
-        response.upgrade(response);
+        // 经 HotUpdateFlow 的 setting 刷新器落字段（只经 GlobalSettingFactory.set，
+        // 不再直调 Upgrade.upgrade）：同一实例被原地改写，下一次请求即按新值执行。
+        com.chua.starter.common.support.api.hotupdate.SettingHotUpdateRefresher settingRefresher =
+                new com.chua.starter.common.support.api.hotupdate.SettingHotUpdateRefresher();
+        java.util.Map<String, Object> reqParams = new java.util.LinkedHashMap<>();
+        if (config.containsKey("CodecRequestOpen")) {
+            reqParams.put("codecRequestOpen", setting.isCodecRequestOpen());
+        }
+        if (config.containsKey("CodecTraceOpen")) {
+            reqParams.put("codecTraceOpen", setting.isCodecTraceOpen());
+        }
+        if (config.containsKey("CodecSniffOpen")) {
+            reqParams.put("codecSniffOpen", setting.isCodecSniffOpen());
+        }
+        if (config.containsKey("ApiSignOpen")) {
+            reqParams.put("apiSignOpen", setting.isApiSignOpen());
+        }
+        if (config.containsKey("CodecType")) {
+            reqParams.put("codecType", setting.getCodecType());
+        }
+        if (config.containsKey("CodecRequestKey")) {
+            reqParams.put("codecRequestKey", setting.getCodecRequestKey());
+        }
+        if (!reqParams.isEmpty()) {
+            settingRefresher.refresh(new com.chua.starter.common.support.api.hotupdate.HotUpdateConfigAsset(
+                    "setting:config", reqParams, trigger, null));
+        }
+        if (config.containsKey("CodecResponseOpen")) {
+            java.util.Map<String, Object> respParams = new java.util.LinkedHashMap<>();
+            respParams.put("codecResponseOpen", response.isCodecResponseOpen());
+            settingRefresher.refresh(new com.chua.starter.common.support.api.hotupdate.HotUpdateConfigAsset(
+                    "setting:config", respParams, trigger, null));
+        }
         log.info("[policy:codec] 已应用: requestOpen={}, responseOpen={}, traceOpen={}, sniffOpen={}, signOpen={}, type={}",
                 setting.isCodecRequestOpen(), response.isCodecResponseOpen(),
                 setting.isCodecTraceOpen(), setting.isCodecSniffOpen(), setting.isApiSignOpen(), setting.getCodecType());

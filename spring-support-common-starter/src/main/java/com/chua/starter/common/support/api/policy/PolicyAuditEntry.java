@@ -16,6 +16,7 @@ import java.time.Instant;
  * @param applied    是否已应用到运行时
  * @param requiresRestart 是否需要重启
  * @param at         变更时刻（ISO Instant）
+ * @param traceId    串联标识（优先取请求头，见 PolicyTraceContext）
  * @author CH
  * @since 4.0.0.52
  */
@@ -26,7 +27,31 @@ public record PolicyAuditEntry(
         String valueSummary,
         boolean applied,
         boolean requiresRestart,
-        Instant at) {
+        Instant at,
+        String traceId) {
+
+    /**
+     * 兼容构造（无 traceId 时为空串）：存量调用点与序列化不受影响。
+     *
+     * @param module          模块键
+     * @param configKey       配置键名
+     * @param action          动作
+     * @param valueSummary    值摘要
+     * @param applied         是否已应用到运行时
+     * @param requiresRestart 是否需要重启
+     * @param at              变更时刻
+     */
+    public PolicyAuditEntry(String module, String configKey, String action, String valueSummary,
+                            boolean applied, boolean requiresRestart, Instant at) {
+        this(module, configKey, action, valueSummary, applied, requiresRestart, at, "");
+    }
+
+    /**
+     * 紧凑构造：traceId 空值归一。
+     */
+    public PolicyAuditEntry {
+        traceId = traceId == null ? "" : traceId;
+    }
 
     /**
      * 密钥类键判别（与 PolicyController 掩码同一口径，避免两处名单分叉）。

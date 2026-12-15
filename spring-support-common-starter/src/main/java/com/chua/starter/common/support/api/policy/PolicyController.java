@@ -118,15 +118,24 @@ public class PolicyController {
     @PostMapping("/save")
     @SysLog
     @Permission(role = {"admin", "super_admin"})
-    public ReturnResult<Map<String, Object>> save(@RequestBody Map<String, Object> body) {
+    public ReturnResult<Map<String, Object>> save(@RequestBody Map<String, Object> body,
+                                                  jakarta.servlet.http.HttpServletRequest request) {
         String module = stringOf(body.get("module"));
         String key = stringOf(body.get("key"));
         if (module.isBlank() || key.isBlank()) {
             return ReturnResult.error("module 与 key 不能为空");
         }
-        PolicyApplyResult result = center.save(module, key, body.get("value"),
-                stringOf(body.get("valueType")), stringOf(body.get("description")));
-        return ReturnResult.ok(applyView(module, result, key));
+        String traceId = PolicyTraceContext.current(request);
+        PolicyTraceContext.bind(traceId);
+        try {
+            PolicyApplyResult result = center.save(module, key, body.get("value"),
+                    stringOf(body.get("valueType")), stringOf(body.get("description")));
+            Map<String, Object> view = applyView(module, result, key);
+            view.put("traceId", traceId);
+            return ReturnResult.ok(view);
+        } finally {
+            PolicyTraceContext.unbind();
+        }
     }
 
     /**
@@ -170,7 +179,20 @@ public class PolicyController {
     @SysLog
     @Permission(role = {"admin", "super_admin"})
     public ReturnResult<Map<String, Object>> saveModule(@PathVariable String module,
-                                                          @RequestBody Map<String, Object> config) {
+                                                          @RequestBody Map<String, Object> config,
+                                                          jakarta.servlet.http.HttpServletRequest request) {
+        String traceId = PolicyTraceContext.current(request);
+        PolicyTraceContext.bind(traceId);
+        try {
+            return saveModuleInternal(module, config, traceId);
+        } finally {
+            PolicyTraceContext.unbind();
+        }
+    }
+
+    private ReturnResult<Map<String, Object>> saveModuleInternal(String module,
+                                                                 Map<String, Object> config,
+                                                                 String traceId) {
         List<Map<String, Object>> results = new ArrayList<>();
         PolicyApplyResult last = null;
         boolean anyFailed = false;
@@ -189,6 +211,7 @@ public class PolicyController {
         view.put("results", results);
         view.put("anyFailed", anyFailed);
         view.put("anyRestart", anyRestart);
+        view.put("traceId", traceId);
         return ReturnResult.ok(view);
     }
 
@@ -203,9 +226,18 @@ public class PolicyController {
     @DeleteMapping("/keys")
     @SysLog
     @Permission(role = {"admin", "super_admin"})
-    public ReturnResult<Map<String, Object>> delete(@RequestParam String module, @RequestParam String key) {
-        PolicyApplyResult result = center.delete(module, key);
-        return ReturnResult.ok(applyView(module, result));
+    public ReturnResult<Map<String, Object>> delete(@RequestParam String module, @RequestParam String key,
+                                                     jakarta.servlet.http.HttpServletRequest request) {
+        String traceId = PolicyTraceContext.current(request);
+        PolicyTraceContext.bind(traceId);
+        try {
+            PolicyApplyResult result = center.delete(module, key);
+            Map<String, Object> view = applyView(module, result);
+            view.put("traceId", traceId);
+            return ReturnResult.ok(view);
+        } finally {
+            PolicyTraceContext.unbind();
+        }
     }
 
     /**
@@ -218,14 +250,25 @@ public class PolicyController {
     @PostMapping("/modules/{module}/apply")
     @SysLog
     @Permission(role = {"admin", "super_admin"})
-    public ReturnResult<Map<String, Object>> apply(@PathVariable String module) {
-        PolicyModule target = center.modules().get(module);
-        if (target == null) {
-            return ReturnResult.ok(applyView(module,
-                    new PolicyApplyResult(module, false, false, "模块未注册")));
+    public ReturnResult<Map<String, Object>> apply(@PathVariable String module,
+                                                  jakarta.servlet.http.HttpServletRequest request) {
+        String traceId = PolicyTraceContext.current(request);
+        PolicyTraceContext.bind(traceId);
+        try {
+            PolicyModule target = center.modules().get(module);
+            if (target == null) {
+                Map<String, Object> view = applyView(module,
+                        new PolicyApplyResult(module, false, false, "模块未注册"));
+                view.put("traceId", traceId);
+                return ReturnResult.ok(view);
+            }
+            PolicyApplyResult result = target.apply("manual", center.config(module));
+            Map<String, Object> view = applyView(module, result);
+            view.put("traceId", traceId);
+            return ReturnResult.ok(view);
+        } finally {
+            PolicyTraceContext.unbind();
         }
-        PolicyApplyResult result = target.apply("manual", center.config(module));
-        return ReturnResult.ok(applyView(module, result));
     }
 
     /**
