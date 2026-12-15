@@ -5,12 +5,15 @@ import com.chua.common.support.task.backup.BackupVerifier;
 import com.chua.starter.common.support.annotations.Permission;
 import com.chua.common.support.task.backup.DatabaseToolConfig;
 import com.chua.common.support.task.backup.RestorePreflight;
+import com.chua.starter.datapool.support.backup.BackupDirSettings;
 import com.chua.starter.datapool.support.backup.BackupEventStreamRegistry;
+import com.chua.starter.datapool.support.backup.BackupPlanService;
 import com.chua.starter.datapool.support.backup.BackupQueueService;
 import com.chua.starter.datapool.support.backup.BackupQueueSettings;
 import com.chua.starter.datapool.support.backup.DatabaseBackupService;
 import com.chua.starter.datapool.support.backup.DatabaseToolService;
 import com.chua.starter.datapool.support.entity.MsBackupHistory;
+import com.chua.starter.datapool.support.entity.MsBackupPlan;
 import com.chua.starter.datapool.support.entity.MsBackupTask;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -76,6 +79,16 @@ public class DatabaseBackupController {
      * 备份队列调度配置
      */
     private final BackupQueueSettings backupQueueSettings;
+
+    /**
+     * 备份计划（到点入队，不另起执行引擎）
+     */
+    private final BackupPlanService backupPlanService;
+
+    /**
+     * 备份根目录与保留策略的运行期覆盖
+     */
+    private final BackupDirSettings backupDirSettings;
 
     /**
      * 备份事件流注册中心
@@ -146,6 +159,39 @@ public class DatabaseBackupController {
     public ReturnResult<Map<String, Object>> saveBackupDir(@RequestBody Map<String, String> body) {
         String path = body == null ? null : body.get("path");
         return call("保存备份目录", () -> databaseBackupService.saveBackupDir(path));
+    }
+
+    /**
+     * 保存保留策略（保留天数 / 最大份数）；返回落盘后的生效值供页面回读渲染。
+     *
+     * @param body {@code {"retentionDays": 30, "maxBackupCount": 0}}
+     * @return 生效视图（retentionDays / maxBackupCount）
+     */
+    @Operation(summary = "保存保留策略")
+    @Permission("admin")
+    @PutMapping("/config/retention")
+    public ReturnResult<Map<String, Object>> saveRetention(@RequestBody(required = false) Map<String, Object> body) {
+        Integer days = body == null ? null : intValue(body.get("retentionDays"));
+        Integer max = body == null ? null : intValue(body.get("maxBackupCount"));
+        int[] saved = backupDirSettings.saveRetention(days, max);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("retentionDays", saved[0]);
+        view.put("maxBackupCount", saved[1]);
+        return ReturnResult.ok(view);
+    }
+
+    private static Integer intValue(Object v) {
+        if (v instanceof Number n) {
+            return n.intValue();
+        }
+        if (v instanceof String s && !s.isBlank()) {
+            try {
+                return Integer.parseInt(s.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     /**
@@ -425,6 +471,26 @@ public class DatabaseBackupController {
     }
 
     /**
+     * 只重试指定的失败表（其余表状态不动；点名表不存在或非失败态时明确拒绝）。
+     *
+     * @param id   任务 ID
+     * @param body {@code {"tables": ["表名", ...]}}
+     * @return 是否受理
+     */
+    @Operation(summary = "按表重试备份任务")
+    @PostMapping("/queue/{id}/retry-tables")
+    public ReturnResult<Boolean> retryTables(@PathVariable Long id,
+                                             @RequestBody(required = false) java.util.Map<String, Object> body) {
+        java.util.List<String> tables = new java.util.ArrayList<>();
+        if (body != null && body.get("tables") instanceof java.util.List<?> list) {
+            for (Object v : list) {
+                if (v != null) tables.add(String.valueOf(v));
+            }
+        }
+        return call("按表重试备份任务", () -> backupQueueService.retryTables(id, tables));
+    }
+
+    /**
      * 取消尚未开始的队列任务。
      *
      * @param id 任务 ID
@@ -449,6 +515,126 @@ public class DatabaseBackupController {
     }
 
     /**
+     * 备份计划列表（到点只往现有队列入队，不另起执行引擎）。
+     *
+     * @return 全部计划
+     */
+    @Operation(summary = "备份计划列表")
+    @GetMapping("/plans")
+    public ReturnResult<List<MsBackupPlan>> plans() {
+        return call("读取备份计划", backupPlanService::list);
+    }
+
+    /**
+     * 新增或更新备份计划（cron 非法直接拒绝，不落脏计划）。
+     *
+     * @param body 计划入参（name 必填；id 非空表示更新该计划）
+     * @return 落库后的计划
+     */
+    @Operation(summary = "保存备份计划")
+    @Permission("admin")
+    @PostMapping("/plans")
+    public ReturnResult<MsBackupPlan> savePlan(@RequestBody(required = false) java.util.Map<String, Object> body) {
+        Long id = body == null ? null : longValue(body.get("id"));
+        String name = body == null ? null : stringValue(body.get("name"));
+        Long dsId = body == null ? null : longValue(body.get("datasourceId"));
+        @SuppressWarnings("unchecked")
+        java.util.List<String> tables = body == null ? List.of() : stringList(body.get("tables"));
+        Boolean includeData = body == null ? null : boolValue(body.get("includeData"));
+        String resumeMode = body == null ? null : stringValue(body.get("resumeMode"));
+        String cron = body == null ? null : stringValue(body.get("cron"));
+        Boolean enabled = body == null ? null : boolValue(body.get("enabled"));
+        return call("保存备份计划", () -> backupPlanService.save(id,
+                new BackupPlanService.PlanInput(name, dsId, tables, includeData, resumeMode, cron, enabled)));
+    }
+
+    /**
+     * 删除备份计划（已入队任务与历史记录不受影响）。
+     *
+     * @param id 计划 ID
+     * @return 是否受理
+     */
+    @Operation(summary = "删除备份计划")
+    @Permission("admin")
+    @DeleteMapping("/plans/{id}")
+    public ReturnResult<Boolean> deletePlan(@PathVariable Long id) {
+        return call("删除备份计划", () -> backupPlanService.delete(id));
+    }
+
+    /**
+     * 启停备份计划；启用时按 cron 重算下次运行时间。
+     *
+     * @param id   计划 ID
+     * @param body {@code {"enabled": true}}
+     * @return 是否受理
+     */
+    @Operation(summary = "启停备份计划")
+    @Permission("admin")
+    @PutMapping("/plans/{id}/enabled")
+    public ReturnResult<Boolean> setPlanEnabled(@PathVariable Long id,
+                                               @RequestBody(required = false) java.util.Map<String, Object> body) {
+        boolean enabled = body != null && Boolean.TRUE.equals(boolValue(body.get("enabled")));
+        return call("启停备份计划", () -> backupPlanService.setEnabled(id, enabled));
+    }
+
+    /**
+     * 手动触发一次计划（停用计划也可手动跑，立即往现有队列入队）。
+     *
+     * @param id 计划 ID
+     * @return 新生成的队列任务 ID
+     */
+    @Operation(summary = "手动触发备份计划")
+    @Permission("admin")
+    @PostMapping("/plans/{id}/trigger")
+    public ReturnResult<Long> triggerPlan(@PathVariable Long id) {
+        return call("触发备份计划", () -> backupPlanService.triggerNow(id));
+    }
+
+    private static Long longValue(Object v) {
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        if (v instanceof String s && !s.isBlank()) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static String stringValue(Object v) {
+        return v == null ? null : String.valueOf(v);
+    }
+
+    private static Boolean boolValue(Object v) {
+        if (v instanceof Boolean b) {
+            return b;
+        }
+        if (v instanceof Number n) {
+            return n.intValue() != 0;
+        }
+        if (v instanceof String s) {
+            return Boolean.parseBoolean(s.trim());
+        }
+        return null;
+    }
+
+    private static java.util.List<String> stringList(Object v) {
+        if (!(v instanceof java.util.List<?> list)) {
+            return List.of();
+        }
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Object o : list) {
+            if (o != null && !String.valueOf(o).isBlank()) {
+                out.add(String.valueOf(o).trim());
+            }
+        }
+        return out;
+    }
+
+    /**
      * 触发一次恢复（危险操作：必须显式 {@code confirm=true}）。
      *
      * @param params 恢复参数
@@ -462,6 +648,21 @@ public class DatabaseBackupController {
             databaseBackupService.triggerRestore(params);
             return true;
         });
+    }
+
+    /**
+     * 只读预览恢复脚本前若干条语句（不执行、不落操作日志；仅 .sql）。
+     *
+     * @param target 脚本路径
+     * @param limit  最多返回条数（默认 5）
+     * @return 预览行
+     */
+    @Operation(summary = "预览恢复脚本语句")
+    @GetMapping("/restore/preview")
+    public ReturnResult<java.util.List<java.util.Map<String, Object>>> previewScript(
+            @RequestParam String target,
+            @RequestParam(defaultValue = "5") int limit) {
+        return call("预览恢复脚本", () -> databaseBackupService.previewScript(target, limit));
     }
 
     /**

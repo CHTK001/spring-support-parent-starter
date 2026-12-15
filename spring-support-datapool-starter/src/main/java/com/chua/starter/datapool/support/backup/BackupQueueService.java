@@ -332,8 +332,8 @@ public class BackupQueueService {
      * @param taskId 任务 ID
      * @return 进度计数
      */
-    public Map<String, Long> progress(Long taskId) {
-        Map<String, Long> out = new LinkedHashMap<>();
+    public Map<String, Object> progress(Long taskId) {
+        Map<String, Object> out = new LinkedHashMap<>();
         out.put("total", itemMapper.selectCount(new LambdaQueryWrapper<MsBackupTaskItem>()
                 .eq(MsBackupTaskItem::getTaskId, taskId)));
         out.put("done", itemMapper.selectCount(new LambdaQueryWrapper<MsBackupTaskItem>()
@@ -342,7 +342,64 @@ public class BackupQueueService {
                 .eq(MsBackupTaskItem::getTaskId, taskId).eq(MsBackupTaskItem::getItemStatus, ITEM_FAILED)));
         out.put("pending", itemMapper.selectCount(new LambdaQueryWrapper<MsBackupTaskItem>()
                 .eq(MsBackupTaskItem::getTaskId, taskId).eq(MsBackupTaskItem::getItemStatus, ITEM_PENDING)));
+        // 失败表清单：前端展开行直接列出并支持按表重试，不必再为每张失败表起一个请求
+        out.put("failedTables", itemMapper.selectList(new LambdaQueryWrapper<MsBackupTaskItem>()
+                        .eq(MsBackupTaskItem::getTaskId, taskId).eq(MsBackupTaskItem::getItemStatus, ITEM_FAILED)
+                        .orderByAsc(MsBackupTaskItem::getId))
+                .stream().map(item -> {
+                    Map<String, Object> one = new LinkedHashMap<>();
+                    one.put("tableName", item.getTableName());
+                    one.put("error", item.getItemError());
+                    return one;
+                }).toList());
         return out;
+    }
+
+    /**
+     * 只重试指定失败表（其余表状态不动）；表名为空时等价于整任务 {@link #retry(Long)}。
+     *
+     * <p>与整任务重试共用同一重置逻辑，差别只在置为待执行的表集合：整任务按 A/B 策略，
+     * 按表只放行点名的失败/跳过表，已完成表保持 DONE 不重跑。点名表不存在或非失败态时
+     * 明确拒绝（返回 false），不静默放行整任务。</p>
+     *
+     * @param taskId 任务 ID
+     * @param tables 指定的表名列表（为空走整任务重试）
+     * @return 是否受理
+     */
+    public boolean retryTables(Long taskId, java.util.List<String> tables) {
+        if (tables == null || tables.isEmpty()) {
+            return retry(taskId);
+        }
+        MsBackupTask task = taskMapper.selectById(taskId);
+        if (task == null || RUNNING.equals(task.getTaskStatus()) || SUCCESS.equals(task.getTaskStatus())) {
+            return false;
+        }
+        java.util.List<String> wanted = tables.stream()
+                .filter(t -> t != null && !t.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (wanted.isEmpty()) {
+            return retry(taskId);
+        }
+        int updated = itemMapper.update(null, new LambdaUpdateWrapper<MsBackupTaskItem>()
+                .eq(MsBackupTaskItem::getTaskId, taskId)
+                .in(MsBackupTaskItem::getTableName, wanted)
+                .in(MsBackupTaskItem::getItemStatus, ITEM_FAILED, "SKIPPED")
+                .set(MsBackupTaskItem::getItemStatus, ITEM_PENDING)
+                .set(MsBackupTaskItem::getItemError, null));
+        if (updated == 0) {
+            return false;
+        }
+        task.setTaskStatus(PENDING);
+        task.setTaskError(null);
+        task.setTaskStartedAt(null);
+        task.setTaskFinishedAt(null);
+        task.setTaskNextRunAt(LocalDateTime.now());
+        taskMapper.updateById(task);
+        taskContexts.put(taskId, operLogRecorder.capture());
+        wakeup.execute(this::tick);
+        return true;
     }
 
     /**
@@ -591,6 +648,10 @@ public class BackupQueueService {
         // 顺序要紧：recordHistory 需要入队时捕获的操作人，recordOperLog 会把同一份上下文取出消费；
         // 若先记操作日志再记历史，操作人就只剩空值了。
         recordHistory(task, status, error, backupPath, fileCount, totalSize, finishedAt);
+        // 备份成功后自动校验一次并回写历史（最佳努力，不改任务终态）
+        if (SUCCESS.equals(status) && backupPath != null && !backupPath.isBlank()) {
+            backupService.autoVerifyAndRecord(backupPath);
+        }
         recordOperLog(task, status, error, fileCount);
         scheduleNextByPolicy();
         log.info("[backup-queue] task={} -> {} tables={} bytes={}", task.getId(), status, fileCount, totalSize);
@@ -617,7 +678,7 @@ public class BackupQueueService {
             }
             StringBuilder detail = new StringBuilder("队列任务 #").append(task.getId())
                     .append("（").append(task.getTaskResumeMode()).append("）");
-            Map<String, Long> counts = progress(task.getId());
+            Map<String, Object> counts = progress(task.getId());
             detail.append("；表 ").append(counts.getOrDefault("total", 0L)).append(" 张")
                     .append("，完成批次 ").append(fileCount);
             if (error != null && !error.isBlank()) {

@@ -1,10 +1,12 @@
 -- =====================================================================
--- V3.7__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
+-- V3.8__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
 -- 2026-12-01 合并: 原 V3.1__init_all_datapool.sql（建表基线）与
 --   V3.2__init_backup_and_sync.sql（备份历史 / 同步任务 / 运行日志）
 --   按原顺序并入本文件并删除原文件；换新文件名以便存量库补跑新增内容。
 -- 通道: INIT 同步建表（表结构先于种子数据就位）
 -- 版本递进原因: FlywayLike 按「脚本名 + 版本」记账，命中成功记录即跳过。
+--   V3.7 -> V3.8 = 补 ms_backup_plan（计划备份台账）与 ms_backup_history 的
+--   verify_status / verify_time（备份完成自动校验回写；2026-12-15）。
 --   V3.6 -> V3.7 = 补 ms_backup_history 的 operator（触发人；2026-12-14）。
 --   V3.5 -> V3.6 = 补 ms_backup_history 的 datasource_id / backup_scope /
 --   backup_tables / backup_mode / include_data（重试与归属；2026-12-12）。
@@ -398,6 +400,8 @@ CREATE TABLE IF NOT EXISTS `ms_backup_history` (
     `backup_mode`      VARCHAR(16)  DEFAULT NULL            COMMENT '备份模式: auto / native / jdbc',
     `include_data`     TINYINT      DEFAULT NULL            COMMENT '是否导出数据: 1 是 / 0 仅结构',
     `operator`         VARCHAR(64)  DEFAULT NULL            COMMENT '触发人（用户名优先，无鉴权时为空）',
+    `verify_status`    VARCHAR(16)  DEFAULT NULL            COMMENT '自动校验: PASS/FAIL（手动校验不回写此列）',
+    `verify_time`      DATETIME     DEFAULT NULL            COMMENT '自动校验时间',
     `success`          TINYINT      DEFAULT NULL            COMMENT '结果: 1 成功 / 0 失败',
     `backup_path`      VARCHAR(512) DEFAULT NULL            COMMENT '备份产物路径',
     `manifest_path`    VARCHAR(512) DEFAULT NULL            COMMENT '备份清单路径',
@@ -491,6 +495,33 @@ PREPARE align_bk_operator FROM @ddl;
 EXECUTE align_bk_operator;
 DEALLOCATE PREPARE align_bk_operator;
 
+-- 1.0.2 备份历史补「自动校验」（V3.7 -> V3.8）
+--   备份收口自动跑一次 SHA-256 核对后回写 PASS/FAIL 与时间；手动校验仍走既有
+--   /verify 接口并落操作日志，不回写这两列（避免把手动复验误标成自动结论）。
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history'
+             AND COLUMN_NAME = 'verify_status'),
+    'ALTER TABLE `ms_backup_history` ADD COLUMN `verify_status` VARCHAR(16) DEFAULT NULL COMMENT ''自动校验: PASS/FAIL'' AFTER `operator`',
+    'DO 0'));
+PREPARE align_bk_verify_status FROM @ddl;
+EXECUTE align_bk_verify_status;
+DEALLOCATE PREPARE align_bk_verify_status;
+
+SET @ddl = (SELECT IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history')
+    AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ms_backup_history'
+             AND COLUMN_NAME = 'verify_time'),
+    'ALTER TABLE `ms_backup_history` ADD COLUMN `verify_time` DATETIME DEFAULT NULL COMMENT ''自动校验时间'' AFTER `verify_status`',
+    'DO 0'));
+PREPARE align_bk_verify_time FROM @ddl;
+EXECUTE align_bk_verify_time;
+DEALLOCATE PREPARE align_bk_verify_time;
+
 -- ----------------------------------------------------------
 -- 1.1 数据库备份任务队列（备份中心「加入队列」的持久化台账）
 -- ----------------------------------------------------------
@@ -532,6 +563,27 @@ CREATE TABLE IF NOT EXISTS `ms_backup_task_item` (
     KEY `ms_backup_task_item_idx_task` (`task_id`, `item_status`),
     UNIQUE KEY `ms_backup_task_item_uk_task_table` (`task_id`, `table_name`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据库备份任务表级进度';
+
+-- ----------------------------------------------------------
+-- 1.3 数据库备份计划（到点只往现有队列入队，不新建执行引擎；2026-12-15）
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `ms_backup_plan` (
+    `id`                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `plan_name`          VARCHAR(128) NOT NULL                COMMENT '计划名称',
+    `plan_datasource_id` BIGINT       DEFAULT NULL            COMMENT '目标数据源 ID，空=宿主默认库',
+    `plan_tables`        LONGTEXT     DEFAULT NULL            COMMENT '选表 JSON 数组，空=全部',
+    `plan_include_data`  TINYINT      NOT NULL DEFAULT 1      COMMENT '是否导出数据: 1 是 / 0 仅表结构',
+    `plan_resume_mode`   VARCHAR(16)  NOT NULL DEFAULT 'RESUME' COMMENT '中断恢复: RESUME 按表续跑 / RESTART 整任务重跑',
+    `plan_cron`          VARCHAR(64)  DEFAULT NULL            COMMENT '定时表达式(Spring 6 段 cron)，空表示仅手动触发',
+    `plan_enabled`       TINYINT(1)   NOT NULL DEFAULT 1      COMMENT '是否启用: 1 启用 0 停用',
+    `plan_next_run_at`   DATETIME     DEFAULT NULL            COMMENT '下次计划执行时间（调度回写）',
+    `plan_last_task_id`  BIGINT       DEFAULT NULL            COMMENT '最近一次入队生成的队列任务 ID',
+    `plan_last_run_at`   DATETIME     DEFAULT NULL            COMMENT '最近一次触发时间',
+    `create_time`        DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time`        DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`id`),
+    KEY `ms_backup_plan_idx_enabled_next` (`plan_enabled`, `plan_next_run_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据库备份计划';
 
 -- ----------------------------------------------------------
 -- 2. 数据同步任务

@@ -87,6 +87,18 @@ public class MsBackupHistory implements Serializable {
     private String operator;
 
     /**
+     * 自动校验结论：PASS / FAIL（备份收口自动校验回写；手动校验不回写此列）
+     */
+    @Schema(description = "自动校验: PASS/FAIL")
+    private String verifyStatus;
+
+    /**
+     * 自动校验时间
+     */
+    @Schema(description = "自动校验时间")
+    private java.time.LocalDateTime verifyTime;
+
+    /**
      * 结果: 1 成功 / 0 失败
      */
     @Schema(description = "结果: 1 成功 / 0 失败")

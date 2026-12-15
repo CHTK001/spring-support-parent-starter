@@ -33,6 +33,12 @@ public class BackupDirSettings {
     /** 覆盖项键名 */
     private static final String KEY_DIR = "backup.dir";
 
+    /** 保留天数覆盖项键名（页面可配；未覆盖时回落启动参数） */
+    private static final String KEY_RETENTION_DAYS = "backup.retention-days";
+
+    /** 最大份数覆盖项键名（0 表示不限） */
+    private static final String KEY_MAX_COUNT = "backup.max-count";
+
     /** 配置目录名（位于用户主目录下，与默认备份根同父） */
     private static final String CONFIG_DIR = "monitor-backup";
 
@@ -86,6 +92,67 @@ public class BackupDirSettings {
     public String effectiveDir() {
         String override = overrideDir();
         return override == null ? defaultDir() : override;
+    }
+
+    /**
+     * 生效的保留天数（页面覆盖优先，未覆盖回落启动参数）。
+     *
+     * @return 保留天数
+     */
+    public int retentionDays() {
+        String value = load().getProperty(KEY_RETENTION_DAYS);
+        if (value == null || value.isBlank()) {
+            return properties.getRetentionDays();
+        }
+        try {
+            return Math.max(1, Integer.parseInt(value.trim()));
+        } catch (NumberFormatException e) {
+            return properties.getRetentionDays();
+        }
+    }
+
+    /**
+     * 生效的最大备份份数（页面覆盖优先，0 表示不限）。
+     *
+     * @return 最大份数
+     */
+    public int maxBackupCount() {
+        String value = load().getProperty(KEY_MAX_COUNT);
+        if (value == null || value.isBlank()) {
+            return properties.getMaxBackupCount();
+        }
+        try {
+            return Math.max(0, Integer.parseInt(value.trim()));
+        } catch (NumberFormatException e) {
+            return properties.getMaxBackupCount();
+        }
+    }
+
+    /**
+     * 保存保留策略并返回落盘后的生效值（非法值直接拒绝，不落盘半截配置）。
+     *
+     * @param retentionDays 保留天数（≥1；null 表示不改）
+     * @param maxBackupCount 最大份数（≥0，0 表示不限；null 表示不改）
+     * @return 生效的保留天数与最大份数（以 {@code [天数, 份数]} 数组返回，调用方按回读渲染）
+     */
+    public int[] saveRetention(Integer retentionDays, Integer maxBackupCount) {
+        if (retentionDays != null && retentionDays < 1) {
+            throw new IllegalArgumentException("保留天数必须大于等于 1");
+        }
+        if (maxBackupCount != null && maxBackupCount < 0) {
+            throw new IllegalArgumentException("最大备份份数不能小于 0");
+        }
+        Properties store = load();
+        if (retentionDays != null) {
+            store.setProperty(KEY_RETENTION_DAYS, String.valueOf(retentionDays));
+        }
+        if (maxBackupCount != null) {
+            store.setProperty(KEY_MAX_COUNT, String.valueOf(maxBackupCount));
+        }
+        persist(store);
+        log.info("[database-backup] 保留策略已更新: retentionDays={} maxBackupCount={}",
+                retentionDays(), maxBackupCount());
+        return new int[]{retentionDays(), maxBackupCount()};
     }
 
     /**

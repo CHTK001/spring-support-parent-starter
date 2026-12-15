@@ -275,8 +275,8 @@ public class DatabaseBackupService {
         view.put("backupDir", backupDir().toString());
         view.put("defaultBackupDir", backupDirSettings.defaultDir());
         view.put("backupDirOverridden", backupDirSettings.overrideDir() != null);
-        view.put("retentionDays", properties.getRetentionDays());
-        view.put("maxBackupCount", properties.getMaxBackupCount());
+        view.put("retentionDays", backupDirSettings.retentionDays());
+        view.put("maxBackupCount", backupDirSettings.maxBackupCount());
         view.put("consistentSnapshot", properties.isConsistentSnapshot());
         view.put("writeManifest", properties.isWriteManifest());
         view.put("datasourceId", isExternalDatasource(datasourceId) ? datasourceId : null);
@@ -736,6 +736,10 @@ public class DatabaseBackupService {
             failure = e.getMessage();
         } finally {
             finishTask();
+            // 成功后自动校验回写（最佳努力，不改备份终态；失败备份不跑校验）
+            if (result != null && result.isSuccess() && result.getBackupPath() != null) {
+                autoVerifyAndRecord(result.getBackupPath().toString());
+            }
             recordBackupLog(request, logContext, result, failure, System.currentTimeMillis() - startedAt);
         }
     }
@@ -829,8 +833,8 @@ public class DatabaseBackupService {
                 .backupMode(request.mode())
                 .toolConfig(toolConfig)
                 .backupDir(backupDir())
-                .retentionDays(properties.getRetentionDays())
-                .maxBackupCount(properties.getMaxBackupCount())
+                .retentionDays(backupDirSettings.retentionDays())
+                .maxBackupCount(backupDirSettings.maxBackupCount())
                 .consistentSnapshot(properties.isConsistentSnapshot())
                 .writeManifest(properties.isWriteManifest())
                 .historyStore(historyStore == null ? dbBackupHistoryStore : historyStore)
@@ -938,6 +942,9 @@ public class DatabaseBackupService {
         String failure = null;
         try {
             String[] conn = resolveConnection(params.datasourceId());
+            if (params.createDatabaseIfNotExists()) {
+                conn = ensureDatabaseExists(conn, params.newDatabaseName());
+            }
             DatabaseRestoreConfig config = DatabaseRestoreConfig.builder()
                     .jdbcUrl(conn[0])
                     .username(conn[1])
@@ -1072,6 +1079,38 @@ public class DatabaseBackupService {
      * @param target 备份目录、.sql 脚本或 .zip 归档
      * @return 校验结果
      */
+    /**
+     * 备份收口自动校验并回写历史（最佳努力，不阻断备份结果）。
+     *
+     * <p>直接备份与队列收口共用：产物存在时跑一次 manifest 核对，把 PASS/FAIL 与时间
+     * 回写到该行 {@code verify_status/verify_time}；产物缺失、无清单或校验异常都只告警，
+     * 不把已成功的备份改写成失败。手动校验仍走 {@link #verify(String)} 并落操作日志，
+     * 两条链互不冒充。</p>
+     *
+     * @param backupPath 产物目录或脚本路径（可空）
+     */
+    public void autoVerifyAndRecord(String backupPath) {
+        if (backupPath == null || backupPath.isBlank()) {
+            return;
+        }
+        try {
+            Path path = resolveBackupPath(backupPath, false);
+            if (path == null || !Files.exists(path)) {
+                return;
+            }
+            MsBackupHistory history = historyAt(path);
+            if (history == null || history.getId() == null) {
+                return;
+            }
+            BackupVerifier.VerificationResult result = backupManager.verifyBackup(path);
+            history.setVerifyStatus(result.success() ? "PASS" : "FAIL");
+            history.setVerifyTime(java.time.LocalDateTime.now());
+            backupHistoryMapper.updateById(history);
+        } catch (Exception e) {
+            log.warn("[database-backup] 自动校验回写失败（不影响备份结果）: {}", e.getMessage());
+        }
+    }
+
     public BackupVerifier.VerificationResult verify(String target) {
         long startedAt = System.currentTimeMillis();
         BackupOperLogRecorder.OperLogContext context = operLogRecorder.capture();
@@ -1461,6 +1500,52 @@ public class DatabaseBackupService {
             throw new IllegalArgumentException("备份不存在: " + target);
         }
         return path;
+    }
+
+    /**
+     * 只读预览恢复脚本前若干条语句（不执行、不落操作日志）。
+     *
+     * <p>仅支持已解压的 .sql 文件（zip 归档先走预检看清单）；每条只回首行与长度，
+     * 避免把整脚本（含数据）灌回页面。解析按分号粗切，与恢复引擎的执行口径不完全一致，
+     * 这里只作「看看前几条在写什么」的提示，不作执行依据。</p>
+     *
+     * @param target 脚本路径
+     * @param limit  最多返回条数（1~20，默认 5）
+     * @return 预览行（index / preview / length）
+     */
+    public java.util.List<java.util.Map<String, Object>> previewScript(String target, int limit) {
+        Path path = resolveRestoreScript(target);
+        String name = path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        if (!name.endsWith(".sql")) {
+            throw new IllegalArgumentException("语句预览仅支持 .sql 脚本，zip 归档请先做恢复预检");
+        }
+        int cap = Math.min(Math.max(limit, 1), 20);
+        String text;
+        try {
+            text = Files.readString(path, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("读取恢复脚本失败: " + e.getMessage(), e);
+        }
+        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        for (String part : text.split(";")) {
+            String stmt = part.trim();
+            if (stmt.isBlank()) {
+                continue;
+            }
+            String firstLine = stmt.lines().filter(s -> !s.isBlank()).findFirst().orElse(stmt);
+            if (firstLine.length() > 240) {
+                firstLine = firstLine.substring(0, 240) + "…";
+            }
+            java.util.Map<String, Object> row = new LinkedHashMap<>();
+            row.put("index", out.size() + 1);
+            row.put("preview", firstLine);
+            row.put("length", stmt.length());
+            out.add(row);
+            if (out.size() >= cap) {
+                break;
+            }
+        }
+        return out;
     }
 
     /**
@@ -1854,6 +1939,66 @@ public class DatabaseBackupService {
         return config();
     }
 
+    /**
+     * 恢复到新库时确保目标库存在（仅 MySQL 族；不存在才建，存在直接返回原连接）。
+     *
+     * <p>库名走白名单字符校验（字母开头、字母数字下划线，长度 ≤64），杜绝把库名拼进 SQL；
+     * 建库走服务器级连接（去掉库名段），账号无建库权限时明确报错，不静默回落原库。</p>
+     *
+     * @param conn            原连接三元组（url/username/password）
+     * @param newDatabaseName 新库名（为空沿用连接串原库名）
+     * @return 指向目标库的连接三元组
+     */
+    private String[] ensureDatabaseExists(String[] conn, String newDatabaseName) {
+        String raw = newDatabaseName == null ? "" : newDatabaseName.trim();
+        String current = extractDbName(conn[0]);
+        String target = raw.isBlank() ? current : raw;
+        if (target == null || !target.matches("[A-Za-z][A-Za-z0-9_]{0,63}")) {
+            throw new IllegalArgumentException("新库名不合法（须字母开头，仅字母数字下划线，长度≤64）: " + target);
+        }
+        String product = "";
+        try (java.sql.Connection probe = java.sql.DriverManager.getConnection(conn[0], conn[1], conn[2])) {
+            product = probe.getMetaData().getDatabaseProductName();
+        } catch (Exception e) {
+            throw new IllegalStateException("恢复前连接目标数据源失败: " + e.getMessage(), e);
+        }
+        String family = product == null ? "" : product.toLowerCase(java.util.Locale.ROOT);
+        if (!family.contains("mysql") && !family.contains("maria")) {
+            throw new IllegalArgumentException("仅 MySQL 族支持自动建库，当前产品: " + product);
+        }
+        String serverUrl = stripDatabaseFromJdbcUrl(conn[0]);
+        try (java.sql.Connection server = java.sql.DriverManager.getConnection(serverUrl, conn[1], conn[2]);
+             java.sql.Statement st = server.createStatement();
+             java.sql.ResultSet rs = st.executeQuery(
+                     "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = '" + target + "'")) {
+            if (!rs.next()) {
+                st.execute("CREATE DATABASE `" + target + "` DEFAULT CHARACTER SET utf8mb4");
+                log.info("[database-backup] 已创建恢复目标库 {}", target);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("创建恢复目标库失败: " + e.getMessage(), e);
+        }
+        return new String[]{replaceDatabaseInJdbcUrl(conn[0], target), conn[1], conn[2]};
+    }
+
+    /** 去掉 JDBC URL 的库名段，得到服务器级连接串（保留参数）。 */
+    private static String stripDatabaseFromJdbcUrl(String jdbcUrl) {
+        String noParams = jdbcUrl.split("\\?", 2)[0];
+        int slash = noParams.lastIndexOf('/');
+        String base = slash >= 0 ? noParams.substring(0, slash) : noParams;
+        int q = jdbcUrl.indexOf('?');
+        return q >= 0 ? base + jdbcUrl.substring(q) : base;
+    }
+
+    /** 把 JDBC URL 的库名段替换为新库名（保留参数）。 */
+    private static String replaceDatabaseInJdbcUrl(String jdbcUrl, String dbName) {
+        String noParams = jdbcUrl.split("\\?", 2)[0];
+        int slash = noParams.lastIndexOf('/');
+        String base = slash >= 0 ? noParams.substring(0, slash + 1) + dbName : dbName;
+        int q = jdbcUrl.indexOf('?');
+        return q >= 0 ? base + jdbcUrl.substring(q) : base;
+    }
+
     private String[] resolveConnection(Long datasourceId) {
         if (!isExternalDatasource(datasourceId)) {
             return resolveDefaultConnection();
@@ -1990,6 +2135,8 @@ public class DatabaseBackupService {
      * @param verifyChecksum   恢复前校验 manifest.json 的 SHA-256
      * @param confirm          显式确认（必须 true）
      * @param datasourceId     目标数据源 ID（可选，为空回落宿主默认库）
+     * @param createDatabaseIfNotExists 目标库不存在时先建库（仅 MySQL 族；库名走安全字符校验）
+     * @param newDatabaseName  新库名（仅 createDatabaseIfNotExists 时生效；为空用连接串原库名）
      */
     public record RestoreParams(String scriptFile,
                                 boolean dropBeforeCreate,
@@ -1997,14 +2144,26 @@ public class DatabaseBackupService {
                                 boolean skipEmptyCheck,
                                 boolean verifyChecksum,
                                 boolean confirm,
-                                Long datasourceId) {
+                                Long datasourceId,
+                                boolean createDatabaseIfNotExists,
+                                String newDatabaseName) {
+        public RestoreParams(String scriptFile,
+                             boolean dropBeforeCreate,
+                             boolean continueOnError,
+                             boolean skipEmptyCheck,
+                             boolean verifyChecksum,
+                             boolean confirm,
+                             Long datasourceId) {
+            this(scriptFile, dropBeforeCreate, continueOnError, skipEmptyCheck, verifyChecksum, confirm, datasourceId, false, null);
+        }
+
         public RestoreParams(String scriptFile,
                              boolean dropBeforeCreate,
                              boolean continueOnError,
                              boolean skipEmptyCheck,
                              boolean verifyChecksum,
                              boolean confirm) {
-            this(scriptFile, dropBeforeCreate, continueOnError, skipEmptyCheck, verifyChecksum, confirm, null);
+            this(scriptFile, dropBeforeCreate, continueOnError, skipEmptyCheck, verifyChecksum, confirm, null, false, null);
         }
     }
 
