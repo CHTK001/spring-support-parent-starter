@@ -70,6 +70,13 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
+- **脱离 194 的端点级真链路探针配方（2026-12-15 实测定版）**：本模块无 `@SpringBootApplication`，要验 `/v2/policy-center/**` 的真 HTTP 行为时，在 `temp/` 下建最小宿主（不进仓库）：
+  1. `@SpringBootApplication(excludeName = "org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration")`——**用 `excludeName` 字符串**，Boot 4 里 `DataSourceAutoConfiguration` 已不在 `autoconfigure.jdbc` 包，直接 import 编译失败；
+  2. `@EnableConfigurationProperties({ApiCorsProperties.class, ApiProperties.class}) + @Import(PolicyAutoConfiguration.class)`——两个属性 Bean 不预置则 `corsPolicyModule`/`grayPolicyModule` 注入失败；
+  3. **classpath 必须显式补 4 个 Tomcat 件**：`spring-boot-tomcat-4.1.2.jar`（`TomcatServletWebServerFactory` 与 `TomcatServletWebServerAutoConfiguration` 在这里，**不在 `spring-boot-starter-tomcat`**）、`spring-boot-starter-tomcat`、`tomcat-embed-core`、`tomcat-embed-websocket`、`tomcat-embed-el`；只补 `tomcat-embed-core` 会报 `no ServletWebServerFactory bean`；
+  4. **`@Permission` 会拦写端点**：裸宿主未装鉴权时 `validate/save/delete` 全 403「权限不足，需要：admin/super_admin」。探针里补一个返回 `ADMIN/SUPER_ADMIN` 的 `AuthService` 替身 Bean 即可（替身只放探针目录，不进产品源码）；
+  5. javac/`-cp` 长 classpath 用 `@argfile`（用 Node 生成，不经 PowerShell 引号，避免 `-cp` 被拆）；服务用 `java -cp ... Application --server.port=<临时高位>`，验完立刻 SIGTERM/SIGKILL。
+  实测结果：modules 含 codec/path/aggregate/gray、validate 拒 `rot13` 收 `aes`、save 非法 `applied=false`、合法 `applied=true` 且 `/audit` 落同 traceId 一条。探针留档 `temp/policy-enh-accept/{probe-host,build-probe.mjs,run-probe-server.mjs}`。
 - 关键类/入口：`AsyncThreadPoolConfiguration`（双执行器 + TaskDecorator）、`CommonConfiguration`（默认 RestTemplate 与 CloseableHttpClient）。
 - 当前有效口径：trace 透传只认 `traceId + parentTraceId` 成对；HTTP 头为 `x-trace-id` / `x-parent-trace-id`。
 - 易踩坑：`addExecInterceptorFirst` 只收执行链处理器，`HttpRequestInterceptor` 必须走 `addRequestInterceptorFirst`；194 上若只换 common/logger 而不补 utils-common 的 `ReflectUtils.forNameWithoutInit`，8082 会启动失败。
