@@ -9,7 +9,7 @@ flowchart TB
     HOST["宿主 Spring Boot 应用（Servlet Web，spring-boot-starter-web）"]
 
     subgraph UP["上游抽象：spring-support-socket-starter"]
-        SC["SocketConfiguration<br/>各 @Bean 上 @ConditionalOnProperty plugin.socket.enable=true"]
+        SC["SocketConfiguration<br/>各 @Bean 上 @ConditionalOnProperty plugin.socket.enable（缺省 true）"]
         SPI["SocketProvider SPI<br/>META-INF/extensions/com.chua.socket.support.spi.SocketProvider"]
         MAP["socketSessionTemplates<br/>Map&lt;String, SocketSessionTemplate&gt;"]
         LC["SocketLifecycle（start / stop）"]
@@ -91,7 +91,7 @@ sequenceDiagram
 | `sseServiceInfoContributor` | `ServiceInfoContributor` | `SseServiceInfoConfiguration` 的 `@Bean`，无条件 | 同上 | 服务信息面板注册 `sse` 标记 |
 | `sseSocketController` | `SseSocketController` | `SseSocketAutoConfiguration` 的 `@Bean`，`@AutoConfigureAfter(SocketConfiguration.class)`；运行时从模板 Map 取 `sse` 且为 `SseSocketSessionTemplate` 才创建，否则返回 `null` 不注册 | 同上 | 前端 HTTP 访问 `/sse/**` |
 
-> `SseSocketSessionTemplate` / `SseStandaloneSessionTemplate` 本身不是独立 Bean，只能经上游 `SocketConfiguration` 产出的 `socketSessionTemplates` Map 或 `@Primary socketSessionTemplate` 获取；上游 Bean（含 `socketLifecycle`）均在 `plugin.socket.enable=true` 时注册。
+> `SseSocketSessionTemplate` / `SseStandaloneSessionTemplate` 本身不是独立 Bean，只能经上游 `SocketConfiguration` 产出的 `socketSessionTemplates` Map 或 `@Primary socketSessionTemplate` 获取；上游 Bean（含 `socketLifecycle`）在 `plugin.socket.enable` 缺省（`true`）时注册，仅显式 `false` 才不注册。
 
 ## 5. 完整配置
 
@@ -99,7 +99,7 @@ sequenceDiagram
 
 | 配置路径 | 类型 | 默认值 | 说明（本模块视角） |
 |---|---|---|---|
-| `plugin.socket.enable` | `boolean` | `false` | 总开关；`false` 时无模板、无 `/sse/**` 端点 |
+| `plugin.socket.enable` | `boolean` | `true` | 总开关（缺省开启）；显式 `false` 时无模板、无 `/sse/**` 端点 |
 | `plugin.socket.auto-start` | `boolean` | `true` | 随容器启动 `start()`（嵌入拉起心跳，独立开始监听端口） |
 | `plugin.socket.protocol` | `SocketProtocol` | `SSE` | 单协议模式，可选 `socketio`/`rsocket`/`sse`/`sse-server` |
 | `plugin.socket.protocols` | `List<ProtocolConfig>` | `[]` | 多协议模式，配置后覆盖 `protocol` 与 `room` |

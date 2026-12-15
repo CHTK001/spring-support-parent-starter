@@ -2091,6 +2091,9 @@
                                     <buildArg>-H:+ReportExceptionStackTraces</buildArg>
                                     <buildArg>--initialize-at-run-time=io.netty.internal.tcnative.AsyncSSLPrivateKeyMethod</buildArg>
                                     <buildArg>--initialize-at-run-time=io.netty.internal.tcnative.SSL</buildArg>
+                                    <!-- SSHD 的 FileSystemProvider 实例进 image heap，必须 build-time 初始化。 -->
+                                    <buildArg>--initialize-at-build-time=org.apache.sshd.common.file.root.RootedFileSystemProvider</buildArg>
+                                    <buildArg>--initialize-at-build-time=org.apache.sshd.sftp.client.fs.SftpFileSystemProviderFacade</buildArg>
                                 </buildArgs>
                             </configuration>
                         </plugin>
