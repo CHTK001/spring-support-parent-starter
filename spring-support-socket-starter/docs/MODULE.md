@@ -1,27 +1,29 @@
-模块：spring-support-socket-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-socket-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-socket-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-socket-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
+- 一句话定位：Socket 统一契约、装配与 SPI 发现层；内置 NDJSON 传输与 `socket-bean` 消息渠道适配，其余协议由实现模块提供。
+- 依赖方向：上游（本模块依赖 `spring-support-common-starter`、`spring-support-discovery-starter`）／下游（依赖本模块的实现模块与业务宿主）
+- 边界：归属本模块的是会话模型、模板装配、事件分发与传输适配；不归属通知模板、站内信台账与发送编排（归 `spring-api-support-common-message-starter`），不归属进程间消息分发（归 utils `DispatcherProvider`）（见规则.md R1/R2）
 - 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 协作契约（与相邻模块）：`SocketSessionTemplate` 供业务注入直发；`MessagePush` 的 `socket`/`socket-bean` 渠道供消息模块消费；实例发现经统一发现服务注册存活地址。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README 开关表） |
-| HTTP 端点 | 支持 | /ndjson,/connect |
-| SPI 提供（索引文件 spi×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README §5） |
+| HTTP 端点 | 支持 | `NdjsonSocketController`：POST /ndjson/connect、GET /ndjson/status、POST /ndjson/bind、POST /ndjson/disconnect |
+| SPI 提供（索引文件 spi×1) | 支持 | META-INF/extensions 索登记，按名/默认取用（`SocketProvider` 的 `ndjson`） |
+| 统一会话模板 | 支持 | `SocketConfiguration` + `SocketSessionTemplate`（广播/定向/对象/二进制） |
+| 消息渠道适配（socket-bean） | 支持 | `SocketBeanMessagePush` + MessagePush 索引；18170 渠道列表含 SOCKET-BEAN（2026-12-15） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| spi | ndjson | NdjsonSocketProvider | spring-support-socket-starter | 支持 | 索引文件 META-INF/extensions/com.chua.socket.support.spi |
+| com.chua.socket.support.spi.SocketProvider | ndjson | com.chua.socket.support.ndjson.NdjsonSocketProvider | spring-support-socket-starter | 支持 | 索引文件 META-INF/extensions/com.chua.socket.support.spi.SocketProvider（本模块内置） |
 | com.chua.common.support.task.message.MessagePush | socket-bean / socket | com.chua.socket.support.push.SocketBeanMessagePush | spring-support-socket-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.task.message.MessagePush；借宿主 SocketSessionTemplate Bean 投递（2026-12-15）|
 
 ## 4. 任务：已完成
@@ -32,6 +34,7 @@
 
 - ~~socket-bean 消息推送适配：`MessagePush` 的 socket 渠道实现迁入本模块，借宿主 `SocketSessionTemplate` Bean 推送~~（2026-12-15，证据：`SocketBeanMessagePush` 编译 EXIT=0、18170 渠道列表含 SOCKET-BEAN，提交 `639326df2`）
 - ~~Hook 真实投递与强制下线确认执行复验~~（2026-12-15，证据：Hook POST 命中且 HMAC 正确、强制下线请求 200 且第二会话权限接口 403，报告 `04-系统/系统管理与IP归属验收`）
+- README/docs 完善与删除子类实现矩阵（2026-12-15 开始，下一步：补完整用法、删 §3.1 与取舍实现表、同步模块文档）
 
 ## 6. 任务：未完成
 

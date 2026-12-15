@@ -84,27 +84,20 @@ sequenceDiagram
 | 事件分发 | `EventListenerProcessor` + `@OnEvent` | 实现 `SocketListener` 的 Bean 被收集后交给 Provider |
 | 握手鉴权 | `SocketAuthFactory` | `plugin.socket.auth-factory`（由实现模块加载） |
 | 队列→Socket 桥接（内置在 queue-starter） | `com.chua.starter.queue.socket.SocketQueueBridge` | 引入 queue-starter 即具备：订阅 `socket:push`、解析 `{module,event,data}` 后广播并自动确认 |
+| 消息渠道适配 | `SocketBeanMessagePush`（`push` 包） | SPI 名 `socket-bean`（别名 `socket`）：借宿主 `SocketSessionTemplate` 做定向投递；未开启 Socket 时返回失败不抛异常 |
 | 内置实例发现 | `SocketDiscoveryAutoConfiguration` / `SocketInstanceRegistrar` | 随核心装配，经统一发现服务注册、续期、摘除并聚合存活实例 |
 | NDJSON 连接端点 | `NdjsonSocketController`（经 `NdjsonSocketAutoConfiguration` 装配） | `POST /ndjson/connect`、`GET /ndjson/status`、`POST /ndjson/bind`、`POST /ndjson/disconnect` |
 | 服务信息登记 | `socketServiceInfoContributor` → `ServiceInfoContributor` | 无条件注册 `socket` 能力标志 |
 
 本模块无消息编解码类：对象消息由 `Json.toJson` 序列化，`MsgEvent`/`MsgStep` 走 `toString()`（JSON）出站。
 
-### 3.1 传输实现（`SocketProvider`）
+### 3.1 协议选择
 
 `SocketProvider` 是唯一协议扩展点，实现登记在各自模块的
 `META-INF/extensions/com.chua.socket.support.spi.SocketProvider`，`plugin.socket.protocol` 按左边协议键选择。
-下表是当前仓库内的**全部实现**；未引入对应模块时该键不可用（`SocketConfiguration` 取不到 SPI 会抛 `IllegalStateException`）。
+未引入对应实现模块时该键不可用（`SocketConfiguration` 取不到 SPI 会抛 `IllegalStateException`）；`ndjson` 由本模块内置，无需额外依赖。
 
-| 协议键 | 实现类 | 所在模块 | 说明 |
-|---|---|---|---|
-| `ndjson`（别名 `jsonl`） | `com.chua.socket.support.ndjson.NdjsonSocketProvider` | `spring-support-socket-starter`（本模块） | 内置 NDJSON 长连接，配套 `/ndjson/connect`、`/ndjson/status`、`/ndjson/bind`、`/ndjson/disconnect` |
-| `socketio` | `com.chua.starter.socket.io.spi.SocketIOProvider` | `spring-support-socket-io-starter` | Netty Socket.IO 服务端/客户端 |
-| `rsocket` | `com.chua.starter.socket.rsocket.spi.RSocketProvider` | `spring-support-socket-rsocket-starter` | RSocket 双向流 |
-| `sse` | `com.chua.starter.sse.support.socket.SseSocketProvider` | `spring-support-socket-sse-starter` | 基于 SseEmitter 的会话模板 |
-| `sse-server` | `com.chua.starter.sse.support.server.SseStandaloneProvider` | `spring-support-socket-sse-starter` | 独立 SSE 服务端（不依赖 MVC 请求线程） |
-
-> `spring-support-socket-websocket-starter` **不在上表**：它不实现 `SocketProvider`，而是独立的 WebSocket handler / 房间（room）栈，入口是 `WebSocketAutoConfiguration` 与 `@OnEvent` 处理器，不与 `plugin.socket.protocol` 联动。
+> `spring-support-socket-websocket-starter` 不实现 `SocketProvider`：它是独立的 WebSocket handler / 房间（room）栈，入口是 `WebSocketAutoConfiguration` 与 `@OnEvent` 处理器，不与 `plugin.socket.protocol` 联动。
 
 ## 4. Bean 能力矩阵
 
@@ -368,6 +361,82 @@ public class PushService {
 
 多协议时注入 `@Qualifier("socketSessionTemplates") Map<String, SocketSessionTemplate>` 按协议名取模板；模板常用方法：`send(sessionId, event, msg)`、`sendToUser(userId, event, msg)`、`getOnlineSessions()`、`getOnlineCount()`、`isReady()`、`protocol()`、`start()` / `stop()`。
 
+### 6.1 完整用法
+
+以下四条均为真实可达路径（示例用门户入口，不直接 `new` 实现类）：
+
+**① 注入模板直发（广播 / 定向 / 对象）**
+
+```java
+@Service
+@RequiredArgsConstructor
+public class NotifyService {
+
+    private final SocketSessionTemplate template;
+
+    public void pushAll(String text) {
+        template.broadcast("notice", text);
+    }
+
+    public void pushUser(String userId, Object payload) {
+        // 仅当实现 supportsUserTargeting() 为 true 时才可达；否则改用广播
+        template.sendToUserObject(userId, "notice", payload);
+    }
+
+    public void pushStep(MsgStep step) {
+        template.broadcastObject("step", step);
+    }
+
+    public int online() {
+        return template.getOnlineCount();
+    }
+}
+```
+
+**② 事件监听（入站回调）**
+
+```java
+@Component
+public class OrderListener implements SocketListener {
+
+    @OnEvent("order-created")
+    public void onOrder(SocketSession session, String body) {
+        // session 为入站会话，body 为消息体；参数 0~2 个，见 §8
+    }
+}
+```
+
+实现 `SocketListener` 的 Bean 会被收集进 `socketSessionTemplates`；方法签名与参数注入规则见 §8（超过 2 个参数仅记 WARN）。
+
+**③ NDJSON 长连接（本模块内置，无需实现模块）**
+
+```yaml
+plugin:
+  socket:
+    enable: true
+    protocol: ndjson
+```
+
+- 建连：`POST /ndjson/connect?clientId=<id>`（token 放 `x-oauth-token` / `Authorization` 头，不进 URL），响应 `application/x-ndjson`，每行一帧 `{"event":"..","data":..}`。
+- 状态：`GET /ndjson/status`；绑定用户：`POST /ndjson/bind?userId=&clientId=`；断开：`POST /ndjson/disconnect?clientId=`。
+- 服务端推送走同一模板：`template.broadcast("event", json)` / `template.send(clientId, "event", json)`；建连与广播必须用同一个模板实例。
+
+**④ 消息通知渠道（`MessagePush` 的 `socket` 渠道）**
+
+业务模块经 SPI 按渠道名取推送实现（不依赖实现类）：
+
+```java
+MessagePush push = MessagePush.create("socket"); // 别名 socket-bean 同样可达
+MessageResponse resp = push.send(MessageRequest.builder()
+        .to(String.valueOf(userId))
+        .subject("order-shipped")       // 事件名，缺省 push
+        .content("{\"orderNo\":\"A100\"}")
+        .extra(Map.of("module", "order")) // 事件模块，缺省 message
+        .build());
+```
+
+载荷：`{module, event, subject, content, target, sendTime, data?}`；`extra.data` 非空时透传为 `data`。宿主未装配 `SocketSessionTemplate` 时返回 `success=false`（不抛异常），不影响其它渠道。渠道/模板/台账等业务规则归消息业务模块，本适配只做「契约请求 → 会话投递」。
+
 ## 7. 使用场景
 
 **适用：**
@@ -382,17 +451,11 @@ public class PushService {
 - 纯后端服务间通信：用 `spring-support-dispatcher-starter` 或 RPC，而非 Socket。
 - 需要原生 WebSocket 完整语义（子协议协商等）：直接用 `spring-support-socket-websocket-starter`（`plugin.websocket`）。
 
-**与相邻模块的取舍：**
+**与相邻模块的分工：**
 
-| 模块 | 协议别名 | 端口形态 | 取舍 |
-|---|---|---|---|
-| 本模块 | — | — | 抽象层 + 装配 + SPI；仅内置 `ndjson` 传输，其余协议需实现模块 |
-| `spring-support-socket-io-starter` | `socketio` | 独立端口（默认 9000） | netty-socketio，功能最全，支持房间/ACK |
-| `spring-support-socket-sse-starter` | `sse` | 复用主应用 HTTP 端口 | 单向推送，部署最简 |
-| `spring-support-socket-sse-starter` | `sse-server` | 独立端口 SSE | 事件流单独监听，不占主应用端口 |
-| 本模块（内置） | `ndjson`（`jsonl`） | 复用主应用 HTTP 端口 | NDJSON 流式长连接，端点 `/ndjson/*`，随本模块自带、无需实现模块 |
-| `spring-support-socket-rsocket-starter` | `rsocket` | 复用 WebSocket 通道 | SPI 类存在但未登记 extensions，直接配置会失败 |
-| `spring-support-socket-websocket-starter` | — | 同应用端口 | `plugin.websocket` 独立体系，不经本 SPI |
+- 本模块：抽象契约、装配与 SPI 发现；仅内置 `ndjson` 传输，其余协议经实现模块接入。
+- 实现模块：只提供 `SocketProvider` 与会话模板，不反向依赖本模块之外的业务规则（依赖方向恒为实现模块依赖本模块）。
+- `spring-support-socket-websocket-starter`：`plugin.websocket` 独立体系，不经本 SPI。
 
 ## 8. 扩展点
 
