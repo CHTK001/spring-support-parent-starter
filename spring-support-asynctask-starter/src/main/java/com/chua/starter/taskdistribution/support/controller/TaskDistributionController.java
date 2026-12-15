@@ -177,7 +177,7 @@ public class TaskDistributionController {
     @PostMapping("/task/create")
     @Operation(summary = "管理端新建派发任务")
     @Permission(role = {"SUPER_ADMIN", "ADMIN"})
-    public ResponseEntity<Map<String, Object>> createTask(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> createTask(@RequestBody Map<String, Object> body) {
         Map<String, Object> result = new LinkedHashMap<>();
         try {
             TaskDispatchRequest request = TaskDispatchRequest.fromJson(Json.toJson(body));
@@ -186,12 +186,11 @@ public class TaskDistributionController {
             result.put("success", true);
             result.put("taskId", taskId);
             result.put("status", TaskStatus.PENDING.name());
-            return ResponseEntity.ok(result);
         } catch (RuntimeException error) {
             result.put("success", false);
             result.put("message", error.getMessage());
-            return ResponseEntity.badRequest().body(result);
         }
+        return result;
     }
 
     /**
