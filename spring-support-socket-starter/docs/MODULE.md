@@ -36,6 +36,7 @@
 - ~~Hook 真实投递与强制下线确认执行复验~~（2026-12-15，证据：Hook POST 命中且 HMAC 正确、强制下线请求 200 且第二会话权限接口 403，报告 `04-系统/系统管理与IP归属验收`）
 - ~~README/docs 完善与删除子类实现矩阵：补完整用法、删 §3.1 与取舍实现表、同步模块文档~~（2026-12-15，证据：`gen-module-docs.ps1 -Verify pass=578 fail=0 missing=0`、socket-starter compile EXIT=0、清单表残留 grep 为 0，提交 `3ee952932`）
 - ~~starter 默认开启与双端 MessagePush 支撑~~（2026-12-15，证据：后端 compile EXIT=0、前端 core vue-tsc TSC_EXIT=0、README/module 文档缺省口径已同步、sync 提交 `d149c64e4` 带入前端门户）
+- ~~其余开关全量对齐：SSE 控制器与 websocket 模块总开关缺省开启，能力位/预留字段保持原默认~~（2026-12-15，证据：sse/websocket 两模块 compile EXIT=0、README 旧口径 grep 清零）
 
 ## 6. 任务：未完成
 

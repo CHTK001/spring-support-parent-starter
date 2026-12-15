@@ -28,7 +28,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- ~~其余开关全量对齐：`plugin.websocket.enable` 缺省开启并同步文档~~（2026-12-15，证据：websocket 模块 compile EXIT=0、README 旧口径 grep 清零）
 
 ## 6. 任务：未完成
 

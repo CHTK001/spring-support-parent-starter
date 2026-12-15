@@ -42,7 +42,7 @@ import static com.chua.starter.common.support.logger.ModuleLog.highlight;
 @Configuration
 @EnableWebSocket
 @EnableConfigurationProperties(WebSocketProperties.class)
-@ConditionalOnProperty(prefix = WebSocketProperties.PREFIX, name = "enable", havingValue = "true")
+@ConditionalOnProperty(prefix = WebSocketProperties.PREFIX, name = "enable", havingValue = "true", matchIfMissing = true)
 public class WebSocketAutoConfiguration implements WebSocketConfigurer {
 
     @Autowired

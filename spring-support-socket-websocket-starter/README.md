@@ -83,11 +83,11 @@ sequenceDiagram
 
 ## 4. Bean 能力矩阵
 
-自动配置类为 `WebSocketAutoConfiguration`，注册于 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（无 `spring.factories`）。所有 Bean 的前置条件都是类级 `@ConditionalOnProperty(prefix = "plugin.websocket", name = "enable", havingValue = "true")`。
+自动配置类为 `WebSocketAutoConfiguration`，注册于 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（无 `spring.factories`）。所有 Bean 的前置条件都是类级 `@ConditionalOnProperty(prefix = "plugin.websocket", name = "enable", havingValue = "true", matchIfMissing = true)`（缺省开启，仅显式 `false` 时不装配）。
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |---|---|---|---|---|
-| `webSocketSessionManager` | `WebSocketSessionManager` | `plugin.websocket.enable=true`（默认 `false`）+ `@ConditionalOnMissingBean` | 可（定义同类型 Bean） | 会话/用户双向映射、在线数 |
+| `webSocketSessionManager` | `WebSocketSessionManager` | `plugin.websocket.enable` 缺省 `true`（显式 `false` 才不装配）+ `@ConditionalOnMissingBean` | 可（定义同类型 Bean） | 会话/用户双向映射、在线数 |
 | `webSocketTemplate` | `WebSocketTemplate` | 同上 + `@ConditionalOnMissingBean` | 可 | 业务侧 `send` / `sendToUser` / `broadcast` |
 | `delegatingWebSocketHandler` | `DelegatingWebSocketHandler` | 同上 + `@ConditionalOnMissingBean` | 可（接管后自行决定分发逻辑） | 帧事件委托与异常隔离 |
 | `roomService` | `RoomService` | 同上 + `@ConditionalOnMissingBean(RoomService.class)`；入参需 `RoomProperties` Bean（本模块未注册，见第 9 节） | 可 | 房间台账、租约续期、resumeToken |
@@ -103,7 +103,7 @@ sequenceDiagram
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.websocket.enable` | `boolean` | `false` | 总开关；`false` 时整个自动配置跳过，不注册端点与 Bean |
+| `plugin.websocket.enable` | `boolean` | `true` | 总开关（缺省开启）；显式 `false` 时整个自动配置跳过，不注册端点与 Bean |
 | `plugin.websocket.endpoints` | `List<String>` | `["/ws"]` | 端点路径列表，逐个注册到同一个 `DelegatingWebSocketHandler` |
 | `plugin.websocket.allowed-origins` | `List<String>` | `["*"]` | 允许的 Origin；空列表时不调用 `setAllowedOrigins` |
 | `plugin.websocket.sock-js` | `boolean` | `false` | 是否启用 SockJS 回退 |
@@ -136,7 +136,7 @@ sequenceDiagram
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
-| `plugin.websocket.enable` | 总开关；`false` 时整个自动配置跳过，不注册端点与 Bean | `false` |
+| `plugin.websocket.enable` | 总开关（缺省开启）；显式 `false` 时整个自动配置跳过，不注册端点与 Bean | `true` |
 | `plugin.websocket.endpoints` | 端点路径列表，逐个注册到同一个 `DelegatingWebSocketHandler`，与应用同端口 | `["/ws"]` |
 | `plugin.websocket.allowed-origins` | 允许的 Origin；空列表时不调用 `setAllowedOrigins`（交由容器默认） | `["*"]` |
 
@@ -298,7 +298,7 @@ room:                                  # 房间信令（WebRTC P2P）可选，�
 
 ### 6.5 生产注意事项
 
-1. **先开总开关**：`plugin.websocket.enable=false`（默认）时端点与 Bean 都不会装配，端点 404 先查这一项。
+1. **总开关缺省开启**：`plugin.websocket.enable` 默认 `true`，引入依赖即装配；仅显式设 `false` 时端点与 Bean 都不会装配，端点 404 先查是否误设为 `false`。
 2. **Origin 白名单**：`allowed-origins: ["*"]` 仅适合开发环境；生产按前端域名收敛，避免跨站 WebSocket 劫持。
 3. **消息体大小**：`max-message-size` 过小会拒绝大帧、过大放大内存占用；结合网关/负载均衡的请求体限制一起评估。
 4. **连接鉴权**：模块未注册 `HandshakeInterceptor`，握手鉴权（token 校验）需自行添加握手拦截器，或在 `onConnect` 中校验后关闭会话。
@@ -346,7 +346,7 @@ room:                                  # 房间信令（WebRTC P2P）可选，�
 ## 9. 常见问题
 
 **Q1：引入依赖后 WebSocket 端点 404 / 装配不生效？**
-默认 `plugin.websocket.enable=false`；自动配置类带 `@ConditionalOnProperty(prefix = "plugin.websocket", name = "enable", havingValue = "true")`，开关不开则整个模块不装配（无端点、无 Bean）。在配置中显式设置 `plugin.websocket.enable=true`。
+总开关缺省开启（`plugin.websocket.enable` 默认 `true`，自动配置类带 `matchIfMissing=true`）；若端点 404，先确认是否显式设了 `enable=false`，或宿主未引入本模块的 `AutoConfiguration.imports`。
 
 **Q2：启动报 `RoomProperties` 缺失 / `roomService` 创建失败？**
 本模块未为 `RoomProperties` 注册 `@EnableConfigurationProperties`。需要同端口房间信令时，请在宿主配置类上加 `@EnableConfigurationProperties(RoomProperties.class)` 或自行定义该 Bean；仅用普通消息收发则不受影响。另注意 `room.enable` 当前不控制任何 Bean 创建。
@@ -361,7 +361,7 @@ room:                                  # 房间信令（WebRTC P2P）可选，�
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.websocket.enable`（`WebSocketAutoConfiguration` 类级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表；`room.enable` 为独立房间配置、不在此门控内） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.websocket.enable`（`WebSocketAutoConfiguration` 类级，`havingValue="true"` 且 `matchIfMissing=true`，缺省开启；`room.enable` 为独立房间配置、不在此门控内） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -369,5 +369,5 @@ room:                                  # 房间信令（WebRTC P2P）可选，�
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.websocket.enable` | `@ConditionalOnProperty(prefix="plugin.websocket", name="enable", havingValue="true")`（`WebSocketAutoConfiguration` 类级，无 matchIfMissing） | 关闭（缺省 `false`，无 WebSocket 装配） |
+| `plugin.websocket.enable` | `@ConditionalOnProperty(prefix="plugin.websocket", name="enable", havingValue="true", matchIfMissing=true)`（`WebSocketAutoConfiguration` 类级） | 开启（缺省 `true`，引入即装配；显式 `false` 才关闭） |
 

@@ -10,14 +10,14 @@ import java.util.List;
  * webSocket 配置属性
  * <p>
  * 配置前缀为 {@code plugin.websocket}（见 {@link #PREFIX}），经 {@code @EnableConfigurationProperties}
- * 在 {@code WebSocketAutoConfiguration} 中注册；总开关 {@code plugin.websocket.enable=false}（默认）时
- * 整个自动配置跳过，不注册端点与 Bean。
+ * 在 {@code WebSocketAutoConfiguration} 中注册；总开关 {@code plugin.websocket.enable} 缺省为 {@code true}，
+ * 仅显式 {@code false} 时整个自动配置跳过，不注册端点与 Bean。
  * </p>
  * <p>完整 YAML 配置示例：</p>
  * <pre>{@code
  * plugin:
  *   websocket:
- *     enable: true                    # 总开关，默认 false，不开则整个模块不装配
+ *     enable: true                    # 总开关，缺省 true（缺省开启）；显式 false 才不装配
  *     endpoints:                      # 端点路径列表，默认 ["/ws"]，与应用同端口
  *       - /ws
  *     allowed-origins:                # 允许的 Origin，默认 ["*"]；空列表时不设置跨域
@@ -44,7 +44,7 @@ public class WebSocketProperties {
     /**
      * 是否启用 WebSocket 自动配置
      * <p>
-     * 默认 {@code false}；为 {@code false} 时整个自动配置跳过，不注册端点与 Bean。
+     * 默认 {@code true}（缺省开启）；显式 {@code false} 时整个自动配置跳过，不注册端点与 Bean。
      * </p>
      * <pre>{@code
      * plugin:
@@ -52,7 +52,7 @@ public class WebSocketProperties {
      *     enable: true
      * }</pre>
      */
-    private boolean enable = false;
+    private boolean enable = true;
 
     /**
      * webSocket 端点路径列表
