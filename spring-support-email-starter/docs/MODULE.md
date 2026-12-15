@@ -35,7 +35,8 @@
 ## 5. 任务：进行中
 
 - README 按源码完善（2026-12-15 开始）：补齐无总开关的装配口径、邮箱/临时邮箱端点全集、凭据契约与 SPI 提供说明，与 `EmailAutoConfiguration` 及两控制器源码对齐；下一步：改 README 后回写 §4。
-- IMAP 未读最旧升序修复（2026-12-15 开始）：`EmailInboxProvider` 的 `unreadOnly+oldestFirst` 改走 `filteredPage` 升序分页（`SEARCH UNSEEN` 集合升序翻转后按 offset 切），避免「最新页未读」冒充最旧页；`preferUnread` 时仍走现状首屏口径。证据：`mvn -o -pl spring-support-email-starter compile` BUILD SUCCESS；待 194 部署与浏览器复跑（前端单账号筛选已改服务端同步取数）。
+- ~~IMAP 未读最旧升序修复~~（2026-12-16，证据：`EmailInboxProvider` 的 `unreadOnly+oldestFirst` 改走 `filteredPage` 升序分页；前端单账号筛选改服务端同步取数；浏览器验收 `ENHANCE2 13/14`，单账号 `attachmentOnly/flaggedOnly/unreadOnly/oldestFirst` 真实发出且 200，截图 `64-二期增强-05-筛选带附件.png`/`66-二期增强-07-排序最旧在前.png`；仅剩无真实行时详情/快速动作未验）
+- ~~统一收件箱并行聚合与超时收口~~（2026-12-16，证据：`MailboxService.unifiedMessages` 改有界并行（并发 6、单账号 15s 超时）并已部署 194（新 jar SHA256 `4E1B8739…`，备份 `.bak-unified-timeout-20261216-010905`）；直连统一端点由 27.6s 压到约 6–10s，浏览器统一同步真实 200 且进度条/骨架出现、工具栏不消失，截图 `62-二期增强-03-统一同步进度.png`/`63-二期增强-04-统一同步后.png`）
 
 ## 6. 任务：未完成
 

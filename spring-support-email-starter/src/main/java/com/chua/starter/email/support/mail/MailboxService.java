@@ -26,6 +26,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 收 / 发信箱编排服务。
@@ -89,6 +95,20 @@ public class MailboxService {
      * 统一收件箱参与聚合的账号上限（超过时按列表顺序截断，界面计数如实）
      */
     private static final int UNIFIED_MAX_ACCOUNTS = 20;
+
+    /**
+     * 统一收件箱聚合并发上限：逐账号真实连 IMAP/POP3，串行时一个慢账号拖满整页
+     * （串行实测直连 27.6s）。有界并行后总耗时约等于最慢一批；登录态可见账号
+     * 更多时仍需限时，故配合单账号超时与前端单独长超时共同收口。
+     */
+    private static final int UNIFIED_PARALLELISM = 6;
+
+    /**
+     * 统一收件箱单账号取信整体超时（秒）：到时按失败记入 failures，其余账号照常返回。
+     * 与前端统一请求的 120s 超时对齐：最坏整页约等于 ceil(账号数/并发)×本值，
+     * 仍在前端预算内，不再被全局 axios 30s 掐断。
+     */
+    private static final long UNIFIED_ACCOUNT_TIMEOUT_SECONDS = 15L;
 
     /**
      * 账号与凭据解析契约（由上层 account 实现）
@@ -236,29 +256,45 @@ public class MailboxService {
 
         List<MailboxMessage> merged = new ArrayList<>();
         List<MailboxUnifiedFailure> failures = new ArrayList<>();
-        for (MailboxAccountView account : accounts) {
-            MailboxQuery per = copyQuery(base);
-            per.setLimit(UNIFIED_PER_ACCOUNT_LIMIT);
-            per.setOffset(0);
-            per.setPreferUnread(Boolean.FALSE);
-            try {
-                AccountInboxProvider provider = requireProvider(account);
-                List<MailboxMessage> rows = provider.messages(account, resolver.secret(account.getAccountId()),
-                        applyReceiveRange(account, per));
-                if (rows == null) {
-                    continue;
-                }
-                String label = StringUtils.defaultString(account.getUsername(), account.getName());
-                for (MailboxMessage row : rows) {
-                    row.setAccountId(account.getAccountId());
-                    row.setAccountLabel(label);
-                    merged.add(row);
-                }
-            } catch (Exception e) {
-                failures.add(new MailboxUnifiedFailure(account.getAccountId(),
-                        StringUtils.defaultString(account.getUsername(), account.getName()),
-                        rootMessage(e)));
+        // 有界并行取信：单账号失败/超时只记 failures，其余账号照常返回；
+        // 按 accounts 原序收集，保证排序结果与串行实现一致（失败顺序也稳定）。
+        if (!accounts.isEmpty()) {
+            int threads = Math.min(UNIFIED_PARALLELISM, accounts.size());
+            ExecutorService pool = Executors.newFixedThreadPool(threads, runnable -> {
+                Thread thread = new Thread(runnable, "mailbox-unified-fetch");
+                thread.setDaemon(true);
+                return thread;
+            });
+            List<Future<List<MailboxMessage>>> futures = new ArrayList<>(accounts.size());
+            for (MailboxAccountView account : accounts) {
+                futures.add(pool.submit(() -> fetchUnifiedAccount(account, base)));
             }
+            for (int index = 0; index < accounts.size(); index++) {
+                MailboxAccountView account = accounts.get(index);
+                try {
+                    List<MailboxMessage> rows = futures.get(index).get(
+                            UNIFIED_ACCOUNT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    if (rows != null) {
+                        merged.addAll(rows);
+                    }
+                } catch (TimeoutException e) {
+                    futures.get(index).cancel(true);
+                    failures.add(new MailboxUnifiedFailure(account.getAccountId(),
+                            StringUtils.defaultString(account.getUsername(), account.getName()),
+                            "取信超时（超过 " + UNIFIED_ACCOUNT_TIMEOUT_SECONDS + " 秒）"));
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    failures.add(new MailboxUnifiedFailure(account.getAccountId(),
+                            StringUtils.defaultString(account.getUsername(), account.getName()),
+                            rootMessage(cause)));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    failures.add(new MailboxUnifiedFailure(account.getAccountId(),
+                            StringUtils.defaultString(account.getUsername(), account.getName()),
+                            rootMessage(e)));
+                }
+            }
+            pool.shutdown();
         }
         // 全局排序：按发送时间；时间为空沉底；同时间按账号 + id 稳定
         merged.sort((left, right) -> {
@@ -282,6 +318,33 @@ public class MailboxService {
         page.setAccountCount(accounts.size());
         page.setFailures(failures);
         return page;
+    }
+
+    /**
+     * 统一收件箱单账号取信（有界并行任务体）：只取本账号一页并回填聚合标识。
+     *
+     * @param account 账号视图
+     * @param base    聚合查询基线
+     * @return 本账号消息（带 {@code accountId} / {@code accountLabel}）
+     * @throws Exception 取信失败原样抛出，由聚合层记为该账号 failures
+     */
+    private List<MailboxMessage> fetchUnifiedAccount(MailboxAccountView account, MailboxQuery base) throws Exception {
+        MailboxQuery per = copyQuery(base);
+        per.setLimit(UNIFIED_PER_ACCOUNT_LIMIT);
+        per.setOffset(0);
+        per.setPreferUnread(Boolean.FALSE);
+        AccountInboxProvider provider = requireProvider(account);
+        List<MailboxMessage> rows = provider.messages(account, resolver.secret(account.getAccountId()),
+                applyReceiveRange(account, per));
+        if (rows == null) {
+            return List.of();
+        }
+        String label = StringUtils.defaultString(account.getUsername(), account.getName());
+        for (MailboxMessage row : rows) {
+            row.setAccountId(account.getAccountId());
+            row.setAccountLabel(label);
+        }
+        return rows;
     }
 
     /**
