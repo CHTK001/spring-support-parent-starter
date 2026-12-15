@@ -263,13 +263,14 @@ public class EmailInboxProvider implements AccountInboxProvider {
             // 带标星/附件筛选时统一走过滤后分页，避免「先取一页再过滤」漏信；
             // 未读优先与筛选互斥：筛选时按时间序取，避免未读把筛选结果挤出首屏。
             // oldestFirst 从最旧一封起分页（offset 是 asc 方向上的位移），不能把最新页倒序冒充最旧页。
+            // unreadOnly+oldestFirst 同理走 filteredPage 升序分页；preferUnread 时仍走现状首屏口径，互斥不叠加。
             List<MailboxMessage> result;
             if (oldestFirst && since == null && !flaggedOnly && !unreadOnly && keyword == null && !attachmentOnly) {
                 result = new ArrayList<>();
                 for (Message message : oldestPage(folder, offset, limit)) {
                     result.add(toView(message, folder, false));
                 }
-            } else if (flaggedOnly || attachmentOnly || keyword != null) {
+            } else if (flaggedOnly || attachmentOnly || keyword != null || (oldestFirst && !preferUnread)) {
                 result = filteredPage(folder, folderName, offset, limit, unreadOnly,
                         flaggedOnly, attachmentOnly, keyword, since, oldestFirst);
             } else {

@@ -108,6 +108,10 @@
              三个启动类的独立 native 二进制仍需宿主侧分别指定 mainClass，不在此伪造多入口。 -->
         <profile>
             <id>native</id>
+            <properties>
+                <!-- native 解跳过：已声明主类，本模块真正执行 native 构建（覆盖根 profile 的默认 true） -->
+                <chua.native.skip>false</chua.native.skip>
+            </properties>
             <build>
                 <plugins>
                     <plugin>

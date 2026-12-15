@@ -2022,6 +2022,9 @@
                 <native.image.name>${project.artifactId}</native.image.name>
                 <native.mainClass>${chua.native.mainClass}</native.mainClass>
                 <resources.autodetection.enabled>true</resources.autodetection.enabled>
+                <!-- 通用跳过默认值：库模块不执行 native 构建；宿主在声明主类的同时
+                     把本属性置 false，在各自 pom 的 native profile 中覆盖。 -->
+                <chua.native.skip>true</chua.native.skip>
             </properties>
             <build>
                 <pluginManagement>
@@ -2107,6 +2110,12 @@
                     <plugin>
                         <groupId>org.graalvm.buildtools</groupId>
                         <artifactId>native-maven-plugin</artifactId>
+                        <configuration>
+                            <!-- 通用跳过（2026-12-15）：未声明 chua.native.mainClass 的库模块
+                                 在此自动跳过 native 构建；显式 -Pnative 不再因缺主类中断 Reactor。
+                                 宿主声明了主类并把 chua.native.skip 置 false 则照常构建。 -->
+                            <skip>${chua.native.skip}</skip>
+                        </configuration>
                         <executions>
                             <execution>
                                 <id>build-native</id>
@@ -2115,6 +2124,9 @@
                                     <goal>generateResourceConfig</goal>
                                     <goal>compile-no-fork</goal>
                                 </goals>
+                                <configuration>
+                                    <skip>${chua.native.skip}</skip>
+                                </configuration>
                             </execution>
                         </executions>
                     </plugin>
