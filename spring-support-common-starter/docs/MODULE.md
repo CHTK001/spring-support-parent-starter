@@ -1,4 +1,4 @@
-模块：spring-support-common-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-common-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-common-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-common-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -47,14 +47,13 @@
 
 ## 4. 任务：已完成
 
-- ~~统一策略中心落地（common 契约+文件存储+动态 CORS+路径穿透+Codec/Nonce 热更新；system/oauth/ai 适配注册）~~（2026-12-14，证据：代码完成；编译与门户测试待 heavy 槽位放行后补跑，当前排队 #9）
+- ~~统一策略中心落地（common 契约+文件存储+动态 CORS+路径穿透+Codec/Nonce 热更新；system/oauth/ai 适配注册）~~（2026-12-15，证据：`PolicyCenterPortalTest` 10/10、`mvn -o -q compile -pl spring-support-common-starter` EXIT=0；路径穿透双斜杠误判已修，194 单类热补后 8082 200）
 - ~~默认 RestTemplate/HttpClient 统一挂 trace 拦截器并发版 194~~（2026-12-14，证据：mvn compile SUCCESS；194 8082 providers/stats/traces 200；本地探针 12/12）
 - ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 
 ## 5. 任务：进行中
 
 - 配合 Logger 六页生产级验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性）
-- 统一策略中心编译与门户测试补跑（开始 2026-12-14；阻塞：heavy 编译槽位，票 #9 排在 logger-trace-3 后）
 
 ## 6. 任务：未完成
 
@@ -66,4 +65,4 @@
 - 当前有效口径：trace 透传只认 `traceId + parentTraceId` 成对；HTTP 头为 `x-trace-id` / `x-parent-trace-id`。
 - 易踩坑：`addExecInterceptorFirst` 只收执行链处理器，`HttpRequestInterceptor` 必须走 `addRequestInterceptorFirst`；194 上若只换 common/logger 而不补 utils-common 的 `ReflectUtils.forNameWithoutInit`，8082 会启动失败。
 - 最近一次大任务结论：2026-12-14 已把 common/logger 两个 jar 发到 194 exploded lib，并热补 utils-common 的 `ReflectUtils`，8082 已恢复。
-- 策略中心口径（2026-12-14）：`PolicyCenter` 是唯一门户，只管台账/存取/应用回执；CORS 走 `DynamicCorsConfigurationSource` 实时组装（方法空=全部、来源空=不放行、`/ws/**` 全放行）；Codec/Nonce 写回 `GlobalSettingFactory` 的 `config` 分组运行时对象复用既有 upgrade 链；路径穿透是新过滤器（`plugin.policy.path-traversal.*`）；存储默认 FileEngine 文件模式（`~/.chua/policy/policy.csv`），未引 datasource 时回落内存。system 限流/名单、oauth 配置、AI 审查业务不在本模块复制，各以 `PolicyModule` 适配器注册，装配期项如实回 `requiresRestart`。
+- 策略中心口径（2026-12-15 实测）：`PolicyCenter` 是唯一门户，只管台账/存取/应用回执；CORS 走 `DynamicCorsConfigurationSource` 实时组装（方法空=全部、来源空=不放行、`/ws/**` 全放行）；Codec/Nonce 写回 `GlobalSettingFactory` 的 `config` 分组运行时对象复用既有 upgrade 链；路径穿透是新过滤器（`plugin.policy.path-traversal.*`），完整 URL 必须先剥协议头再判双斜杠；存储默认 FileEngine 文件模式（`~/.chua/policy/policy.csv`），未引 datasource 时回落内存。system 限流/名单、oauth 配置、AI 审查业务不在本模块复制，各以 `PolicyModule` 适配器注册，装配期项如实回 `requiresRestart`。证据：`PolicyCenterPortalTest` 10/10、`mvn -o -q compile` EXIT=0；194 单类热补后 8082 200。

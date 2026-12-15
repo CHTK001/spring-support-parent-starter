@@ -47,6 +47,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
+        <!-- Socket 会话契约（SocketSessionTemplate）：DlServiceController 经 ObjectProvider 延迟取用做双通道广播；
+             宿主未启用 plugin.socket 时模板不存在、只走 SSE。只引契约核心，不带协议实现（实现归部署壳） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-socket-starter</artifactId>
+        </dependency>
         <!-- Spring Web 契约（MVC 注解与过滤器，编译期需要） -->
         <!-- MVC 异步类型（SseEmitter）需要 spring-webmvc；库模块只带契约，不带容器 -->
         <dependency>

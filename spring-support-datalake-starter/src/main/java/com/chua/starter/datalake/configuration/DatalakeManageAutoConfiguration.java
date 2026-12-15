@@ -230,9 +230,14 @@ public class DatalakeManageAutoConfiguration {
     /**
      * 服务管理端点：服务 CRUD/启停、SPI 目录、订阅禁用与位点重放。
      *
+     * <p>socket 会话模板经 {@code ObjectProvider} 延迟取用：宿主启用
+     * {@code plugin.socket} 时快照双通道（SSE + Socket），未装配时只走 SSE，
+     * 不因缺 Bean 阻断数据湖启动。</p>
+     *
      * @param store   服务存储
      * @param runtime 服务运行时
      * @param server  数据湖服务端
+     * @param socketTemplateProvider socket 会话模板提供者
      * @return 控制器
      */
     @Bean
@@ -240,8 +245,9 @@ public class DatalakeManageAutoConfiguration {
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
     public DlServiceController dlServiceController(DlServiceStore store,
                                                    DlServiceRuntime runtime,
-                                                   DatalakeServer server) {
-        return new DlServiceController(store, runtime, server);
+                                                   DatalakeServer server,
+                                                   ObjectProvider<com.chua.socket.support.session.SocketSessionTemplate> socketTemplateProvider) {
+        return new DlServiceController(store, runtime, server, socketTemplateProvider);
     }
 
     /**

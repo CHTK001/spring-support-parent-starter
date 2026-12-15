@@ -15,8 +15,10 @@ import com.chua.datalake.support.sink.StatisticSink;
 import com.chua.datalake.support.subscriber.AbstractDatalakeSubscriber;
 import com.chua.datalake.support.subscriber.PushPayload;
 import com.chua.datalake.support.subscriber.Subscriber;
+import com.chua.socket.support.session.SocketSessionTemplate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -90,16 +92,36 @@ public class DlServiceController implements DisposableBean {
     });
 
     /**
-     * 构造控制器。
+     * 宿主 Socket 会话模板（延迟解析）：同一次快照同时投 SSE 与 Socket；
+     * 宿主未启用 socket（如 monitor 进程内装配、单元测试）时静默只走 SSE。
+     */
+    private final ObjectProvider<SocketSessionTemplate> socketTemplateProvider;
+
+    /**
+     * 构造控制器（socket 未装配时的三参形态，测试与旧宿主继续可用）。
      *
      * @param store   服务存储
      * @param runtime 服务运行时
      * @param server  数据湖服务端
      */
     public DlServiceController(DlServiceStore store, DlServiceRuntime runtime, DatalakeServer server) {
+        this(store, runtime, server, null);
+    }
+
+    /**
+     * 构造控制器。
+     *
+     * @param store   服务存储
+     * @param runtime 服务运行时
+     * @param server  数据湖服务端
+     * @param socketTemplateProvider socket 会话模板提供者（null 时只走 SSE）
+     */
+    public DlServiceController(DlServiceStore store, DlServiceRuntime runtime, DatalakeServer server,
+                               ObjectProvider<SocketSessionTemplate> socketTemplateProvider) {
         this.store = store;
         this.runtime = runtime;
         this.server = server;
+        this.socketTemplateProvider = socketTemplateProvider;
         this.scheduler.scheduleAtFixedRate(this::broadcast, 2, 2, TimeUnit.SECONDS);
     }
 
@@ -511,13 +533,25 @@ public class DlServiceController implements DisposableBean {
     }
 
     /**
-     * 推送一次快照给全部 SSE 客户端；失败连接直接摘除。
+     * 推送一次快照：单一广播点同时投 SSE 与 Socket（与账号模块双通道同口径）。
+     *
+     * <p>SSE 无订阅者时不能提前 return——否则 socket 通道整条失效；
+     * socket 未装配时静默跳过。信封沿用 SSE 的 {@code services} 快照 JSON：
+     * Socket 侧事件名 {@code message}、体为 {@code {module:"datalake", event:"services", data:快照, timestamp}}，
+     * 前端 {@code subscribe("datalake", "services")} 与 SSE 的 {@code services} 命名帧共用同一处理。</p>
      */
     private void broadcast() {
+        Map<String, Object> snap = snapshot();
+        String json = com.chua.common.support.lang.json.Json.toJson(snap);
+        broadcastSse(json);
+        broadcastSocket(json, snap);
+    }
+
+    /** 投递到 SSE 订阅者；无订阅者直接跳过（socket 通道仍要继续）。 */
+    private void broadcastSse(String json) {
         if (emitters.isEmpty()) {
             return;
         }
-        String json = com.chua.common.support.lang.json.Json.toJson(snapshot());
         for (SseEmitter emitter : emitters) {
             try {
                 emitter.send(SseEmitter.event().name("services").data(json, MediaType.TEXT_PLAIN));
@@ -528,6 +562,27 @@ public class DlServiceController implements DisposableBean {
                 } catch (RuntimeException ignored) {
                 }
             }
+        }
+    }
+
+    /** 投递到宿主 Socket；未装配或未就绪时静默跳过，不抛给业务线程。 */
+    private void broadcastSocket(String json, Map<String, Object> snap) {
+        SocketSessionTemplate template = socketTemplateProvider == null ? null : socketTemplateProvider.getIfAvailable();
+        if (template == null) {
+            return;
+        }
+        try {
+            if (!template.isReady()) {
+                return;
+            }
+            Map<String, Object> envelope = new LinkedHashMap<>();
+            envelope.put("module", "datalake");
+            envelope.put("event", "services");
+            envelope.put("data", snap);
+            envelope.put("timestamp", System.currentTimeMillis());
+            template.broadcast("message", com.chua.common.support.lang.json.Json.toJson(envelope));
+        } catch (RuntimeException e) {
+            log.debug("[datalake-socket] 广播失败: {}", e.getMessage());
         }
     }
 
