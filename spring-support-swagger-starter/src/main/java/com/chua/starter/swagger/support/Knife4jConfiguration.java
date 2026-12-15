@@ -201,7 +201,7 @@ public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor
      */
     @Bean
     @ConditionalOnClass(name = "org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer")
-    public com.chua.starter.swagger.support.customize.QuerydslCompatibilityCustomizer querydslCompatibilityCustomizer() {
+    public org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer querydslCompatibilityCustomizer() {
         return new com.chua.starter.swagger.support.customize.QuerydslCompatibilityCustomizer();
     }
 }

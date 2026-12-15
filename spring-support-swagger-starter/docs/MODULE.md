@@ -29,7 +29,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- GraalVM Native AOT 适配：Querydsl 兼容 Bean 返回类型窄化到目标类以触发退避（2026-12-15 开始，下一步：重装 swagger-starter 后复验 tenanted AOT）
 
 ## 6. 任务：未完成
 

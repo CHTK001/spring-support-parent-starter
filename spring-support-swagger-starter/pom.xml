@@ -42,6 +42,13 @@
       <groupId>org.springdoc</groupId>
       <artifactId>springdoc-openapi-starter-common</artifactId>
     </dependency>
+    <!-- QuerydslBindingsFactory（构造器签名引用）：兼容定制器子类继承自同一个目标类，
+         编译期需要该类型可见，但不把 Querydsl 运行时带进消费方，故 provided 声明 -->
+    <dependency>
+      <groupId>org.springframework.data</groupId>
+      <artifactId>spring-data-querydsl</artifactId>
+      <scope>provided</scope>
+    </dependency>
     <!-- Swagger 3.x 注解（io.swagger.v3.oas.annotations.*）：版本由根 POM 单源管理 -->
     <dependency>
       <groupId>io.swagger.core.v3</groupId>
