@@ -34,11 +34,11 @@
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~codec 旧名切换（TokenCipher 的 `Sm4Cipher`→`Sm4SymmetricCipher`）~~（2026-12-14，证据：spring-support-oauth-starter mvn -o compile EXIT=0；SM4/ECB+Hex 线格式不变，令牌互通性不变）
 - ~~统一策略中心 OAuth 适配~~（2026-12-15，证据：`OauthPolicyModule` 已注册（动态白名单/`useDefaultWhitelist` 热更，装配期项回 `requiresRestart`）；与 common 策略中心集成由宿主装配（`/v2/policy-center/modules` 可见））
+- ~~在线会话登录类型续刷~~（2026-12-15，证据：`StaticSessionRegistry.record` 已有会话分支补「非空即更新 `loginType`」；`mvn -o compile` EXIT=0、`git diff --check` 0；随宿主整包部署后复验在线多类型分组，单类/浏览器复验待 194 恢复可达）
 
 ## 5. 任务：进行中
 
-- 在线会话登录类型续刷（2026-12-15 开始）：`StaticSessionRegistry.record` 已有会话只刷新访问时间/IP，只在首次登记写 `loginType`，同一令牌后续以新登录类型鉴权时不更新；下一步：已有会话补类型刷新（空不覆盖），编译后随下一次部署复验在线分组
-- 暂无其他
+- 暂无
 
 ## 6. 任务：未完成
 
