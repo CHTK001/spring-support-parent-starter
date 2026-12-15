@@ -133,6 +133,18 @@ public class MybatisPlusConfiguration {
         return new PaginationInnerInterceptor();
     }
 
+    /**
+     * 给 MyBatis Mapper 的 {@code MapperFactoryBean} 补齐会话模板引用。
+     *
+     * <p>Native Image 的 AOT Bean 定义不含会话模板属性，缺这一步会启动失败。</p>
+     *
+     * @return Bean 定义后置处理器
+     */
+    @Bean
+    public static MybatisMapperFactoryPostProcessor mybatisMapperFactoryPostProcessor() {
+        return new MybatisMapperFactoryPostProcessor();
+    }
+
 
       /**
        * 配置MyBatis Plus全局配置

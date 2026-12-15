@@ -30,6 +30,8 @@
 - ~~订阅区间回放与主动计数口径核对（后端 `replay(from,to)` 已具备参数；服务层已聚合 `received/delivered/eventTotal`）~~（2026-12-14，证据：`DlServiceController#replaySubscriber`、`DlServiceRuntime#snapshot`；前端区间弹窗已接）
 - ~~socket 实时推送双通道与数据源迁 192.168.200.200~~（2026-12-15，证据：`DlServiceController#broadcast` 单点双投 SSE+Socket，`POST /sse/connect` 实测两帧 `datalake/services`；200.200 `datalake-mysql` 六表与源库逐表对账 1/1/30/1/9/26，194 切换后 `overview maxSeq=35 total=35`；门户测试 datalake 5/5、delta 5/5）
 - ~~历史三口径分页端点与导出模式收窄~~（2026-12-15，证据：`DeltaHistoryController` 新增 `as-of-seq/{seq}/page`、`as-of-time/page`，`/export` 支持 `mode=seq|time|range`；18196 实测 total 35/9、导出 4/10 行，探针 `temp/dl-socket-accept/enhance-accept.mjs` 15/15）
+- ~~模块六页浏览器页面级真点（总览/数据历史/服务管理/服务配置/编排管理/订阅管理）~~（2026-12-15，证据：验收报告《数据湖四页面验收》§8.9 P1–P16；总览 8 项 KPI 与 `/v2/datalake/metrics` 一致（服务 1、其余 0）、服务卡标「已停止」与 `enabled=false` 一致；历史三口径 total 3/9/35 与 `as-of-seq`/`as-of-time`/`range-page` 逐项一致并含翻页与导出 toast；服务管理筛选写入加密 URL `?keyword=enc1~…`、无命中空态；服务配置页渲染运行态与采集器（下拉可枚举 KCP/EIP）；编排管理导入/导出/行内操作在位；订阅管理空态与新建弹窗取消零写入。截图 `20b`/`21`/`22`/`23b`/`24`/`26`/`27`/`28`/`29`/`30`/`32`/`33`/`34`/`35`/`36`/`38`/`39`/`40`）
+- ~~宿主链路两处启动阻断修复（部署侧）~~（2026-12-15，证据：旧 `utils-support-spring-starter` 仍注册已删除的 `ScriptProviderSpringRegistrar` 导致 monitor 启动 `ClassNotFoundException: ScriptProviderResolver`，用当前构建替换后 8082 监听；并发会话补齐 `utils-support-common-starter` 的 `Sm4Cipher` 后 `POST /v2/user/login` 回 `00000`。备份 `utils-support-spring-starter-4.0.0.51.jar.bak-scriptresolver-20261215-2115`，两端 SHA256 `BA142F2A…F874C`）
 
 ## 5. 任务：进行中
 

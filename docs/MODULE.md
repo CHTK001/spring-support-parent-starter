@@ -73,6 +73,7 @@
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~通用 Native 跳过守卫（与 api/utils 两仓根同批）~~（2026-12-15，证据：根 `native` profile 默认 `chua.native.skip=true` + 两处 skip 绑定 + `-H:+ReportExceptionStackTraces`；本仓唯一宿主 `spring-support-job-starter` 已声明 `JobSchedulerApplication` 并置 `false`，另两个入口 `JobExecutorApplication/JobSingleApplication` 仍需宿主侧分别指定主类；13 个改动 POM 编码全绿；根 POM 已 `install`）
+- ~~Native 类初始化参数（与 api/utils 两仓根同批）~~（2026-12-15，证据：SSHD `RootedFileSystemProvider`/`SftpFileSystemProviderFacade`、`ch.qos.logback`（含 `classic.Logger`/`core.spi.ContextAwareBase`）与 `org.apache.felix.framework` 的 `--initialize-at-build-time` 已入根 POM；api 仓 scheduler 用同一组参数构建到 `NATIVE_EXIT=0`）
 
 ## 5. 任务：进行中
 
@@ -87,4 +88,5 @@
 - 关键类/入口：未识别到显式入口类（见 §2 扫描范围）
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 0 个内部模块
 - 易踩坑：本仓其余模块为 starter 库，只随宿主进镜像，不单独产出二进制；job-starter 三个主类不能同时选定单一 Native 主类，需拆 profile 或由宿主分别指定；显式 `-Pnative` 无法用 `activation/property` 拦，由插件层 `chua.native.skip` 真正跳过。
+- Native 类初始化口径（2026-12-15 实证）：本仓 `osgi`/`ssh` 等模块的 provider 会被 JDK 的 `installedProviders` 在 build-time 捕获，须 `--initialize-at-build-time` 对应 provider 类；其静态 Logger 会连带 logback 与 Felix 静态状态，三者必须同批 build-time 初始化（把 `java.nio.file.spi.FileSystemProvider` 设成 run-time 只会把冲突转移给 `WindowsFileSystemProvider`）。
 - 最近一次大任务结论：2026-12-15 通用 Native 跳过守卫与 api/utils 三仓根同批落地（证据见 §4）。

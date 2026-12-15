@@ -1627,6 +1627,22 @@
                 <!-- 版本单源：spring-support-datapool-starter MongoDB 写操作编译期契约使用（与 utils 根 POM 5.15.0 同线），子模块不再写 inline 版本 -->
                 <version>5.15.0</version>
             </dependency>
+            <!-- Mongo 驱动整族同版：只钉 sync 会让 Boot BOM 把 bson/core 拉回 5.8.1 -->
+            <dependency>
+                <groupId>org.mongodb</groupId>
+                <artifactId>mongodb-driver-core</artifactId>
+                <version>5.15.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mongodb</groupId>
+                <artifactId>bson</artifactId>
+                <version>5.15.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mongodb</groupId>
+                <artifactId>bson-record-codec</artifactId>
+                <version>5.15.0</version>
+            </dependency>
             <dependency>
                 <groupId>org.apache.kafka</groupId>
                 <artifactId>connect-api</artifactId>
@@ -2096,6 +2112,12 @@
                                     <buildArg>--initialize-at-build-time=org.apache.sshd.sftp.client.fs.SftpFileSystemProviderFacade</buildArg>
                                     <!-- Logback 官方 native 口径：整包 build-time 初始化。 -->
                                     <buildArg>--initialize-at-build-time=ch.qos.logback</buildArg>
+                                    <buildArg>--initialize-at-build-time=ch.qos.logback.classic.Logger</buildArg>
+                                    <buildArg>--initialize-at-build-time=ch.qos.logback.core.spi.ContextAwareBase</buildArg>
+                                    <!-- OSGi（Felix）静态状态进 image heap，整包 build-time。 -->
+                                    <buildArg>--initialize-at-build-time=org.apache.felix.framework</buildArg>
+                                    <!-- Fastjson2 整包 build-time 初始化（静态注册表持有实例）。 -->
+                                    <buildArg>--initialize-at-build-time=com.alibaba.fastjson2</buildArg>
                                 </buildArgs>
                             </configuration>
                         </plugin>
