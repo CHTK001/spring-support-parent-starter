@@ -15,7 +15,7 @@
 | 本进程 attach（ArthasAgent.attach） | 支持 | `LoggerArthasClient.attach()`，默认关、用配置开；失败只降级不抛 |
 | 受限方法诊断（trace，1~5 次/1~15 秒/48KiB） | 支持 | `ArthasTelnetClient.trace()` + `ArthasTraceParser.parse()`，校验与 server 侧同口径 |
 | 链路数据面（OtnlEngine=arthas） | 支持 | `ArthasOtnlEngine` 读环形缓冲产出 `OtnlTrace/OtnlSpan`；`/v2/logger/trace/spans?provider=arthas` 消费 |
-| 集成日志落 Logger 存储 | 支持 | `LoggerArthasClient.publish()` → `LoggerEventBus`，事件 `logger=arthas.diagnostic/arthas.trace` 带 traceId/parentTraceId |
+| 集成日志落 Logger 存储 | 支持 | `LoggerArthasClient.publish()` → `LoggerEventBus`，事件 `logger=arthas.diagnostic/arthas.trace` 带 traceId/parentTraceId；2026-12-15 真实 Arthas attach 探针 8/8（9 节点、父链路透传、引擎读回） |
 | 拓扑/告警/剖析 | 不支持 | Arthas 无对应数据面，`ArthasOtnlEngine` 诚实返回空（与既有实现约定一致） |
 | 远程项目 attach/SSH 诊断 | 不支持 | 归 API 层 server 模块，本桥不实现远程业务（规则 R1/R2） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -36,11 +36,11 @@
 
 ## 6. 任务：未完成
 
-- 真实 Arthas 挂载链路（attach 本进程 + 真实 trace 采样）未实测（原因：本机未挂 Arthas；前置：宿主开启 attach-on-startup 后真点诊断并回读链路/日志）
+- 宿主页面端到端按钮验收（Drift/浏览器入口）未实测（原因：本轮仅完成后端真实 attach 探针；前置：宿主开启 attach-on-startup 后在页面发起诊断并回读链路/日志）
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`LoggerArthasAutoConfiguration`（装配）、`LoggerArthasClient`（attach/诊断/发布）、`ArthasTelnetClient`（受限 telnet）、`ArthasTraceParser`（输出解析）、`ArthasOtnlEngine`（SPI 读侧）、`LoggerArthasHolder`（进程级登记，与 OTel 的 `OpenTelemetryClientHolder` 同范式）。
 - 当前有效口径：受限诊断与 server 侧同口径（精确类名/方法名、1~5 次、1~15 秒、48KiB）；链路 `traceId` 为本次诊断生成的 32 位 hex，`parentTraceId` 取发起线程 MDC（优先 parent，其次当前 traceId）。
-- 易踩坑：SPI 引擎无参构造取不到 Bean，必须走 Holder；attach 默认关（已用 -javaagent 挂载时开会双挂）；telnet 输出解析只认 `ts=/cost=` 数据行，提示符与横幅不进链路。
-- 最近一次大任务结论：2026-12-15 新建本模块，作为 Logger 链路三桥（OTel/SkyWalking/Arthas）之一；远程诊断仍归 server，本桥不重复实现。
+- 易踩坑：SPI 引擎无参构造取不到 Bean，必须走 Holder；attach 默认关（已用 -javaagent 挂载时开会双挂）；attach Map 键必须带 `arthas.` 前缀且 arthas-bin.zip 需在 classpath；telnet 必须先主动协商并等提示符，真实 `trace | plaintext` 只输出树节点行（根 `` `---[耗时]``、子 `+---[耗时]`），无 `ts=` 树头，采样按根节点计数。
+- 最近一次大任务结论：2026-12-15 新建本模块，作为 Logger 链路三桥（OTel/SkyWalking/Arthas）之一；真实 Arthas 4.3.5 本进程 attach + trace 链路 + 集成日志探针 8/8 通过；远程诊断仍归 server，本桥不重复实现。

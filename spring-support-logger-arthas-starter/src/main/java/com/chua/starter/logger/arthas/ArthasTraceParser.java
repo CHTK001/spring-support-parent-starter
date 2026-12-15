@@ -78,7 +78,7 @@ public final class ArthasTraceParser {
             }
             // 真实 trace 每采样块：先 ts= 树头（定块起始），再树节点行。
             // 树头本身不是 Span，只更新块起始游标；节点行不带 ts，起始时间用块起始 + 同块内已累计时长近似。
-            if (line.startsWith("ts=")) {
+            if (line.startsWith("ts=") || line.contains(";ts=")) {
                 blockStart = startTime(line, cursor);
                 cursor = blockStart;
                 // 兼容旧字段行：树头同时带 cost/class/method 时本身就是根节点，不跳过
@@ -166,11 +166,20 @@ public final class ArthasTraceParser {
         if (trimmed.startsWith("`---")) {
             return 0;
         }
+        if (trimmed.startsWith("+---")) {
+            return 1;
+        }
+        if (trimmed.startsWith("|---")) {
+            return 1;
+        }
+        // 多层缩进时按分支符号个数近似：`/`+ 为子树标记，深度至少按出现次数递增
         int depth = 0;
         int index = 0;
         while (index < trimmed.length()) {
             if (trimmed.startsWith("+---", index) || trimmed.startsWith("|---", index)) {
                 depth++;
+                index += 4;
+            } else if (trimmed.startsWith("`---", index)) {
                 index += 4;
             } else if (trimmed.startsWith("---", index)) {
                 depth++;

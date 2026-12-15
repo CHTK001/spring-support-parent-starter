@@ -119,17 +119,17 @@ public final class ArthasTelnetClient {
                     // 真实 Arthas trace 每采样块先输出 ts= 树头，随后是 ---/+--- 树节点行，
                     // 树节点本身不带 ts=/cost=，且 maxSamples 按“采样块数”计，不按节点行数计。
                     // 因此只在树头到达时计数，树节点和树头都进原始输出；命令回显/Affect 行不计数。
-                    boolean sampleHeader = trimmed.startsWith("ts=");
+                    boolean sampleHeader = trimmed.startsWith("ts=") || trimmed.contains(";ts=");
                     boolean treeNode = isTraceTreeNode(trimmed);
+                    // 真实 trace | plaintext 只输出树节点行（无 ts= 树头）：以根节点行作为采样块边界计数
+                    boolean rootNode = trimmed.startsWith("`---[");
                     boolean legacyField = trimmed.contains("cost=") && !trimmed.contains("thread_name=");
                     if (sampleHeader || treeNode || legacyField) {
                         if (output.length() < properties.getMaxOutputChars()) {
                             output.append(line).append('\n');
                         }
                         // 达标只记账，不立刻截断当前采样块：后续树节点属于同一采样，必须读到提示符回归。
-                        if (sampleHeader && trimmed.contains("thread_name=")) {
-                            sampleLines++;
-                        } else if (legacyField && trimmed.startsWith("ts=")) {
+                        if (sampleHeader || rootNode) {
                             sampleLines++;
                         }
                     }
