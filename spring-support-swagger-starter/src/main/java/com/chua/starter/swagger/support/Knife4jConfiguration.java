@@ -88,8 +88,21 @@ public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor
      */
     @Override
     public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) throws BeansException {
-        // OpenAPI Bean 改由下方 @Bean 方法直接注册：AOT 不支持 InstanceSupplier，
-        // 这里不再注册定义，只保留注册表后处理的空实现。
+        // Querydsl 兼容 Bean 在此按字符串类型注册：只登记类型名与实例供应器，
+        // 不直接引用目标类，避免编译期依赖本地仓缺失的 QueryDSL 制品，
+        // 也避免在 AOT 阶段内省已与 Spring Data 4.1 不兼容的 QuerydslPredicateOperationCustomizer。
+        // SpringDoc 侧的 @ConditionalOnMissingBean 以此退避，透传实现照常工作。
+        if (org.springframework.util.ClassUtils.isPresent(
+                "org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer",
+                Thread.currentThread().getContextClassLoader())
+                && !registry.containsBeanDefinition("querydslCompatibilityCustomizer")) {
+            org.springframework.beans.factory.support.BeanDefinitionBuilder builder =
+                    org.springframework.beans.factory.support.BeanDefinitionBuilder
+                            .rootBeanDefinition("org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer");
+            builder.getBeanDefinition().setInstanceSupplier(
+                    () -> new com.chua.starter.swagger.support.customize.QuerydslCompatibilityCustomizer());
+            registry.registerBeanDefinition("querydslCompatibilityCustomizer", builder.getBeanDefinition());
+        }
     }
 
     /**
@@ -187,21 +200,7 @@ public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor
         return registry -> registry.registerFlag("knife4j", "文档", true, "Knife4j接口文档");
     }
 
-    /**
-     * Querydsl 兼容定制器：仅当 SpringDoc 在类路径上时注册，
-     * 使 {@code SpringDocConfiguration$QuerydslProvider} 的同名 Bean 条件退避。
-     *
-     * <p>注册类型必须是目标的精确类型
-     * {@code QuerydslPredicateOperationCustomizer}，只用接口类型时
-     * {@code @ConditionalOnMissingBean} 推导不出同名 Bean、不会退避。
-     * 本类实现的是 {@link org.springdoc.core.customizers.GlobalOperationCustomizer}
-     * 透传逻辑，注册时按目标类型窄化返回。</p>
-     *
-     * @return 透传的全局操作定制器
-     */
-    @Bean
-    @ConditionalOnClass(name = "org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer")
-    public org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer querydslCompatibilityCustomizer() {
-        return new com.chua.starter.swagger.support.customize.QuerydslCompatibilityCustomizer();
-    }
+    // Querydsl 兼容 Bean 不在此用 @Bean 声明：@Bean 方法返回类型会让 Spring 在配置解析期
+    // 内省目标类（与 Spring Data 4.1 不兼容）。注册改由上方
+    // postProcessBeanDefinitionRegistry 用字符串类型登记，见该方法注释。
 }
