@@ -88,20 +88,30 @@ public class Knife4jConfiguration implements BeanDefinitionRegistryPostProcessor
      */
     @Override
     public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) throws BeansException {
-        // Querydsl 兼容 Bean 在此按字符串类型注册：只登记类型名与实例供应器，
-        // 不直接引用目标类，避免编译期依赖本地仓缺失的 QueryDSL 制品，
-        // 也避免在 AOT 阶段内省已与 Spring Data 4.1 不兼容的 QuerydslPredicateOperationCustomizer。
-        // SpringDoc 侧的 @ConditionalOnMissingBean 以此退避，透传实现照常工作。
-        if (org.springframework.util.ClassUtils.isPresent(
-                "org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer",
-                Thread.currentThread().getContextClassLoader())
-                && !registry.containsBeanDefinition("querydslCompatibilityCustomizer")) {
-            org.springframework.beans.factory.support.BeanDefinitionBuilder builder =
-                    org.springframework.beans.factory.support.BeanDefinitionBuilder
-                            .rootBeanDefinition("org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer");
-            builder.getBeanDefinition().setInstanceSupplier(
-                    () -> new com.chua.starter.swagger.support.customize.QuerydslCompatibilityCustomizer());
-            registry.registerBeanDefinition("querydslCompatibilityCustomizer", builder.getBeanDefinition());
+        // SpringDoc 2.3.0 的 QuerydslPredicateOperationCustomizer 引用了 Spring Data 4.1
+        // 已移除的 data.util.TypeInformation，AOT 内省必失败。本后处理器在注册表阶段
+        // 直接移除两处定义：QuerydslProvider（88 号内部类）与其 @Bean 方法产出的
+        // QuerydslPredicateOperationCustomizer 本体。宿主不依赖 QuerydslPredicate
+        // 文档展开，删除后 Knife4j 文档入口与其余 SpringDoc 定制器不受影响。
+        String providerClass = "org.springdoc.core.configuration.SpringDocConfiguration$QuerydslProvider";
+        String customizerClass = "org.springdoc.core.customizers.QuerydslPredicateOperationCustomizer";
+        for (String name : registry.getBeanDefinitionNames()) {
+            org.springframework.beans.factory.config.BeanDefinition def =
+                    registry.getBeanDefinition(name);
+            String beanClass = def.getBeanClassName();
+            String factoryBean = def.getFactoryBeanName();
+            String factoryMethod = def.getFactoryMethodName();
+            // Provider (@Configuration 本身) 按 beanClassName 匹配；其 @Bean 方法产出的
+            // 定制器按 factoryBeanName + factoryMethodName 匹配（返回类型不在定义里）。
+            boolean isProvider = providerClass.equals(beanClass);
+            boolean isCustomizer = customizerClass.equals(beanClass)
+                    || (providerClass.equals(factoryBean)
+                        && "queryDslQuerydslPredicateOperationCustomizer".equals(factoryMethod));
+            if (isProvider || isCustomizer) {
+                registry.removeBeanDefinition(name);
+                log.info("[swagger] 已移除不兼容的 SpringDoc Querydsl 定义: {} -> class={}, factoryBean={}, factoryMethod={}",
+                        name, beanClass, factoryBean, factoryMethod);
+            }
         }
     }
 

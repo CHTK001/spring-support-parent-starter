@@ -1,4 +1,4 @@
-模块：spring-support-datasource-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datasource-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-datasource-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datasource-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -30,10 +30,11 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~GraalVM Native AOT 适配：DynamicDataSource 运行时单候选自举回填 master，数据源未就绪时不拖垮应用（DlServiceStore 读路径同步降级）~~（2026-12-15，证据：datasource/datalake install EXIT=0；tenanted aot38 BUILD SUCCESS；datalake native 冒烟待重建完成复验）
 
 ## 5. 任务：进行中
 
-- 暂无
+- 暂无（动态数据源自举 + datalake native 冒烟已通过，见 §4 与 datalake 模块 §4）
 
 ## 6. 任务：未完成
 

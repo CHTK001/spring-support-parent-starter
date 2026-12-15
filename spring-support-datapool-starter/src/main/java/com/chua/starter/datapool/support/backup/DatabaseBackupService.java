@@ -453,9 +453,32 @@ public class DatabaseBackupService {
                 .filter(r -> !Integer.valueOf(1).equals(r.getSuccess()))
                 .findFirst().orElse(null);
         Double successRate = total == 0 ? null : (double) success / (double) total;
+        // 下钻口径（与总数同范围）：近 7 日只看落库时间窗（createTime >= now-7d），口径与统计带其余项一致
+        java.time.LocalDateTime weekAgo = java.time.LocalDateTime.now().minusDays(7);
+        long weekTotal = rows.stream().filter(r -> r.getCreateTime() != null && !r.getCreateTime().isBefore(weekAgo)).count();
+        long weekSuccess = rows.stream()
+                .filter(r -> r.getCreateTime() != null && !r.getCreateTime().isBefore(weekAgo))
+                .filter(r -> Integer.valueOf(1).equals(r.getSuccess())).count();
+        Double weekSuccessRate = weekTotal == 0 ? null : (double) weekSuccess / (double) weekTotal;
+        // 失败 Top 数据源（按库名聚合取前 3）：统计带点选后直接灌进历史筛选，不另起前端聚合
+        java.util.Map<String, Long> failByDb = new java.util.LinkedHashMap<>();
+        rows.stream().filter(r -> !Integer.valueOf(1).equals(r.getSuccess()))
+                .forEach(r -> failByDb.merge(r.getDbName() == null ? "未知库" : r.getDbName(), 1L, Long::sum));
+        java.util.List<BackupHistoryStats.FailureTop> failureTop = failByDb.entrySet().stream()
+                .sorted(java.util.Map.Entry.<String, Long>comparingByValue(java.util.Comparator.reverseOrder()))
+                .limit(3)
+                .map(e -> new BackupHistoryStats.FailureTop(e.getKey(), e.getValue()))
+                .toList();
+        // 平均耗时只统计有耗时样本的行，无样本时为 null（前端显示占位，不冒充 0ms）
+        java.util.OptionalDouble avg = rows.stream()
+                .filter(r -> r.getDurationMillis() != null && r.getDurationMillis() > 0)
+                .mapToLong(MsBackupHistory::getDurationMillis)
+                .average();
+        Double avgDurationMs = avg.isPresent() ? avg.getAsDouble() : null;
         return new BackupHistoryStats(total, success, failure, successRate, totalBytes,
                 lastFailure == null ? null : lastFailure.getCreateTime(),
-                lastFailure == null ? null : lastFailure.getErrorMessage());
+                lastFailure == null ? null : lastFailure.getErrorMessage(),
+                weekTotal, weekSuccess, weekSuccessRate, failureTop, avgDurationMs);
     }
 
     /**
@@ -468,9 +491,20 @@ public class DatabaseBackupService {
      * @param totalBytes     产物总字节数
      * @param lastFailureAt  最近一次失败的落库时间（无失败时为 null）
      * @param lastFailureMsg 最近一次失败的原因（无失败时为 null）
+     * @param weekTotal      近 7 日总条数
+     * @param weekSuccess    近 7 日成功条数
+     * @param weekSuccessRate 近 7 日成功率（无样本时为 null）
+     * @param failureTop     失败最多的前 3 个库（按失败数倒序）
+     * @param avgDurationMs  平均耗时毫秒（无样本时为 null）
      */
     public record BackupHistoryStats(long total, long success, long failure, Double successRate,
-                                     long totalBytes, LocalDateTime lastFailureAt, String lastFailureMsg) {
+                                     long totalBytes, LocalDateTime lastFailureAt, String lastFailureMsg,
+                                     long weekTotal, long weekSuccess, Double weekSuccessRate,
+                                     java.util.List<FailureTop> failureTop, Double avgDurationMs) {
+
+        /** 失败最多的库（统计带下钻用）。 */
+        public record FailureTop(String dbName, long failure) {
+        }
     }
 
     /**

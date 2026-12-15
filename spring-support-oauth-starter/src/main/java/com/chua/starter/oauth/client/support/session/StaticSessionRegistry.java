@@ -71,6 +71,10 @@ public final class StaticSessionRegistry {
                 if (null != ip) {
                     exist.setLoginIp(ip);
                 }
+                // 登录类型首次登记后不续刷：同一令牌后续以新类型鉴权时分组仍按旧值，故非空即更新
+                if (null != resume.getLoginType() && !resume.getLoginType().isBlank()) {
+                    exist.setLoginType(resume.getLoginType());
+                }
                 if (null == exist.getBrowser()) {
                     exist.setBrowser(browserOf(ua));
                 }

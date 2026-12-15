@@ -5,6 +5,11 @@ import com.chua.starter.datasource.datasource.MultiDataSource;
 import com.chua.starter.datasource.properties.MultiDataSourceSettingProperties;
 import com.google.common.base.Strings;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.jdbc.datasource.SimpleConnectionHandle;
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
@@ -24,7 +29,14 @@ import static com.chua.starter.common.support.logger.ModuleLog.highlight;
  * @since 4.0.0
  */
 @Slf4j
-public class DynamicDataSource extends AbstractRoutingDataSource {
+public class DynamicDataSource extends AbstractRoutingDataSource implements BeanFactoryAware, ApplicationContextAware {
+
+    /** 运行时自举用：AOT 后静态注册表（{@code DATA_SOURCE_MAP}）为空时按单个候选回填。 */
+    private transient BeanFactory beanFactory;
+    /** 运行时自举用：按类型取候选数据源 Bean。 */
+    private transient ApplicationContext applicationContext;
+    /** 自举是否已执行（避免反复扫描）。 */
+    private transient volatile boolean bootstrapped;
 
     /**
      * Master
@@ -139,7 +151,57 @@ public class DynamicDataSource extends AbstractRoutingDataSource {
 
 
     @Override
+    public void setBeanFactory(BeanFactory beanFactory) throws BeansException {
+        this.beanFactory = beanFactory;
+    }
+
+    @Override
+    public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
+        this.applicationContext = applicationContext;
+    }
+
+    /**
+     * 运行时自举：AOT 不执行 {@code BeanDefinitionRegistryPostProcessor} 的静态注册副作用，
+     * 静态表为空时按「容器内唯一的非自身 {@code DataSource} Bean」回填 {@code master}，
+     * 使 {@link #determineTargetDataSource()} 在不带 {@code @DS} 时能落到主库。
+     * 多候选或取不到时不猜，仍按原有逻辑走（严格模式下抛错，非严格回退默认源为空）。
+     */
+    private synchronized void bootstrapIfNeeded() {
+        if (bootstrapped || !TARGET_DATA_SOURCES.isEmpty()) {
+            bootstrapped = true;
+            return;
+        }
+        bootstrapped = true;
+        try {
+            DataSource candidate = null;
+            if (applicationContext != null) {
+                Map<String, DataSource> beans = applicationContext.getBeansOfType(DataSource.class, false, false);
+                for (Map.Entry<String, DataSource> entry : beans.entrySet()) {
+                    if (entry.getValue() == this) {
+                        continue;
+                    }
+                    if (candidate != null) {
+                        candidate = null;
+                        break;
+                    }
+                    candidate = entry.getValue();
+                }
+            }
+            if (candidate != null) {
+                DataSourceContextSupport.addDatasource(MASTER, candidate);
+                this.setTargetDataSources(TARGET_DATA_SOURCES);
+                this.defaultDataSource = resolveDefaultDataSource();
+                this.setDefaultTargetDataSource(defaultDataSource);
+                log.info("[动态数据源] AOT 自举：静态表为空，已回填单候选主数据源 master");
+            }
+        } catch (Exception e) {
+            log.debug("[动态数据源] AOT 自举未回填（保持原有行为）: {}", e.getMessage());
+        }
+    }
+
+    @Override
     protected DataSource determineTargetDataSource() {
+        bootstrapIfNeeded();
         /**
          * unbindresource。
          */

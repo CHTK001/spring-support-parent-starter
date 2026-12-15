@@ -60,7 +60,8 @@ public class DlServiceStore {
                 + ")";
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute(sql);
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
+            // 数据源未就绪（如 AOT 后动态源尚未自举）时只降级为不可持久化，不拖垮应用启动。
             log.warn("[datalake-service] 建表失败（服务定义将不可持久化）: {}", e.getMessage());
         }
     }
@@ -80,7 +81,7 @@ public class DlServiceStore {
             while (rs.next()) {
                 result.add(read(rs));
             }
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
             log.warn("[datalake-service] 查询服务定义失败: {}", e.getMessage());
         }
         return result;
@@ -103,7 +104,7 @@ public class DlServiceStore {
                     return Optional.of(read(rs));
                 }
             }
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
             log.warn("[datalake-service] 读取服务定义失败: id={}, {}", id, e.getMessage());
         }
         return Optional.empty();

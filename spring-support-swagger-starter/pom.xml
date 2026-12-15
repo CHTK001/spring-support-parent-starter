@@ -42,8 +42,8 @@
       <groupId>org.springdoc</groupId>
       <artifactId>springdoc-openapi-starter-common</artifactId>
     </dependency>
-    <!-- QuerydslBindingsFactory 不在此声明：兼容定制器改用字符串类型注册 Bean，
-         编译期不引用 QueryDSL 类型；本地仓亦无该制品。 -->
+    <!-- QuerydslBindingsFactory 不在此声明：Knife4jConfiguration 的后处理器直接移除
+         SpringDoc 的 QuerydslProvider 定义，不再注册本地兼容实现，编译期也不引用 QueryDSL 类型。 -->
     <!-- Swagger 3.x 注解（io.swagger.v3.oas.annotations.*）：版本由根 POM 单源管理 -->
     <dependency>
       <groupId>io.swagger.core.v3</groupId>

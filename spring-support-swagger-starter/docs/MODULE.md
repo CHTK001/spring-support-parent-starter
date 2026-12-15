@@ -1,4 +1,4 @@
-模块：spring-support-swagger-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-swagger-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-swagger-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-swagger-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -26,10 +26,11 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~GraalVM Native AOT 适配：后处理器精确移除 SpringDoc QuerydslProvider 与其 @Bean 定制器定义，删除无用的本地兼容类~~（2026-12-15，证据：swagger-starter 编译/安装 EXIT=0；tenanted aot38 BUILD SUCCESS 且日志两条移除记录）
 
 ## 5. 任务：进行中
 
-- GraalVM Native AOT 适配：Querydsl 兼容 Bean 返回类型窄化到目标类以触发退避（2026-12-15 开始，下一步：重装 swagger-starter 后复验 tenanted AOT）
+- 暂无
 
 ## 6. 任务：未完成
 

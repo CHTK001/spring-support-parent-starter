@@ -1,4 +1,4 @@
-模块：spring-support-datalake-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-datalake-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -28,10 +28,11 @@
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`DatalakeManageAutoConfiguration` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 - ~~订阅区间回放与主动计数口径核对（后端 `replay(from,to)` 已具备参数；服务层已聚合 `received/delivered/eventTotal`）~~（2026-12-14，证据：`DlServiceController#replaySubscriber`、`DlServiceRuntime#snapshot`；前端区间弹窗已接）
+- ~~socket 实时推送双通道与数据源迁 192.168.200.200~~（2026-12-15，证据：`DlServiceController#broadcast` 单点双投 SSE+Socket，`POST /sse/connect` 实测两帧 `datalake/services`；200.200 `datalake-mysql` 六表与源库逐表对账 1/1/30/1/9/26，194 切换后 `overview maxSeq=35 total=35`；门户测试 datalake 5/5、delta 5/5）
 
 ## 5. 任务：进行中
 
-- socket 实时推送与数据源迁 192.168.200.200（2026-12-15 开始）：后端 `DlServiceController` 加 `ObjectProvider<SocketSessionTemplate>` 双通道广播（SSE 保留），部署壳引入 socket-sse 实现并开 `plugin.socket`；前端总览/服务管理同源订阅 SSE socket；200.200 以 MariaDB 11（MySQL 8.0 在该机 glibc 阻断）建 `monitordb` 并迁数据湖表，194 数据源切过去后双端回读。
+- （无）
 
 ## 6. 任务：未完成
 
@@ -42,4 +43,4 @@
 - 关键类/入口：`DatalakeManageAutoConfiguration`（imports 单行；8 处 `@ConditionalOnProperty(datalake.enabled=true)` 同条件）、`DatalakeManageController`（`/v2/datalake/**`）、`DlServiceController`/`DlServiceRuntime`（服务实例运行时，§4/§5 已有区间回放与计数结论）。
 - 当前有效口径：未开 `datalake.enabled` 时管理面与服务端整体不装配；宿主已有自定义 `PipelineManager` 时不补默认 JDBC 管理器（`@ConditionalOnMissingBean`）。
 - 易踩坑：类注释已定案——控制器条件不得改回 `@ConditionalOnBean(DatalakeServer)`，Boot4 下跨自动配置类按已登记 Bean 判定恒假，端点整组 404 且无报错；新控制器必须跟同一属性条件。
-- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`DatalakeManageAutoConfiguration.java` L29–48、L89–258 条件行与 imports 单行实测；§5 增强真点复验未动）。
+- 最近一次大任务结论：2026-12-15 socket 双通道（SSE `/stream` 与 Socket `POST /sse/connect` 同快照双投，信封 `{module:"datalake",event:"services",data,timestamp}`）与数据源迁往 192.168.200.200 MariaDB 11 已落地并部署 194:18196；部署壳必须带 `utils-support-mysql-starter`（Engine SPI），历史引擎对 MariaDB 产品名走 mysql 兜底。
