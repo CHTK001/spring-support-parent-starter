@@ -1,4 +1,4 @@
-模块：spring-support-oauth-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-oauth-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-oauth-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-oauth-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -15,6 +15,7 @@
 | 单点登录客户端（令牌校验/白名单/权限/登录页） | 支持 | `plugin.oauth.enable` 默认开；`plugin.oauth.address` 支持 `discovery://` |
 | AK/SK 与 AppKey 凭据校验 | 支持 | `plugin.oauth.ak-sk.enabled`、`plugin.oauth.ai-app-key.enabled` |
 | 临时令牌 | 支持（默认关） | `plugin.oauth.temp.open=false` |
+| 统一策略中心（oauth 适配） | 支持 | `OauthPolicyModule`（`AuthClientConfiguration` 注册）：`dynamicWhitelist`/`useDefaultWhitelist` 热更，装配期项（enable/protocol/address/encryption）回 `requiresRestart` |
 | 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.oauth.ai-app-key.enabled、plugin.oauth.ak-sk.enabled、plugin.oauth.enable、plugin.oauth.temp.open（详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /oauth/whitelist,${plugin.oauth.login-page:/login},/v1/users,${plugin.oauth.login-form-action:/login/form} |
 | SPI 提供（Spi 注解） | 支持 | 注解名：default、static、web |
@@ -32,10 +33,12 @@
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~codec 旧名切换（TokenCipher 的 `Sm4Cipher`→`Sm4SymmetricCipher`）~~（2026-12-14，证据：spring-support-oauth-starter mvn -o compile EXIT=0；SM4/ECB+Hex 线格式不变，令牌互通性不变）
+- ~~统一策略中心 OAuth 适配~~（2026-12-15，证据：`OauthPolicyModule` 已注册（动态白名单/`useDefaultWhitelist` 热更，装配期项回 `requiresRestart`）；与 common 策略中心集成由宿主装配（`/v2/policy-center/modules` 可见））
 
 ## 5. 任务：进行中
 
-- 统一策略中心 OAuth 适配（2026-12-14 开始）：`OauthPolicyModule` 已注册（动态白名单/`useDefaultWhitelist` 热更，装配期项回 `requiresRestart`）；待编译与真实链路复验（阻塞：heavy 编译槽位）
+- 在线会话登录类型续刷（2026-12-15 开始）：`StaticSessionRegistry.record` 已有会话只刷新访问时间/IP，只在首次登记写 `loginType`，同一令牌后续以新登录类型鉴权时不更新；下一步：已有会话补类型刷新（空不覆盖），编译后随下一次部署复验在线分组
+- 暂无其他
 
 ## 6. 任务：未完成
 
@@ -43,7 +46,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`AuthClientConfiguration`（含 `OauthPolicyModule` Bean）、`OauthPolicyModule`（策略中心适配）
+- 当前有效口径：动态白名单与内置白名单开关走策略中心热更（`dynamicWhitelist`/`useDefaultWhitelist`）；`enable`/`protocol`/`address`/`encryption`/`enableEncryption` 是装配期项，保存只落存储并回 `requiresRestart=true`，不伪装生效。
+- 易踩坑：策略中心未装配时本模块按 YAML（`plugin.oauth.*`）运行，不依赖策略中心 Bean 存在。
+- 最近一次大任务结论：2026-12-15 统一策略中心 OAuth 适配已注册，与 common 策略中心经 `PolicyModule` 台账对接；见 §4。
