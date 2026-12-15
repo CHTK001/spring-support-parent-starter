@@ -63,20 +63,51 @@ public class DeltaHistoryController {
     }
 
     /**
-     * 时间旅行（按位点）：读 {@code seq <= asOfSeq} 的事件。
+     * 时间旅行（按位点，分页）：读 {@code seq <= asOfSeq} 的事件（按 seq 升序）。
+     *
+     * <p>与全量版 {@link #asOfSeq(long)} 同窗，只是换 {@code readRangePage} 截断分页，
+     * 避免大位点下整段回内存再被前端截成一页。</p>
+     *
+     * @param seq 位点（闭）
+     * @param pageNum 页码（从 1 起）
+     * @param pageSize 每页条数
+     * @return 分页结果
      */
-    @GetMapping("/as-of-seq/{seq}")
-    public List<Map<String, Object>> asOfSeq(@PathVariable("seq") long seq) {
-        return store.asOfSeq(seq).stream().map(this::toRow).toList();
+    @GetMapping("/as-of-seq/{seq}/page")
+    public Map<String, Object> asOfSeqPage(@PathVariable("seq") long seq,
+                                           @RequestParam(value = "pageNum", defaultValue = "1") int pageNum,
+                                           @RequestParam(value = "pageSize", defaultValue = "20") int pageSize) {
+        return pageOf(store.readRangePage(new DeltaTimeRange(null, null, null, seq + 1), pageNum, pageSize));
     }
 
     /**
-     * 时间旅行（按时刻）：读受理时刻 {@code <= asOf} 的事件。
+     * 时间旅行（按时刻，分页）：读受理时刻 {@code <= asOf} 的事件（按 seq 升序）。
+     *
+     * <p>与全量版 {@link #asOfTime(LocalDateTime)} 同窗（上界取闭合后的 +1 纳秒），
+     * 只是换 {@code readRangePage} 截断分页。</p>
+     *
+     * @param asOf 时刻（闭）
+     * @param pageNum 页码（从 1 起）
+     * @param pageSize 每页条数
+     * @return 分页结果
      */
-    @GetMapping("/as-of-time")
-    public List<Map<String, Object>> asOfTime(
-            @RequestParam("asOf") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime asOf) {
-        return store.asOfTime(asOf).stream().map(this::toRow).toList();
+    @GetMapping("/as-of-time/page")
+    public Map<String, Object> asOfTimePage(
+            @RequestParam("asOf") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime asOf,
+            @RequestParam(value = "pageNum", defaultValue = "1") int pageNum,
+            @RequestParam(value = "pageSize", defaultValue = "20") int pageSize) {
+        return pageOf(store.readRangePage(new DeltaTimeRange(null, asOf.plusNanos(1), null, null), pageNum, pageSize));
+    }
+
+    private Map<String, Object> pageOf(DeltaPage page) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("rows", page.rows().stream().map(this::toRow).toList());
+        out.put("total", page.total());
+        out.put("pageNum", page.pageNum());
+        out.put("pageSize", page.pageSize());
+        out.put("totalPages", page.totalPages());
+        out.put("hasNext", page.hasNext());
+        return out;
     }
 
     /**
@@ -102,28 +133,42 @@ public class DeltaHistoryController {
             @RequestParam(value = "seqTo", required = false) Long seqTo,
             @RequestParam(value = "pageNum", defaultValue = "1") int pageNum,
             @RequestParam(value = "pageSize", defaultValue = "20") int pageSize) {
-        DeltaPage page = store.readRangePage(new DeltaTimeRange(from, to, seqFrom, seqTo), pageNum, pageSize);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("rows", page.rows().stream().map(this::toRow).toList());
-        out.put("total", page.total());
-        out.put("pageNum", page.pageNum());
-        out.put("pageSize", page.pageSize());
-        out.put("totalPages", page.totalPages());
-        out.put("hasNext", page.hasNext());
-        return out;
+        return pageOf(store.readRangePage(new DeltaTimeRange(from, to, seqFrom, seqTo), pageNum, pageSize));
     }
 
     /**
-     * 区间导出（CSV）：与区间读同窗，带 BOM 头供 Excel 打开；全量区间导出上限在门户层整段读，
-     * 大区间请先用时间/位点窗收窄。
+     * 导出（CSV）：与所选模式同窗，带 BOM 头供 Excel 打开。
+     *
+     * <p>{@code mode} 缺省表示区间（按 {@code from/to/seqFrom/seqTo} 读）；
+     * {@code mode=seq} 时按 {@code seqTo} 位点闭区间补数（{@code seqTo} 缺省读到最新）；
+     * {@code mode=time} 时按 {@code to} 时刻闭区间补数（{@code to} 缺省不限）。这是整段读的
+     * 导出路径，大区间请先用时间/位点窗收窄。</p>
+     *
+     * @param mode seq / time / range，缺省 range（未识别按 range）
+     * @param from 区间下界（开）
+     * @param to 区间上界（开，time 模式下为闭）
+     * @param seqFrom 区间位点下界（闭）
+     * @param seqTo 区间位点上界（开，seq 模式下为闭）
+     * @return CSV 响应
      */
     @GetMapping("/export")
     public ResponseEntity<byte[]> exportCsv(
+            @RequestParam(value = "mode", required = false) String mode,
             @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
             @RequestParam(value = "seqFrom", required = false) Long seqFrom,
             @RequestParam(value = "seqTo", required = false) Long seqTo) {
-        List<DeltaEvent> events = store.readRange(new DeltaTimeRange(from, to, seqFrom, seqTo));
+        DeltaTimeRange range;
+        String selected = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("seq".equals(selected)) {
+            long until = seqTo == null ? Long.MAX_VALUE : seqTo + 1;
+            range = new DeltaTimeRange(null, null, null, until);
+        } else if ("time".equals(selected)) {
+            range = new DeltaTimeRange(null, to == null ? null : to.plusNanos(1), null, null);
+        } else {
+            range = new DeltaTimeRange(from, to, seqFrom, seqTo);
+        }
+        List<DeltaEvent> events = store.readRange(range);
         StringBuilder sb = new StringBuilder("\uFEFFseq,traceId,pipelineId,serviceId,source,eventTime,ingestTime,payload\n");
         for (DeltaEvent event : events) {
             sb.append(String.join(",", List.of(

@@ -92,8 +92,10 @@ public class TempMailInboxProvider implements AccountInboxProvider {
     public List<MailboxMessage> messages(MailboxAccountView account, String secret, MailboxQuery query) throws Exception {
         int pageNo = query == null || query.getOffset() == null ? 1 : query.getOffset() / 20 + 1;
         TempMailClient.Page page = client.listMessages(token(account, secret), pageNo);
-        List<MailboxMessage> result = new ArrayList<>();
+        List<MailboxMessage> matched = new ArrayList<>();
         Long since = query == null ? null : query.getSince();
+        boolean flaggedOnly = query != null && Boolean.TRUE.equals(query.getFlaggedOnly());
+        boolean attachmentOnly = query != null && Boolean.TRUE.equals(query.getAttachmentOnly());
         for (JsonNode node : page.getItems()) {
             if (query != null && Boolean.TRUE.equals(query.getUnreadOnly()) && node.path("seen").asBoolean(false)) {
                 continue;
@@ -109,9 +111,58 @@ public class TempMailInboxProvider implements AccountInboxProvider {
             if (keyword != null && !matches(node, keyword)) {
                 continue;
             }
-            result.add(toSummary(node));
+            MailboxMessage view = toSummary(node);
+            // mail.tm 无标星概念：flaggedOnly 时视图 flagged 恒为空，结果为空不回退全量
+            if (flaggedOnly && !Boolean.TRUE.equals(view.getFlagged())) {
+                continue;
+            }
+            if (attachmentOnly && !Boolean.TRUE.equals(view.getHasAttachment())) {
+                continue;
+            }
+            matched.add(view);
         }
-        return result;
+        // 过滤在分页所在页内完成；offset/limit 按既有页粒度（20）切，oldestFirst 按全局升序取页
+        boolean oldest = query != null && Boolean.TRUE.equals(query.getOldestFirst());
+        int offset = query == null || query.getOffset() == null ? 0 : Math.max(0, query.getOffset());
+        int limit = query == null || query.getLimit() == null ? 20 : Math.max(1, query.getLimit());
+        if (oldest && page.getTotal() > 0) {
+            // mail.tm 页面按最新在前出数；最旧页 = 总页数 - (offset/20)，页内再按 offset%20 切
+            int totalPages = (page.getTotal() + 19) / 20;
+            int ascPage = offset / 20 + 1;
+            int descPage = Math.max(1, totalPages - ascPage + 1);
+            TempMailClient.Page asc = client.listMessages(token(account, secret), descPage);
+            List<MailboxMessage> ascMatched = new ArrayList<>();
+            for (JsonNode node : asc.getItems()) {
+                if (query != null && Boolean.TRUE.equals(query.getUnreadOnly()) && node.path("seen").asBoolean(false)) {
+                    continue;
+                }
+                if (since != null) {
+                    Long createdAt = parseTime(node.path("createdAt").asText(null));
+                    if (createdAt == null || createdAt <= since) {
+                        continue;
+                    }
+                }
+                String keyword = StringUtils.trimToNull(query.getKeyword());
+                if (keyword != null && !matches(node, keyword)) {
+                    continue;
+                }
+                MailboxMessage view = toSummary(node);
+                if (flaggedOnly && !Boolean.TRUE.equals(view.getFlagged())) {
+                    continue;
+                }
+                if (attachmentOnly && !Boolean.TRUE.equals(view.getHasAttachment())) {
+                    continue;
+                }
+                ascMatched.add(view);
+            }
+            java.util.Collections.reverse(ascMatched);
+            int from = Math.min(offset % 20, ascMatched.size());
+            int to = Math.min(from + limit, ascMatched.size());
+            return new ArrayList<>(ascMatched.subList(from, to));
+        }
+        int from = Math.min(offset % 20, matched.size());
+        int to = Math.min(from + limit, matched.size());
+        return new ArrayList<>(matched.subList(from, to));
     }
 
     /**

@@ -36,6 +36,30 @@ public class MailboxQuery implements Serializable {
     private Boolean unreadOnly = Boolean.FALSE;
 
     /**
+     * 只看已标星邮件。
+     *
+     * <p>IMAP 用服务端 {@code SEARCH FLAGGED}；无标星概念的来源（POP3 / 临时邮箱）
+     * 视图 {@code flagged} 恒为空，结果为空而不是回退全量，避免误判「搜到了」。</p>
+     */
+    private Boolean flaggedOnly = Boolean.FALSE;
+
+    /**
+     * 只看带附件的邮件。
+     *
+     * <p>按转换后的视图 {@code hasAttachment} 过滤：列表视图构建时已解析附件计数，
+     * 因此分页必须在过滤后执行，否则会出现「先取一页再过滤」的漏信问题。</p>
+     */
+    private Boolean attachmentOnly = Boolean.FALSE;
+
+    /**
+     * 排序方向：{@code false} 最新在前（默认），{@code true} 最旧在前。
+     *
+     * <p>offset 是所选方向上的全局位移：{@code oldestFirst=true} 时从最旧一封起数，
+     * 因此「加载更多」逐页向后推进，而不是把最新一页倒过来冒充最旧页。</p>
+     */
+    private Boolean oldestFirst = Boolean.FALSE;
+
+    /**
      * 未读优先：先把未读邮件按时间倒序排在前面，不足一页再用最新的已读邮件补足。
      *
      * <p>只在首屏（{@code offset == 0}）生效：翻页时顺序必须稳定，否则

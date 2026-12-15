@@ -89,9 +89,11 @@ public class GuerrillaMailInboxProvider implements AccountInboxProvider {
     @Override
     public List<MailboxMessage> messages(MailboxAccountView account, String secret, MailboxQuery query) throws Exception {
         List<JsonNode> items = client.checkEmail(sidToken(account));
-        List<MailboxMessage> result = new ArrayList<>();
+        List<MailboxMessage> matched = new ArrayList<>();
         Long since = query == null ? null : query.getSince();
         String keyword = query == null ? null : StringUtils.trimToNull(query.getKeyword());
+        boolean flaggedOnly = query != null && Boolean.TRUE.equals(query.getFlaggedOnly());
+        boolean attachmentOnly = query != null && Boolean.TRUE.equals(query.getAttachmentOnly());
         for (JsonNode node : items) {
             if (query != null && Boolean.TRUE.equals(query.getUnreadOnly())
                     && node.path("mail_read").asInt(0) != 0) {
@@ -106,13 +108,26 @@ public class GuerrillaMailInboxProvider implements AccountInboxProvider {
             if (keyword != null && !matches(node, keyword)) {
                 continue;
             }
-            result.add(toSummary(node));
+            MailboxMessage view = toSummary(node);
+            if (flaggedOnly && !Boolean.TRUE.equals(view.getFlagged())) {
+                continue;
+            }
+            if (attachmentOnly && !Boolean.TRUE.equals(view.getHasAttachment())) {
+                continue;
+            }
+            matched.add(view);
         }
+        if (query != null && Boolean.TRUE.equals(query.getOldestFirst())) {
+            java.util.Collections.reverse(matched);
+        }
+        int offset = query == null || query.getOffset() == null ? 0 : Math.max(0, query.getOffset());
         int limit = query == null || query.getLimit() == null ? 0 : query.getLimit();
-        if (limit > 0 && result.size() > limit) {
-            return result.subList(0, limit);
+        if (limit <= 0) {
+            limit = 20;
         }
-        return result;
+        int from = Math.min(offset, matched.size());
+        int to = Math.min(from + limit, matched.size());
+        return new ArrayList<>(matched.subList(from, to));
     }
 
     /**

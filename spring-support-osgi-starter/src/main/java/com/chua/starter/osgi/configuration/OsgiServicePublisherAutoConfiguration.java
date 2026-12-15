@@ -34,6 +34,12 @@ public class OsgiServicePublisherAutoConfiguration {
 
     /**
      * OSGi 服务发布门面（始终可用，框架未运行时 no-op）。
+     * <p>
+     * 当前服务器装配只有一个 Felix 实例（{@code plugin.osgi.id} 缺省 {@code default}），
+     * 门面注入该唯一实例；框架未装配时提供者为空、发布恒 no-op。若宿主自行装配
+     * 多个不同 id 的框架，需显式提供自己的 {@link OsgiServicePublisher} 门面
+     * 并按 Bean 取用目标实例（{@code ServiceProvider} 动态视图只集成 {@code default}）。
+     * </p>
      *
      * @param launcherProvider Felix 启动器提供者
      * @return 服务发布门面

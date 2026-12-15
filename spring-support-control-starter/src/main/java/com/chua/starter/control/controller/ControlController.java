@@ -138,7 +138,7 @@ public class ControlController {
         WebRtcSession session = webRtcService.createSession(normalizedSessionId);
         log.info("[webrtc] 创建远控会话: session={} peer={}", normalizedSessionId, normalizedPeerId);
         SessionView view = toSessionView(session);
-        // 绑定会话签发短时令牌；自定义 WebRtcService 不签发时该字段为空，走全局令牌兼容
+        // 绑定会话签发短时令牌：原文只随本已鉴权创建响应下发一次（列表恒空，禁入日志）
         String sessionToken = issueSessionToken(normalizedSessionId, normalizedPeerId);
         return ReturnResult.ok(new SessionView(
                 view.sessionId(), view.peerCount(), view.capturing(), sessionToken));
@@ -208,7 +208,7 @@ public class ControlController {
      * 获取信令服务配置。
      *
      * <p>wsUrl 的 host 取当前请求的 Host（不能用监听地址 0.0.0.0），端口取信令端口；
-     * 全局令牌只经这个管理员接口下发作签发密钥，会话级短时令牌由
+     * 全局令牌只留服务端作签发密钥，本端点只回是否已配置，会话级短时令牌由
      * {@code POST /control/session/create} 单独签发，页面连接时拼到 ws 地址上。</p>
      *
      * @param request 当前请求
@@ -225,7 +225,7 @@ public class ControlController {
         result.put("port", properties.getPort());
         result.put("path", WebRtcServer.SIGNALING_PATH);
         result.put("wsUrl", wsUrl);
-        result.put("token", properties.getToken());
+        result.put("tokenPresent", properties.getToken() != null && !properties.getToken().isBlank());
         result.put("frameRate", properties.getFrameRate());
         result.put("width", properties.getWidth());
         result.put("height", properties.getHeight());
@@ -256,13 +256,10 @@ public class ControlController {
      * @return 视图
      */
     private SessionView toSessionView(WebRtcSession session) {
-        boolean capturing;
-        try {
-            capturing = webRtcService.extensions().screenCaptureService().videoTrack() != null;
-        } catch (Exception e) {
-            capturing = false;
-        }
-        return new SessionView(session.getId(), session.peers().size(), capturing, null);
+        var peers = session.peers();
+        // 采集态只按本会话已连接端判定，不借全局视频轨道冒充单会话状态
+        boolean capturing = peers.stream().anyMatch(peer -> peer != null && peer.isConnected());
+        return new SessionView(session.getId(), peers.size(), capturing, null);
     }
 
     /**

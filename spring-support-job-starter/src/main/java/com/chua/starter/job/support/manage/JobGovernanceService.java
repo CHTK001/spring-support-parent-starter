@@ -111,6 +111,15 @@ public class JobGovernanceService {
      */
     private static final int MAX_LOG_CONTENT_BYTES = 512 * 1024;
 
+    /** 一次性派发幂等窗（毫秒）：同处理器+同参数+同幂等键在此窗口内只投递一次。 */
+    private static final long ONCE_DEDUPE_WINDOW_MS = 5L * 60L * 1000L;
+
+    /** 一次性派发临时键前缀：命令 jobName 用临时键承载幂等与日志归属，执行侧按真实处理器名执行。 */
+    private static final String ONCE_JOB_PREFIX = "once-";
+
+    /** 一次性派发去重表：幂等键 → 首次投递时刻；过期条目在写入时顺带清理，不另起线程。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> onceDedupe = new java.util.concurrent.ConcurrentHashMap<>();
+
     /**
      * 任务治理接口
      */
@@ -308,7 +317,11 @@ public class JobGovernanceService {
         if (runtime == null) {
             return ReturnResult.error("任务不存在或未被更新: " + jobKey);
         }
-        if (!runtime.isEnabled()) {
+        // 派发任务（NONE 且停用）是只投递一次的一次性任务：停用是它的常态，不因此拒绝；
+        // 普通调度任务停用仍拒绝，避免绕过页面点起停用任务。
+        boolean dispatchTask = "DISPATCH".equals(JobRuntimeVO.taskTypeOf(runtime))
+                || (jobKey != null && jobKey.trim().startsWith(ONCE_JOB_PREFIX));
+        if (!runtime.isEnabled() && !dispatchTask) {
             return ReturnResult.error("任务已停用, 请先启用后再手动执行: " + jobKey);
         }
         if (jobProperties.isScheduler()) {
@@ -321,6 +334,73 @@ public class JobGovernanceService {
         // 手动触发前先推一次正文：执行器缓存缺失时也能跑起来
         pushGlue(jobKey);
         return execute("trigger", jobKey, () -> jobOperator.trigger(jobKey));
+    }
+
+    /**
+     * 一次性派发（免登记）：给已注册处理器投递一次，不写长期台账、不覆盖既有任务。
+     *
+     * <p>实现走临时行：以全局唯一临时键登记一条 NONE+停用行，触发一次后立即删除临时行。
+     * 临时键与 name 分离的原因：日志归属按临时键区分本次投递，执行侧按真实处理器名执行；
+     * 临时行删除失败只留一条停用行，不影响投递结论。幂等键 5 分钟窗口内只投递一次。</p>
+     *
+     * @param handlerName 真实处理器名（必填）
+     * @param executeParam 执行参数，可为空
+     * @param idempotencyKey 调用方幂等键，可为空（按处理器+参数+分钟桶生成）
+     * @return 是否已投递；窗口内重复提交同样回 true
+     */
+    public ReturnResult<Boolean> dispatchOnce(String handlerName, String executeParam, String idempotencyKey) {
+        String handler = handlerName == null ? "" : handlerName.trim();
+        if (handler.isEmpty()) {
+            return ReturnResult.illegal("handlerName 不能为空");
+        }
+        if (jobProperties.isScheduler()) {
+            SyncServer server = syncServerProvider.getIfAvailable();
+            List<String> clients = server == null ? null : server.getConnectedClients();
+            if (CollectionUtils.isEmpty(clients)) {
+                return ReturnResult.error("没有在线的执行器, 命令未派发: " + handler);
+            }
+        }
+        String param = executeParam == null ? "" : executeParam.trim();
+        String safeKey = idempotencyKey == null || idempotencyKey.isBlank()
+                ? handler + "|" + param + "|" + (System.currentTimeMillis() / 60_000L)
+                : idempotencyKey.trim();
+        long now = System.currentTimeMillis();
+        onceDedupe.entrySet().removeIf(e -> now - e.getValue() > ONCE_DEDUPE_WINDOW_MS);
+        Long seenAt = onceDedupe.putIfAbsent(safeKey, now);
+        if (seenAt != null && now - seenAt <= ONCE_DEDUPE_WINDOW_MS) {
+            return ReturnResult.ok(true);
+        }
+        String onceKey = ONCE_JOB_PREFIX + IdUtils.createSnowflakeId();
+        JobSpec spec = new JobSpec();
+        spec.setJobKey(onceKey);
+        spec.setJobName(handler);
+        spec.setScheduleType(JobSpec.TYPE_NONE);
+        spec.setEnabled(false);
+        spec.setExecuteParam(param.isEmpty() ? null : param);
+        spec.setGlueType(JobSpec.GLUE_BEAN);
+        spec.setDispatchMode(JobSpec.DISPATCH_LOCAL);
+        boolean saved;
+        try {
+            saved = jobOperator.declare(spec);
+        } catch (RuntimeException ex) {
+            log.warn("[job] 一次性派发临时登记失败 key={} handler={} cause={}", onceKey, handler, ex.getMessage());
+            return ReturnResult.error("一次性派发登记失败: " + ex.getMessage());
+        }
+        if (!saved) {
+            return ReturnResult.error("一次性派发登记未被受理: " + handler);
+        }
+        boolean delivered;
+        try {
+            delivered = jobOperator.trigger(onceKey);
+        } finally {
+            try {
+                jobOperator.remove(onceKey);
+            } catch (RuntimeException ignored) {
+                // 临时行删除失败只留一条停用行，不影响本次投递结论
+            }
+        }
+        return delivered ? ReturnResult.ok(true)
+                : ReturnResult.error("一次性派发未投递: " + handler);
     }
 
     /**

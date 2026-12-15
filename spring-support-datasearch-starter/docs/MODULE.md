@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 一句话定位：公共数据查询与供应商价格/指标 SPI：六组 `/v2/*` 公共端点 + 四十余 SPI 注解实现（见 §2/§3）。
+- 依赖方向：上游以本模块配置与 SPI 实现为准；下游：宿主引入依赖即获得端点，不要求 `@ComponentScan` 覆盖本包（配置类 javadoc 明示）。
+- 边界：归属本模块的是公共查询端点与 pricing/metrics/credit SPI 实现；不归属业务台账与渠道规则（见 R1/R2，消费方只调契约）。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `DataSearchServiceConfiguration`（单行，实测）；`@ConditionalOnProperty(PROPERTY_PREFIX, "enabled", ...)` 门控（配置类 L44）。
+- 协作契约（与相邻模块）：SPI 按名取用走 utils `ServiceProvider` 索引（§3 注解扫描行仅为发现清单，实现类以索引为准）；端点前缀与 §2 六组一致。
 
 ## 2. 功能矩阵
 
@@ -65,6 +65,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-15，证据：`DataSearchServiceConfiguration` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 
 ## 5. 任务：进行中
 
@@ -76,7 +77,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`DataSearchServiceConfiguration`（imports 单行，`PROPERTY_PREFIX` + `enabled` 门控）、六组控制器（`/v2/exchange-rate|holiday|ip|location|typhoon|weather`）、§3 四十余 `@Spi` 实现（注解名即别名，规范化大写）。
+- 当前有效口径：引入依赖即生效（不依赖宿主扫本包，配置类注释明示）；SPI 可达性须过索引/同包/Spring 三路径核验，注解扫描行不等于运行可达（见 §6）。
+- 易踩坑：§3 为注解扫描清单，实现类列写「见源码」——迁包/改名时先核 `META-INF/extensions` 索引行与类 FQN 一致，漏登记则按名取用静默回落默认/空。
+- 最近一次大任务结论：2026-12-15 质量审计补齐 §1 与 §7 四槽（证据：`DataSearchServiceConfiguration.java` L29/L44 与 imports 单行实测）。

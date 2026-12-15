@@ -312,9 +312,12 @@ public class TaskDistributionAutoConfiguration {
                                    DispatcherProvider dispatcherProvider,
                                    ResultBuffer resultBuffer,
                                    com.chua.asynctask.dispatch.LocalTaskDispatchClient localTaskDispatchClient,
-                                   TaskDistributionProperties properties) {
+                                   TaskDistributionProperties properties,
+                                   com.chua.asynctask.dispatch.TaskDispatchClient taskDispatchClient,
+                                   TaskExecutorRegistry executorRegistry) {
             return new com.chua.starter.taskdistribution.support.controller.TaskDistributionController(
-                    taskManager, nodeTable, dispatcherProvider, resultBuffer, localTaskDispatchClient, properties);
+                    taskManager, nodeTable, dispatcherProvider, resultBuffer, localTaskDispatchClient, properties,
+                    taskDispatchClient, executorRegistry);
         }
     }
 

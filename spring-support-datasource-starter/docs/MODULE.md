@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 一句话定位：动态多数据源运行时：`@DS` 路由、分组负载、分库分表运行时端点与限流（§2 四行能力）。
+- 依赖方向：上游以本模块 16 行自动配置与 `plugin.datasource.*` 开关为准；下游：宿主引入后获得运行时数据源与 `/ms/ds-runtime` 端点组。
+- 边界：归属本模块的是运行时数据源装配与路由；数据库产品驱动归部署壳（见 R1/R2/R7），业务表结构仍归各业务模块。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 16 类（实测，见 imports 全文）；运行时域单门 `plugin.datasource.runtime.enabled` 默认开（`DsRuntimeAutoConfiguration` L23）。
+- 协作契约（与相邻模块）：`datasource-bean` Dispatcher SPI 提供 JDBC outbox 适配（§3）；H2/SQLite 引擎为 provided 契约、生产不携带（§2 降级行）。
 
 ## 2. 功能矩阵
 
@@ -30,6 +30,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-15，证据：imports 16 行与 `DsRuntimeAutoConfiguration` 源码实测；`temp/module-quality-report.txt`）
 - ~~GraalVM Native AOT 适配：DynamicDataSource 运行时单候选自举回填 master，数据源未就绪时不拖垮应用（DlServiceStore 读路径同步降级）~~（2026-12-15，证据：datasource/datalake install EXIT=0；tenanted aot38 BUILD SUCCESS；datalake native 冒烟待重建完成复验）
 
 ## 5. 任务：进行中
@@ -42,7 +43,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`DsRuntimeAutoConfiguration`（`@ComponentScan(runtime)`，`plugin.datasource.runtime.enabled` 门控）、`DsRuntimeController`、16 行 imports 中的目录/脚本/物化路由/Calcite/Sharding 配置类；SPI 提供 `JdbcDispatcherProvider`（`datasource-bean`）。
+- 当前有效口径：运行时域默认开（见 §2 行）；§4 已落 Native AOT 单候选自举（未就绪不拖垮应用），端点结论仍以 §6 真实复验为准。
+- 易踩坑：imports 共 16 行是最易漏项——任一行类缺失时 Boot 静默跳过对应自动配置（编译不报错、能力整块消失），增类必须同批登记并核对 jar 内 class；`@DS` 与分组负载靠本模块装配，宿主自扫包重复登记同类为兼容跳过。
+- 最近一次大任务结论：2026-12-15 质量审计补齐 §1 与 §7 四槽（证据：imports 16 行实测与 `DsRuntimeAutoConfiguration` L23/L26；§4 Native 结论未动）。

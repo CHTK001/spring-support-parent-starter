@@ -245,6 +245,9 @@ public class EmailInboxProvider implements AccountInboxProvider {
         int offset = effective.getOffset() == null ? 0 : Math.max(0, effective.getOffset());
         String keyword = StringUtils.trimToNull(effective.getKeyword());
         boolean unreadOnly = Boolean.TRUE.equals(effective.getUnreadOnly());
+        boolean flaggedOnly = Boolean.TRUE.equals(effective.getFlaggedOnly());
+        boolean attachmentOnly = Boolean.TRUE.equals(effective.getAttachmentOnly());
+        boolean oldestFirst = Boolean.TRUE.equals(effective.getOldestFirst());
         boolean preferUnread = Boolean.TRUE.equals(effective.getPreferUnread());
         Long since = effective.getSince();
 
@@ -257,30 +260,59 @@ public class EmailInboxProvider implements AccountInboxProvider {
             }
             folder.open(Folder.READ_ONLY);
             // 未读优先只在首屏启用：翻页必须保持稳定顺序，否则「加载更多」会重复或漏信
-            List<Message> picked;
-            if (since != null) {
-                // 轮询新邮件 / 收取范围：必须先按时间过滤再分页，否则最新一页全是旧邮件时会漏信
-                picked = sincePage(folder, since, offset, limit, unreadOnly);
-            } else if (unreadOnly) {
-                picked = unreadPage(folder, offset, limit);
-            } else if (preferUnread && offset == 0) {
-                picked = unreadFirstPage(folder, limit);
-            } else {
-                picked = latestPage(folder, offset, limit);
-            }
-            List<MailboxMessage> result = new ArrayList<>(picked.size());
-            for (Message message : picked) {
-                MailboxMessage view = toView(message, folder, false);
-                if (keyword != null && !matches(view, keyword)) {
-                    continue;
+            // 带标星/附件筛选时统一走过滤后分页，避免「先取一页再过滤」漏信；
+            // 未读优先与筛选互斥：筛选时按时间序取，避免未读把筛选结果挤出首屏。
+            // oldestFirst 从最旧一封起分页（offset 是 asc 方向上的位移），不能把最新页倒序冒充最旧页。
+            List<MailboxMessage> result;
+            if (oldestFirst && since == null && !flaggedOnly && !unreadOnly && keyword == null && !attachmentOnly) {
+                result = new ArrayList<>();
+                for (Message message : oldestPage(folder, offset, limit)) {
+                    result.add(toView(message, folder, false));
                 }
-                result.add(view);
+            } else if (flaggedOnly || attachmentOnly || keyword != null) {
+                result = filteredPage(folder, folderName, offset, limit, unreadOnly,
+                        flaggedOnly, attachmentOnly, keyword, since, oldestFirst);
+            } else {
+                List<Message> picked;
+                if (since != null) {
+                    // 轮询新邮件 / 收取范围：必须先按时间过滤再分页，否则最新一页全是旧邮件时会漏信
+                    picked = sincePage(folder, since, offset, limit, unreadOnly);
+                } else if (unreadOnly) {
+                    picked = unreadPage(folder, offset, limit);
+                } else if (preferUnread && offset == 0) {
+                    picked = unreadFirstPage(folder, limit);
+                } else {
+                    picked = latestPage(folder, offset, limit);
+                }
+                result = new ArrayList<>(picked.size());
+                for (Message message : picked) {
+                    result.add(toView(message, folder, false));
+                }
             }
             return result;
         } finally {
             close(folder);
             close(store);
         }
+    }
+
+    /**
+     * 取最旧一页（按邮件序号正序，最旧在前）。
+     *
+     * @param folder 已打开的文件夹
+     * @param offset 跳过多少封（从最旧一封起）
+     * @param limit  取多少封
+     * @return 邮件（最旧在前）
+     * @throws MessagingException 协议异常
+     */
+    private List<Message> oldestPage(Folder folder, int offset, int limit) throws MessagingException {
+        int total = folder.getMessageCount();
+        if (total < 1 || offset >= total) {
+            return List.of();
+        }
+        int start = offset + 1;
+        int end = Math.min(total, start + limit - 1);
+        return new ArrayList<>(Arrays.asList(folder.getMessages(start, end)));
     }
 
     /**
@@ -400,6 +432,104 @@ public class EmailInboxProvider implements AccountInboxProvider {
             return picked;
         }
         return picked;
+    }
+
+    /**
+     * 过滤后分页：先按服务端标记与关键词过滤，再套用 offset / limit。
+     *
+     * <p>标星用服务端 {@code SEARCH FLAGGED} 先缩小集合；附件与关键词在视图层过滤，
+     * 但分页在过滤之后执行，故不会出现「首屏全被已读挤占、筛选结果在第二页之外」的漏信。
+     * 时间范围与既有 {@code since} 口径一致。排序：最新在前；{@code oldestFirst} 时整体翻转。</p>
+     *
+     * @param folder         已打开的文件夹
+     * @param folderName     服务端文件夹名
+     * @param offset         跳过多少封匹配邮件
+     * @param limit          取多少封匹配邮件
+     * @param unreadOnly     只看未读
+     * @param flaggedOnly    只看已标星
+     * @param attachmentOnly 只看带附件
+     * @param keyword        主题 / 发件人模糊词（可空）
+     * @param since          起始时间（毫秒，可空）
+     * @param oldestFirst    最旧在前
+     * @return 匹配邮件视图（按所选方向排序）
+     * @throws MessagingException 协议异常
+     * @throws IOException        读取正文异常
+     */
+    private List<MailboxMessage> filteredPage(Folder folder, String folderName, int offset, int limit,
+                                              boolean unreadOnly, boolean flaggedOnly,
+                                              boolean attachmentOnly, String keyword, Long since,
+                                              boolean oldestFirst) throws MessagingException, IOException {
+        List<Message> candidates;
+        if (flaggedOnly) {
+            candidates = descending(flagged(folder));
+            if (oldestFirst) {
+                java.util.Collections.reverse(candidates);
+            }
+        } else if (unreadOnly && since == null) {
+            candidates = descending(unseen(folder));
+            if (oldestFirst) {
+                java.util.Collections.reverse(candidates);
+            }
+        } else if (oldestFirst) {
+            // 升序分页：从最旧起遍历，matched 本身就是全局升序，offset 在升序集合上切
+            candidates = new ArrayList<>(Arrays.asList(folder.getMessages()));
+            candidates.sort((left, right) -> numberOf(left) - numberOf(right));
+        } else if (unreadOnly) {
+            candidates = descending(unseen(folder));
+        } else {
+            candidates = descending(Arrays.asList(folder.getMessages()));
+        }
+        List<MailboxMessage> matched = new ArrayList<>();
+        for (Message message : candidates) {
+            if (since != null) {
+                Date sent = message.getSentDate();
+                if (sent == null || sent.getTime() < since) {
+                    continue;
+                }
+            }
+            if (unreadOnly && message.isSet(Flags.Flag.SEEN)) {
+                continue;
+            }
+            MailboxMessage view = toView(message, folder, false);
+            if (keyword != null && !matches(view, keyword)) {
+                continue;
+            }
+            if (attachmentOnly && !Boolean.TRUE.equals(view.getHasAttachment())) {
+                continue;
+            }
+            matched.add(view);
+            if (matched.size() >= offset + limit) {
+                break;
+            }
+        }
+        int from = Math.min(offset, matched.size());
+        int to = Math.min(from + limit, matched.size());
+        return new ArrayList<>(matched.subList(from, to));
+    }
+
+    /**
+     * 已标星邮件集合（服务端 SEARCH FLAGGED，不支持搜索时回退逐个读标记）。
+     *
+     * @param folder 已打开的文件夹
+     * @return 已标星邮件
+     */
+    private List<Message> flagged(Folder folder) {
+        try {
+            Message[] found = folder.search(new FlagTerm(new Flags(Flags.Flag.FLAGGED), true));
+            return Arrays.asList(found);
+        } catch (MessagingException | RuntimeException e) {
+            List<Message> fallback = new ArrayList<>();
+            try {
+                for (Message message : folder.getMessages()) {
+                    if (message.isSet(Flags.Flag.FLAGGED)) {
+                        fallback.add(message);
+                    }
+                }
+            } catch (MessagingException ignored) {
+                return List.of();
+            }
+            return fallback;
+        }
     }
 
     /**

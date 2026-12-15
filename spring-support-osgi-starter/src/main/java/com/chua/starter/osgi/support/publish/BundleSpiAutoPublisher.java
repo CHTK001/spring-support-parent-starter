@@ -1,60 +1,34 @@
 package com.chua.starter.osgi.support.publish;
 
-import com.chua.common.support.osgi.BundleLifecycleListener;
-import com.chua.common.support.osgi.OsgiBundle;
-import com.chua.common.support.reflection.ReflectUtils;
-import com.chua.common.support.spi.annotations.Spi;
 import com.chua.osgi.support.FelixOsgiLauncher;
 import com.chua.starter.osgi.properties.OsgiProperties;
 import lombok.extern.slf4j.Slf4j;
-import org.osgi.framework.Bundle;
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.wiring.BundleWiring;
-
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.lang.reflect.Modifier;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Enumeration;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import com.chua.common.support.utils.CollectionUtils;
 
 /**
- * 外部 bundle SPI 自动发布器。
+ * 外部 bundle SPI 自动发布器（Spring 侧薄委托）。
  *
- * <p>监听 bundle 生命周期：bundle 启动（STARTED）时扫描其中的 SPI 实现
- * 并发布为 OSGi 服务；bundle 停止 / 卸载 / 更新时按符号名自动反注册，
- * 保证外部 jar 的服务随插件存亡。</p>
+ * <p>发现/发布/桥接主体已下沉到 utils 的纯 Java 实现
+ * {@link BundleSpiAutoPublisher}（与纯 Java 宿主共用同一口径）；
+ * 本类只把 Spring 配置 {@code plugin.osgi.spi.*} 翻译为该实现的参数，
+ * 并保留既有构造签名（{@code launcher, publisher, options}）：
+ * 传入的 {@link OsgiServicePublisher} 门面若为 {@link DefaultOsgiServicePublisher}，
+ * 优先复用其内置的框架内发布门面；其余门面实现按 {@link OsgiServicePublisher}
+ * 接口适配到框架内发布。</p>
  *
- * <p>SPI 实现的发现顺序：</p>
- * <ol>
- *   <li>优先读取标准 SPI 索引 {@code META-INF/extensions/<接口全限定名>}，
- *       每行一个实现类全限定名；</li>
- *   <li>无索引时退回扫描 bundle 内全部 {@code .class}（带数量上限，防止大 jar
- *       拖慢框架事件线程），只保留标注 {@link Spi} 的可实例化类。</li>
- * </ol>
- *
- * <p>每个实现按其全部业务接口（跨类层级收集、排除框架接口，口径与
- * {@link OsgiSpiBeanPublisher} 一致，见 {@link SpiPublishSupport}）逐个发布；
- * 实例由 bundle 自身的 classloader 创建。无符号名的 bundle（纯 SSH 安装的裸 jar）
- * 无法按符号名反注册，跳过不发布。</p>
+ * <p>框架已在 {@link FelixOsgiLauncher#start(java.util.Map)} 内置同实例自动发布时，
+ * 本委托的 {@link #init()} 幂等返回（不重复挂第二套监听）；配置不一致时以
+ * Spring 配置为准同步开关与扫描上限。</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
 @Slf4j
-public class BundleSpiAutoPublisher implements BundleLifecycleListener {
+public class BundleSpiAutoPublisher implements com.chua.common.support.osgi.BundleLifecycleListener {
 
     /**
-     * 标准 SPI 索引目录。
+     * 显式 logger（与 {@code @Slf4j} 等价，避免同名导入冲突时注解处理失效）。
      */
-    private static final String SPI_INDEX_DIR = "META-INF/extensions";
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BundleSpiAutoPublisher.class);
 
     /**
      * Felix osgi 启动器。
@@ -62,7 +36,7 @@ public class BundleSpiAutoPublisher implements BundleLifecycleListener {
     private final FelixOsgiLauncher launcher;
 
     /**
-     * 服务发布门面。
+     * Spring 服务发布门面（保留引用，仅 Default 实现会露出框架内门面）。
      */
     private final OsgiServicePublisher publisher;
 
@@ -72,19 +46,14 @@ public class BundleSpiAutoPublisher implements BundleLifecycleListener {
     private final OsgiProperties.Spi options;
 
     /**
-     * 已按 bundle 符号名发布的实例（用于停止 / 卸载时反注册）。
+     * 委托的框架内自动发布器；内置已存在时直接复用它。
      */
-    private final ConcurrentMap<String, List<Object>> publishedByBundle = new ConcurrentHashMap<>();
-
-    /** 宿主销毁后拒绝异步到达的 bundle 事件。 */
-    private boolean closed;
+    private com.chua.osgi.support.publish.BundleSpiAutoPublisher delegate;
 
     /**
-     * 宿主 ServiceProvider 入口桥：把 bundle 发布的 SPI 实现同步登记给宿主侧
-     * 消费入口（NativeServices / ServiceProvider.of(type).getExtension），并在
-     * bundle 停止 / 卸载 / 更新时同步摘除，避免宿主残留幽灵实现。
+     * 本委托是否已向内置发布器同步过配置（避免重复 init）。
      */
-    private final HostSpiRegistryBridge hostBridge = new HostSpiRegistryBridge();
+    private boolean synced;
 
     /**
      * 构造自动发布器。
@@ -103,409 +72,130 @@ public class BundleSpiAutoPublisher implements BundleLifecycleListener {
 
     /**
      * 注册框架级监听器，并补发布启动时已处于 ACTIVE 状态 bundle 中的 SPI 实现。
+     * <p>
+     * 框架内置发布器已存在时复用它并同步本配置（开关/扫描上限），不另挂监听；
+     * 否则用传入门面适配出框架内发布器并启动委托。
+     * </p>
      */
     public void init() {
-        launcher.addListener(this);
-        if (!options.isEnabled() || publisher == null || !publisher.isActive()) {
+        if (launcher == null) {
             return;
         }
-        BundleContext context = launcher.getFrameworkBundleContext();
-        if (context == null) {
+        com.chua.osgi.support.publish.BundleSpiAutoPublisher builtin = launcher.getAutoPublisher();
+        if (builtin != null) {
+            delegate = builtin;
+            builtin.setEnabled(options.isEnabled());
+            builtin.setMaxScanClasses(options.getMaxScanClasses());
+            synced = true;
+            log.info("[OSGi] 复用框架内置 SPI 自动发布器（配置 enabled={}，maxScanClasses={}）",
+                    options.isEnabled(), options.getMaxScanClasses());
             return;
         }
-        for (Bundle bundle : context.getBundles()) {
-            if (bundle.getState() != Bundle.ACTIVE) {
-                continue;
-            }
-            String symbolicName = bundle.getSymbolicName();
-            if (symbolicName != null && !symbolicName.isBlank()) {
-                publishBundle(symbolicName);
-            }
+        com.chua.osgi.support.publish.FelixServicePublisher felixPublisher = felixPublisherOf(publisher);
+        if (felixPublisher == null) {
+            log.warn("[OSGi] 无法从服务发布门面取得框架内发布器，跳过 bundle SPI 自动发布");
+            return;
         }
+        delegate = new com.chua.osgi.support.publish.BundleSpiAutoPublisher(launcher, felixPublisher);
+        delegate.setEnabled(options.isEnabled());
+        delegate.setMaxScanClasses(options.getMaxScanClasses());
+        delegate.init();
+        synced = true;
     }
 
     /**
      * 注销框架级监听器。
+     * <p>
+     * 内置发布器由框架 {@code stop()} 统一销毁，本委托不重复销毁；
+     * 自建委托则在此销毁。
+     * </p>
      */
     public synchronized void destroy() {
-        closed = true;
-        launcher.removeListener(this);
-        for (String symbolicName : List.copyOf(publishedByBundle.keySet())) {
-            unpublishBundle(symbolicName);
+        if (delegate == null) {
+            return;
         }
-        hostBridge.unregisterAll();
+        if (delegate != launcher.getAutoPublisher()) {
+            delegate.destroy();
+        }
+        delegate = null;
+        synced = false;
+    }
+
+    /**
+     * 委托是否已生效（内置复用或自建启动）。
+     */
+    public boolean isActive() {
+        return delegate != null;
+    }
+
+    /**
+     * 从 Spring 门面取得框架内发布门面：{@link DefaultOsgiServicePublisher}
+     * 直接露出内部实例；其它实现按接口适配为转调门面。
+     */
+    private com.chua.osgi.support.publish.FelixServicePublisher felixPublisherOf(OsgiServicePublisher gate) {
+        if (gate instanceof DefaultOsgiServicePublisher def) {
+            return def.felixPublisher();
+        }
+        if (gate == null) {
+            return null;
+        }
+        return new com.chua.osgi.support.publish.FelixServicePublisher() {
+            @Override
+            public boolean isActive() {
+                return gate.isActive();
+            }
+
+            @Override
+            public <T> boolean publish(Class<T> type, T service) {
+                return gate.publish(type, service);
+            }
+
+            @Override
+            public boolean unpublish(Object service) {
+                return gate.unpublish(service);
+            }
+        };
     }
 
     @Override
     public void onBundleInstalled(String symbolicName) {
-        // 安装不发布：bundle 可能尚未启动，等 STARTED 再发布
+        if (delegate != null) {
+            delegate.onBundleInstalled(symbolicName);
+        }
     }
 
     @Override
     public void onBundleStarted(String symbolicName) {
-        publishBundle(symbolicName);
+        if (delegate != null) {
+            delegate.onBundleStarted(symbolicName);
+        }
     }
 
     @Override
     public void onBundleStopped(String symbolicName) {
-        unpublishBundle(symbolicName);
+        if (delegate != null) {
+            delegate.onBundleStopped(symbolicName);
+        }
     }
 
     @Override
     public void onBundleUpdated(String symbolicName, String newVersion) {
-        // 更新后 bundle 若处于活动态会重新启动并再次触发 STARTED 补发布；
-        // 这里先反注册旧版本实例，避免新旧并存
-        unpublishBundle(symbolicName);
+        if (delegate != null) {
+            delegate.onBundleUpdated(symbolicName, newVersion);
+        }
     }
 
     @Override
     public void onBundleUninstalled(String symbolicName) {
-        unpublishBundle(symbolicName);
+        if (delegate != null) {
+            delegate.onBundleUninstalled(symbolicName);
+        }
     }
 
     @Override
     public void onBundleStateChanged(String symbolicName, String oldState, String newState) {
-        // 状态变化由 STARTED / STOPPED 细化回调处理
-    }
-
-    /**
-     * 发布 bundle 中的 SPI 实现。
-     *
-     * @param symbolicName bundle 符号名
-     */
-    private synchronized void publishBundle(String symbolicName) {
-        if (closed || !options.isEnabled() || publisher == null || !publisher.isActive()) {
-            return;
-        }
-        if (symbolicName == null || symbolicName.isBlank() || symbolicName.startsWith("#")) {
-            // 无符号名的裸 bundle 无法按符号名反注册，跳过
-            return;
-        }
-        // 幂等：重复 STARTED 先清理旧注册
-        List<Object> previous = publishedByBundle.remove(symbolicName);
-        hostBridge.unregister(symbolicName);
-        unpublishAll(previous);
-        Bundle bundle = nativeBundle(symbolicName);
-        if (bundle == null) {
-            return;
-        }
-        ClassLoader classLoader = classLoaderOf(bundle);
-        if (classLoader == null) {
-            log.warn("[OSGi] bundle {} 无法获取 classloader，跳过 SPI 自动发布", symbolicName);
-            return;
-        }
-        Set<Class<?>> implClasses = new LinkedHashSet<>();
-        boolean indexed = readSpiIndex(symbolicName, bundle, classLoader, implClasses);
-        if (!indexed) {
-            scanSpiClasses(symbolicName, bundle, classLoader, implClasses);
-        }
-        if (implClasses.isEmpty()) {
-            return;
-        }
-        List<Object> instances = new ArrayList<>();
-        for (Class<?> impl : implClasses) {
-            Object instance = instantiate(symbolicName, impl);
-            if (instance == null) {
-                continue;
-            }
-            boolean registered = false;
-            for (Class<?> type : SpiPublishSupport.publishableInterfaces(impl)) {
-                if (publishSafely(symbolicName, type, instance)) {
-                    registered = true;
-                    hostBridge.register(symbolicName, type, instance);
-                }
-            }
-            if (registered) {
-                instances.add(instance);
-            } else {
-                closeOwnedInstance(instance);
-            }
-        }
-        if (!instances.isEmpty()) {
-            publishedByBundle.put(symbolicName, instances);
-            log.info("[OSGi] bundle {} 自动发布 {} 个 SPI 服务", symbolicName, instances.size());
-        }
-    }
-
-    /**
-     * 反注册 bundle 发布的全部 SPI 服务。
-     *
-     * @param symbolicName bundle 符号名
-     */
-    private synchronized void unpublishBundle(String symbolicName) {
-        if (symbolicName == null || symbolicName.isBlank()) {
-            return;
-        }
-        List<Object> instances = publishedByBundle.remove(symbolicName);
-        hostBridge.unregister(symbolicName);
-        unpublishAll(instances);
-    }
-
-    /**
-     * 反注册实例列表（幂等）。
-     *
-     * @param instances 已发布实例
-     */
-    private void unpublishAll(List<Object> instances) {
-        if (CollectionUtils.isEmpty(instances)) {
-            return;
-        }
-        int removed = 0;
-        for (Object instance : instances) {
-            try {
-                if (publisher != null && publisher.unpublish(instance)) {
-                    removed++;
-                }
-            } catch (Exception | LinkageError ex) {
-                log.warn("[OSGi] SPI 服务反注册失败: {}", ex.getMessage());
-            }
-            closeOwnedInstance(instance);
-        }
-        if (removed > 0) {
-            log.info("[OSGi] 已反注册 {} 个 SPI 服务", removed);
-        }
-    }
-
-    /** 只释放本发布器亲自构造的实例，不接管 Spring 或外部注册对象。 */
-    private void closeOwnedInstance(Object instance) {
-        if (instance instanceof AutoCloseable closeable) {
-            try {
-                closeable.close();
-            } catch (Exception | LinkageError ex) {
-                log.warn("[OSGi] SPI 资源释放失败: {}", ex.getMessage());
-            }
-        }
-    }
-
-    /**
-     * 读取 bundle 内标准 SPI 索引。
-     *
-     * @param symbolicName bundle 符号名
-     * @param bundle       原生 bundle
-     * @param classLoader  bundle classloader
-     * @param implClasses  收集到的实现类
-     * @return 存在索引目录返回 {@code true}（即使个别实现类加载失败）
-     */
-    private boolean readSpiIndex(String symbolicName, Bundle bundle, ClassLoader classLoader,
-                                 Set<Class<?>> implClasses) {
-        Enumeration<URL> entries;
-        try {
-            entries = bundle.findEntries(SPI_INDEX_DIR, null, false);
-        } catch (Exception ex) {
-            log.warn("[OSGi] bundle {} 读取 SPI 索引失败: {}", symbolicName, ex.getMessage());
-            return false;
-        }
-        if (entries == null || !entries.hasMoreElements()) {
-            return false;
-        }
-        while (entries.hasMoreElements()) {
-            URL url = entries.nextElement();
-            String fileName = url.getPath();
-            fileName = fileName.substring(fileName.lastIndexOf('/') + 1);
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(url.openStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    String implName = line.trim();
-                    if (implName.isEmpty() || implName.startsWith("#")) {
-                        continue;
-                    }
-                    // 索引支持「别名=FQN」与裸 FQN 两式（与 ServiceProvider 同口径）；
-                    // 只取右侧 FQN，别名仍由实现类上的 @Spi 提供
-                    int separator = implName.indexOf('=');
-                    if (separator > 0) {
-                        implName = implName.substring(separator + 1).trim();
-                    }
-                    if (implName.isEmpty()) {
-                        continue;
-                    }
-                    loadSpiClass(symbolicName, implName, classLoader, implClasses);
-                }
-            } catch (Exception ex) {
-                log.warn("[OSGi] bundle {} SPI 索引 {} 读取失败: {}", symbolicName, fileName, ex.getMessage());
-            }
-        }
-        return true;
-    }
-
-    /**
-     * 无索引时扫描 bundle 内标注 {@link Spi} 的可实例化类（带数量上限）。
-     *
-     * @param symbolicName bundle 符号名
-     * @param bundle       原生 bundle
-     * @param classLoader  bundle classloader
-     * @param implClasses  收集到的实现类
-     */
-    private void scanSpiClasses(String symbolicName, Bundle bundle, ClassLoader classLoader,
-                                Set<Class<?>> implClasses) {
-        int max = Math.max(1, options.getMaxScanClasses());
-        int visited = 0;
-        Enumeration<URL> entries;
-        try {
-            entries = bundle.findEntries("/", "*.class", true);
-        } catch (Exception ex) {
-            log.warn("[OSGi] bundle {} 扫描 class 失败: {}", symbolicName, ex.getMessage());
-            return;
-        }
-        if (entries == null) {
-            return;
-        }
-        while (entries.hasMoreElements() && visited < max) {
-            URL url = entries.nextElement();
-            visited++;
-            String className = classNameOf(url);
-            if (className == null || className.indexOf('$') >= 0) {
-                continue;
-            }
-            loadSpiClass(symbolicName, className, classLoader, implClasses);
-        }
-        if (visited >= max) {
-            log.warn("[OSGi] bundle {} class 扫描达到上限 {}，可能遗漏 @Spi 实现", symbolicName, max);
-        }
-    }
-
-    /**
-     * 加载并收集标注 {@link Spi} 的实现类（不初始化）。
-     *
-     * @param symbolicName bundle 符号名
-     * @param className    实现类全限定名
-     * @param classLoader  bundle classloader
-     * @param implClasses  收集结果
-     */
-    private void loadSpiClass(String symbolicName, String className, ClassLoader classLoader,
-                              Set<Class<?>> implClasses) {
-        try {
-            Class<?> clazz = ReflectUtils.forNameWithoutInit(className, classLoader);
-            if (clazz != null && clazz.isAnnotationPresent(Spi.class) && !clazz.isInterface()
-                    && !Modifier.isAbstract(clazz.getModifiers())) {
-                implClasses.add(clazz);
-            }
-        } catch (Throwable ex) {
-            // 依赖缺失等原因加载失败，跳过该类，不影响其余 SPI 发布
-            log.debug("[OSGi] bundle {} SPI 类 {} 加载失败: {}", symbolicName, className, ex.getMessage());
-        }
-    }
-
-    /**
-     * 由 bundle 资源 URL 解析 class 全限定名。
-     *
-     * @param url class 资源 URL
-     * @return 全限定名；无法解析返回 {@code null}
-     */
-    private String classNameOf(URL url) {
-        String path = url.getPath();
-        if (path == null || !path.endsWith(".class")) {
-            return null;
-        }
-        path = path.substring(0, path.length() - ".class".length());
-        while (path.startsWith("/")) {
-            path = path.substring(1);
-        }
-        return path.replace('/', '.');
-    }
-
-    /**
-     * 实例化 SPI 实现（无参构造）。
-     *
-     * @param symbolicName bundle 符号名
-     * @param clazz        实现类
-     * @return 实例；失败返回 {@code null}
-     */
-    private Object instantiate(String symbolicName, Class<?> clazz) {
-        try {
-            return ReflectUtils.newInstance(clazz.getDeclaredConstructor());
-        } catch (Throwable ex) {
-            log.warn("[OSGi] bundle {} SPI 实现 {} 实例化失败: {}", symbolicName, clazz.getName(), ex.getMessage());
-            return null;
-        }
-    }
-
-    /**
-     * 按捕获类型安全发布。
-     *
-     * @param symbolicName bundle 符号名
-     * @param type         服务接口类型
-     * @param instance     服务实例
-     * @param <T>          服务类型
-     * @return 发布成功返回 {@code true}
-     */
-    private <T> boolean publishSafely(String symbolicName, Class<T> type, Object instance) {
-        try {
-            return publisher.publish(type, type.cast(instance));
-        } catch (Exception | LinkageError ex) {
-            log.warn("[OSGi] bundle {} SPI 服务发布失败: {} - {}", symbolicName, type.getName(), ex.getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * 按符号名取框架内原生 bundle。
-     *
-     * <p>同一符号名存在多个版本并存时（先装旧版再装新版、旧版未卸载），
-     * 取「活动态优先、版本最高、bundleId 最大」的 bundle，保证新版本胜出；
-     * 若直接按符号名取第一个，会把旧版本实例重新发布，导致新版本不生效。</p>
-     *
-     * @param symbolicName bundle 符号名
-     * @return 原生 bundle；不存在返回 {@code null}
-     */
-    private Bundle nativeBundle(String symbolicName) {
-        BundleContext context = launcher.getFrameworkBundleContext();
-        if (context == null) {
-            return null;
-        }
-        OsgiBundle best = null;
-        for (OsgiBundle candidate : launcher.getBundles()) {
-            if (candidate == null || !symbolicName.equals(candidate.getSymbolicName())) {
-                continue;
-            }
-            if (best == null) {
-                best = candidate;
-                continue;
-            }
-            if (candidate.isActive() != best.isActive()) {
-                // 活动态优先：非活动 bundle 的 classloader 不可靠
-                if (candidate.isActive()) {
-                    best = candidate;
-                }
-                continue;
-            }
-            int byVersion = versionOf(candidate).compareTo(versionOf(best));
-            if (byVersion > 0 || (byVersion == 0 && candidate.getBundleId() > best.getBundleId())) {
-                best = candidate;
-            }
-        }
-        if (best == null) {
-            return null;
-        }
-        return context.getBundle(best.getBundleId());
-    }
-
-    /**
-     * 解析 bundle 版本号（不可解析时按 0.0.0 处理）。
-     *
-     * @param bundle bundle 包装
-     * @return OSGi 版本号
-     */
-    private static org.osgi.framework.Version versionOf(OsgiBundle bundle) {
-        try {
-            return org.osgi.framework.Version.parseVersion(bundle.getVersion());
-        } catch (Exception ex) {
-            return org.osgi.framework.Version.emptyVersion;
-        }
-    }
-
-    /**
-     * 取 bundle 自身的 classloader。
-     *
-     * @param bundle 原生 bundle
-     * @return classloader；不可用返回 {@code null}
-     */
-    private ClassLoader classLoaderOf(Bundle bundle) {
-        try {
-            BundleWiring wiring = bundle.adapt(BundleWiring.class);
-            return wiring == null ? null : wiring.getClassLoader();
-        } catch (Exception ex) {
-            return null;
+        if (delegate != null) {
+            delegate.onBundleStateChanged(symbolicName, oldState, newState);
         }
     }
 }

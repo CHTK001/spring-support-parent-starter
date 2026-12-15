@@ -341,7 +341,7 @@ public class BundleBootstrap {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.bundle.enabled（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.bundle.enabled`（`BundleAutoConfiguration` 类级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -349,5 +349,5 @@ public class BundleBootstrap {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
+| `plugin.bundle.enabled` | `@ConditionalOnProperty(prefix="plugin.bundle", name="enabled", havingValue="true")`（`BundleAutoConfiguration` 类级，无 matchIfMissing） | 关闭（缺省 `false`，不装配 Bundle 管理；且仍需宿主提供 `OsgiLauncher`） |
 

@@ -370,6 +370,35 @@ public class SysUser extends SysBase implements Serializable {
     private java.time.LocalDateTime sysUserEmailVerifyTime;
 
     /**
+     * 二次验证方式（三选一）：NONE-不启用 / SMS-短信 / EMAIL-邮箱 / TOTP-动态口令
+     */
+    @TableField(value = "sys_user_second_factor_method")
+    @Schema(description = "二次验证方式 NONE/SMS/EMAIL/TOTP")
+    private String sysUserSecondFactorMethod;
+
+    /**
+     * 实际生效的二次验证方式：显式选择优先，未设时已绑 TOTP 密钥推断为 TOTP。
+     *
+     * @return SMS/EMAIL/TOTP 或 null
+     */
+    public String effectiveSecondFactorMethod() {
+        if (sysUserSecondFactorMethod != null && !sysUserSecondFactorMethod.isBlank()) {
+            String m = sysUserSecondFactorMethod.trim().toUpperCase(java.util.Locale.ROOT);
+            if ("NONE".equals(m)) {
+                return null;
+            }
+            if ("SMS".equals(m) || "EMAIL".equals(m) || "TOTP".equals(m)) {
+                return m;
+            }
+            return null;
+        }
+        if (sysUserTotpCode != null && !sysUserTotpCode.isBlank()) {
+            return "TOTP";
+        }
+        return null;
+    }
+
+    /**
      * 角色列表(系统生成)
      */
     @Schema(description = "角色列表(系统生成)")

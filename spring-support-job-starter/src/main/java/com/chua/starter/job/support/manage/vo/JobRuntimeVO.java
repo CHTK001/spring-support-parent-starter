@@ -41,6 +41,7 @@ import com.chua.starter.job.support.dispatch.JobRuntime;
  * @param alarmType            失败告警类型：EMAIL / WEBHOOK
  * @param lastExecuteCode      最近一次执行结果码: SUCCESS / FAILURE / SKIPPED, 空表示尚无执行记录
  * @param lastExecuteTime      最近一次执行的触发时刻 (毫秒时间戳, 空表示尚无执行记录)
+ * @param taskType             任务类型: SCHEDULED=参与自动调度的调度任务; DISPATCH=只由手动派发的一次性任务 (NONE 且停用)
  * @since 4.0.0.42
  * @author CH
  */
@@ -74,7 +75,8 @@ public record JobRuntimeVO(
         String alarmEmail,
         String alarmType,
         String lastExecuteCode,
-        Long lastExecuteTime) {
+        Long lastExecuteTime,
+        String taskType) {
 
     /**
      * 由内部运行态快照构造出参。
@@ -116,7 +118,8 @@ public record JobRuntimeVO(
                 runtime.getAlarmEmail(),
                 runtime.getAlarmType(),
                 null,
-                null);
+                null,
+                taskTypeOf(runtime));
     }
 
     /**
@@ -134,7 +137,7 @@ public record JobRuntimeVO(
                 remoteExecutorAddress, author, failRetry, retryInterval, executeTimeout,
                 misfireStrategy, concurrentPolicy, version, glueType, glueSource,
                 glueUpdatetimeMs, retryCallbackBean, exceptionCallbackBean, alarmEmail, alarmType,
-                lastExecuteCode, lastExecuteTime);
+                lastExecuteCode, lastExecuteTime, taskType);
     }
 
     /**
@@ -147,12 +150,29 @@ public record JobRuntimeVO(
      * @param executeTime 最近一次执行触发时刻 (毫秒), 无记录时为 {@code null}
      * @return 新的运行态出参
      */
+    /**
+     * 由调度配置派生任务类型。
+     *
+     * <p>派发任务是「只投递一次」的任务：调度类型为 NONE 且停用，不进自动调度序列，
+     * 只能经治理触发入口手动派发；其余按调度任务展示。这个派生只做展示归一，不写入台账列。</p>
+     *
+     * @param runtime 运行态快照
+     * @return SCHEDULED / DISPATCH
+     */
+    public static String taskTypeOf(JobRuntime runtime) {
+        if (runtime == null) {
+            return "SCHEDULED";
+        }
+        boolean noSchedule = "NONE".equalsIgnoreCase(runtime.getScheduleType() == null ? "" : runtime.getScheduleType().trim());
+        return noSchedule && !runtime.isEnabled() ? "DISPATCH" : "SCHEDULED";
+    }
+
     public JobRuntimeVO withLastExecution(String executeCode, Long executeTime) {
         return new JobRuntimeVO(jobNo, jobKey, jobName, desc, group, scheduleType, scheduleTime,
                 enabled, executeParam, lastFireTime, nextFireTime, handlerRegistered, dispatchMode,
                 remoteExecutorAddress, author, failRetry, retryInterval, executeTimeout,
                 misfireStrategy, concurrentPolicy, version, glueType, glueSource,
                 glueUpdatetimeMs, retryCallbackBean, exceptionCallbackBean, alarmEmail, alarmType,
-                executeCode, executeTime);
+                executeCode, executeTime, taskType);
     }
 }

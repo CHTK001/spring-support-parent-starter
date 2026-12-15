@@ -335,7 +335,7 @@ public class TrainWatcher {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.ai.training.enabled（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.ai.training.enabled`（`TrainAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/train |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -344,5 +344,5 @@ public class TrainWatcher {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
+| `plugin.ai.training.enabled` | `@ConditionalOnProperty(prefix="plugin.ai.training", name="enabled", havingValue="true", matchIfMissing=true)`（`TrainAutoConfiguration` 类级） | 开启（不配置即装配） |
 

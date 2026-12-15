@@ -29,6 +29,16 @@ public class MailboxMessage implements Serializable {
     private String id;
 
     /**
+     * 所属账号标识（统一收件箱聚合时由编排层回填；单账号列表为空，前端用当前账号）
+     */
+    private String accountId;
+
+    /**
+     * 所属账号展示名（邮箱地址优先；单账号列表为空）
+     */
+    private String accountLabel;
+
+    /**
      * 所在文件夹（服务端名）
      */
     private String folder;

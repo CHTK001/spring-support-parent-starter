@@ -41,7 +41,7 @@ import java.util.Map;
  *
  * <p>集成 Apache Felix OSGi 框架，提供以下核心能力：</p>
  * <ul>
- *   <li>启动 Felix 框架并管理 bundle 生命周期</li>
+ *   <li>启动 Felix 框架并管理 bundle 生命周期（按 {@code plugin.osgi.id} 认领，缺省 {@code default}；同一 id 只允许一个实例）</li>
  *   <li>自动安装 Gogo shell bundle（runtime/command/shell），启用远程管理</li>
  *   <li>优先使用 Apache SSHD OSGi bundle 提供 SSH 远程管理（端口默认 8122）</li>
  *   <li>Telnet 回退：当 SSHD bundle 不可用时，使用 Gogo telnet（端口 6666）</li>
@@ -111,7 +111,7 @@ public class OsgiAutoConfiguration {
      */
     @Bean(destroyMethod = "stop")
     public FelixOsgiLauncher osgiLauncher(OsgiProperties properties) {
-        FelixOsgiLauncher launcher = new FelixOsgiLauncher();
+        FelixOsgiLauncher launcher = new FelixOsgiLauncher(properties.getId());
         try {
             launcher.start(buildFelixConfig(properties));
             installShellBundles(launcher, properties);

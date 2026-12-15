@@ -41,6 +41,11 @@ public class JobLogQuery {
     private String executeCode;
 
     /**
+     * 触发方式精确匹配: CRON / API / MANUAL 等台账触发类型, 可空
+     */
+    private String triggerType;
+
+    /**
      * 任务分组精确匹配, 可空。
      *
      * <p>按<b>作业归属</b>过滤, 而不是按日志产生节点过滤: {@code sys_job_log} 自身没有分组列,

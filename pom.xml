@@ -144,6 +144,7 @@
         <module>spring-support-ueba-starter</module>
 <module>spring-support-logger-opentelemetry-starter</module> <!-- Logger 链路：OpenTelemetry/OTLP 装配 + 请求级 Span -->
 <module>spring-support-logger-skywalking-starter</module>    <!-- Logger 链路：SkyWalking OAP 地址绑定 -->
+<module>spring-support-logger-arthas-starter</module>        <!-- Logger 链路桥接：Arthas 4 本进程 attach、telnet 数据面与集成日志落 Logger 存储 -->
 </modules>
     <!-- 项目属性配置 -->
     <properties>
@@ -653,6 +654,13 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-logger-skywalking-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Logger 链路桥接：Arthas 4 本进程 attach 与 telnet 数据面（集成日志落 Logger 存储） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-logger-arthas-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
@@ -2002,6 +2010,13 @@
              本仓其余模块为 starter 库，只随宿主进 native 镜像，不单独产出二进制。 -->
         <profile>
             <id>native</id>
+            <!-- 通用守卫（2026-12-15）：仅当本模块声明了 chua.native.mainClass 时才激活本 profile。
+                 未声明的库模块随同一条 -Pnative 命令自动跳过，不再因缺主类中断整个 Reactor。 -->
+            <activation>
+                <property>
+                    <name>chua.native.mainClass</name>
+                </property>
+            </activation>
             <properties>
                 <native.maven.plugin.version>1.1.1</native.maven.plugin.version>
                 <native.image.name>${project.artifactId}</native.image.name>

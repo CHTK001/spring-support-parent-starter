@@ -1,4 +1,4 @@
-模块：spring-support-osgi-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-osgi-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-osgi-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-osgi-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -30,7 +30,9 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- ~~OSGi 按 id 装配~~（2026-12-15，证据：`spring-support-osgi-starter` compile EXIT=0）。结论：`OsgiProperties` 新增 `plugin.osgi.id`（缺省 `default`），`OsgiAutoConfiguration#osgiLauncher` 按 id 创建 `FelixOsgiLauncher` 单实例（单实例装配不变，id 只作命名与认领键）；服务发布门面在服务器装配时注入该唯一实例，未装配服务器设施时仍为 no-op；`ServiceProvider` 动态视图只集成 `default`（解析器侧保证），其余服务器侧 Bean（shell/部署监听/桥接/观测端点）继续绑当前单实例，非 `default` 实例不自动接管这些能力。
+- ~~bundle 全自动解析~~（2026-12-15，证据：真启探针 6/6（真 `BundleSpiAutoPublisher` + 门面，bundle 零 Activator 零索引）；compile EXIT=0）。结论：`BundleSpiAutoPublisher` 改为扫描+索引并集发现（`@Spi` 注解优先，不再二选一）；`HostSpiRegistryBridge` 登记全部 `@Spi` 别名（无别名回落唯一名），去掉「同名已登记即整跳」短路，同一实例同名重复登记靠标记集去重；宿主零配置：bundle 只写 `@Spi` + 正确 manifest（接口与注解包经系统包/`Import-Package` 共享），STARTED 自动扫描→实例化→发布→桥接，停止/更新/卸载自动反注册。
+- ~~发布链下沉 utils~~（2026-12-15，证据：纯 Java 探针 8/8、Spring 路径回归 6/6、compile EXIT=0）。结论：`BundleSpiAutoPublisher` 改为薄委托（保留 `(launcher, publisher, options)` 签名与 `init/destroy`；优先复用框架内置发布器并同步 `plugin.osgi.spi.*`，否则经 `DefaultOsgiServicePublisher#felixPublisher()` 复用同一注册通道），Spring 侧重复桥实现已删；`DefaultOsgiServicePublisher`（Spring Bean→OSGi，`@Spi` 约束）语义不变。
 
 ## 6. 任务：未完成
 
@@ -40,5 +42,5 @@
 
 - 关键类/入口：
 - 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 易踩坑：`plugin.osgi.id`（2026-12-15 新增，缺省 `default`）只是当前单实例装配的认领键，改非默认 id 后 `ServiceProvider` 动态视图（只集成 `default`）不会跟随——非默认实例不接管 shell/部署监听/桥接/观测端点，宿主需显式处理；发布门面按唯一 Felix 实例注入，框架未装配时恒 no-op（与服务器门控关闭等价），不要误判为配置未生效。
+- 最近一次大任务结论：2026-12-15 OSGi 按 id 装配落地（证据：compile EXIT=0；契约与持有层见 utils common/osgi §4）

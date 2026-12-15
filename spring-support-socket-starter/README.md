@@ -105,23 +105,23 @@ sequenceDiagram
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |---|---|---|---|---|
-| `socketSessionTemplates` | `Map<String, SocketSessionTemplate>`（协议名→模板） | `plugin.socket.enable=true`（默认 false）且 `@ConditionalOnMissingBean`；某协议缺 SPI 实现抛 `IllegalStateException` | 可：自定义同类型 Bean 后退让 | 多协议时按协议名取模板 |
-| `socketSessionTemplate` | `SocketSessionTemplate`（`@Primary`，取 map 中第一个协议） | `plugin.socket.enable=true`；map 为空抛 `IllegalStateException` | 不退让（无 `@ConditionalOnMissingBean`）；自定义同类型 Bean 与之并存但不会顶替本 Bean（按类型注入仍命中 `@Primary`），需用 `@Qualifier` 指定自定义 Bean 名 | 业务直接注入发消息 |
-| `socketLifecycle` | `SocketConfiguration.SocketLifecycle`（`InitializingBean`+`DisposableBean`） | `plugin.socket.enable=true` | 否 | `auto-start=true` 时启动，容器关闭逐协议 `stop()` |
+| `socketSessionTemplates` | `Map<String, SocketSessionTemplate>`（协议名→模板） | `plugin.socket.enable` 缺省 `true`（显式 `false` 才不创建）且 `@ConditionalOnMissingBean`；某协议缺 SPI 实现抛 `IllegalStateException` | 可：自定义同类型 Bean 后退让 | 多协议时按协议名取模板 |
+| `socketSessionTemplate` | `SocketSessionTemplate`（`@Primary`，取 map 中第一个协议） | `plugin.socket.enable` 缺省 `true`；map 为空抛 `IllegalStateException` | 不退让（无 `@ConditionalOnMissingBean`）；自定义同类型 Bean 与之并存但不会顶替本 Bean（按类型注入仍命中 `@Primary`），需用 `@Qualifier` 指定自定义 Bean 名 | 业务直接注入发消息 |
+| `socketLifecycle` | `SocketConfiguration.SocketLifecycle`（`InitializingBean`+`DisposableBean`） | `plugin.socket.enable` 缺省 `true` | 否 | `auto-start=true` 时启动，容器关闭逐协议 `stop()` |
 | `socketServiceInfoContributor` | `ServiceInfoContributor` | 无条件 | 否 | 向服务信息面板登记 `socket` 能力 |
-| `ndjsonSocketController`（`NdjsonSocketAutoConfiguration`） | `NdjsonSocketController`（`@RestController`） | `plugin.socket.enable=true` 且 `socketSessionTemplates` 含 `ndjson` 模板；否则 Bean 方法返回 null、不注册 | 否 | NDJSON 长连接端点 `/ndjson/*` |
+| `ndjsonSocketController`（`NdjsonSocketAutoConfiguration`） | `NdjsonSocketController`（`@RestController`） | `plugin.socket.enable` 缺省 `true` 且 `socketSessionTemplates` 含 `ndjson` 模板；否则 Bean 方法返回 null、不注册 | 否 | NDJSON 长连接端点 `/ndjson/*` |
 
 注：`EventListenerProcessor` 不是 Spring Bean，由实现模块在 `createSessionTemplate` 时以 `List<SocketListener>` 构造。
 
 ## 5. 完整配置
 
-前缀固定为 `plugin.socket`（`SocketProperties.PRE`），`ignoreInvalidFields=true`。所有模板 Bean 仅在 `plugin.socket.enable=true` 时创建。
+前缀固定为 `plugin.socket`（`SocketProperties.PRE`），`ignoreInvalidFields=true`。总开关缺省开启：不写 `plugin.socket.enable` 时与写 `true` 等价；仅显式 `false` 时不创建模板 Bean。
 
 `plugin.socket.*` 顶层：
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.socket.enable` | `boolean` | `false` | 总开关；关闭时 3 个模板/生命周期 Bean 均不创建 |
+| `plugin.socket.enable` | `boolean` | `true` | 总开关（缺省开启）；显式 `false` 时 3 个模板/生命周期 Bean 均不创建 |
 | `plugin.socket.auto-start` | `boolean` | `true` | 是否随容器启动自动 `start()`；false 时模板仍创建、仅跳过启动 |
 | `plugin.socket.protocol` | `SocketProtocol` | `SSE` | 单协议模式；可选 `socketio` / `rsocket` / `sse` / `sse-server` |
 | `plugin.socket.protocols` | `List<ProtocolConfig>` | `[]` | 多协议模式；非空时忽略 `protocol` 与 `room`（`getEffectiveProtocols()` 优先返回） |
@@ -173,13 +173,13 @@ plugin:
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
-| `plugin.socket.enable` | 总开关；`false` 时不创建任何会话模板/生命周期 Bean | `false` |
+| `plugin.socket.enable` | 总开关（缺省开启）；显式 `false` 时不创建任何会话模板/生命周期 Bean | `true` |
 | `plugin.socket.auto-start` | 是否随容器启动自动 `start()`；`false` 时模板仍创建、仅跳过自动启动 | `true` |
 
 ```yaml
 plugin:
   socket:
-    enable: true        # 不开启 enable，其余所有配置均不生效
+    enable: true        # 默认 true，缺省即可；显式 false 才停用（其余配置也不生效）
     auto-start: true    # 改为 false 可由外部逻辑手动调用 template.start()/stop()
 ```
 
@@ -316,7 +316,7 @@ plugin:
 1. **必须引入实现模块**：只引本模块并设 `enable=true`，除内置 `ndjson` 外的协议都会在装配期抛 `IllegalStateException`（找不到 `SocketProvider`），不会静默降级。
 2. **`ignoreInvalidFields=true`**：配置项写错（类型不符、键名拼错）不会启动报错，而是被静默忽略——上线前建议用 `/actuator/configprops` 或启动日志核对实际绑定值。
 3. **NDJSON 连接超时**：`ndjson` 传输复用 `ping-timeout` 作为连接超时；若设为 0 或负数会回落 30 分钟，按需调整。
-4. **实例发现**：核心内置，统一发现服务承接注册、心跳续期和停机摘除；`plugin.socket.enable=true` 时注册本实例，实现后端由服务发现模块选择。
+4. **实例发现**：核心内置，统一发现服务承接注册、心跳续期和停机摘除；未显式关闭 `plugin.socket.enable`（缺省开启）时注册本实例，实现后端由服务发现模块选择。
 5. **队列桥接**：`socket:push` 桥接已内置于 `spring-support-dispatcher-starter`（`com.chua.starter.queue.socket`）；只引 Socket 基础层不会装配队列消费者。
 6. **反向代理场景**：SSE / NDJSON 为流式响应，Nginx 等代理需关闭缓冲（如 `proxy_buffering off` 或响应头 `X-Accel-Buffering: no`），否则消息会被攒包延迟送达。
 7. **多实例端口规划**：同进程多协议/多实例用 `room[].port` 的 `-2、-3…` 偏移或正数独立端口错开，避免端口冲突；跨实例用 `client-id` 区分。
@@ -437,6 +437,23 @@ MessageResponse resp = push.send(MessageRequest.builder()
 
 载荷：`{module, event, subject, content, target, sendTime, data?}`；`extra.data` 非空时透传为 `data`。宿主未装配 `SocketSessionTemplate` 时返回 `success=false`（不抛异常），不影响其它渠道。渠道/模板/台账等业务规则归消息业务模块，本适配只做「契约请求 → 会话投递」。
 
+**⑤ 前端接收（`@repo/core` 的 `useMessagePush`）**
+
+前后端都支持：后端经本适配投递，前端经全局 Socket 服务的 `subscribe(module, event)` 接收（`@repo/core` 已封装 `useMessagePush` 门户，协议 socketio/websocket/sse/ndjson 一致；站内消息状态仍归 `@repo/pinia` 的 `useMessageStore`，本门户只做订阅归一化回调）：
+
+```ts
+import { useMessagePush } from "@repo/core";
+import { onBeforeUnmount } from "vue";
+
+const off = useMessagePush((msg) => {
+  // msg: { module, event, subject?, content?, target?, sendTime?, data? }
+  console.log(msg.module, msg.event, msg.content);
+}, { module: "order", event: "order-shipped" });
+onBeforeUnmount(off);
+```
+
+无全局 Socket 服务时 `useMessagePush` 返回空解绑函数（不抛错），与后端未装配模板时的降级同口径。
+
 ## 7. 使用场景
 
 **适用：**
@@ -481,8 +498,8 @@ MessageResponse resp = push.send(MessageRequest.builder()
 ## 9. 常见问题
 
 1. **启动报「[Socket] 未找到协议 [xxx] 的 SPI 实现」**：只引了抽象层未引实现模块，或配置了 `rsocket`（该 Provider 类存在但未登记 extensions 文件）。引入 `spring-support-socket-io-starter` / `spring-support-socket-sse-starter`，或先补登记文件。
-2. **配置了 `plugin.socket` 却没有模板 Bean**：`enable` 未设 `true`（默认 `false` 时本模块不产出任何模板 Bean）；或容器已有同类型 Bean 触发 `@ConditionalOnMissingBean` 退让。想先启动应用、稍后手动开 Socket 用 `auto-start=false`。
-3. **存活地址没有聚合**：确认核心内置的 `SocketDiscoveryAutoConfiguration` 已生效、`plugin.socket.enable=true`、发布地址配置正确，并检查统一发现服务的实例列表及注册错误。
+2. **配置了 `plugin.socket` 却没有模板 Bean**：显式设了 `enable=false`（缺省为 `true` 时本模块应产出模板 Bean）；或容器已有同类型 Bean 触发 `@ConditionalOnMissingBean` 退让。想只建模板、稍后手动开 Socket 用 `auto-start=false`。
+3. **存活地址没有聚合**：确认核心内置的 `SocketDiscoveryAutoConfiguration` 已生效、未显式关闭 `plugin.socket.enable`、发布地址配置正确，并检查统一发现服务的实例列表及注册错误。
 4. **与 Spring Boot 4 的兼容性**：本模块经 `META-INF/spring/...AutoConfiguration.imports` 注册（Boot 3 起已移除 `spring.factories` 自动配置方式），Spring Boot 4.1.2 + Java 25 下按标准机制装配，实现模块需使用同一 Boot 4 基线。另注意 `sendToUser` 依赖实现的 `supportsUserTargeting()`（默认 false），未建立可信用户身份时应继续用广播。
 
 ## 能力矩阵

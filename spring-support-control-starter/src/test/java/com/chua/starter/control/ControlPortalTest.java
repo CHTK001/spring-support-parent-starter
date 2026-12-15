@@ -160,7 +160,7 @@ class ControlPortalTest {
         assertEquals("00000", created.getCode());
         assertEquals("sess-9", created.getData().sessionId());
         assertEquals(1, service.createdSessions);
-        // 替身不是真实 WebRtcServer，门户的签发走 instanceof 分支返回 null（兼容回退）
+        // 替身不是真实 WebRtcServer，门户的签发走 instanceof 分支返回空（兼容回退）
         assertEquals(null, created.getData().sessionToken());
 
         ReturnResult<List<SessionView>> listed = controller.sessions();
@@ -225,7 +225,9 @@ class ControlPortalTest {
         ReturnResult<Map<String, Object>> result = controller.config(request);
         assertEquals("00000", result.getCode());
         assertEquals(Boolean.FALSE, result.getData().get("running"));
-        assertEquals("config-token", result.getData().get("token"));
+        // 全局令牌只留服务端：配置端点只回是否已配置，不下发明文
+        assertEquals(Boolean.TRUE, result.getData().get("tokenPresent"));
+        assertEquals(null, result.getData().get("token"));
     }
 
     private static ObjectProvider<AuthService> providerOf(AuthService authService) {

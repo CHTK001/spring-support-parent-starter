@@ -13,7 +13,7 @@ Delta Lake 表格式读写与历史查询（`/v2/delta-history`）。
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | datalake.enabled（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `datalake.enabled`（`DeltaLakeHistoryAutoConfiguration` 三 Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/delta-history |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -22,7 +22,7 @@ Delta Lake 表格式读写与历史查询（`/v2/delta-history`）。
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
+| `datalake.enabled` | `@ConditionalOnProperty(name="datalake.enabled", havingValue="true")`（无前缀、无 matchIfMissing） | 关闭（不装配 Delta 历史端点与服务） |
 
 ## HTTP 端点
 

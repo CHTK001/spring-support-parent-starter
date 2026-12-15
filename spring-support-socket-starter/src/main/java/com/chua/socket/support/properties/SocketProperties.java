@@ -22,7 +22,7 @@ import static com.chua.socket.support.properties.SocketProperties.PRE;
  * <pre>
  * plugin:
  *   socket:
- *     enable: true                # 总开关，默认 false；关闭时不创建任何会话模板 Bean
+ *     enable: true                # 总开关，默认 true（缺省开启）；显式 false 时不创建任何会话模板 Bean
  *     auto-start: true            # 是否随容器启动自动监听端口，默认 true
  *     protocol: socketio          # 单协议：socketio/rsocket/sse/sse-server/ndjson，默认 sse
  *     host: 0.0.0.0               # 监听地址，默认 0.0.0.0
@@ -64,7 +64,8 @@ public class SocketProperties {
     /**
      * 是否开启 Socket 模块
      * <p>
-     * 默认 {@code false}：关闭时不创建任何会话模板/生命周期 Bean，装配静默跳过。
+     * 默认 {@code true}：缺省开启，引入 starter 即按配置协议创建会话模板；
+     * 显式设 {@code false} 时不创建任何会话模板/生命周期 Bean，装配静默跳过。
      * </p>
      * YAML 示例：
      * <pre>
@@ -73,7 +74,7 @@ public class SocketProperties {
      *     enable: true
      * </pre>
      */
-    private boolean enable;
+    private boolean enable = true;
 
     /**
      * 是否在 Spring 容器启动阶段自动启动 Socket 服务，默认 {@code true}

@@ -47,7 +47,7 @@ public class SocketConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
     public Map<String, SocketSessionTemplate> socketSessionTemplates(
             SocketProperties properties,
             List<SocketListener> listeners) {
@@ -96,7 +96,7 @@ public class SocketConfiguration {
      */
     @Bean
     @Primary
-    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
     public SocketSessionTemplate socketSessionTemplate(
             @Qualifier("socketSessionTemplates") Map<String, SocketSessionTemplate> templates) {
         if (CollectionUtils.isEmpty(templates)) {
@@ -142,7 +142,7 @@ public class SocketConfiguration {
      * @return 生命周期 Bean
      */
     @Bean
-    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
     public SocketLifecycle socketLifecycle(
             Map<String, SocketSessionTemplate> templates,
             SocketProperties properties) {

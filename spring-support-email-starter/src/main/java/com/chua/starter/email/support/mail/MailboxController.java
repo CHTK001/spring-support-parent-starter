@@ -66,6 +66,9 @@ public class MailboxController {
      * @param limit     取多少封（默认 20）
      * @param offset    跳过多少封
      * @param unreadOnly 只看未读
+     * @param flaggedOnly 只看已标星
+     * @param attachmentOnly 只看带附件
+     * @param oldestFirst 最旧在前（默认最新在前）
      * @param preferUnread 未读优先（首屏把未读排在前面）
      * @param keyword   主题 / 发件人模糊词
      * @return 消息列表（不含正文，只带摘要）
@@ -77,6 +80,9 @@ public class MailboxController {
             @RequestParam(value = "limit", required = false) Integer limit,
             @RequestParam(value = "offset", required = false) Integer offset,
             @RequestParam(value = "unreadOnly", required = false) Boolean unreadOnly,
+            @RequestParam(value = "flaggedOnly", required = false) Boolean flaggedOnly,
+            @RequestParam(value = "attachmentOnly", required = false) Boolean attachmentOnly,
+            @RequestParam(value = "oldestFirst", required = false) Boolean oldestFirst,
             @RequestParam(value = "preferUnread", required = false) Boolean preferUnread,
             @RequestParam(value = "keyword", required = false) String keyword) {
         MailboxQuery query = new MailboxQuery();
@@ -86,6 +92,9 @@ public class MailboxController {
         query.setLimit(limit);
         query.setOffset(offset);
         query.setUnreadOnly(unreadOnly);
+        query.setFlaggedOnly(flaggedOnly);
+        query.setAttachmentOnly(attachmentOnly);
+        query.setOldestFirst(oldestFirst);
         query.setPreferUnread(preferUnread);
         query.setKeyword(keyword);
         return MailboxResult.ok(mailboxService.messages(accountId, query));

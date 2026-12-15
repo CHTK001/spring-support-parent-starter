@@ -318,6 +318,12 @@ public class MybatisJobLogRepository implements JobLogRepository {
         if (condition.getEndTime() != null && condition.getEndTime() > 0L) {
             wrapper.le("sys_job_log_trigger_time", new Date(condition.getEndTime()));
         }
+        if (isNotBlank(condition.getTriggerType())) {
+            wrapper.eq("sys_job_log_trigger_type", condition.getTriggerType().trim().toUpperCase());
+        }
+        if (isNotBlank(condition.getExecuteCode())) {
+            wrapper.eq("sys_job_log_execute_code", condition.getExecuteCode().trim().toUpperCase());
+        }
         if (isNotBlank(condition.getGroup())) {
             List<Long> jobIds = ledgerJobIdsByGroup(condition.getGroup().trim());
             if (jobIds.isEmpty()) {
@@ -419,6 +425,9 @@ public class MybatisJobLogRepository implements JobLogRepository {
         }
         if (isNotBlank(condition.getExecuteCode())) {
             wrapper.eq(JobLogEntity::getSysJobLogExecuteCode, condition.getExecuteCode().trim().toUpperCase());
+        }
+        if (isNotBlank(condition.getTriggerType())) {
+            wrapper.eq(JobLogEntity::getSysJobLogTriggerType, condition.getTriggerType().trim().toUpperCase());
         }
         if (isNotBlank(condition.getGroup())) {
             // 按「作业归属分组」收敛, 而不是按日志产生节点过滤:

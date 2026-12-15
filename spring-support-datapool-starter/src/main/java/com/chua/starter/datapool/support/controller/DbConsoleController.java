@@ -341,6 +341,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     public ReturnResult<Boolean> updateTableOptions(
             @PathVariable String tableName,
             @RequestBody Map<String, Object> body) {
+        Long optDsId = queryOrBodyDatasourceId(null, body);
+        if (rejectFileUnsupported("修改表属性", optDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("修改表属性"));
+        }
         String t = safeIdent(tableName, "表名");
         Long autoIncrement = intOrNull(body.get("autoIncrement")) == null
                 ? null : intOrNull(body.get("autoIncrement")).longValue();
@@ -404,6 +408,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     public ReturnResult<Boolean> setTablePrimaryKey(
             @PathVariable String tableName,
             @RequestBody Map<String, Object> body) {
+        Long pkDsId = queryOrBodyDatasourceId(null, body);
+        if (rejectFileUnsupported("设置主键", pkDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("设置主键"));
+        }
         String t = safeIdent(tableName, "表名");
         @SuppressWarnings("unchecked")
         List<String> columns = (List<String>) body.get("columns");
@@ -507,12 +515,15 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestBody Map<String, Object> body,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        Long dsId = bodyDatasourceId(body) != null ? bodyDatasourceId(body) : datasourceId;
+        if (rejectFileUnsupported("新建/修改数据库对象", dsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("新建/修改数据库对象"));
+        }
         String definition = body.get("definition") == null ? "" : String.valueOf(body.get("definition")).trim();
         boolean existOk = Boolean.TRUE.equals(body.get("existOk"));
         // datasourceId / database 允许放在 body 或 query：与外键端点保持一致，
         // 否则只传 query 时会被静默当成「默认主数据源的默认库」——
         // 实测曾把存储过程建到 ngxacc 而不是请求的 jdbc_acc，且只在后续调用时才报错。
-        Long dsId = bodyDatasourceId(body) != null ? bodyDatasourceId(body) : datasourceId;
         String db = bodyDatabase(body) != null ? bodyDatabase(body) : database;
         return callDb("保存" + category, () -> {
             var type = objectCategory(category);
@@ -552,6 +563,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestParam(required = false, defaultValue = "true") boolean ifExists,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        if (rejectFileUnsupported("删除数据库对象", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除数据库对象"));
+        }
         return callDb("删除" + category, () -> {
             var type = objectCategory(category);
             try (java.sql.Connection conn = datasourceService.connection(datasourceId);
@@ -634,6 +648,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestBody Map<String, Object> body,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        Long fkDsId = queryOrBodyDatasourceId(datasourceId, body);
+        if (rejectFileUnsupported("新增外键", fkDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("新增外键"));
+        }
         String t = safeIdent(tableName, "表名");
         String fkName = safeIdent(String.valueOf(body.get("name")), "约束名");
         String refTable = safeIdent(String.valueOf(body.get("refTable")), "引用表");
@@ -675,6 +693,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String fkName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        if (rejectFileUnsupported("删除外键", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除外键"));
+        }
         String t = safeIdent(tableName, "表名");
         String name = safeIdent(fkName, "约束名");
         return callDb("删除外键", () -> {
@@ -1650,6 +1671,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
      */
     public ReturnResult<String> getTableDdl(String tableName, Long datasourceId, String beanId,
                                              String database, DbConnectionProperties properties) {
+        if (beanId == null && rejectFileUnsupported("查看建表语句", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("查看建表语句"));
+        }
         String table = safeIdent(tableName, "表名");
         try (java.sql.Connection conn = datasourceService.connection(datasourceId, beanId, properties);
              SchemaScope scope = useSchema(conn, database)) {
@@ -1682,6 +1706,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestBody(required = false) Map<String, Object> request,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        Long snapDsId = request != null && bodyDatasourceId(request) != null ? bodyDatasourceId(request) : datasourceId;
+        if (rejectFileUnsupported("拍结构快照", snapDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("拍结构快照"));
+        }
         return schemaSnapshotService.takeSnapshot(
                 DbSchemaSnapshotRequest.of(tableName, request, datasourceId, database));
     }
@@ -1737,7 +1765,11 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @DeleteMapping("table/{tableName}/schema-snapshots/{id}")
     public ReturnResult<Boolean> deleteSchemaSnapshot(
             @PathVariable String tableName,
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestParam(required = false) Long datasourceId) {
+        if (rejectFileUnsupported("删除结构快照", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除结构快照"));
+        }
         return schemaSnapshotService.deleteSnapshot(id);
     }
 
@@ -1754,7 +1786,11 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @PostMapping("table/{tableName}/schema-snapshots/{id}/rollback")
     public ReturnResult<DbSchemaRollbackResultVO> rollbackSchemaSnapshot(
             @PathVariable String tableName,
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestParam(required = false) Long datasourceId) {
+        if (rejectFileUnsupported("回滚结构快照", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("回滚结构快照"));
+        }
         return schemaSnapshotService.rollbackSnapshot(id);
     }
 
@@ -1845,6 +1881,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @Operation(summary = "开启显式事务")
     @PostMapping("tx/begin")
     public ReturnResult<Map<String, Object>> beginDbTx(@RequestBody DbTxBeginRequest request) {
+        if (request != null && rejectFileUnsupported("开启事务", request.datasourceId())) {
+            return ReturnResult.error(fileUnsupportedMessage("开启事务"));
+        }
         return callDb("开启事务", () -> {
             DbTxSession session = dbTxRegistry().begin(
                     request == null ? null : request.datasourceId(),
@@ -1948,6 +1987,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @PostMapping("structure-diff")
     public ReturnResult<List<DbStructureDiff.DiffItem>> structureDiff(
             @RequestBody DbStructureDiffRequest request) {
+        if (request != null && (rejectFileUnsupported("结构对比", request.sourceDatasourceId())
+                || rejectFileUnsupported("结构对比", request.targetDatasourceId()))) {
+            return ReturnResult.error(fileUnsupportedMessage("结构对比"));
+        }
         return callDb("比较库结构", () -> diffItems(request));
     }
 
@@ -2042,6 +2085,19 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     public org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody structureSyncRun(
             @RequestBody StructureSyncRunRequest request,
             jakarta.servlet.http.HttpServletResponse httpResponse) {
+        if (request != null && (rejectFileUnsupported("结构同步", request.sourceDatasourceId())
+                || rejectFileUnsupported("结构同步", request.targetDatasourceId()))) {
+            httpResponse.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+            httpResponse.setCharacterEncoding("UTF-8");
+            String message = fileUnsupportedMessage("结构同步");
+            return outputStream -> {
+                java.io.PrintWriter out = new java.io.PrintWriter(
+                        new java.io.OutputStreamWriter(outputStream, java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+                writeSseEvent(out, "error", new StructureSyncErrorVO(message));
+                out.flush();
+            };
+        }
         // 用 StreamingResponseBody（Spring 专为异步原始流设计）：无 converter 中间层，
         // 直接把字节写进响应流，SseEmitter 在此 Spring 版本会静默丢弃 data 内容
         // （Boot 4.1 / Spring 7 实测 2026-10-23 多轮：event 行在、data: 恒空）。
@@ -2581,6 +2637,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @SysLog(name = "批量执行 SQL")
     @PostMapping("execute-batch")
     public ReturnResult<DbSqlBatchVO> executeDbSqlBatch(@RequestBody DbSqlExecuteDTO request) {
+        if (request.beanId() == null && rejectFileUnsupported("批量执行 SQL", request.datasourceId())) {
+            return ReturnResult.error(fileUnsupportedMessage("批量执行 SQL"));
+        }
         String sql = request.sql();
         if (sql == null || sql.trim().isEmpty()) {
             return ReturnResult.error("SQL 不能为空");
@@ -2734,6 +2793,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String tableName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        if (rejectFileUnsupported("删除表", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除表"));
+        }
         String table = safeIdent(tableName, "表名");
         return callDb("删除表", () -> {
             try (java.sql.Connection conn = datasourceService.connection(datasourceId);
@@ -2771,6 +2833,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String viewName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        if (rejectFileUnsupported("删除视图", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除视图"));
+        }
         String view = safeIdent(viewName, "视图名");
         return callDb("删除视图", () -> {
             try (java.sql.Connection conn = datasourceService.connection(datasourceId);
@@ -2807,6 +2872,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @SysLog(name = "新建表")
     @PostMapping("table")
     public ReturnResult<Boolean> createTable(@RequestBody com.chua.starter.datapool.support.dbconsole.DbCreateTableDTO request) {
+        if (rejectFileUnsupported("新建表", request.datasourceId())) {
+            return ReturnResult.error(fileUnsupportedMessage("新建表"));
+        }
         String table = safeIdent(request.table(), "表名");
         boolean structured = request.columns() != null && !request.columns().isEmpty();
         String fields = request.fields() == null ? "" : request.fields().trim();
@@ -2849,6 +2917,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestParam String newName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        if (rejectFileUnsupported("重命名表", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("重命名表"));
+        }
         String table = safeIdent(tableName, "表名");
         String target = safeIdent(newName, "新表名");
         return callDb("重命名表", () -> {
@@ -2873,6 +2944,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @SysLog(name = "新建数据库")
     @PostMapping("database")
     public ReturnResult<Boolean> createDatabase(@RequestBody com.chua.starter.datapool.support.dbconsole.DbDatabaseDTO request) {
+        if (rejectFileUnsupported("新建数据库", request.datasourceId())) {
+            return ReturnResult.error(fileUnsupportedMessage("新建数据库"));
+        }
         String name = request.name() == null ? "" : request.name().trim();
         if (!DbDialectSupport.isSafeIdentifier(name)
                 || SYSTEM_SCHEMAS.contains(name.toUpperCase())) {
@@ -2927,6 +3001,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
      */
     public ReturnResult<Boolean> dropDatabase(Long datasourceId, String datasource, String name,
                                                DbConnectionProperties properties) {
+        if (rejectFileUnsupported("删除数据库", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除数据库"));
+        }
         String database = name == null ? "" : name.trim();
         if (!DbDialectSupport.isSafeIdentifier(database)
                 || SYSTEM_SCHEMAS.contains(database.toUpperCase())) {
@@ -3115,6 +3192,41 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * 文件表管理面门控：无专用只读分支的操作统一可读拒绝，避免落 JDBC 路径抛底层异常误导用户。
+     *
+     * <p>只读放行：{@code databases/tables/columns/data/execute}（已有 file 分支）、ER 图（只读元数据）。
+     * 其余写/DDL/导入/复制/事务/结构同步/快照/索引/外键/用户/对象等入口在此收口。</p>
+     *
+     * @param action        操作名（写入报错文案）
+     * @param datasourceId  台账 ID
+     * @return true=已拒绝（调用方应直接返回该结果）
+     */
+    private boolean rejectFileUnsupported(String action, Long datasourceId) {
+        return datasourceId != null && isFileType(datasourceId);
+    }
+
+    /**
+     * CSV 单元格转义：含逗号/引号/换行时整体加引号并双写内部引号。
+     */
+    private static String csvCell(String value) {
+        String v = value == null ? "" : value;
+        if (v.contains(",") || v.contains("\"") || v.contains("\n") || v.contains("\r")) {
+            return "\"" + v.replace("\"", "\"\"") + "\"";
+        }
+        return v;
+    }
+
+    /**
+     * 文件表不支持操作的标准错误文案。
+     *
+     * @param action 操作名
+     * @return 错误文案
+     */
+    private static String fileUnsupportedMessage(String action) {
+        return "表格文件数据源不支持" + action + "（仅支持浏览与只读查询）";
     }
 
     /**
@@ -3482,6 +3594,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                                          @RequestBody Map<String, Object> body,
                                          @RequestParam(required = false) Long datasourceId,
                                          @RequestParam(required = false) String database) {
+        Long cellDsId = queryOrBodyDatasourceId(datasourceId, body);
+        if (rejectFileUnsupported("编辑单元格", cellDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("编辑单元格"));
+        }
         String t = safeIdent(tableName, "表名");
         String column = safeIdent(String.valueOf(body.get("column")), "列名");
         Object newValue = body.get("newValue");
@@ -3703,6 +3819,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                                             @RequestBody Map<String, Object> body,
                                             @RequestParam(required = false) Long datasourceId,
                                             @RequestParam(required = false) String database) {
+        Long idxDsId = queryOrBodyDatasourceId(datasourceId, body);
+        if (rejectFileUnsupported("新建索引", idxDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("新建索引"));
+        }
         String t = safeIdent(tableName, "表名");
         String indexName = safeIdent(String.valueOf(body.getOrDefault("indexName", "idx")), "索引名");
         @SuppressWarnings("unchecked")
@@ -3768,6 +3888,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String indexName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        if (rejectFileUnsupported("删除索引", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除索引"));
+        }
         String t = safeIdent(tableName, "表名");
         String idx = safeIdent(indexName, "索引名");
         String sql = "DROP INDEX " + SqlName.quoteMysql(idx, "索引名")
@@ -3896,6 +4019,22 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     public org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody importRun(
             @RequestBody Map<String, Object> request,
             jakarta.servlet.http.HttpServletResponse httpResponse) {
+        Long importDsId = bodyDatasourceId(request);
+        if (rejectFileUnsupported("导入数据", importDsId)) {
+            httpResponse.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+            httpResponse.setCharacterEncoding("UTF-8");
+            String message = fileUnsupportedMessage("导入数据");
+            return outputStream -> {
+                java.io.PrintWriter out = new java.io.PrintWriter(
+                        new java.io.OutputStreamWriter(outputStream, java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+                writeSseEvent(out, "error", Map.of("message", message));
+                writeSseEvent(out, "done", Map.of("total", 0, "inserted", 0, "updated", 0,
+                        "skipped", 0, "deleted", 0, "errors", 1,
+                        "elapsedMs", 0, "failed", true));
+                out.flush();
+            };
+        }
         httpResponse.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
         httpResponse.setCharacterEncoding("UTF-8");
         return outputStream -> {
@@ -3917,6 +4056,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
         long startedAt = System.currentTimeMillis();
         try {
             com.chua.starter.datapool.support.dbconsole.DbImportDTO option = importOptionFromBody(request);
+            if (rejectFileUnsupported("导入数据", option.datasourceId())) {
+                throw new IllegalArgumentException(fileUnsupportedMessage("导入数据"));
+            }
             String token = option.token() == null ? "" : option.token();
             byte[] bytes = com.chua.starter.datapool.support.dbconsole.DbImportUploadStore.read(token);
             String table = safeIdent(option.tableName(), "表名");
@@ -4214,6 +4356,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             if (option == null) {
                 throw new IllegalArgumentException("缺少导入选项 option");
             }
+            if (rejectFileUnsupported("导入数据", option.datasourceId())) {
+                throw new IllegalArgumentException(fileUnsupportedMessage("导入数据"));
+            }
             String table = safeIdent(option.tableName(), "表名");
             String format = resolveImportFormat(option.format(), file.getOriginalFilename(), null);
             byte[] bytes = file.getBytes();
@@ -4320,6 +4465,60 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
         String orderDir = request.get("orderDir") == null ? "ASC" : String.valueOf(request.get("orderDir"));
         Long dsId = bodyDatasourceId(request);
         String db = bodyDatabase(request);
+        // 本地表格文件（type=file）：只读导出（仅数据范围，CSV）。复用快照分页同一口径，
+        // 不走 JDBC 连接；结构/全部范围与 SQL 格式在文件表上无定义，直接可读拒绝。
+        if (dsId != null && isFileType(dsId)) {
+            String fmt = format == null ? "" : format.trim().toLowerCase(java.util.Locale.ROOT);
+            String sc = scopeName == null ? "" : scopeName.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!"csv".equals(fmt) || (!"data".equals(sc) && !"all".equals(sc))) {
+                return ReturnResult.error(fileUnsupportedMessage("导出（仅支持 CSV 数据导出）"));
+            }
+            return callDb("导出文件表数据", () -> {
+                DataSourceVO vo = fileSourceOf(dsId);
+                FileTableSnapshot snap = loadFileTable(vo);
+                if (!snap.matches(table)) {
+                    throw new IllegalArgumentException("表不存在: " + table);
+                }
+                java.util.List<Map<String, Object>> filtered;
+                if (where != null && !where.isBlank()) {
+                    String sql = "SELECT * FROM " + snap.table() + " WHERE "
+                            + where.replace("`", "").replace("\"", "");
+                    filtered = queryFileTable(vo, sql, new Object[0]);
+                } else {
+                    filtered = new java.util.ArrayList<>(snap.rows());
+                }
+                if (orderBy != null && !orderBy.isBlank()) {
+                    java.util.List<String> cols = snap.columns();
+                    if (!cols.contains(orderBy)) {
+                        throw new IllegalArgumentException("排序列不存在: " + orderBy);
+                    }
+                    boolean desc = "DESC".equalsIgnoreCase(orderDir);
+                    filtered.sort((a, b) -> {
+                        int cmp = compareFileValues(a.get(orderBy), b.get(orderBy));
+                        return desc ? -cmp : cmp;
+                    });
+                }
+                int capped = limit > 0 ? Math.min(limit, EXPORT_MAX_ROWS) : EXPORT_MAX_ROWS;
+                boolean truncated = filtered.size() > capped;
+                java.util.List<Map<String, Object>> exportRows = filtered.size() > capped
+                        ? filtered.subList(0, capped) : filtered;
+                StringBuilder sb = new StringBuilder();
+                java.util.List<String> cols = snap.columns();
+                sb.append(String.join(",", cols.stream().map(c -> csvCell(c)).toList())).append("\r\n");
+                for (Map<String, Object> row : exportRows) {
+                    sb.append(String.join(",", cols.stream()
+                            .map(c -> csvCell(row.get(c) == null ? "" : String.valueOf(row.get(c)))).toList()))
+                            .append("\r\n");
+                }
+                Map<String, Object> payload = new java.util.LinkedHashMap<>();
+                payload.put("content", sb.toString());
+                payload.put("rowCount", exportRows.size());
+                payload.put("truncated", truncated);
+                payload.put("format", "csv");
+                payload.put("fileName", table + "_" + com.chua.starter.datapool.support.dbconsole.DbTransferCodec.timestamp() + ".csv");
+                return payload;
+            });
+        }
         return callDb("导出数据", () -> {
             try (java.sql.Connection conn = datasourceService.connection(dsId);
                  SchemaScope scope = useSchema(conn, db)) {
@@ -4462,6 +4661,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database,
             @RequestParam(required = false) String txId) {
+        if (rejectFileUnsupported("清空表", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("清空表"));
+        }
         String t = safeIdent(tableName, "表名");
         java.util.function.Function<java.sql.Connection, Boolean> truncate = conn -> {
             try {
@@ -4614,6 +4816,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
                                            @RequestBody Map<String, Object> body,
                                            @RequestParam(required = false) Long datasourceId,
                                            @RequestParam(required = false) String database) {
+        Long addColDsId = queryOrBodyDatasourceId(datasourceId, body);
+        if (rejectFileUnsupported("新增列", addColDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("新增列"));
+        }
         String t = safeIdent(tableName, "表名");
         var def = columnDef(body);
         Long dsId = queryOrBodyDatasourceId(datasourceId, body);
@@ -4647,6 +4853,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @RequestBody Map<String, Object> body,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        Long modColDsId = queryOrBodyDatasourceId(datasourceId, body);
+        if (rejectFileUnsupported("修改列", modColDsId)) {
+            return ReturnResult.error(fileUnsupportedMessage("修改列"));
+        }
         // InfluxDB 没有列注释概念：直接返回成功，备注仅前端展示
         InfluxdbManageService influxSvc = influxdbManageServiceProvider.getIfAvailable();
         if (influxSvc != null && isInfluxdbType(datasourceId)) {
@@ -4689,6 +4899,9 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
             @PathVariable String columnName,
             @RequestParam(required = false) Long datasourceId,
             @RequestParam(required = false) String database) {
+        if (rejectFileUnsupported("删除列", datasourceId)) {
+            return ReturnResult.error(fileUnsupportedMessage("删除列"));
+        }
         String t = safeIdent(tableName, "表名");
         String col = safeIdent(columnName, "列名");
         return callDb("删除列", () -> {
@@ -4722,6 +4935,10 @@ private static final java.util.Set<String> SYSTEM_SCHEMAS = java.util.Set.of(
     @SysLog(name = "复制表")
     @PostMapping("table/copy")
     public ReturnResult<Map<String, Object>> copyTable(@RequestBody DbTableCopyRequest request) {
+        if (request != null && (rejectFileUnsupported("复制表", request.sourceDatasourceId())
+                || rejectFileUnsupported("复制表", request.targetDatasourceId()))) {
+            return ReturnResult.error(fileUnsupportedMessage("复制表"));
+        }
         return callDb("复制表", () -> Map.of("taskId", dbTableCopyService.start(request)));
     }
 

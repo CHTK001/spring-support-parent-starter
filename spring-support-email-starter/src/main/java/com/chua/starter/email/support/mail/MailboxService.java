@@ -8,6 +8,8 @@ import com.chua.common.support.task.message.MessageRequest;
 import com.chua.common.support.task.message.MessageResponse;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.email.support.EmailPush;
+import com.chua.starter.common.support.oauth.AuthService;
+import com.chua.starter.common.support.oauth.CurrentUser;
 import com.chua.starter.email.support.mail.impl.EmailInboxProvider;
 import com.chua.starter.email.support.mail.impl.EmailPop3InboxProvider;
 import com.chua.starter.email.support.mail.temp.TempMailService;
@@ -79,6 +81,16 @@ public class MailboxService {
     private static final int PORT_MAX = 65535;
 
     /**
+     * 统一收件箱单账号取信上限（防止一个大信箱把聚合响应吃满）
+     */
+    private static final int UNIFIED_PER_ACCOUNT_LIMIT = 100;
+
+    /**
+     * 统一收件箱参与聚合的账号上限（超过时按列表顺序截断，界面计数如实）
+     */
+    private static final int UNIFIED_MAX_ACCOUNTS = 20;
+
+    /**
      * 账号与凭据解析契约（由上层 account 实现）
      */
     private final MailboxCredentialResolver resolver;
@@ -95,6 +107,11 @@ public class MailboxService {
      * 通道级发送日志落库（可选）：宿主未装配时不落日志，不影响发送
      */
     private final ObjectProvider<MailboxSendLogSink> sendLogSink;
+
+    /**
+     * 当前用户解析（可选）：宿主未装配鉴权时统一收件箱只聚合部署级（owner 为空）账号。
+     */
+    private final ObjectProvider<AuthService> authService;
 
     /**
      * 信箱概览：能否收信 / 发信、可用文件夹。
@@ -172,6 +189,157 @@ public class MailboxService {
         } catch (Exception e) {
             throw new MailboxException("UPSTREAM_ERROR", "收取邮件失败：" + rootMessage(e), e);
         }
+    }
+
+    /**
+     * 统一收件箱：把当前可见的全部邮箱账号收件箱聚合成一页。
+     *
+     * <p>可见口径与账号台账一致：{@code owner} 为空的部署级账号所有登录用户可见，
+     * 个人账号只对本人可见（{@code owner} 等于当前用户标识，兼容 userId 与用户名两种存量口径）；
+     * 未登录时只聚合部署级账号。{@code resolver.list()} 给候选，在这里按当前用户过滤，
+     * 不可见账号直接跳过不报错。单个账号连不上只记失败原因，
+     * 其余账号照常返回。每封信带 {@code accountId} / {@code accountLabel}，
+     * 前端据此路由详情与写动作（详情仍走单账号接口，不在本端点返回正文）。</p>
+     *
+     * @param query 取信条件（folder 固定收件箱语义，筛选与排序沿用同一套）
+     * @return 聚合页（消息 / 是否还有下一页 / 账号数 / 失败账号）
+     */
+    public MailboxUnifiedPage unifiedMessages(MailboxQuery query) {
+        MailboxQuery base = query == null ? new MailboxQuery() : query;
+        int limit = base.getLimit() == null || base.getLimit() < 1 ? 20 : base.getLimit();
+        int offset = base.getOffset() == null ? 0 : Math.max(0, base.getOffset());
+        boolean oldestFirst = Boolean.TRUE.equals(base.getOldestFirst());
+
+        List<MailboxAccountView> candidates = resolver.list() == null ? List.of() : resolver.list();
+        List<String> currentIds = currentUserIds();
+        List<MailboxAccountView> accounts = new ArrayList<>();
+        for (MailboxAccountView candidate : candidates) {
+            if (candidate == null || StringUtils.isBlank(candidate.getAccountId())) {
+                continue;
+            }
+            if (!visibleToCurrent(candidate, currentIds)) {
+                continue;
+            }
+            if (!candidate.enabled()) {
+                continue;
+            }
+            String kind = String.valueOf(candidate.getKind()).toUpperCase();
+            if (!KIND_EMAIL.equals(kind) && !KIND_SMS.equals(kind) && !"TEMP_PHONE".equals(kind)
+                    && !"PHONE".equals(kind)) {
+                continue;
+            }
+            if (accounts.size() >= UNIFIED_MAX_ACCOUNTS) {
+                break;
+            }
+            accounts.add(candidate);
+        }
+
+        List<MailboxMessage> merged = new ArrayList<>();
+        List<MailboxUnifiedFailure> failures = new ArrayList<>();
+        for (MailboxAccountView account : accounts) {
+            MailboxQuery per = copyQuery(base);
+            per.setLimit(UNIFIED_PER_ACCOUNT_LIMIT);
+            per.setOffset(0);
+            per.setPreferUnread(Boolean.FALSE);
+            try {
+                AccountInboxProvider provider = requireProvider(account);
+                List<MailboxMessage> rows = provider.messages(account, resolver.secret(account.getAccountId()),
+                        applyReceiveRange(account, per));
+                if (rows == null) {
+                    continue;
+                }
+                String label = StringUtils.defaultString(account.getUsername(), account.getName());
+                for (MailboxMessage row : rows) {
+                    row.setAccountId(account.getAccountId());
+                    row.setAccountLabel(label);
+                    merged.add(row);
+                }
+            } catch (Exception e) {
+                failures.add(new MailboxUnifiedFailure(account.getAccountId(),
+                        StringUtils.defaultString(account.getUsername(), account.getName()),
+                        rootMessage(e)));
+            }
+        }
+        // 全局排序：按发送时间；时间为空沉底；同时间按账号 + id 稳定
+        merged.sort((left, right) -> {
+            long lt = left.getSentAt() == null ? 0L : left.getSentAt();
+            long rt = right.getSentAt() == null ? 0L : right.getSentAt();
+            int byTime = oldestFirst ? Long.compare(lt, rt) : Long.compare(rt, lt);
+            if (byTime != 0) {
+                return byTime;
+            }
+            int byAccount = String.valueOf(left.getAccountId()).compareTo(String.valueOf(right.getAccountId()));
+            if (byAccount != 0) {
+                return byAccount;
+            }
+            return String.valueOf(left.getId()).compareTo(String.valueOf(right.getId()));
+        });
+        int from = Math.min(offset, merged.size());
+        int to = Math.min(from + limit, merged.size());
+        MailboxUnifiedPage page = new MailboxUnifiedPage();
+        page.setMessages(new ArrayList<>(merged.subList(from, to)));
+        page.setHasMore(to < merged.size());
+        page.setAccountCount(accounts.size());
+        page.setFailures(failures);
+        return page;
+    }
+
+    /**
+     * 当前用户标识集合（userId 与 username 两种存量口径都认）。
+     *
+     * @return 当前用户可匹配的 owner 值；未登录或未装配鉴权时为空列表
+     */
+    private List<String> currentUserIds() {
+        List<String> ids = new ArrayList<>();
+        try {
+            AuthService service = authService == null ? null : authService.getIfAvailable();
+            CurrentUser user = service == null ? null : service.getCurrentUser();
+            if (user == null) {
+                return ids;
+            }
+            for (String value : List.of(
+                    StringUtils.trimToNull(user.getUserId()),
+                    StringUtils.trimToNull(user.getUid()),
+                    StringUtils.trimToNull(user.getUsername()))) {
+                if (value != null && !"0".equals(value) && !ids.contains(value)) {
+                    ids.add(value);
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("[mailbox] 读取当前用户失败，统一收件箱只聚合部署级账号: {}", e.getMessage());
+            return List.of();
+        }
+        return ids;
+    }
+
+    /**
+     * 账号对当前用户是否可见（部署级 owner 为空对所有人可见）。
+     *
+     * @param account    账号视图
+     * @param currentIds 当前用户标识集合
+     * @return 可见返回 {@code true}
+     */
+    private boolean visibleToCurrent(MailboxAccountView account, List<String> currentIds) {
+        String owner = StringUtils.trimToNull(account.getOwner());
+        if (owner == null) {
+            return true;
+        }
+        return currentIds.contains(owner);
+    }
+
+    private MailboxQuery copyQuery(MailboxQuery source) {
+        MailboxQuery copy = new MailboxQuery();
+        copy.setFolder(source.getFolder());
+        copy.setLimit(source.getLimit());
+        copy.setOffset(source.getOffset());
+        copy.setUnreadOnly(source.getUnreadOnly());
+        copy.setFlaggedOnly(source.getFlaggedOnly());
+        copy.setAttachmentOnly(source.getAttachmentOnly());
+        copy.setOldestFirst(source.getOldestFirst());
+        copy.setPreferUnread(source.getPreferUnread());
+        copy.setKeyword(source.getKeyword());
+        copy.setSince(source.getSince());
+        return copy;
     }
 
     /**

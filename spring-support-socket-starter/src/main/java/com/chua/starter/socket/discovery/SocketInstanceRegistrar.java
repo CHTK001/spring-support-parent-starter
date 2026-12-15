@@ -96,7 +96,7 @@ public class SocketInstanceRegistrar {
     /**
      * 套接字服务是否启用（yaml 服务端握手开关）。
      */
-    @Value("${plugin.socket.enable:false}")
+    @Value("${plugin.socket.enable:true}")
     private boolean socketEnable;
 
     /**

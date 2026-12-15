@@ -155,6 +155,22 @@ public class JobManageController {
     }
 
     /**
+     * 一次性派发（免登记）：给已注册处理器投递一次，不写长期台账、不覆盖既有任务。
+     *
+     * @param handlerName 真实处理器名
+     * @param executeParam 执行参数，可为空
+     * @param idempotencyKey 调用方幂等键，可为空
+     * @return 是否已投递
+     */
+    @Operation(summary = "一次性派发（免登记）")
+    @PostMapping("/dispatch-once")
+    public ReturnResult<Boolean> dispatchOnce(@RequestParam String handlerName,
+                                              @RequestParam(required = false) String executeParam,
+                                              @RequestParam(required = false) String idempotencyKey) {
+        return governance.dispatchOnce(handlerName, executeParam, idempotencyKey);
+    }
+
+    /**
      * 删除任务。
      *
      * @param jobKey 任务键

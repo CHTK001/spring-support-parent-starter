@@ -197,7 +197,7 @@ public class OsgiMonitorController {
      */
     @GetMapping("/stats/history")
     public List<OsgiStatSample> statsHistory() {
-        return statsCollector.history();
+        return statsCollector == null ? List.of() : statsCollector.history();
     }
 
     /**
@@ -209,7 +209,7 @@ public class OsgiMonitorController {
      */
     @GetMapping("/stats/actions")
     public List<OsgiActionStat> statsActions() {
-        return statsCollector.actionStats();
+        return statsCollector == null ? List.of() : statsCollector.actionStats();
     }
 
     /**

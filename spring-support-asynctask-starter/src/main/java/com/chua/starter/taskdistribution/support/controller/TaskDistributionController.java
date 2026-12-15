@@ -1,6 +1,7 @@
 package com.chua.starter.taskdistribution.support.controller;
 
 import com.chua.asynctask.dispatch.LocalTaskDispatchClient;
+import com.chua.asynctask.dispatch.TaskDispatchClient;
 import com.chua.asynctask.dispatch.TaskDispatchRequest;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.taskdistribution.dispatcher.DispatcherProvider;
@@ -8,6 +9,8 @@ import com.chua.common.support.taskdistribution.manager.ResultBuffer;
 import com.chua.common.support.taskdistribution.manager.TaskManager;
 import com.chua.common.support.taskdistribution.node.NodeMeta;
 import com.chua.common.support.taskdistribution.node.NodeTable;
+import com.chua.common.support.taskdistribution.spi.TaskExecutor;
+import com.chua.common.support.taskdistribution.spi.TaskExecutorRegistry;
 import com.chua.common.support.taskdistribution.store.TaskStore;
 import com.chua.common.support.taskdistribution.task.Task;
 import com.chua.common.support.taskdistribution.task.TaskResult;
@@ -81,6 +84,16 @@ public class TaskDistributionController {
     private final TaskDistributionProperties properties;
 
     /**
+     * 路由派发客户端（管理端新建派发走路由，本机/远端按请求决策；工作端入口仍走本机客户端）
+     */
+    private final TaskDispatchClient routingDispatchClient;
+
+    /**
+     * 执行器注册中心（元信息只读枚举用）
+     */
+    private final TaskExecutorRegistry executorRegistry;
+
+    /**
      * 构造。
      *
      * @param taskManager             任务管理器
@@ -96,16 +109,42 @@ public class TaskDistributionController {
                                       ResultBuffer resultBuffer,
                                       LocalTaskDispatchClient localTaskDispatchClient,
                                       TaskDistributionProperties properties) {
+        this(taskManager, nodeTable, dispatcherProvider, resultBuffer, localTaskDispatchClient, properties,
+                null, null);
+    }
+
+    /**
+     * 构造（管理端增强：路由派发 + 执行器元信息）。
+     *
+     * @param taskManager             任务管理器
+     * @param nodeTable               节点注册表
+     * @param dispatcherProvider      派发提供者
+     * @param resultBuffer            结果缓冲器
+     * @param localTaskDispatchClient 本机派发客户端
+     * @param properties              配置
+     * @param routingDispatchClient   路由派发客户端（可空，缺失时新建派发回落本机客户端）
+     * @param executorRegistry        执行器注册中心（可空，缺失时元信息执行器列表为空）
+     */
+    public TaskDistributionController(TaskManager taskManager,
+                                      NodeTable nodeTable,
+                                      DispatcherProvider dispatcherProvider,
+                                      ResultBuffer resultBuffer,
+                                      LocalTaskDispatchClient localTaskDispatchClient,
+                                      TaskDistributionProperties properties,
+                                      TaskDispatchClient routingDispatchClient,
+                                      TaskExecutorRegistry executorRegistry) {
         this.taskManager = taskManager;
         this.nodeTable = nodeTable;
         this.dispatcherProvider = dispatcherProvider;
         this.resultBuffer = resultBuffer;
         this.localTaskDispatchClient = localTaskDispatchClient;
         this.properties = properties;
+        this.routingDispatchClient = routingDispatchClient;
+        this.executorRegistry = executorRegistry;
     }
 
     /**
-     * 查询任务清单。
+     * 查询任务清单（按创建时间倒序，与页面默认排序同口径）。
      *
      * @return 任务列表
      */
@@ -114,6 +153,7 @@ public class TaskDistributionController {
     @Permission(role = {"SUPER_ADMIN", "ADMIN"})
     public List<Map<String, Object>> listTasks() {
         List<TaskManager.TaskView> views = taskManager.getAllTasks();
+        views.sort((a, b) -> Long.compare(b.createdAt(), a.createdAt()));
         List<Map<String, Object>> result = new ArrayList<>();
         for (TaskManager.TaskView view : views) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -125,6 +165,57 @@ public class TaskDistributionController {
             item.put("completedAt", view.completedAt());
             result.add(item);
         }
+        return result;
+    }
+
+    /**
+     * 管理端新建派发（仅管理员；走路由派发，本机/远端按请求决策，不走工作端回环/令牌入口）。
+     *
+     * @param body 派发请求（{@code TaskDispatchRequest} JSON）
+     * @return 受理结果（含 taskId）
+     */
+    @PostMapping("/task/create")
+    @Operation(summary = "管理端新建派发任务")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
+    public ResponseEntity<Map<String, Object>> createTask(@RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        try {
+            TaskDispatchRequest request = TaskDispatchRequest.fromJson(Json.toJson(body));
+            TaskDispatchClient client = routingDispatchClient != null ? routingDispatchClient : localTaskDispatchClient;
+            String taskId = client.submit(request);
+            result.put("success", true);
+            result.put("taskId", taskId);
+            result.put("status", TaskStatus.PENDING.name());
+            return ResponseEntity.ok(result);
+        } catch (RuntimeException error) {
+            result.put("success", false);
+            result.put("message", error.getMessage());
+            return ResponseEntity.badRequest().body(result);
+        }
+    }
+
+    /**
+     * 管理端元信息（执行器类型名 + 令牌已配置标记 + 本机节点；供新建派发与筛选下拉）。
+     *
+     * @return 元信息
+     */
+    @GetMapping("/meta")
+    @Operation(summary = "任务派发管理端元信息")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
+    public Map<String, Object> meta() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<String> types = new ArrayList<>();
+        if (executorRegistry != null) {
+            for (TaskExecutor<?> executor : executorRegistry.all()) {
+                if (executor != null && executor.taskType() != null) {
+                    types.add(executor.taskType());
+                }
+            }
+        }
+        types.sort(null);
+        result.put("executorTypes", types);
+        result.put("tokenConfigured", properties.getToken() != null && !properties.getToken().isBlank());
+        result.put("localNodeId", properties.getNodeId());
         return result;
     }
 

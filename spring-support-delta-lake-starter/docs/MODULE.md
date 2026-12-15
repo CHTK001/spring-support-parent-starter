@@ -5,8 +5,8 @@
 - 一句话定位：Delta Lake 表格式读写与历史查询（`/v2/delta-history`）。
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（类名以模块资源为准）
-- 协作契约（与相邻模块）：
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `DeltaLakeHistoryAutoConfiguration`（单行，实测）；三方法同吃 `datalake.enabled=true` 门控（配置类 L52/L75/L109）。
+- 协作契约（与相邻模块）：与数据湖主端点同开关（`datalake.enabled`，见 datalake 模块 §7）；端点前缀 `/v2/delta-history` 由 `DeltaHistoryController` 常量/注解驱动。
 
 ## 2. 功能矩阵
 
@@ -27,6 +27,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~§7 空槽随质量审计补齐~~（2026-12-15，证据：`DeltaLakeHistoryAutoConfiguration` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 - ~~历史分页/导出与分片统计端点（/range-page、/export、/shards）~~（2026-12-14，证据：`mvn -o -q compile` EXIT=0；utils `DeltaHistoryStoreTest` 5/5）
 
 ## 5. 任务：进行中
@@ -39,7 +40,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`DeltaLakeHistoryAutoConfiguration`（imports 单行，三处同门控）、`DeltaHistoryController`（`/v2/delta-history` + `/range-page`、`/export`、`/shards`，§2/§4 已有真实回读结论）。
+- 当前有效口径：未开 `datalake.enabled` 时历史端点整体不装配；§4 分页/导出/分片结论保持（真实回读证据在 §2），§5 浏览器真点仍阻塞于登录通道。
+- 易踩坑：与 datalake 主模块共用同一开关名，排查 404 先核两模块是否同开；端点路径写死在控制器注解，改名须同步前端调用与 §2 行。
+- 最近一次大任务结论：2026-12-15 质量审计补齐 §1 装配行与 §7 四槽（证据：配置类 L52/L75/L109 与 imports 单行实测；§5 未动）。

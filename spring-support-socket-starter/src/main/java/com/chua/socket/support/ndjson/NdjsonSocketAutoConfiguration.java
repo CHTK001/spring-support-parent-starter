@@ -41,7 +41,7 @@ public class NdjsonSocketAutoConfiguration {
      * @return 控制器；没有 ndjson 模板时为 null
      */
     @Bean
-    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = SocketProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
     public NdjsonSocketController ndjsonSocketController(
             @Qualifier("socketSessionTemplates") Map<String, SocketSessionTemplate> templates) {
         SocketSessionTemplate template = templates.get("ndjson");

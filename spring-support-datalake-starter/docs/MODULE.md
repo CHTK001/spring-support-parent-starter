@@ -29,6 +29,7 @@
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`DatalakeManageAutoConfiguration` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 - ~~订阅区间回放与主动计数口径核对（后端 `replay(from,to)` 已具备参数；服务层已聚合 `received/delivered/eventTotal`）~~（2026-12-14，证据：`DlServiceController#replaySubscriber`、`DlServiceRuntime#snapshot`；前端区间弹窗已接）
 - ~~socket 实时推送双通道与数据源迁 192.168.200.200~~（2026-12-15，证据：`DlServiceController#broadcast` 单点双投 SSE+Socket，`POST /sse/connect` 实测两帧 `datalake/services`；200.200 `datalake-mysql` 六表与源库逐表对账 1/1/30/1/9/26，194 切换后 `overview maxSeq=35 total=35`；门户测试 datalake 5/5、delta 5/5）
+- ~~历史三口径分页端点与导出模式收窄~~（2026-12-15，证据：`DeltaHistoryController` 新增 `as-of-seq/{seq}/page`、`as-of-time/page`，`/export` 支持 `mode=seq|time|range`；18196 实测 total 35/9、导出 4/10 行，探针 `temp/dl-socket-accept/enhance-accept.mjs` 15/15）
 
 ## 5. 任务：进行中
 

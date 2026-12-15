@@ -354,7 +354,7 @@ public class AcmeTencentWechatPayGateway implements TencentWechatPayGateway {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.tencent.open-platform.enable`（`TencentConfiguration` 两 Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表；`wechat-pay.enable/enabled`、`mini-app.enable/enabled` 为字段缺省、不参与本门控） |
 | SPI 提供（索引文件 user×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -362,5 +362,5 @@ public class AcmeTencentWechatPayGateway implements TencentWechatPayGateway {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
+| `plugin.tencent.open-platform.enable` | `@ConditionalOnProperty(prefix="plugin.tencent.open-platform", name="enable", havingValue="true")`（`TencentConfiguration` 两 Bean 级，无 matchIfMissing） | 关闭（缺省 `false`，不装配开放平台占位 Bean；支付/小程序字段开关不读此门控） |
 

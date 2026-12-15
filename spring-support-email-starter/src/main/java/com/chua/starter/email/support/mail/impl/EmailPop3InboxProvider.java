@@ -198,6 +198,13 @@ public class EmailPop3InboxProvider implements AccountInboxProvider {
         String keyword = StringUtils.trimToNull(effective.getKeyword());
         Long since = effective.getSince();
         boolean unreadOnly = Boolean.TRUE.equals(effective.getUnreadOnly());
+        boolean flaggedOnly = Boolean.TRUE.equals(effective.getFlaggedOnly());
+        boolean attachmentOnly = Boolean.TRUE.equals(effective.getAttachmentOnly());
+        boolean oldestFirst = Boolean.TRUE.equals(effective.getOldestFirst());
+        // POP3 无标星概念：flaggedOnly 时恒为空（不回退全量，避免前端误判搜到）
+        if (flaggedOnly) {
+            return List.of();
+        }
 
         Store store = open(account, secret);
         Folder folder = null;
@@ -208,7 +215,7 @@ public class EmailPop3InboxProvider implements AccountInboxProvider {
             }
             folder.open(Folder.READ_ONLY);
             Message[] all = folder.getMessages();
-            List<Message> picked = new ArrayList<>(all.length);
+            List<MailboxMessage> matched = new ArrayList<>();
             for (Message msg : all) {
                 if (since != null) {
                     Date sent = msg.getSentDate();
@@ -219,22 +226,31 @@ public class EmailPop3InboxProvider implements AccountInboxProvider {
                 if (unreadOnly && msg.isSet(Flags.Flag.SEEN)) {
                     continue;
                 }
-                picked.add(msg);
-            }
-            // POP3 无服务端排序，按消息序号倒序（最新在前），序号在会话内稳定
-            picked.sort((left, right) -> Integer.compare(messageNumber(right), messageNumber(left)));
-            int from = Math.min(offset, picked.size());
-            int to = Math.min(from + limit, picked.size());
-            List<MailboxMessage> result = new ArrayList<>();
-            for (int i = from; i < to; i++) {
-                Message msg = picked.get(i);
                 MailboxMessage view = toView(msg, folder, false);
                 if (keyword != null && !matches(view, keyword)) {
                     continue;
                 }
-                result.add(view);
+                if (attachmentOnly && !Boolean.TRUE.equals(view.getHasAttachment())) {
+                    continue;
+                }
+                matched.add(view);
             }
-            return result;
+            // POP3 无服务端排序，按消息序号倒序（最新在前），序号在会话内稳定；
+            // 过滤完成后按 offset/limit 切页（不是先分页再过滤），oldestFirst 时整体翻转
+            matched.sort((left, right) -> {
+                int byTime = Long.compare(right.getSentAt() == null ? 0L : right.getSentAt(),
+                        left.getSentAt() == null ? 0L : left.getSentAt());
+                if (byTime != 0) {
+                    return byTime;
+                }
+                return Integer.compare(idNumberOf(right), idNumberOf(left));
+            });
+            if (oldestFirst) {
+                java.util.Collections.reverse(matched);
+            }
+            int from = Math.min(offset, matched.size());
+            int to = Math.min(from + limit, matched.size());
+            return new ArrayList<>(matched.subList(from, to));
         } finally {
             close(folder);
             close(store);
@@ -519,6 +535,20 @@ public class EmailPop3InboxProvider implements AccountInboxProvider {
      */
     private static int messageNumber(Message msg) {
         return msg.getMessageNumber();
+    }
+
+    /**
+     * 从视图 id 取序号（POP3 列表排序的同时间戳兜底）。
+     *
+     * @param view 消息视图
+     * @return 序号；id 非数字时为 0
+     */
+    private static int idNumberOf(MailboxMessage view) {
+        try {
+            return Integer.parseInt(String.valueOf(view.getId()));
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
     /**
      * POP3 主机（收信、凭据校验与连通性探测同一口径）。

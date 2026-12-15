@@ -72,7 +72,7 @@ class OsgiMonitorControllerTest {
         launcher = new FakeLauncher();
         properties = new OsgiProperties();
         publisher = new RecordingPublisher();
-        controller = new OsgiMonitorController(launcher, null, properties, publisher);
+        controller = new OsgiMonitorController(launcher, null, properties, publisher, null);
     }
 
     // ------------------------------------------------------------------

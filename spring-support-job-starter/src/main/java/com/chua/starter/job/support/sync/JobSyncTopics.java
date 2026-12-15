@@ -62,6 +62,9 @@ public final class JobSyncTopics {
      */
     private static final String MSG_ID_KEY = "mid=";
 
+    /** 一次性派发标记查询键：once=1 表示不登记台账的一次性命令（执行侧按真实处理器名执行）。 */
+    private static final String ONCE_KEY = "once=1";
+
     /**
      * 命令消息 id 进程内序列（与毫秒时间戳组合保证唯一）。
      */
@@ -290,6 +293,9 @@ public final class JobSyncTopics {
         }
         // 唯一消息 id：断线重连后的重放补偿依赖它做执行器侧幂等去重
         append(query, MSG_ID_KEY + "m" + System.currentTimeMillis() + "-" + MSG_ID_SEQ.incrementAndGet());
+        if (manual && jobName != null && jobName.startsWith("once-")) {
+            append(query, ONCE_KEY);
+        }
         if (query.length() > 0) {
             sb.append('?').append(query);
         }

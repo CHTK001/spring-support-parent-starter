@@ -16,6 +16,7 @@ import java.util.Map;
  * plugin:
  *   osgi:
  *     enabled: true                       # 自动装配总开关（默认 true）
+ *     id: default                         # 框架实例 id（缺省 default；ServiceProvider 只集成 default）
  *     storage: ./osgi-cache               # Felix 持久化存储目录
  *     start-level: 4                      # 框架初始启动级别
  *     storage-clean: onFirstInit          # onFirstInit / onInit / none
@@ -86,6 +87,18 @@ public class OsgiProperties {
      * 是否启用 osgi 集成（默认开启）。
      */
     private boolean enabled = true;
+
+    /**
+     * Felix 框架实例 id（缺省 {@code default}）。
+     *
+     * <p>OSGI 支持按 id 多实例，同一个 id 只允许创建一个实例
+     * （见 {@code OsgiLauncherHolder}）。当前 Spring 装配只创建一个实例，
+     * 该值即其认领键；{@code ServiceProvider} 的动态解析与服务发布门面
+     * 只集成 {@code default} 实例，非默认 id 的框架需宿主显式按 Bean 取用。</p>
+     *
+     * <p>空或纯空白回落 {@code default}，由启动器归一化。</p>
+     */
+    private String id = "default";
 
     /**
      * Felix 框架持久化存储目录。

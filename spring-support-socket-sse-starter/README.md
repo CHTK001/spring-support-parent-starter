@@ -370,7 +370,7 @@ public class PushController {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.socket.enable`（`SseSocketAutoConfiguration#sseSocketController` Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表；本模块无 `plugin.sse.*` 前缀，前缀来自 socket-starter 的 `SocketProperties.PRE`） |
 | HTTP 端点 | 支持 | /sse,/connect |
 | SPI 提供（索引文件 spi×2) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -379,5 +379,5 @@ public class PushController {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
+| `plugin.socket.enable` | `@ConditionalOnProperty(prefix="plugin.socket", name="enable", havingValue="true")`（`SseSocketAutoConfiguration` Bean 级，无 matchIfMissing） | 关闭（不注册 `SseSocketController`；仍需 socket-starter 与 SPI 实现就绪） |
 

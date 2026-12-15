@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-logger-arthas-starter</artifactId>
+    <description>Logger 链路桥接：Arthas 4 本进程 attach、telnet 受限诊断数据面（OtnlEngine=arthas）与集成日志落 Logger 存储</description>
+
+    <dependencies>
+        <!-- Logger 核心：LoggerEvent/LoggerEventBus/LoggerEventStore 与 MDC 链路口径。
+             集成日志事件直接经 LoggerEventBus 落既有存储与 SSE，不另建存储。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-logger-starter</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- utils 底层：OtnlEngine/OtnlTrace/OtnlSpan 等链路契约与 @Spi 注解。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+            <version>${utils.version}</version>
+        </dependency>
+        <!-- Arthas 4 attach API（ArthasAgent.attach()）：版本由父 POM arthas.version 单源托管（4.3.5）。
+             显式写版本（同 logger-opentelemetry 桥）：flattenMode 不展开 dependencyManagement 托管版本，
+             省略会让已安装 POM 对跨仓消费者报 version missing。
+             本模块是唯一直接使用者；远程项目的 attach/SSH 执行仍归 API 层 server 模块。 -->
+        <dependency>
+            <groupId>com.taobao.arthas</groupId>
+            <artifactId>arthas-agent-attach</artifactId>
+            <version>${arthas.version}</version>
+        </dependency>
+        <!-- 自动配置与条件注解 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- 单元测试：JUnit 5，版本由根 POM 导入的 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 测试作用域日志桥：保证 MDC 在单测中是真实映射而不是 NOP（门户测试要断言父链路透传）；
+             版本与 spring-boot BOM 的 logback 对齐（1.5.x），只作用于测试 classpath。 -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <version>1.5.38</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

@@ -29,6 +29,11 @@ import com.chua.common.support.utils.CollectionUtils;
 public class DefaultOsgiServicePublisher implements OsgiServicePublisher, DisposableBean {
 
     /**
+     * 显式 logger（与 {@code @Slf4j} 等价兜底）。
+     */
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DefaultOsgiServicePublisher.class);
+
+    /**
      * Felix 启动器提供者（延迟解析，框架未装配时得到空）。
      */
     private final ObjectProvider<FelixOsgiLauncher> launcherProvider;
@@ -37,6 +42,33 @@ public class DefaultOsgiServicePublisher implements OsgiServicePublisher, Dispos
      * 服务实例 → 其在 OSGi 注册表中的注册句柄（用于按实例注销）。
      */
     private final Map<Object, List<ServiceRegistration<?>>> registrations = new ConcurrentHashMap<>();
+
+    /**
+     * 框架内发布门面（下沉 utils）：delegate 在此之上做 {@code @Spi} 约束与日志，
+     * 本实例供 {@link BundleSpiAutoPublisher} 薄委托直接复用同一注册通道，
+     * 避免 Spring 侧与框架内置发布器各挂一套句柄账本。
+     */
+    private volatile com.chua.osgi.support.publish.FelixServicePublisher felixPublisher;
+
+    /**
+     * 取得（惰性创建并绑定当前启动器）框架内发布门面。
+     *
+     * @return 框架内发布门面，启动器不可用时仍返回实例但发布恒 no-op
+     */
+    public com.chua.osgi.support.publish.FelixServicePublisher felixPublisher() {
+        com.chua.osgi.support.publish.FelixServicePublisher current = felixPublisher;
+        if (current == null) {
+            synchronized (this) {
+                current = felixPublisher;
+                if (current == null) {
+                    current = new com.chua.osgi.support.publish.FelixServicePublisher(
+                            launcherProvider.getIfAvailable());
+                    felixPublisher = current;
+                }
+            }
+        }
+        return current;
+    }
 
     /**
      * 构造发布门面。

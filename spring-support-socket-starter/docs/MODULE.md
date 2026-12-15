@@ -35,6 +35,7 @@
 - ~~socket-bean 消息推送适配：`MessagePush` 的 socket 渠道实现迁入本模块，借宿主 `SocketSessionTemplate` Bean 推送~~（2026-12-15，证据：`SocketBeanMessagePush` 编译 EXIT=0、18170 渠道列表含 SOCKET-BEAN，提交 `639326df2`）
 - ~~Hook 真实投递与强制下线确认执行复验~~（2026-12-15，证据：Hook POST 命中且 HMAC 正确、强制下线请求 200 且第二会话权限接口 403，报告 `04-系统/系统管理与IP归属验收`）
 - ~~README/docs 完善与删除子类实现矩阵：补完整用法、删 §3.1 与取舍实现表、同步模块文档~~（2026-12-15，证据：`gen-module-docs.ps1 -Verify pass=578 fail=0 missing=0`、socket-starter compile EXIT=0、清单表残留 grep 为 0，提交 `3ee952932`）
+- starter 默认开启与双端 MessagePush 支撑（2026-12-15 开始，下一步：`plugin.socket.enable` 缺省开启并同步文档，前端补 `useMessagePush` 订阅门户）
 
 ## 6. 任务：未完成
 

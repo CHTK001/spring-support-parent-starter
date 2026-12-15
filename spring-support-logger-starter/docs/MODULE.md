@@ -34,6 +34,7 @@
 ## 5. 任务：进行中
 
 - Logger 六页生产级浏览器验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性，下一步先验 Stats 单页）
+- ~~新建 `spring-support-logger-arthas-starter`：Arthas 4 本进程桥，提供 `OtnlEngine=arthas` 链路读侧与 Arthas 集成日志落 Logger 存储；远程诊断/项目台账仍归 server 侧 `ArthasMethodDiagnosticProvider`，本桥不重复实现~~（2026-12-15，证据：父 POM 登记；新模块 `mvn -o clean compile` EXIT=0 + 父 POM `validate` EXIT=0；门户测试 5/5；编码 BOM=0/NOT_UTF8=0/FFFD=0；未提交未部署，真实 Arthas 挂载链路未实测）
 
 ## 6. 任务：未完成
 

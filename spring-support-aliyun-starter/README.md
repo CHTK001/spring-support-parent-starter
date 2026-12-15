@@ -404,7 +404,7 @@ public class CustomAliyunAlipayGateway implements AliyunAlipayGateway {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.aliyun.alipay.enabled（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.aliyun.alipay.enabled`（`AliyunConfiguration#alipayClient` Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表）；字段 `enable` 为兼容别名，不参与门控 |
 | SPI 提供（索引文件 user×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -412,5 +412,5 @@ public class CustomAliyunAlipayGateway implements AliyunAlipayGateway {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
+| `plugin.aliyun.alipay.enabled` | `@ConditionalOnProperty(prefix="plugin.aliyun.alipay", name="enabled", havingValue="true")`（`AliyunConfiguration#alipayClient`，无 matchIfMissing） | 关闭（不建 `AlipayClient` Bean；网关 SPI 不受此开关限制） |
 
