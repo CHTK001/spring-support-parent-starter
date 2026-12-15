@@ -30,8 +30,8 @@
 
 ## 5. 任务：进行中
 
-- socket-bean 消息推送适配：`MessagePush` 的 socket 渠道实现迁入本模块，借宿主 `SocketSessionTemplate` Bean 推送（2026-12-15 开始）
-- Hook 真实投递与强制下线确认执行复验（2026-12-15 开始，前置：18170 部署新包后稳定监听）
+- ~~socket-bean 消息推送适配：`MessagePush` 的 socket 渠道实现迁入本模块，借宿主 `SocketSessionTemplate` Bean 推送~~（2026-12-15，证据：`SocketBeanMessagePush` 编译 EXIT=0、18170 渠道列表含 SOCKET-BEAN，提交 `639326df2`）
+- ~~Hook 真实投递与强制下线确认执行复验~~（2026-12-15，证据：Hook POST 命中且 HMAC 正确、强制下线请求 200 且第二会话权限接口 403，报告 `04-系统/系统管理与IP归属验收`）
 
 ## 6. 任务：未完成
 
@@ -40,6 +40,6 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 当前有效口径：消息通知渠道 `socket-bean` 在本模块（借宿主 `SocketSessionTemplate` 投递）；站内信业务仍归 message 模块，本模块只做传输适配。
+- 易踩坑：SPI 索引与注解双名会各注册一条定义（渠道列表重复），只登记一行别名即可；无参构造 + 发送时借 Bean，未开启 Socket 时返回失败不抛异常。
+- 最近一次大任务结论：2026-12-15 socket-bean 适配上线（18170 渠道列表含 SOCKET-BEAN，Hook 真实投递 HMAC 命中）。
