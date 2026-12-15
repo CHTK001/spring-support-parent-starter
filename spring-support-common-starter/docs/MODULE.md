@@ -23,7 +23,8 @@
 | 黑白名单（内部接口/灰度） | 支持 | `plugin.api.internal.global-allowed-ips/global-allowed-services`、`plugin.api.gray.*-white-list` |
 | 幂等（once 语义） | 支持 | `IdempotentTemplate`：acquire / release / complete 内存幂等键 |
 | 统一响应 / 版本路由 / 平台标识 / 弃用告警 | 支持 | `plugin.api.uniform`、`version.enable`、`platform.enable`、`deprecated.enable` |
-| 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关） |
+| 接口聚合（批量入参转发） | 支持 | `@ApiAggregate` + `ApiAggregateAdvisor` + `AggregateExecutor`；`plugin.policy.aggregate.*`（enable 默认 true、上限 200、并行、容错、超时 5s）；策略中心 `aggregate` 模块 |
+| 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关）；灰度行为单测 `ApiGrayPortalTest` 10/10（评估器 + 拦截器命中头/强制拒绝） |
 | 验证码 / Actuator 认证 / SPI 短名映射 | 支持 | `plugin.captcha.enable`、`plugin.actuator.enable-auth`、`plugin.api.spi.enable` |
 | 配置开关（共 17 处 ConditionalOnProperty） | 支持 | enable、plugin.actuator.enable-auth、plugin.actuator.enable、plugin.api.cors.enable、plugin.api.decode.enable、plugin.api.enc…（详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /api/admin,${plugin.api.feature.path:/api/features},${plugin.captcha.context-path:/v1/},/v1/option |
@@ -44,10 +45,14 @@
 | media | - | XmlMediaTypeHandler | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media |
 | PolicyModule（消费） | cors/codec/nonce/path | CorsPolicyModule/CodecPolicyModule/NoncePolicyModule/PathPolicyModule | spring-support-common-starter | 支持 | `PolicyAutoConfiguration` 收集容器内 {@code PolicyModule} Bean 注册进 `PolicyCenter` 台账，启动逐个应用 |
 | PolicyModule（消费·外部） | system/oauth/ai-moderation | SystemPolicyModule/OauthPolicyModule/AiModerationPolicyModule | common-system/oauth/common-ai | 支持 | 各模块以适配器 Bean 注册，不复制业务；装配期项回 `requiresRestart=true` |
+| PolicyModule（本模块） | aggregate | AggregatePolicyModule | spring-support-common-starter | 支持 | `plugin.policy.aggregate.*` 可调项热更（上限/并行/容错/超时/targets），`enable`/`parallelThreads` 回 `requiresRestart` |
 
 ## 4. 任务：已完成
 
+- ~~接口聚合注解与参数上限、聚合执行门面（`@ApiAggregate` + `AggregateProperties` + `AggregateExecutor`/`ApiAggregateAdvisor`，批量入参转发；`plugin.policy.aggregate.*`）~~（2026-12-15，证据：`ApiAggregatePortalTest` 8/8、聚合+灰度+策略中心三类 30/30 `EXIT=0`（`temp/aggregate-test4.log`）；编译 `EXIT=0`）
+- ~~灰度评估器与策略注册集成测试（`ApiGrayPortalTest` 评估器+拦截器路径 10/10；`PolicyCenterPortalTest` 新增 registerAll/启动加载 2 例达 12/12；`ApiAggregatePortalTest.policyAutoConfigurationCollectsExternalModules` 真实 Spring 上下文收集验）~~（2026-12-15，证据：三类合计 30/30，`@Test` 计数 8+10+12 与 surefire 一致）
 - ~~统一策略中心落地（common 契约+文件存储+动态 CORS+路径穿透+Codec/Nonce 热更新；system/oauth/ai 适配注册）~~（2026-12-15，证据：`PolicyCenterPortalTest` 10/10、`mvn -o -q compile -pl spring-support-common-starter` EXIT=0；路径穿透双斜杠误判已修，194 单类热补后 8082 200）
+- ~~P3C 逐文件深度审查修复 AggregateExecutor 经典池工厂~~（2026-12-15，证据：`Executors.newFixedThreadPool(threads, factory)` 改显式 `ThreadPoolExecutor(threads, threads, 0L, LinkedBlockingQueue, 同一 factory)`，api-aggregate 守护线程名不变；编码待复核回填）
 - ~~默认 RestTemplate/HttpClient 统一挂 trace 拦截器并发版 194~~（2026-12-14，证据：mvn compile SUCCESS；194 8082 providers/stats/traces 200；本地探针 12/12）
 - ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 
@@ -65,4 +70,5 @@
 - 当前有效口径：trace 透传只认 `traceId + parentTraceId` 成对；HTTP 头为 `x-trace-id` / `x-parent-trace-id`。
 - 易踩坑：`addExecInterceptorFirst` 只收执行链处理器，`HttpRequestInterceptor` 必须走 `addRequestInterceptorFirst`；194 上若只换 common/logger 而不补 utils-common 的 `ReflectUtils.forNameWithoutInit`，8082 会启动失败。
 - 最近一次大任务结论：2026-12-14 已把 common/logger 两个 jar 发到 194 exploded lib，并热补 utils-common 的 `ReflectUtils`，8082 已恢复。
-- 策略中心口径（2026-12-15 实测）：`PolicyCenter` 是唯一门户，只管台账/存取/应用回执；CORS 走 `DynamicCorsConfigurationSource` 实时组装（方法空=全部、来源空=不放行、`/ws/**` 全放行）；Codec/Nonce 写回 `GlobalSettingFactory` 的 `config` 分组运行时对象复用既有 upgrade 链；路径穿透是新过滤器（`plugin.policy.path-traversal.*`），完整 URL 必须先剥协议头再判双斜杠；存储默认 FileEngine 文件模式（`~/.chua/policy/policy.csv`），未引 datasource 时回落内存。system 限流/名单、oauth 配置、AI 审查业务不在本模块复制，各以 `PolicyModule` 适配器注册，装配期项如实回 `requiresRestart`。证据：`PolicyCenterPortalTest` 10/10、`mvn -o -q compile` EXIT=0；194 单类热补后 8082 200。
+- 策略中心口径（2026-12-15 实测）：`PolicyCenter` 是唯一门户，只管台账/存取/应用回执；CORS 走 `DynamicCorsConfigurationSource` 实时组装（方法空=全部、来源空=不放行、`/ws/**` 全放行）；Codec/Nonce 写回 `GlobalSettingFactory` 的 `config` 分组运行时对象复用既有 upgrade 链；路径穿透是新过滤器（`plugin.policy.path-traversal.*`），完整 URL 必须先剥协议头再判双斜杠；存储默认 FileEngine 文件模式（`~/.chua/policy/policy.csv`），未引 datasource 时回落内存。system 限流/名单、oauth 配置、AI 审查业务不在本模块复制，各以 `PolicyModule` 适配器注册，装配期项如实回 `requiresRestart`。证据：`PolicyCenterPortalTest` 12/12、`mvn -o -q compile` EXIT=0；194 单类热补后 8082 200。
+- 接口聚合口径（2026-12-15）：`@ApiAggregate` 只标在恰好一个集合入参的方法上；`ApiAggregateAdvisor`（静态匹配 + 单 advice，与 `@Watch` 同构）命中后由 `AggregateExecutor` 转发——逐 target 调同名单元素方法（经 `ReflectUtils.invokeProxy` 解包异常，不走吞异常返 null 的 `invoke`，否则单个失败静默变空结果）、拍平、按 target 声明序整批去重保序合并（`key` 属性优先）。超限整次拒绝、部分失败按容错位跳过或整批抛，并行池为本模块自带守护池。全局 `plugin.policy.aggregate.enable=false` 时注解不生效。证据：`ApiAggregatePortalTest` 8/8、`ApiGrayPortalTest` 10/10、`PolicyCenterPortalTest` 12/12（聚合+灰度+策略中心 30/30）。坑：`PolicyAutoConfiguration` 的 `corsPolicyModule` 直接注入 `ApiCorsProperties` Bean——脱离宿主的单测上下文必须自备该 Bean，否则 refresh 失败。

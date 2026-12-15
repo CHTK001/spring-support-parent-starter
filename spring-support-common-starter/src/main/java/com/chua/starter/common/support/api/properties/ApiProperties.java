@@ -1197,6 +1197,51 @@ import java.util.Map;
         public int getDefaultPercentage() {
             return defaultPercentage;
         }
+
+        /**
+         * 设置灰度标识请求头名称。
+         *
+         * @param headerName 灰度标识请求头名称
+         */
+        public void setHeaderName(String headerName) {
+            this.headerName = headerName;
+        }
+
+        /**
+         * 设置全局灰度用户白名单。
+         *
+         * @param globalUsers 全局灰度用户白名单（null 按空列表）
+         */
+        public void setGlobalUsers(List<String> globalUsers) {
+            this.globalUsers = globalUsers == null ? Collections.emptyList() : globalUsers;
+        }
+
+        /**
+         * 设置全局灰度 IP 白名单。
+         *
+         * @param globalIps 全局灰度 IP 白名单（null 按空列表）
+         */
+        public void setGlobalIps(List<String> globalIps) {
+            this.globalIps = globalIps == null ? Collections.emptyList() : globalIps;
+        }
+
+        /**
+         * 设置全局灰度角色白名单。
+         *
+         * @param globalRoles 全局灰度角色白名单（null 按空列表）
+         */
+        public void setGlobalRoles(List<String> globalRoles) {
+            this.globalRoles = globalRoles == null ? Collections.emptyList() : globalRoles;
+        }
+
+        /**
+         * 设置默认灰度百分比。
+         *
+         * @param defaultPercentage 默认灰度百分比（0~100）
+         */
+        public void setDefaultPercentage(int defaultPercentage) {
+            this.defaultPercentage = defaultPercentage;
+        }
     }
 }
 

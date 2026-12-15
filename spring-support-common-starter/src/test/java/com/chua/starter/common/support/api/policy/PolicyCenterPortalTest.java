@@ -216,6 +216,39 @@ class PolicyCenterPortalTest {
     }
 
     /**
+     * 动态注册：registerAll 批量入台账、同名后注册覆盖先注册、null 安全跳过。
+     */
+    @Test
+    void registerAllAndOverwrite() {
+        PolicyCenter fresh = new PolicyCenter(new MemoryPolicyStore());
+        fresh.registerAll(null);
+        fresh.register(null);
+        ApiCorsProperties first = new ApiCorsProperties();
+        ApiCorsProperties second = new ApiCorsProperties();
+        fresh.register(new CorsPolicyModule(first));
+        fresh.register(new CorsPolicyModule(second));
+        assertEquals(1, fresh.modules().size(), "同名模块只保留一份台账");
+        PolicyApplyResult result = fresh.save("cors", "allowedMethods", List.of("PUT"), "list", "");
+        assertTrue(result.applied());
+        assertEquals(Set.of("PUT"), second.getAllowedMethods(), "后注册者应接管应用");
+        assertTrue(first.getAllowedMethods().isEmpty(), "先注册者不得再被应用");
+    }
+
+    /**
+     * 启动加载：loadAllOnStartup 逐模块应用当前配置（含未保存过配置的空模块）。
+     */
+    @Test
+    void loadAllOnStartupAppliesEachModule() {
+        center.save("cors", "allowedOrigins", "https://boot.example.com", "list", "");
+        corsProperties.setAllowedOrigins(new java.util.HashSet<>(Set.of("https://stale.example.com")));
+        List<PolicyApplyResult> results = center.loadAllOnStartup();
+        assertEquals(3, results.size(), "应逐模块回执，实际 " + results);
+        assertTrue(results.stream().allMatch(r -> r.applied()), "启动应用应全部生效，实际 " + results);
+        assertTrue(corsProperties.getAllowedOrigins().contains("https://boot.example.com"),
+                "启动加载应把文件值写回运行时，实际 " + corsProperties.getAllowedOrigins());
+    }
+
+    /**
      * 构造一条只含 URI 的模拟请求。
      *
      * @param uri 请求 URI

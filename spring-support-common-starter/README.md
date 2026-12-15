@@ -699,16 +699,19 @@ ParameterLogFilter 的装配条件是 `matchIfMissing=false`，不显式配置 `
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 跨域 CORS | 支持 | `ApiCorsConfiguration` + `plugin.api.cors.*`（`enable` 默认 true；`allowed-origins` 默认空=不放行任何跨域来源） |
-| 请求解密 | 支持（默认关） | `plugin.api.decode.enable=false`；`codec-type=aes/keylog`、`codec-request-key`、`keylog-key-file` |
-| 响应加密 | 支持（默认关） | `plugin.api.encode.enable=false`、`response-enable`、`white-list` 不加密路径白名单 |
-| 防重放（nonce 一次性） | 支持 | `NonceUtils`：`x-nonce` 仅可使用一次 + 时间戳窗口 + MD5 签名，已用 nonce 缓存拒绝重放 |
+| 跨域 CORS | 支持 | `ApiCorsConfiguration` + `DynamicCorsConfigurationSource`（策略保存即热更新）+ `plugin.api.cors.*`（`enable` 默认 true；`allowed-origins` 默认空=不放行任何跨域来源；`allowed-methods` 默认空=全部方法） |
+| 统一策略中心 | 支持 | `PolicyCenter` + `PolicyStore`（默认 FileEngine 文件模式）+ `PolicyController`（`/v2/policy-center/**`）；`plugin.policy.enable` 默认 true；装配期项如实回 `requiresRestart` |
+| 请求解密 | 支持（默认关） | `plugin.api.decode.enable=false`；`codec-type=aes/keylog`、`codec-request-key`、`keylog-key-file`；策略中心 `CodecRequestOpen/CodecType` 保存即热更新（写回 `config` 分组运行时对象） |
+| 响应加密 | 支持（默认关） | `plugin.api.encode.enable=false`、`response-enable`、`white-list` 不加密路径白名单；策略中心 `CodecResponseOpen` 保存即热更新 |
+| 防重放（nonce 一次性） | 支持 | `NonceUtils` + 策略中心 `nonce` 模块：`x-nonce` 仅可使用一次 + 时间戳窗口 + MD5 签名，已用 nonce 缓存拒绝重放 |
+| 路径穿透拦截 | 支持 | `PathTraversalFilter`，`plugin.policy.path-traversal.enable` 默认 true（`..`/`%2e`/反斜杠/双斜杠 → 400）；策略中心 `path` 模块可热更 |
 | 机器人嗅探挑战 | 支持 | `BotSniffFilter`，`plugin.security.sniff.enabled` 默认 true；utils `BotSniffGuard` 同一判定引擎 |
 | 安全响应头 / 请求指纹 | 支持 | `plugin.api.security.header.enable`、`plugin.security.fingerprint.*` |
 | 黑白名单（内部接口/灰度） | 支持 | `plugin.api.internal.global-allowed-ips/global-allowed-services`、`plugin.api.gray.*-white-list` |
 | 幂等（once 语义） | 支持 | `IdempotentTemplate`：acquire / release / complete 内存幂等键 |
 | 统一响应 / 版本路由 / 平台标识 / 弃用告警 | 支持 | `plugin.api.uniform`、`version.enable`、`platform.enable`、`deprecated.enable` |
-| 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关） |
+| 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关）；`ApiGrayEvaluator` 判定单测 10/10（白名单/SpEL/百分比稳定哈希/拦截器命中头与强制拒绝） |
+| 接口聚合（批量入参转发） | 支持 | `@ApiAggregate` + `ApiAggregateAdvisor` + `AggregateExecutor`：只收集合入参的方法逐 target 调同名单元素方法后合并去重保序；`plugin.policy.aggregate.*`（单次上限默认 200、并行、部分失败容错、单 target 超时）；策略中心 `aggregate` 模块可热更可调项，装配期项回 `requiresRestart`。门户测试 8/8 |
 | 验证码 / Actuator 认证 / SPI 短名映射 | 支持 | `plugin.captcha.enable`、`plugin.actuator.enable-auth`、`plugin.api.spi.enable` |
 | 配置开关（共 17 处 ConditionalOnProperty） | 支持 | enable、plugin.actuator.enable-auth、plugin.actuator.enable、plugin.api.cors.enable、plugin.api.decode.enable、plugin.api.enc…（详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /api/admin,${plugin.api.feature.path:/api/features},${plugin.captcha.context-path:/v1/},/v1/option |

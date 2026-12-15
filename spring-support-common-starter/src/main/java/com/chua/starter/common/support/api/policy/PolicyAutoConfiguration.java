@@ -1,6 +1,8 @@
 package com.chua.starter.common.support.api.policy;
 
+import com.chua.starter.common.support.api.aggregate.ApiAggregateAdvisor;
 import com.chua.starter.common.support.api.cors.ApiCorsProperties;
+import com.chua.starter.common.support.api.policy.modules.AggregatePolicyModule;
 import com.chua.starter.common.support.api.policy.modules.CodecPolicyModule;
 import com.chua.starter.common.support.api.policy.modules.CorsPolicyModule;
 import com.chua.starter.common.support.api.policy.modules.NoncePolicyModule;
@@ -38,9 +40,33 @@ import java.util.List;
 @Slf4j
 @Configuration(proxyBeanMethods = false)
 @AutoConfiguration
-@EnableConfigurationProperties({PolicyProperties.class, PathTraversalProperties.class})
+@EnableConfigurationProperties({PolicyProperties.class, PathTraversalProperties.class,
+        AggregateProperties.class})
 @ConditionalOnProperty(prefix = "plugin.policy", name = "enable", matchIfMissing = true)
 public class PolicyAutoConfiguration {
+
+    /**
+     * 聚合切面顾问（{@code @ApiAggregate}，只管集合入参的批量转发一层）。
+     *
+     * @return 顾问
+     */
+    @Bean
+    @ConditionalOnMissingBean(ApiAggregateAdvisor.class)
+    public ApiAggregateAdvisor apiAggregateAdvisor() {
+        return new ApiAggregateAdvisor();
+    }
+
+    /**
+     * Aggregate 策略模块。
+     *
+     * @param aggregateProperties 聚合属性
+     * @return 模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(AggregatePolicyModule.class)
+    public AggregatePolicyModule aggregatePolicyModule(AggregateProperties aggregateProperties) {
+        return new AggregatePolicyModule(aggregateProperties);
+    }
 
     /**
      * 路径解析：{@code ~} 展开为 user.home。
