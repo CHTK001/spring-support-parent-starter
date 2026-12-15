@@ -22,6 +22,7 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | spi | ndjson | NdjsonSocketProvider | spring-support-socket-starter | 支持 | 索引文件 META-INF/extensions/com.chua.socket.support.spi |
+| com.chua.common.support.task.message.MessagePush | socket-bean / socket | com.chua.socket.support.push.SocketBeanMessagePush | spring-support-socket-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.task.message.MessagePush；借宿主 SocketSessionTemplate Bean 投递（2026-12-15）|
 
 ## 4. 任务：已完成
 
@@ -29,7 +30,8 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- socket-bean 消息推送适配：`MessagePush` 的 socket 渠道实现迁入本模块，借宿主 `SocketSessionTemplate` Bean 推送（2026-12-15 开始）
+- Hook 真实投递与强制下线确认执行复验（2026-12-15 开始，前置：18170 部署新包后稳定监听）
 
 ## 6. 任务：未完成
 
