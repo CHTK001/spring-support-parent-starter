@@ -58,7 +58,7 @@ import java.util.List;
  */
 @Slf4j
 @ConditionalOnProperty(prefix = "plugin.oauth", name = "enable", havingValue = "true", matchIfMissing = true)
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ AuthClientProperties.class })
 public class AuthClientConfiguration
         implements ApplicationContextAware, BeanDefinitionRegistryPostProcessor, WebMvcConfigurer {

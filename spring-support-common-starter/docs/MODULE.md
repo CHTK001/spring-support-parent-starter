@@ -43,13 +43,14 @@
 | formatter | - | DateFormatter | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media.formatter |
 | formatter | - | NoneFormatter | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media.formatter |
 | media | - | XmlMediaTypeHandler | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media |
-| PolicyModule（消费） | cors/codec/nonce/path | CorsPolicyModule/CodecPolicyModule/NoncePolicyModule/PathPolicyModule | spring-support-common-starter | 支持 | `PolicyAutoConfiguration` 收集容器内 {@code PolicyModule} Bean 注册进 `PolicyCenter` 台账，启动逐个应用 |
+| PolicyModule（消费） | cors/codec/nonce/path/gray/aggregate | CorsPolicyModule/CodecPolicyModule/NoncePolicyModule/PathPolicyModule/GrayPolicyModule/AggregatePolicyModule | spring-support-common-starter | 支持 | `PolicyAutoConfiguration` 收集容器内 {@code PolicyModule} Bean 注册进 `PolicyCenter` 台账，启动逐个应用 |
 | PolicyModule（消费·外部） | system/oauth/ai-moderation | SystemPolicyModule/OauthPolicyModule/AiModerationPolicyModule | common-system/oauth/common-ai | 支持 | 各模块以适配器 Bean 注册，不复制业务；装配期项回 `requiresRestart=true` |
 | PolicyModule（本模块） | aggregate | AggregatePolicyModule | spring-support-common-starter | 支持 | `plugin.policy.aggregate.*` 可调项热更（上限/并行/容错/超时/targets），`enable`/`parallelThreads` 回 `requiresRestart` |
 
 ## 4. 任务：已完成
 
 - ~~通用热更新 SPI 收敛（`HotUpdateFlow` 门面 + `HotUpdateState/HotUpdateConfigAsset` 瘦身载体 + `HotUpdateLoaderInitializer/HotUpdateConfigParser/HotUpdateRefresher` 三 SPI；setting 走 `SettingHotUpdateRefresher` 只经 `GlobalSettingFactory.set`、不再直调 `Upgrade`；`PolicyChangeEvent` 全量事件推送 + `PolicyTraceContext` 请求头优先串联）~~（2026-12-15，证据：四类门户测试 39/39 `EXIT=0`（`temp/hotupdate-test2.log`，聚合 9 + 灰度 10 + 策略中心 16 + 热更新 4，`@Test` 计数一致）；SPI 索引 `HotUpdateRefresher/HotUpdateConfigParser` 已登记）
+- ~~策略审计端点回显 traceId（本地真链路发现的缺陷）~~（2026-12-15，证据：最小宿主实测 `SAVE_TRACE_OK=true AUDIT_HAS_RECORD=true`（`temp/policy-enh-accept/probe-server7.log`）；新增门户测试 `auditEndpointViewIncludesTraceId` 锁控制器视图（`PolicyCenterPortalTest` 17/17 `EXIT=0`，`temp/policy-audit-test.log`））
 - ~~策略中心 UI/功能增强（保存前校验 `PolicyModule.validate` + `/validate`、整模块逐键回执、变更审计流水 `/audit`、灰度策略模块 `gray`、文件外部变更感知 `reloadIfChanged` + `plugin.policy.watch-interval-ms` 轮询、聚合失败明细 `AggregateResult`；前端孤儿行徽标/审计区/逐键失败提示）~~（2026-12-15，证据：三类门户测试 35/35 `EXIT=0`（`temp/policy-enh-test5.log`，聚合 9 + 灰度 10 + 策略中心 16，`@Test` 计数一致）；编译 `EXIT=0`；前端定向 vue-tsc 本轮两文件零错误（宿主全量 62 个既有基线错误在 ReTabs/JobView 等无关文件））
 - ~~接口聚合注解与参数上限、聚合执行门面（`@ApiAggregate` + `AggregateProperties` + `AggregateExecutor`/`ApiAggregateAdvisor`，批量入参转发；`plugin.policy.aggregate.*`）~~（2026-12-15，证据：`ApiAggregatePortalTest` 8/8、聚合+灰度+策略中心三类 30/30 `EXIT=0`（`temp/aggregate-test4.log`）；编译 `EXIT=0`）
 - ~~灰度评估器与策略注册集成测试（`ApiGrayPortalTest` 评估器+拦截器路径 10/10；`PolicyCenterPortalTest` 新增 registerAll/启动加载 2 例达 12/12；`ApiAggregatePortalTest.policyAutoConfigurationCollectsExternalModules` 真实 Spring 上下文收集验）~~（2026-12-15，证据：三类合计 30/30，`@Test` 计数 8+10+12 与 surefire 一致）

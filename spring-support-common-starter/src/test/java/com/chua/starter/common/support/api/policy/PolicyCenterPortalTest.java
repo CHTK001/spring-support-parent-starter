@@ -282,6 +282,32 @@ class PolicyCenterPortalTest {
     }
 
     /**
+     * 审计端点视图：{@code /audit} 必须回显 traceId 与模块/键/动作。
+     *
+     * <p>此断言锁的是控制器视图映射——先前只测 {@link PolicyCenter#auditLog}，
+     * 视图漏 {@code traceId} 时单测仍绿，导致页面无法按 traceId 串联审计与日志。
+     * 2026-12-15 本地真链路发现并修复，这里补上门户级防回归。</p>
+     */
+    @Test
+    void auditEndpointViewIncludesTraceId() {
+        PolicyTraceContext.bind("trace-audit-view");
+        try {
+            center.save("codec", "CodecType", "aes", "string", "");
+        } finally {
+            PolicyTraceContext.unbind();
+        }
+        PolicyController controller = new PolicyController(center, new MemoryPolicyStore());
+        List<Map<String, Object>> rows = controller.audit(100).getData();
+        assertEquals(1, rows.size(), "审计端点应回 1 条，实际 " + rows);
+        assertEquals("trace-audit-view", rows.get(0).get("traceId"),
+                "审计视图必须回显 traceId，实际 " + rows.get(0));
+        assertEquals("codec", rows.get(0).get("module"));
+        assertEquals("CodecType", rows.get(0).get("configKey"));
+        assertEquals("save", rows.get(0).get("action"));
+        assertEquals("aes", rows.get(0).get("valueSummary"));
+    }
+
+    /**
      * 灰度模块：保存即写回运行时（百分比/白名单），越界百分比保存前被拒。
      */
     @Test

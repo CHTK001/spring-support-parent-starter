@@ -1,4 +1,4 @@
-模块：spring-support-parent-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：spring-support-parent-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
@@ -74,6 +74,8 @@
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~通用 Native 跳过守卫（与 api/utils 两仓根同批）~~（2026-12-15，证据：根 `native` profile 默认 `chua.native.skip=true` + 两处 skip 绑定 + `-H:+ReportExceptionStackTraces`；本仓唯一宿主 `spring-support-job-starter` 已声明 `JobSchedulerApplication` 并置 `false`，另两个入口 `JobExecutorApplication/JobSingleApplication` 仍需宿主侧分别指定主类；13 个改动 POM 编码全绿；根 POM 已 `install`）
 - ~~Native 类初始化参数（与 api/utils 两仓根同批）~~（2026-12-15，证据：SSHD `RootedFileSystemProvider`/`SftpFileSystemProviderFacade`、`ch.qos.logback`（含 `classic.Logger`/`core.spi.ContextAwareBase`）与 `org.apache.felix.framework` 的 `--initialize-at-build-time` 已入根 POM；api 仓 scheduler 用同一组参数构建到 `NATIVE_EXIT=0`）
+- ~~`AuthClientConfiguration` 的 Native CGLIB 缺口~~（2026-12-16，证据：system Native 运行报 `CGLIB runtime enhancement not supported ... AuthClientConfiguration$$SpringCGLIB$$0`；该类无 `this.xxx()` 互调，改为 `@Configuration(proxyBeanMethods = false)` 后不再需要 CGLIB，模块 `mvn -o install` EXIT=0）
+- ~~根 POM 追加 Fastjson2 build-time 初始化~~（2026-12-16，证据：system Native 首次构建报 `ObjectReaderBaseModule` 进 image heap；三仓根 `buildArgs` 增加 `--initialize-at-build-time=com.alibaba.fastjson2` 后 system 构建 `BUILD_SUCCESS`（12m23s，exe 431.8MB））
 
 ## 5. 任务：进行中
 
