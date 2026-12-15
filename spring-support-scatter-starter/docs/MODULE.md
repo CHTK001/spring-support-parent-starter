@@ -1,4 +1,4 @@
-模块：spring-support-scatter-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-scatter-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-scatter-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-scatter-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -28,9 +28,11 @@
 ## 4. 任务：已完成
 
 - ~~组网管理面增强：成员服务端排序、健康结构化检查~~（2026-12-14，证据：`ScatterConfigurationPortalTest` 10/10 BUILD SUCCESS）
+- ~~Spring scatter README 零配置与全配置完善（基本自动集群口径：缺省开启、组网端口 `server.port+12345` 推导、业务端点启动自动登记；补齐 forward-streaming/cluster 配置、Bean 矩阵含 `scatterRuntimeState`/`scatterMemberEventHistory`/`scatterAdminController`、管理端点全集与写端点全集/同步任务端点、流式断流与聚合不可达口径，并纠正过时的整包流式与 `shouldForward` 表述）~~（2026-12-15，证据：`mvn --% -o test -f spring-support-scatter-starter/pom.xml -Dmaven.test.skip=false -DskipTests=false -Dtest=com.chua.starter.scatter.ScatterConfigurationPortalTest` Tests run: 10, Failures: 0, Errors: 0, Skipped: 0 与 @Test 10 一致；README/MODULE.md BOM=False/FFFD=False；本仓只提交 README.md 与 docs/MODULE.md 两文件）
 
 ## 5. 任务：进行中
 
+- 无（Spring scatter README 零配置与全配置完善已完成，见 §4）
 - 无本次 Scatter 增强进行中项；其余未完成项见 §6
 
 ## 6. 任务：未完成

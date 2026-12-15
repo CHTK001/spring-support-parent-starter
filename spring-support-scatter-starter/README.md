@@ -1,6 +1,8 @@
 # spring-support-scatter-starter
 
-把 utils 层 scatter 去中心化组网装配成 Spring Bean：各节点经**组网端口**（TCP/UDP 控制面，无 HTTP）自动同步成员表、选举引导节点；同时把本节点**业务 HTTP 端点**（`server.port`）作为服务实例登记进 scatter 服务表；并内置 **self-balance 反向代理 Filter**——请求到达本节点时按负载均衡从服务池选实例，选中其它节点就转发，选中自己（或池内仅自己）就本地放行。本模块是 `spring-support-parent-starter`（4.0.0.51）体系中的「scatter 组网」starter，基于 Spring Boot 4.x / Java 25 构建；组网、发现与转发能力全部来自 classpath 上的 `utils-support-common-starter`（经 `spring-support-common-starter` 传递引入），本模块只做装配与 Servlet 适配。
+**不配置也能组网**：本 starter 缺省开启（`plugin.scatter.enabled=true`，`matchIfMissing=true`），组网端口缺省按 `server.port + 12345` 推导，业务端点在启动时自动登记进服务池。宿主仅需引入依赖、不写任何 `plugin.scatter.*` 配置，即会监听组网端口、自动发现对端并登记自身业务端点；显式 `plugin.scatter.enabled=false` 才零装配。业务端口不同的多实例必须显式统一 `plugin.scatter.port`，否则推导口径不一致会互相发现不了。
+
+把 utils 层 scatter 去中心化组网装配成 Spring Bean：各节点经**组网端口**（TCP/UDP 控制面，无 HTTP）自动同步成员表、选举引导节点；同时把本节点**业务 HTTP 端点**（`server.port`）作为服务实例登记进 scatter 服务表；并内置 **self-balance 反向代理 Filter**——请求到达本节点时按负载均衡从服务池选实例，选中其它节点就转发，选中自己（或池内仅自己）就本地放行。本模块是 `spring-support-parent-starter`（4.0.0.51）体系中的「scatter 组网」starter，基于 Spring Boot 4.x / Java 25 构建；组网、发现与转发能力全部来自 classpath 上的 `utils-support-common-starter`（经 `spring-support-common-starter` 传递引入），本模块只做装配与 Servlet 适配。流式转发缺省开启（响应头到达即交付并逐块中继，断流只关流不重试），跨节点聚合端点缺省关闭，开启后逐台拉取对端管理面并汇总。
 
 ## 1. 架构图
 
@@ -37,7 +39,7 @@ flowchart TB
 ```
 
 - **上游**：`spring-support-common-starter`（pom 中唯一编译依赖），提供 `Project`（本机地址/端口探测）并传递引入 `utils-support-common-starter`（`Scatter` / `ScatterBuilder` / `ScatterServiceDiscovery` / `HttpClientFactory` 所在，天然在 classpath 上）。
-- **Servlet API**：`jakarta.servlet-api` 在 common-starter 里是 `provided`（不传递），本 starter 的 Filter 需要显式声明（`provided`，由宿主容器提供实现）。因此 self-balance Filter 仅适用于 **Servlet Web 宿主**（Tomcat / Jetty / Undertow）；WebFlux 宿主只能使用组网与发现能力。
+- **Servlet API**：`jakarta.servlet-api` 由父 POM 以 `provided` 继承（宿主容器提供实现），本模块 pom 不重复声明。因此 self-balance Filter 与管理端点仅适用于 **Servlet Web 宿主**（Tomcat / Jetty / Undertow）；WebFlux 宿主只能使用组网与发现能力（管理面装配另有 Servlet Web 条件门控）。
 - **被依赖**：`spring-support-api-starter` 已引入本模块（宿主侧默认获得组网能力：`plugin.scatter.enabled` 缺省 `true`；显式 `false` 才零装配）。本模块不依赖 web / rpc / 缓存等上层 starter，也不感知任何注册中心。
 
 ## 2. 核心流程图：装配、转发与关闭
@@ -82,21 +84,23 @@ sequenceDiagram
 
 | 能力域 | 关键类 | 入口/触发方式 |
 |---|---|---|
-| 配置绑定 | `ScatterProperties` | `plugin.scatter.` 前缀（`@ConfigurationProperties`） |
+| 配置绑定 | `ScatterProperties` | `plugin.scatter.` 前缀（`@ConfigurationProperties`，`PREFIX` 单源，旧 `scatter.*` 不再读取） |
 | 装配编排 | `ScatterConfiguration` | `AutoConfiguration.imports`；`plugin.scatter.enabled`（缺省 `true`，显式 `false` 关闭）门控 |
 | 节点规格推导 | `ScatterConfiguration#scatterNodeSpec`（`ScatterNodeSpec` record） | 一级配置覆盖 → `Project` / `server.*` 缺省回落，组网与 Filter 共享同一套 nodeId/serverId/端口口径 |
 | 组网生命周期 | `ScatterConfiguration#scatter`（`ManagedScatter`，`destroyMethod=close`） | 启动 `build()+start()`；关闭先 `discovery().leave()` 再 `stop()` |
 | 成员发现/同步/选举 | utils `AbstractScatterDiscovery` | 组网端口帧协议（gossip + 心跳 + ELEC 选举 + DISC 宣告 + LEAVE 离网） |
-| 业务端点登记 | `ScatterConfiguration#scatter` 内 `registerService` | `protocol=http`、`port=server.port`、`uriSpec=servicePath`、metadata 带 context-path |
+| 业务端点登记 | `ScatterConfiguration#scatter` 内 `registerService` | `protocol=http`、`port=server.port`、`uriSpec=servicePath`、metadata 带 context-path / node-id / owner-node-id / self-balance |
 | self-balance 转发 | `SelfBalanceFilter` | `FilterRegistrationBean`，`urlPatterns=/*`，`plugin.scatter.self-balance=true`（缺省）开启 |
 | 负载均衡选择 | `ScatterServiceDiscovery#getService(path, strategy, "http")` | `weight` / `random` / `round`（`plugin.scatter.balance-strategy`） |
-| 转发执行 | utils `HttpClientFactory` | HTTP 反向代理：逐跳头剥离、`X-Forwarded-For/Proto/Host` 追加、请求/响应体透传 |
+| 转发执行 | utils `HttpClientFactory` | HTTP 反向代理：逐跳头剥离、`X-Forwarded-For/Proto/Host` 追加、请求/响应体透传；流式开启时逐块中继 |
 | 防循环转发 | `X-Scatter-Forwarded` 请求头 | 携带该头的请求（来自对端节点转发）本地直接处理，不再二次选路 |
-| 转发失败兜底 | `SelfBalanceFilter#forward` 返回 `false` | 转发异常且响应未提交 → 本地放行 `chain.doFilter` |
+| 转发失败兜底 | `ScatterForwardEngine.Outcome` 非 `DELIVERED` | 全部候选失败/熔断且响应未提交 → 本地放行 `chain.doFilter` |
 | 组网端口推导 | `ScatterConfiguration#scatterNodeSpec` | `plugin.scatter.port` 未配置时取 **`server.port + 12345`**（越界才回退空闲端口并告警）；自动发现要求各节点一致 |
-| 只读管理端点 | `ScatterManagementController` | `plugin.scatter.management.enabled=true` 时 `GET /scatter/status` / `/scatter/members` / `/scatter/pool` |
-| 转发统计 | `ScatterMetrics` | self-balance 四态计数与跳过原因分类、转发时延 p95/平均（`/scatter/status` 的 forward 段） |
-| 成员事件 | `ScatterMemberEventBridge` → `ScatterMemberEvent` | `plugin.scatter.management.enabled=true` 时订阅 utils 成员变更并发布 Spring 事件 |
+| 只读管理端点 | `ScatterManagementController` | `management.enabled=true` 时 `/scatter/status` `/members` `/pool` `/events` `/faults` `/health` `/cluster` `/events/stream` |
+| 写操作端点 | `ScatterAdminController` | 再加 `management.write-enabled=true` 时排空/策略/权重/同步/指标重置（`@Permission("ADMIN")`） |
+| 转发统计 | `ScatterMetrics` | 本地/转发/失败/重试/流式/断流/跳过分类、按对端统计、60 分钟时序、p95/平均时延（`/scatter/status` 的 forward 段） |
+| 成员事件 | `ScatterMemberEventBridge` → `ScatterMemberEvent` | `management.enabled=true` 时订阅 utils 成员变更、写事件历史并发布 Spring 事件，SSE 实时推送 |
+| 跨节点聚合 | `ScatterManagementController#cluster` | `plugin.scatter.cluster.enabled=true` 时逐台拉对端 `status`+`health` 汇总；本节点直读本地快照 |
 
 ## 4. Bean 能力矩阵
 
@@ -106,10 +110,13 @@ sequenceDiagram
 |---|---|---|---|---|
 | `scatterNodeSpec` | `ScatterNodeSpec`（record：nodeId / host / announceHost / port / servicePath / group / contextPath / serverPort / businessServerId） | `plugin.scatter.enabled=true` | 可以（普通 `@Bean` 覆盖规则） | 需要复用同一套节点口径时注入 |
 | `scatter` | `Scatter`（实际类型 `ManagedScatter`） | `plugin.scatter.enabled=true`；`destroyMethod=close` | 可以 | 业务注入：`discovery()` 查询/登记成员、`getPort()` 拿组网端口 |
-| `selfBalanceFilter` | `FilterRegistrationBean<SelfBalanceFilter>` | `plugin.scatter.enabled=true` 且 `plugin.scatter.self-balance=true`（缺省 `true`，`matchIfMissing=true`） | 可以 | 自动注册到 `/*`，顺序 `plugin.scatter.filter-order` |
 | `scatterMetrics` | `ScatterMetrics` | `plugin.scatter.enabled=true` | 可以 | self-balance 转发统计（`/scatter/status` 的 forward 段） |
-| `scatterManagementController` | `ScatterManagementController` | `plugin.scatter.enabled=true` 且 `plugin.scatter.management.enabled=true` 且 Servlet Web 宿主 | 可以 | 只读管理端点 |
-| `scatterMemberEventBridge` | `ScatterMemberEventBridge` | 同上 | 可以 | 成员变更转 Spring 事件 |
+| `scatterRuntimeState` | `ScatterRuntimeState` | `plugin.scatter.enabled=true` | 可以 | 排空/策略覆盖/业务权重的运行期状态（管理端点与 Filter 共用，重启回配置值） |
+| `selfBalanceFilter` | `FilterRegistrationBean<SelfBalanceFilter>` | `plugin.scatter.enabled=true` 且 `plugin.scatter.self-balance=true`（缺省 `true`，`matchIfMissing=true`） | 可以 | 自动注册到 `/*`，顺序 `plugin.scatter.filter-order` |
+| `scatterMemberEventHistory` | `ScatterMemberEventHistory` | `management.enabled=true` 且 Servlet Web 宿主（`ScatterManagementConfiguration` 门控） | 可以 | 成员事件与 admin 操作共用时间线（`/scatter/events`、SSE 回放源） |
+| `scatterManagementController` | `ScatterManagementController` | 同上 | 可以 | 只读管理端点：status / members / pool / events / faults / health / cluster / events/stream |
+| `scatterAdminController` | `ScatterAdminController` | 再加 `management.write-enabled=true`（缺省 `false`，`havingValue=true` 严格门控） | 可以 | 写端点：state / drain / undrain / strategy / weight / sync / sync/state / sync/cancel / metrics/reset（`@Permission("ADMIN")`，操作人由宿主 `AuthService` 取不到时记 `anonymous`） |
+| `scatterMemberEventBridge` | `ScatterMemberEventBridge` | 同管理面门控 | 可以 | utils 成员变更转 Spring 事件 `ScatterMemberEvent`、写历史并经管理控制器 SSE 广播 |
 
 ## 5. 完整配置（含逐项示例）
 
@@ -141,9 +148,12 @@ sequenceDiagram
 | `plugin.scatter.balance-strategy` | `String` | `weight` | 负载均衡策略：`weight` / `random` / `round`；也可指向自定义 `LoadBalance` SPI 名 |
 | `plugin.scatter.max-forward-body-bytes` | `long` | `10485760`（10MB） | 转发请求体大小上限（字节），超限放弃转发、本地放行；≤0 不限制 |
 | `plugin.scatter.filter-order` | `int` | `0` | self-balance Filter 注册顺序（值越小越靠前） |
-| `plugin.scatter.management.enabled` | `boolean` | `false` | 只读管理端点（`GET /scatter/status|members|pool`）与成员事件桥开关；需 Servlet Web 宿主 |
-| `plugin.scatter.management.write-enabled` | `boolean` | `false` | 写操作端点（排空/恢复、策略热切换、权重调整）开关；需先 `management.enabled=true` |
+| `plugin.scatter.management.enabled` | `boolean` | `false` | 只读管理端点（status/members/pool/events/faults/health/cluster/events/stream）与成员事件桥开关；需 Servlet Web 宿主 |
+| `plugin.scatter.management.write-enabled` | `boolean` | `false` | 写操作端点（排空/恢复、策略热切换、权重调整、手动同步、指标重置）开关；需先 `management.enabled=true` |
+| `plugin.scatter.cluster.enabled` | `boolean` | `false` | 跨节点聚合端点 `GET /scatter/cluster` 开关；仍需 `management.enabled=true` 才装配管理控制器 |
+| `plugin.scatter.cluster.timeout-millis` | `long` | `3000` | 聚合时单台对端拉取超时（毫秒）；≤0 用 `3000`，上限 `10000` |
 | `plugin.scatter.auth-token` | `String` | 无 | 控制面 HMAC 鉴权令牌；同组节点必须一致，空 = 不启用 |
+| `plugin.scatter.forward-streaming` | `boolean` | `true` | 流式转发开关；开启时响应头到达即交付并逐块中继（SSE 可转发），关闭时整段快照且 SSE 跳过 |
 | `plugin.scatter.forward-timeout-millis` | `long` | `0` | 转发连接/读取超时（毫秒）；≤0 用 utils 缺省（30 秒） |
 | `plugin.scatter.forward-retries` | `int` | `0` | 转发失败后重试其它实例的次数；0 = 不重试（失败直接本地兜底） |
 | `plugin.scatter.forward-breaker-threshold` | `int` | `0` | 对端连续失败熔断阈值；≤0 关闭熔断 |
@@ -381,36 +391,53 @@ plugin:
 
 ### 5.5 管理面（只读，缺省关闭）
 
-`plugin.scatter.management.enabled=true`（且宿主为 Servlet Web 应用）时新增三个只读端点与成员事件桥：
+`plugin.scatter.management.enabled=true`（且宿主为 Servlet Web 应用）时新增只读端点与成员事件桥（均在 `ScatterManagementController`，类级路径 `/scatter`）：
 
 | 端点 | 返回 |
 |---|---|
-| `GET /scatter/status` | 节点口径（nodeId / 组网端口 / 业务端口 / group / 策略）+ 观测快照（成员数、发现轮次、同步/心跳/帧计数、模式）+ self-balance 转发统计（本地/转发/失败/跳过分类、p95/平均时延） |
-| `GET /scatter/members` | 成员快照（serverId / host / port / protocol / weight / seed / self / 心跳失败数 / lastSeen） |
-| `GET /scatter/pool` | 本服务分组下登记的全部实例（tcp/udp 控制面条目与 http 业务条目并存） |
+| `GET /scatter/status` | 节点口径（nodeId / 组网端口 / 业务端口 / group / 策略）+ 观测快照（成员数拆控制面/业务端点、发现轮次、同步/心跳/帧计数、模式）+ 转发统计（local/forwarded/failed/retried/streamed/streamBroken/skipped 分类、按对端统计、60 分钟时序、p95/平均时延、熔断快照）+ 生效配置（`config` 段，令牌只回是否启用不回原文）+ 运行期状态（排空/策略覆盖/当前权重） |
+| `GET /scatter/members` | 成员快照（serverId / host / port / protocol / weight / seed / self / 心跳失败数 / lastSeen）；无参返回全量数组，带 `keyword/protocol/page/pageSize/sort/order` 时服务端过滤排序分页返回 `{total,page,pageSize,items}`（`sort=serverId|weight|heartbeatFailures|lastSeenAtMillis`，缺省数值降序、`serverId` 升序） |
+| `GET /scatter/pool` | 本服务分组下登记的全部实例（tcp/udp 控制面条目与 http 业务条目并存，含 `uriSpec` 与元数据）；带 `keyword/protocol/page/pageSize` 时服务端过滤分页 |
+| `GET /scatter/events?limit=60` | 成员变更事件历史（最新在前，上限 200）：`occurredAtMillis/serviceName/event/serverId/host/port/protocol/weight/metadata` |
+| `GET /scatter/events/stream` | SSE 实时推送（`text/event-stream`）：连上先推 `ready` 帧与最近 60 条历史快照，后续新事件以 `events` 帧实时下发，断连自动摘除 |
+| `GET /scatter/faults` | 故障诊断：鉴权失败帧数、被拒成员数、发现轮/同步/心跳失败数、冷却中对端（含失败率）与失败率最高 Top5 对端、`healthy` 布尔 |
+| `GET /scatter/health` | 健康探针：`health=UP/DOWN`（调度无轮次即 DOWN）+ `reason/discoveryRounds/lastRoundAtMillis/roundAgeMillis/memberCount/syncFailures` + 结构化 `checks[]`（scheduler/lastRound/members 三项各自结论，老字段不变） |
+| `GET /scatter/cluster` | 跨节点聚合（需再开 `cluster.enabled`，见下）：逐台拉对端 `status`+`health` 汇总，本节点直读本地快照不发 HTTP |
 
 - 响应统一为 `ReturnResult`；读取异常时端点降级为空数据，不抛 500。
-- 成员变更同时以 Spring 事件 `ScatterMemberEvent` 发布（ADD / UPDATE / REMOVE / ONLINE / OFFLINE），宿主可订阅做推送或审计。
-- 数据是本宿主 JVM 视角；不跨宿主聚合，也不提供写操作。
+- 成员变更同时以 Spring 事件 `ScatterMemberEvent` 发布（ADD / UPDATE / REMOVE 等成员事件，admin 操作记 `admin` 命名空间），宿主可订阅做推送或审计；事件桥同时写历史并经 SSE 广播。
+- 数据是本宿主 JVM 视角；跨节点聚合需再开 `plugin.scatter.cluster.enabled=true`（见 §5.6），不开启时 `/scatter/cluster` 返回 `enabled=false` 空视图（HTTP 200），不伪造数据。
 - 缺省 `false`：不注册端点、不订阅事件，对宿主零影响。
 
-`plugin.scatter.management.write-enabled=true` 时额外提供写端点（只作用于本进程实例，重启后回到配置值）：
+`plugin.scatter.management.write-enabled=true` 时额外提供写端点（类级 `@Permission(role={"ADMIN"})`，只作用于本进程实例，重启后回到配置值；操作人由宿主 `AuthService` 取不到时记 `anonymous` 并审计入事件历史）：
 
 | 端点 | 作用 |
 |---|---|
+| `GET /scatter/admin/state` | 当前运行期状态（drained / 策略覆盖 / 生效策略 / 当前权重 / 排空前权重） |
 | `POST /scatter/admin/drain` | 排空：暂停本节点对外转发，业务权重降为 0 |
 | `POST /scatter/admin/undrain` | 解除排空：恢复转发并恢复进入排空前的权重 |
-| `PUT /scatter/admin/strategy?value=weight|random|round` | 运行期切换负载均衡策略；空值恢复配置值 |
+| `PUT /scatter/admin/strategy?value=weight|random|round` | 运行期切换负载均衡策略（可为自定义 SPI 名）；空值恢复配置值 |
 | `PUT /scatter/admin/weight?value=0.5` | 运行期调整业务权重（0~100，超出按边界截断） |
-| `GET /scatter/admin/state` | 当前运行期状态（drained / 策略覆盖 / 当前权重） |
+| `POST /scatter/admin/sync` | 手动触发一轮发现（任务化受理，后台执行，55s 整体超时收口） |
+| `GET /scatter/admin/sync/state` | 当前同步任务状态（taskId/state/startedAt/finishedAt/discoveryRounds/error） |
+| `POST /scatter/admin/sync/cancel` | 取消运行中同步（标记失败；调度线程不可中断时等其自然收口） |
+| `POST /scatter/admin/metrics/reset` | 重置转发统计、按对端统计、时序桶与熔断状态（重置点回到当前时刻） |
 
-### 5.6 控制面鉴权与转发容错
+### 5.6 控制面鉴权、流式转发与跨节点聚合
 
 - `plugin.scatter.auth-token`：非空即启用组网帧 HMAC 鉴权（utils `ScatterFrameAuth` 实现）；同 group 全部节点必须一致，令牌不一致的帧被丢弃并计入 `authFailFrames`（`/scatter/status` 可见）。
+- `plugin.scatter.forward-streaming`（缺省 `true`）：开启后转发走流式——响应头到达即回写下游并逐块中继（`streamed` 同步计入 `forwarded`），适用于 SSE / NDJSON 与大响应体；发送失败（响应头未交付）可回退下一候选，响应头已交付后断流只关流收口并计 `streamBroken`，不再重试其它实例，避免重复交付。关闭后一切走整段快照（原行为），且 SSE 请求恢复命中跳过条件。
 - `plugin.scatter.forward-retries`：首个目标失败后按服务池顺序重试其它 http 实例；`0` 保持原语义（失败直接本地兜底）。
 - `plugin.scatter.forward-timeout-millis`：转发连接/读取超时；`≤0` 用 utils 缺省 30 秒。
-- `plugin.scatter.forward-breaker-threshold` / `forward-breaker-cooldown-millis`：对端连续失败达到阈值后临时移出候选，冷却后放行一次探测；失败计数按 serverId 隔离。
-- 统计口径：`/scatter/status` 的 forward 段含 `local / forwarded / failed / retried / skipped`、跳过原因分类（含熔断 `circuit-open`）与 p95/平均时延。
+- `plugin.scatter.forward-breaker-threshold` / `forward-breaker-cooldown-millis`：对端连续失败达到阈值后临时移出候选，冷却后放行一次探测；失败计数按 serverId 隔离。`/scatter/faults` 与 `/scatter/status` 的 `forward.breakers` 可见当前冷却对端。
+- 统计口径：`/scatter/status` 的 forward 段含 `local / forwarded / failed / retried / streamed / streamBroken / skipped`、跳过原因分类（含熔断 `circuit-open`、排空 `drained`、路径排除 `path-excluded`、路由未命中 `route-miss`）、按对端统计、最近 60 分钟分桶时序与 p95/平均时延。
+
+**跨节点聚合（`GET /scatter/cluster`）**：需 `management.enabled=true` 且 `cluster.enabled=true`（缺省关闭，关闭时端点仍可达但返回 `enabled=false` 空视图）：
+
+- 按本节点服务池的 http 业务端点逐台拼 `http://host:port/context-path/scatter/status` 与 `/scatter/health` 拉取；本节点按 `businessServerId` 直读本地 `status`/`health` 快照，不发 HTTP；
+- 连接失败、非 200 或报文缺 `data` 段时该行标 `reach=unreachable` 并保留 `error` 原因，不伪造转发数字；`health` 拉取失败不影响 `status` 已到（保留 `reach=remote`，健康未知）；
+- 全局 `totals` 只累加可达节点的 `forwarded/failed/local/skipped/retried/streamed/streamBroken/memberCount/nodeCount/endpointCount` 等计数（缺失按 0），另给 `unreachableCount` 与 `generatedAtMillis`；
+- 单台超时由 `cluster.timeout-millis` 控制（缺省 `3000`，≤0 回落 `3000`，上限 `10000`）。
 
 **运行期控制语义（写端点）**：
 
@@ -427,7 +454,7 @@ plugin:
 - `plugin.scatter.routing-metadata-key`：启用元数据路由（如 `version`）；请求携带 `plugin.scatter.routing-header`（缺省 `X-Scatter-Route`）时，只在 `metadata[键]==请求头值` 的业务实例中转发，按权重降序尝试。
 - `plugin.scatter.routing-fallback-normal`：路由未命中时 `false`（缺省）= 本地处理并记 `route-miss`；`true` = 回退普通负载均衡。
 - `plugin.scatter.forward-exclude-prefixes`：永不转发的路径前缀（命中即本地处理，记 `path-excluded`），如 `/actuator`、`/admin`。
-- **限制**：SSE / WebSocket / 异步 / multipart / 超大请求体仍按跳过条件本地处理；当前 HTTP 层为整包响应，**流式转发（SSE/chunked 边收边写）不在本 starter 内实现**（如需支持，需先在 utils HTTP 层提供流式执行能力）。
+- **跳过口径**：带防循环头、WebSocket 升级、已开始异步、multipart 上传、请求体超过 `max-forward-body-bytes` 仍按跳过条件本地处理（命中原因见 `skipReason` 与统计分类）；SSE 只有在 `forward-streaming=false` 时才跳过，开启时走流式中继（见 §5.6）。
 
 ## 6. 使用方式
 
@@ -445,14 +472,14 @@ plugin:
 
 | 依赖 | 作用 | 是否必需 |
 |---|---|---|
-| `spring-support-common-starter` | `Project`（地址/端口探测），并传递 `utils-support-common-starter`（`Scatter` / `ScatterBuilder` / `ScatterServiceDiscovery` / `HttpClientFactory`） | 必需（pom 唯一编译依赖） |
-| `jakarta.servlet-api` | `SelfBalanceFilter` 的 Servlet 契约 | 必需（`provided`，Servlet 宿主自带；本 pom 显式声明是因为 common 里它不传递） |
+| `spring-support-common-starter` | `Project`（地址/端口探测）、OAuth 契约（写端点 `ADMIN` 与操作人审计），并传递 `utils-support-common-starter`（`Scatter` / `ScatterBuilder` / `ScatterServiceDiscovery` / `HttpClientFactory`） | 必需（pom 唯一编译依赖；`jakarta.servlet-api` 由父 POM 以 `provided` 继承提供） |
+| `junit-jupiter` | 门户测试（`ScatterConfigurationPortalTest`，仅 JUnit 5、不引 mockito） | 仅测试（`scope=test`） |
 
 本模块 pom **不引入任何 HTTP 客户端或组网实现**：转发腿与组网全部复用 `utils-support-common-starter` 里已有的能力，无新增三方依赖。
 
-### 6.3 最小启用示例（单节点）
+### 6.3 最小启用示例（单节点零配置）
 
-不配置也能组网：`plugin.scatter.enabled` 缺省 `true`、组网端口缺省取 `server.port + 12345`。下面这份配置等价于零配置，显式写出便于阅读：
+基本就是自动集群：宿主不需要写任何 `plugin.scatter.*` 配置，引依赖即组网（`enabled` 缺省 `true`、组网端口缺省 `server.port + 12345`、业务端点自动登记）。下面这份显式配置与零配置等价，只是把缺省值写出来便于对照；真正最小只需宿主自身的 `spring.application.name` 与 `server.port`：
 
 ```yaml
 spring:
@@ -460,17 +487,17 @@ spring:
     name: demo-service
 server:
   port: 8080
-plugin:
-  scatter:
-    enabled: true          # 缺省即是 true，可省
-    protocol: tcp          # 组网协议 tcp/udp，缺省 tcp
-    port: 9700             # 缺省取 server.port + 12345（此处为 20345）
-    group: default         # 组网范围 scatterId
-    self-balance: true     # self-balance 反向代理 Filter，缺省 true
-    balance-strategy: weight
+# 以下全可省（缺省：enabled=true / protocol=tcp / port=server.port+12345 / group=default / self-balance=true / balance-strategy=weight）
+# plugin:
+#   scatter:
+#     enabled: true
+#     protocol: tcp
+#     group: default
+#     self-balance: true
+#     balance-strategy: weight
 ```
 
-启动即完成组网并登记业务端点（日志 `[Scatter] 组网已启动` / `[Scatter] 业务端点已注册`）。单节点时服务池内只有自己，所有请求本地放行，Filter 等价于直通。
+启动即完成组网并登记业务端点（日志 `[Scatter] 组网已启动` / `[Scatter] 业务端点已注册`）。单节点时服务池内只有自己（控制面条目 + 业务条目），所有请求本地放行，Filter 等价于直通。
 
 ### 6.4 多节点组网 + self-balance
 
@@ -507,7 +534,7 @@ public class ClusterInfoService {
 
     private final Scatter scatter;
 
-    /** 当前服务池内全部业务实例（protocol=http 条目） */
+    /** 当前服务池内全部条目（控制面 tcp/udp 条目与业务 http 条目并存，不只业务实例） */
     public Collection<Discovery> peers() {
         return scatter.discovery().getServiceAll("/demo-service");
     }
@@ -519,7 +546,7 @@ public class ClusterInfoService {
 }
 ```
 
-`ScatterServiceDiscovery` 同时实现了 utils 层 `ServiceDiscovery` 契约：`registerService` / `unregisterService` / `updateService` / `getService` / `getServiceAll` / `subscribe` 均可用；宿主如需把额外端点（如其它协议端口）登记进同一服务池，直接调 `registerService` 即可。
+需要只看业务实例时自行按 `protocol=http` 过滤，或注入 `ScatterNodeSpec` 取 `${servicePath}`。`ScatterServiceDiscovery` 同时实现了 utils 层 `ServiceDiscovery` 契约：`registerService` / `unregisterService` / `updateService` / `getService` / `getServiceAll` / `subscribe` 均可用；宿主如需把额外端点（如其它协议端口）登记进同一服务池，直接调 `registerService` 即可。框架已在启动时自动登记本节点业务端点，宿主不应再重复登记自身业务条目。
 
 ## 7. 使用场景
 
@@ -532,7 +559,7 @@ public class ClusterInfoService {
 **不适用/慎用**：
 
 - 需要强一致注册中心、命名空间分级、灰度元数据中心化管理——用 `spring-support-discovery-starter` 接 nacos / zookeeper / redis / apollo，本模块是「无注册中心」的对等模型；
-- **大文件上传、流式接口、WebSocket、SSE**——self-balance Filter 对这些请求一律本地放行（见跳过条件），不会转发；需要转发这类流量请放专门的网关；
+- **大文件上传（multipart）、WebSocket 升级、已开始的异步请求**——self-balance Filter 对这些请求一律本地放行（见跳过条件），不会转发；SSE 在 `forward-streaming=true`（缺省）时可流式转发，关闭流式后才本地放行；需要转发其它长连接流量请放专门的网关；
 - **WebFlux 宿主**——self-balance Filter 是 jakarta Servlet Filter，只在 Servlet Web 宿主生效；
 - 跨网段 / 防火墙环境——组网端口（`plugin.scatter.port`）与业务端口（`server.port`）都必须双向可达，`udp` 模式还需放行组播/数据报。
 
@@ -544,9 +571,9 @@ public class ClusterInfoService {
 
 **`ScatterServiceDiscovery`（成员表操作）**：宿主可继续调用 `registerService` / `unregisterService` / `updateService` 维护自定义端点，或 `subscribe(servicePath, listener)` 订阅成员变更（需确认所选传输实现 `isSupportSubscribe()` 为 `true`）。
 
-**`ScatterBuilder`（非 Spring 场景）**：utils 层同一套 API 可脱离 Spring 直接使用（`ScatterBuilder.tcp().nodeId(...).port(...).build()`），本模块只是它的 Spring 装配壳。
+**`ScatterBuilder`（非 Spring 场景）**：utils 层同一套 API 可脱离 Spring 直接使用（`ScatterBuilder.tcp().build()` 零配置启动，内部自注册控制面条目；双节点经种子入网时再显式写 `nodeId/port/servicePath/seeds`），本模块只是它的 Spring 装配壳，并在此之上自动登记业务 HTTP 端点。
 
-**self-balance 跳过条件（可按需继承扩展）**：`SelfBalanceFilter` 是普通 `Filter`，如需增加跳过规则（如按路径前缀排除），可继承并重写 `shouldForward`（package-private，建议连同本模块一起调整后自行装配），或在宿主再叠一个更高优先级的 Filter 短路。
+**self-balance 跳过与排除**：`SelfBalanceFilter#skipReason` 是 `private`，不提供 `shouldForward` 扩展点。需要新增排除时优先用配置项 `forward-exclude-prefixes`；确需代码级扩展时自行子类化并覆盖 `doFilter`，或在宿主再叠一个更高优先级的 Filter 短路。元数据路由见 `ScatterRoutingOptions`（键为空禁用）。
 
 ## 9. 常见问题
 
@@ -554,7 +581,7 @@ public class ClusterInfoService {
 `plugin.scatter.enabled` 缺省 `true`，正常应直接装配；确认没有把它显式关成 `false`（含宿主 yml / 命令行参数），再确认启动日志出现 `[Scatter] 组网已启动` 与 `[Scatter] 业务端点已注册` 两行。
 
 **Q2：请求没有被转发，全部本地处理？**
-按顺序排查：① 服务池内只有本节点（`getServiceAll(servicePath)` 看条目数，单实例时转发无从谈起）；② 负载均衡恰好选中自己（`weight` 策略下正常现象）；③ 命中跳过条件——带 `X-Scatter-Forwarded` 头、WebSocket 升级、SSE（`Accept: text/event-stream`）、异步请求、multipart 上传、请求体超过 `plugin.scatter.max-forward-body-bytes`；④ `plugin.scatter.self-balance` 被关成 `false`。
+按顺序排查：① 服务池内只有本节点（`getServiceAll(servicePath)` 看条目数，单实例时转发无从谈起）；② 负载均衡恰好选中自己（`weight` 策略下正常现象）；③ 命中跳过条件——带 `X-Scatter-Forwarded` 头、WebSocket 升级、异步已开始、multipart 上传、请求体超过 `plugin.scatter.max-forward-body-bytes`、命中路径排除前缀、路由未命中（`route-miss`）或本节点已排空（`drained`）；④ SSE 在 `forward-streaming=false` 时命中跳过（缺省开启则流式转发，不在此列）；⑤ `plugin.scatter.self-balance` 被关成 `false`。
 
 **Q3：转发过去的请求报 404 / 路径不对？**
 转发路径 = 上游请求的 `requestURI + queryString` 原样透传，且对端 metadata 里带 `context-path`。确认两节点 `server.servlet.context-path` 口径一致；不一致时用 `plugin.scatter.context-path` 显式指定登记值。
@@ -574,17 +601,22 @@ public class ClusterInfoService {
 ## 能力矩阵
 
 | 功能 | 状态 | 依据 |
-| --- | --- | --- |
-| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | enabled、self-balance、write-enabled（详见模块 README 开关表） |
-| HTTP 端点 | 支持 | /scatter/admin,/scatter,/events/stream |
-| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+|---|---|---|
+| 配置开关（共 4 处 ConditionalOnProperty，外加管理面双条件） | 支持 | `enabled`（缺省 true）、`self-balance`（缺省 true）、`management.enabled`（缺省 false + Servlet Web 双条件）、`management.write-enabled`（缺省 false 且需先开 enabled）；见下开关表 |
+| HTTP 端点 | 支持 | 只读 `/scatter/status|members|pool|events|faults|health|cluster|events/stream`；写端点 `/scatter/admin/state|sync|sync/state|sync/cancel|drain|undrain|strategy|weight|metrics/reset`（`ScatterManagementController` / `ScatterAdminController` 源码映射） |
+| 流式转发 | 支持 | `plugin.scatter.forward-streaming`（缺省 true）：响应头交付即逐块中继，断流计 `streamBroken` 不重试；关闭走整段快照（`ScatterForwardEngine#attemptStreaming`） |
+| 跨节点聚合 | 支持 | `plugin.scatter.cluster.enabled`（缺省 false）：本节点直读、逐台拉对端 `status`+`health`、失败标 `unreachable` 只累加可达节点（`ScatterManagementController#cluster`） |
+| 门户测试 | 支持 | `ScatterConfigurationPortalTest` 10 例：缺省开启与端口推导、`enabled=false` 零装配、越界回退、Binder 前缀、聚合配置绑定、管理面门控、同步任务生命周期、指标时序与历史契约 |
+| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 `@Spi` 注解（见 §3）；自定义 `LoadBalance` 经 `balance-strategy` 按名取用 utils SPI，不由本模块提供索引 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 配置开关
 
-| 开关 | 不配置时 |
-| --- | --- |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 未声明（看模块默认） |
+| 开关 | 装配条件 | 不配置时 |
+|---|---|---|
+| `plugin.scatter.enabled` | `ScatterConfiguration` 类级 `@ConditionalOnProperty(..., havingValue="true", matchIfMissing=true)` | 开启（不写配置即组网） |
+| `plugin.scatter.self-balance` | `selfBalanceFilter` Bean 级同款门控 | 开启（不写配置即注册 Filter） |
+| `plugin.scatter.management.enabled` | `ScatterManagementConfiguration` 类级：`havingValue="true"`（无 matchIfMissing）+ Servlet Web 双条件 | 关闭（不注册任何管理端点与事件桥） |
+| `plugin.scatter.management.write-enabled` | `scatterAdminController` Bean 级：`havingValue="true"`（且外层管理面已装配） | 关闭（无写端点） |
+| `plugin.scatter.cluster.enabled` | 非装配条件，是端点内二次判断：`/scatter/cluster` 仅在 `management.enabled=true` 时存在，`cluster.enabled=false` 时返回 `enabled=false` 空视图 | 关闭（聚合为空视图，不伪造数据） |
 
