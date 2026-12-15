@@ -30,7 +30,7 @@
 
 ## 5. 任务：进行中
 
-- 开关缺省开启口径对齐：`sseSocketController` 已加 `matchIfMissing=true`，README 缺省值与能力矩阵同步（2026-12-15 开始）
+- ~~开关缺省开启口径对齐：`sseSocketController` 已加 `matchIfMissing=true`，README 缺省值与能力矩阵同步~~（2026-12-15，证据：sse 模块 compile EXIT=0、README 无 matchIfMissing 旧口径 grep 清零、8787 最小注入后 13/13 回归 PASS）
 
 ## 6. 任务：未完成
 
