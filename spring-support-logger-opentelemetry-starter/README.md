@@ -31,7 +31,7 @@ Logger 的 OpenTelemetry/OTLP 桥接。只把它加进宿主，日志就能与 O
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | plugin.logger.opentelemetry.enabled、plugin.logger.opentelemetry.instrument-http（详见模块 README 开关表） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.logger.opentelemetry.enabled`（`LoggerOpenTelemetryAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.logger.opentelemetry.instrument-http`（Web 自动配置额外门控，同款 matchIfMissing，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -39,6 +39,6 @@ Logger 的 OpenTelemetry/OTLP 桥接。只把它加进宿主，日志就能与 O
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
-| $key | 开启 |
+| `plugin.logger.opentelemetry.enabled` | `@ConditionalOnProperty(prefix="plugin.logger.opentelemetry", name="enabled", havingValue="true", matchIfMissing=true)`（核心自动配置类级） | 开启（不配置即装配） |
+| `plugin.logger.opentelemetry.instrument-http` | `@ConditionalOnProperty(prefix="plugin.logger.opentelemetry", name="instrument-http", havingValue="true", matchIfMissing=true)`（Web 自动配置额外门控，两者同真才装 HTTP 埋点） | 开启（不配置即视为开启） |
 

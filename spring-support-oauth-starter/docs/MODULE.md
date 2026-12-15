@@ -16,7 +16,7 @@
 | AK/SK 与 AppKey 凭据校验 | 支持 | `plugin.oauth.ak-sk.enabled`、`plugin.oauth.ai-app-key.enabled` |
 | 临时令牌 | 支持（默认关） | `plugin.oauth.temp.open=false` |
 | 统一策略中心（oauth 适配） | 支持 | `OauthPolicyModule`（`AuthClientConfiguration` 注册）：`dynamicWhitelist`/`useDefaultWhitelist` 热更，装配期项（enable/protocol/address/encryption）回 `requiresRestart` |
-| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.oauth.ai-app-key.enabled、plugin.oauth.ak-sk.enabled、plugin.oauth.enable、plugin.oauth.temp.open（详见模块 README 开关表） |
+| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | `plugin.oauth.enable`（类级，matchIfMissing）、`plugin.oauth.ak-sk.enabled`（类级，无 matchIfMissing）、`plugin.oauth.ai-app-key.enabled`（Bean 级，无 matchIfMissing）、`plugin.oauth.temp.open`（Bean 级，`matchIfMissing=false`，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /oauth/whitelist,${plugin.oauth.login-page:/login},/v1/users,${plugin.oauth.login-form-action:/login/form} |
 | SPI 提供（Spi 注解） | 支持 | 注解名：default、static、web |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |

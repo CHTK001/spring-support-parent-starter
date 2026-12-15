@@ -368,7 +368,7 @@ client.close();
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | plugin.cloudflared.enable（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.cloudflared.enable`（`CloudflaredAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true` + Servlet Web，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -376,5 +376,5 @@ client.close();
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
+| `plugin.cloudflared.enable` | `@ConditionalOnProperty(prefix="plugin.cloudflared", name="enable", havingValue="true", matchIfMissing=true)` + Servlet Web（`CloudflaredAutoConfiguration` 类级；字段缺省 `true`） | 开启（不配置即装配） |
 

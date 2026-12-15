@@ -350,7 +350,7 @@ try {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | enabled、plugin.redis.server.enable（详见模块 README 开关表） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.redis.server.enable`（`RedisConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.cache.enabled`（`RedisCacheManagerConfiguration` Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表） |
 | SPI 提供（索引文件 dispatcher×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -358,6 +358,6 @@ try {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
-| $key | 开启 |
+| `plugin.redis.server.enable` | `@ConditionalOnProperty(prefix="plugin.redis.server", name="enable", havingValue="true", matchIfMissing=true)`（`RedisConfiguration` 类级） | 开启（不配置即装配 RedisServer） |
+| `plugin.cache.enabled` | `@ConditionalOnProperty(prefix="plugin.cache", name="enabled", havingValue="true")`（`RedisCacheManagerConfiguration`，无 matchIfMissing，与 cache-starter 同前缀同口径） | 关闭（不装 Redis 缓存管理器预置 Bean） |
 

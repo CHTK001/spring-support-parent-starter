@@ -12,7 +12,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | 、datalake.enabled（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty，8 Bean 复用） | 支持 | `datalake.enabled`（八 Bean 级，无 `plugin.` 前缀、无 matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/datalake,/stream |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |

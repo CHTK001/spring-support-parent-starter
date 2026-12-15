@@ -786,7 +786,7 @@ Spring Boot 4 的自动配置导入要求类带 `@AutoConfiguration`，缺失时
 | 动态多数据源 / @DS 路由 / 分组负载 | 支持 | `plugin.datasource.runtime.enabled`（默认开） |
 | ShardingSphere 分库分表 / Calcite 联邦查询 | 支持 | `plugin.datasource.partition.*`、`plugin.datasource.calcite.enabled` |
 | H2 / SQLite 嵌入引擎（provided） | 降级 | 生产模块不携带，仅测试/临时环境（`plugin.h2.*` / `plugin.sqlite.*`） |
-| 配置开关（共 8 处 ConditionalOnProperty） | 支持 | enable、enabled、plugin.datasource.calcite.enabled、plugin.datasource.enc.enabled、plugin.datasource.graceful-shutdown.enabl…（详见模块 README 开关表） |
+| 配置开关（共 8 处 ConditionalOnProperty，按键分组列全） | 支持 | `plugin.datasource.runtime.enabled`（`DsRuntimeAutoConfiguration` 类级，matchIfMissing）、`plugin.datasource.calcite.enabled`（联邦查询类级，无 matchIfMissing）、`plugin.datasource.enc.enabled`（加密 Bean 级，`matchIfMissing=false`）、`plugin.datasource.health.enabled`（健康检查 Bean 级，matchIfMissing）、`plugin.datasource.graceful-shutdown.enabled`（优雅停机 Bean 级，matchIfMissing）、`plugin.datasource.engine.cache.enabled`（缓存类级，无 matchIfMissing）、`plugin.datasource.document.enable`（文档引擎类级，matchIfMissing）、`plugin.h2.enable` / `plugin.sqlite.enable`（嵌入引擎类级+端点级，无 matchIfMissing，仅测试/临时环境）、`seata.enabled`（Seata 类级，matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /ms/ds-runtime/materialized,/ms/ds-runtime/partition,/ms/ds-runtime |
 | SPI 提供（索引文件 dispatcher×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -795,12 +795,13 @@ Spring Boot 4 的自动配置导入要求类带 `@AutoConfiguration`，缺失时
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
-| $key | 未声明（看模块默认） |
-| $key | 未声明（看模块默认） |
-| $key | 关闭 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
+| `plugin.datasource.runtime.enabled` | `@ConditionalOnProperty(prefix="plugin.datasource.runtime", name="enabled", havingValue="true", matchIfMissing=true)`（`DsRuntimeAutoConfiguration` 类级，动态数据源中心总开关） | 开启（不配置即装配） |
+| `plugin.datasource.calcite.enabled` | `@ConditionalOnProperty(prefix="plugin.datasource.calcite", name="enabled", havingValue="true")`（`CalciteAutoConfiguration` 类级，无 matchIfMissing） | 关闭（不装 Calcite 联邦查询） |
+| `plugin.datasource.enc.enabled` | `@ConditionalOnProperty(prefix="plugin.datasource.enc", name="enabled", havingValue="true", matchIfMissing=false)`（`DatasourceP2AutoConfiguration` Bean 级） | 关闭（不装字段加密） |
+| `plugin.datasource.health.enabled` | `@ConditionalOnProperty(prefix="plugin.datasource.health", name="enabled", havingValue="true", matchIfMissing=true)`（同类 Bean 级健康检查） | 开启 |
+| `plugin.datasource.graceful-shutdown.enabled` | `@ConditionalOnProperty(prefix="plugin.datasource.graceful-shutdown", name="enabled", havingValue="true", matchIfMissing=true)`（同类 Bean 级优雅停机） | 开启 |
+| `plugin.datasource.engine.cache.enabled` | `@ConditionalOnProperty(prefix="plugin.datasource.engine.cache", name="enabled", havingValue="true")`（`EngineCacheAutoConfiguration` 类级，无 matchIfMissing） | 关闭（不装引擎缓存） |
+| `plugin.datasource.document.enable` | `@ConditionalOnProperty(prefix="plugin.datasource.document", name="enable", havingValue="true", matchIfMissing=true)`（`DocumentAutoConfiguration` 类级，注意单数 `enable`） | 开启 |
+| `plugin.h2.enable` / `plugin.sqlite.enable` | 同款无 matchIfMissing 门控：`H2EngineAutoConfiguration`（`plugin.h2.enable`）与 `SqliteEngineAutoConfiguration` + `SqliteEngineEndpointAutoConfiguration`（`plugin.sqlite.enable`）两类级/端点级 | 关闭（生产不携带嵌入引擎，仅测试/临时环境显式开） |
+| `seata.enabled` | `@ConditionalOnProperty(prefix="seata", name="enabled", havingValue="true", matchIfMissing=true)`（`SeataAutoConfiguration` 类级，非 `plugin.` 前缀） | 开启（不配置即按 Seata 缺省装配，仍受 Seata 自身类存在性约束） |
 

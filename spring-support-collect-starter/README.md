@@ -439,7 +439,7 @@ spring:
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 10 处 ConditionalOnProperty） | 支持 | datalake.enabled、enable、plugin.collect.agent.enable、plugin.collect.ai.enable、plugin.collect.enable、plugin.collect.functi…（详见模块 README 开关表） |
+| 配置开关（共 10 处 ConditionalOnProperty，collect 总开关另在多控制器重复声明） | 支持 | `plugin.collect.enable`（总开关，`CollectAutoConfiguration` + 全部控制器 + `CollectJobAutoConfiguration` 排期/告警，`havingValue="true"` + `matchIfMissing=true`）、`plugin.collect.agent.enable`、`plugin.collect.ai.enable`、`plugin.collect.function.enable`、`plugin.collect.script.enable`、`plugin.collect.process.enable`、`plugin.collect.notify.enable`（各执行器/通知通道子开关，同款 matchIfMissing）、`plugin.collect.persistence.*`（记录搜索索引存储分流）、`datalake.enabled`（数据湖投递执行器，无 `plugin.` 前缀且无 matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/collect/alert-rule,/v2/collect/category,/v2/collect/datasource,/v2/collect/designer,/v2/collect/execution,/v2/collect/field,/v2/collect/… |
 | SPI 提供（Spi 注解） | 支持 | 注解名：渠道名 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -448,14 +448,13 @@ spring:
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
+| `plugin.collect.enable` | `@ConditionalOnProperty(prefix="plugin.collect", name="enable", havingValue="true", matchIfMissing=true)`（`CollectAutoConfiguration` 总装配 + 全部 `/v2/collect/**` 控制器 + `CollectJobAutoConfiguration` 排期与告警通知器，十余处同键重申） | 开启（不配置即整套装配） |
+| `plugin.collect.agent.enable` | `@ConditionalOnProperty(prefix="plugin.collect.agent", name="enable", havingValue="true", matchIfMissing=true)`（`CollectAgentExecutor`） | 开启 |
+| `plugin.collect.ai.enable` | `@ConditionalOnProperty(prefix="plugin.collect.ai", name="enable", havingValue="true", matchIfMissing=true)`（`CollectAiExecutor`） | 开启 |
+| `plugin.collect.function.enable` | `@ConditionalOnProperty(prefix="plugin.collect.function", name="enable", havingValue="true", matchIfMissing=true)`（`CollectFunctionServiceImpl`） | 开启 |
+| `plugin.collect.script.enable` | `@ConditionalOnProperty(prefix="plugin.collect.script", name="enable", havingValue="true", matchIfMissing=true)`（`CollectScriptExecutor`） | 开启 |
+| `plugin.collect.process.enable` | `@ConditionalOnProperty(prefix="plugin.collect.process", name="enable", havingValue="true", matchIfMissing=true)`（`CollectProcessExecutor`） | 开启 |
+| `plugin.collect.notify.enable` | `@ConditionalOnProperty(prefix="plugin.collect.notify", name="enable", havingValue="true", matchIfMissing=true)`（Webhook/站内信/邮件三通知通道共用此键） | 开启 |
+| `plugin.collect.persistence.*` | `CollectRecordSearchIndex` 按 `plugin.collect.persistence` 存储类型分流（非布尔开关，未配置走模块缺省存储） | 缺省存储（未配按缺省后端） |
+| `datalake.enabled` | `@ConditionalOnProperty(name="datalake.enabled", havingValue="true")`（`CollectDatalakeExecutor`，无 `plugin.` 前缀、无 matchIfMissing，与数据湖管理面同键） | 关闭（不装数据湖投递执行器） |
 

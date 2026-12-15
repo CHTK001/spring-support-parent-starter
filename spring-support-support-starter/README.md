@@ -97,7 +97,7 @@ long version = supportObjectClient.currentVersion("demo.object");
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | plugin.support.client.enabled、plugin.support.enabled、plugin.support.server.enabled（详见模块 README 开关表） |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.support.enabled`（`SupportAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.support.server.enabled`（服务端 Bean 级，同款 matchIfMissing）、`plugin.support.client.enabled`（客户端 Bean 级，同款 matchIfMissing，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -105,7 +105,7 @@ long version = supportObjectClient.currentVersion("demo.object");
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
+| `plugin.support.enabled` | `@ConditionalOnProperty(prefix="plugin.support", name="enabled", havingValue="true", matchIfMissing=true)`（`SupportAutoConfiguration` 类级总开关） | 开启（不配置即装配） |
+| `plugin.support.server.enabled` | `@ConditionalOnProperty(prefix="plugin.support.server", name="enabled", havingValue="true", matchIfMissing=true)`（服务端 Bean 级） | 开启 |
+| `plugin.support.client.enabled` | `@ConditionalOnProperty(prefix="plugin.support.client", name="enabled", havingValue="true", matchIfMissing=true)`（客户端 Bean 级） | 开启 |
 

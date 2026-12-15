@@ -26,7 +26,7 @@
 | 接口聚合（批量入参转发） | 支持 | `@ApiAggregate` + `ApiAggregateAdvisor` + `AggregateExecutor`；`plugin.policy.aggregate.*`（enable 默认 true、上限 200、并行、容错、超时 5s）；策略中心 `aggregate` 模块 |
 | 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关）；灰度行为单测 `ApiGrayPortalTest` 10/10（评估器 + 拦截器命中头/强制拒绝） |
 | 验证码 / Actuator 认证 / SPI 短名映射 | 支持 | `plugin.captcha.enable`、`plugin.actuator.enable-auth`、`plugin.api.spi.enable` |
-| 配置开关（共 17 处 ConditionalOnProperty） | 支持 | enable、plugin.actuator.enable-auth、plugin.actuator.enable、plugin.api.cors.enable、plugin.api.decode.enable、plugin.api.enc…（详见模块 README 开关表） |
+| 配置开关（共 17 处 ConditionalOnProperty，按键分组列全） | 支持 | `plugin.optional.enable`、`plugin.captcha.enable`（Provider 无 matchIfMissing / 配置级 matchIfMissing 双门控）、`plugin.captcha.external.enable/provider/api-token`、`plugin.async.enable`、`plugin.security.sniff.enabled`、`plugin.api.permission.enable`、`plugin.api.security.header.enable`、`plugin.api.cors.enable`、`plugin.api.feature.enable`、`plugin.api.encode.enable`、`plugin.api.decode.enable`、`plugin.api.version.enable`、`plugin.api.uniform`、`plugin.policy.enable`、`plugin.actuator.enable`、`plugin.actuator.enable-auth`、`plugin.codec.manage.enable`（详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /api/admin,${plugin.api.feature.path:/api/features},${plugin.captcha.context-path:/v1/},/v1/option |
 | SPI 提供（索引文件 dispatcher×1、ast×1、spi×1、invoker×2、formatter×2、media×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |

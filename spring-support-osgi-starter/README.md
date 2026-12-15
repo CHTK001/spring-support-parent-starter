@@ -826,7 +826,7 @@ public class MyExtensions {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 5 处 ConditionalOnProperty） | 支持 | plugin.osgi.deploy.enabled、plugin.osgi.endpoint.enabled、plugin.osgi.server.enabled、plugin.osgi.shell.enabled、plugin.osgi…（详见模块 README 开关表） |
+| 配置开关（共 5 处 ConditionalOnProperty） | 支持 | `plugin.osgi.deploy.enabled`（部署 Bean 级，无 matchIfMissing）、`plugin.osgi.endpoint.enabled`（端点两 Bean 级，同款无 matchIfMissing）、`plugin.osgi.shell.enabled`（Shell Bean 级，同款无 matchIfMissing）、`plugin.osgi.server.enabled`（SPI 发布桥 Bean 级，同款无 matchIfMissing）、`plugin.osgi.source.enabled`（源码扩展调度 Bean 级，matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /osgi |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -835,9 +835,9 @@ public class MyExtensions {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
-| $key | 未声明（看模块默认） |
-| $key | 未声明（看模块默认） |
-| $key | 未声明（看模块默认） |
-| $key | 开启 |
+| `plugin.osgi.deploy.enabled` | `@ConditionalOnProperty(prefix="plugin.osgi.deploy", name="enabled", havingValue="true")`（`OsgiAutoConfiguration` 部署 Bean 级，无 matchIfMissing） | 关闭（不装部署能力） |
+| `plugin.osgi.endpoint.enabled` | `@ConditionalOnProperty(prefix="plugin.osgi.endpoint", name="enabled", havingValue="true")`（端点两 Bean 级，无 matchIfMissing） | 关闭（无 `/osgi` 管理端点） |
+| `plugin.osgi.shell.enabled` | `@ConditionalOnProperty(prefix="plugin.osgi.shell", name="enabled", havingValue="true")`（Shell Bean 级，无 matchIfMissing；SSH/Shell 另受框架启动成功约束） | 关闭（无 SSH Shell） |
+| `plugin.osgi.server.enabled` | `@ConditionalOnProperty(prefix="plugin.osgi", name="server.enabled", havingValue="true")`（`OsgiServicePublisherAutoConfiguration` SPI 发布桥 Bean 级，无 matchIfMissing，注意是 `plugin.osgi.server.enabled` 单键） | 关闭（不发布 bundle SPI 到宿主注册表） |
+| `plugin.osgi.source.enabled` | `@ConditionalOnProperty(prefix="plugin.osgi.source", name="enabled", havingValue="true", matchIfMissing=true)`（源码扩展调度 Bean 级） | 开启（不配置即装配源码扩展调度） |
 

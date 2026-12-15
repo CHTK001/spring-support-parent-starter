@@ -531,7 +531,7 @@ public SyncClientInfoCustomizer tenantCustomizer() {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | plugin.sync.data-sync.enabled、plugin.sync.datasync.enabled（详见模块 README 开关表） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.sync.data-sync.enabled`（`SyncAutoConfiguration` Bean 级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.sync.datasync.enabled`（`SyncDataSyncConfiguration`/`DataSyncAgentLifecycleConfiguration` 类级，同款 matchIfMissing，详见模块 README 开关表） |
 | SPI 提供（索引文件 server×0、sync×0) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -539,6 +539,6 @@ public SyncClientInfoCustomizer tenantCustomizer() {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
-| $key | 开启 |
+| `plugin.sync.data-sync.enabled` | `@ConditionalOnProperty(prefix="plugin.sync.data-sync", name="enabled", havingValue="true", matchIfMissing=true)`（`SyncAutoConfiguration` Bean 级） | 开启（不配置即装配数据同步） |
+| `plugin.sync.datasync.enabled` | `@ConditionalOnProperty(prefix="plugin.sync.datasync", name="enabled", havingValue="true", matchIfMissing=true)`（`SyncDataSyncConfiguration` 类级 + 桥接 Bean） | 开启（不配置即装配 datasync 桥接） |
 

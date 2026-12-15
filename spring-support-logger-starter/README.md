@@ -393,7 +393,7 @@ curl -N "http://your-logger-server:8080/v2/logger/stream?level=ERROR"
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.log.enable、plugin.log.portal.enabled、plugin.service-info.auth.enable、plugin.service-info.enable（详见模块 README 开关表） |
+| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | `plugin.log.enable`（`LogConfiguration`，`havingValue="true"` 无 matchIfMissing）、`plugin.log.portal.enabled`（`TracePortalConfiguration`，同款无 matchIfMissing）、`plugin.service-info.enable`（`ServiceInfoAutoConfiguration` 类级，matchIfMissing）、`plugin.service-info.auth.enable`（同类 Bean 级，无 matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /service-info,/v2/logger,/stats/stream,/ingest,/trace/register,/trace/report,/trace/unblock,/sdk.js,/stream,/v2/logger/trace/diagnostics,/v2… |
 | SPI 提供（索引文件 console×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -402,8 +402,8 @@ curl -N "http://your-logger-server:8080/v2/logger/stream?level=ERROR"
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 关闭 |
-| $key | 关闭 |
-| $key | 未声明（看模块默认） |
-| $key | 开启 |
+| `plugin.log.enable` | `@ConditionalOnProperty(name="plugin.log.enable", havingValue="true")`（`LogConfiguration`，无 matchIfMissing；随包迁移能力，需扫描或显式 Import 才生效） | 关闭（缺省不装配参数日志过滤器） |
+| `plugin.log.portal.enabled` | `@ConditionalOnProperty(name="plugin.log.portal.enabled", havingValue="true")`（`TracePortalConfiguration`，无 matchIfMissing） | 关闭（缺省不分配缓冲、不起汇聚线程） |
+| `plugin.service-info.enable` | `@ConditionalOnProperty(name="plugin.service-info.enable", havingValue="true", matchIfMissing=true)`（`ServiceInfoAutoConfiguration` 类级 + Web 条件，随包迁移能力需扫描/Import） | 开启（配置此键缺省视为真） |
+| `plugin.service-info.auth.enable` | `@ConditionalOnProperty(name="plugin.service-info.auth.enable", havingValue="true")`（服务信息鉴权 Filter Bean 级，无 matchIfMissing） | 关闭（不装服务信息鉴权过滤器） |
 

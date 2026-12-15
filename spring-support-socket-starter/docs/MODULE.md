@@ -12,7 +12,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README §5） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.socket.enable`（核心三 Bean + NDJSON，`havingValue="true"` + `matchIfMissing=true`，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | `NdjsonSocketController`：POST /ndjson/connect、GET /ndjson/status、POST /ndjson/bind、POST /ndjson/disconnect |
 | SPI 提供（索引文件 spi×1) | 支持 | META-INF/extensions 索登记，按名/默认取用（`SocketProvider` 的 `ndjson`） |
 | 统一会话模板 | 支持 | `SocketConfiguration` + `SocketSessionTemplate`（广播/定向/对象/二进制） |

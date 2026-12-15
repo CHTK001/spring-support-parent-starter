@@ -104,7 +104,7 @@ plugin:
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 5 处 ConditionalOnProperty） | 支持 | enabled、plugin.taskdistribution.enabled、plugin.taskdistribution.store-type、push.sse、store-type（详见模块 README 开关表） |
+| 配置开关（共 5 处 ConditionalOnProperty） | 支持 | `plugin.asynctask.enabled`（`AsyncTaskAutoConfiguration` 类级，matchIfMissing）、`plugin.asynctask.push.sse`（SSE 控制器类级，同款 matchIfMissing）、`plugin.asynctask.store-type`（`mybatis` 分流）、`plugin.taskdistribution.enabled`（任务分发类级，matchIfMissing）、`plugin.taskdistribution.store-type`（memory/file/db 三分流，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/asynctask,/stream,/v2/taskdistribution |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -113,9 +113,9 @@ plugin:
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
+| `plugin.asynctask.enabled` | `@ConditionalOnProperty(prefix="plugin.asynctask", name="enabled", havingValue="true", matchIfMissing=true)`（`AsyncTaskAutoConfiguration` 类级） | 开启（不配置即装配异步任务底座） |
+| `plugin.asynctask.push.sse` | `@ConditionalOnProperty(prefix="plugin.asynctask", name="push.sse", havingValue="true", matchIfMissing=true)`（`AsyncTaskSseController` 类级，另需 `SseEmitter` 类） | 开启（不配置即视为真） |
+| `plugin.asynctask.store-type` | `@ConditionalOnProperty(prefix="plugin.asynctask", name="store-type", havingValue="mybatis", matchIfMissing=true)`（MyBatis 存储分流，未配置即走 mybatis 实现） | `mybatis`（缺省按 mybatis 装配） |
+| `plugin.taskdistribution.enabled` | `@ConditionalOnProperty(prefix="plugin.taskdistribution", name="enabled", havingValue="true", matchIfMissing=true)`（`TaskDistributionAutoConfiguration` 类级） | 开启（不配置即装配任务分发） |
+| `plugin.taskdistribution.store-type` | 按值三分流：`memory`（matchIfMissing，未配置即内存存储）、`file`、`db`（另需 MyBatis 类），均无其它缺省回退 | `memory`（不配置即内存存储） |
 

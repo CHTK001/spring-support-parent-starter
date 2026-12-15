@@ -605,8 +605,8 @@ public class AcmeProtocol extends AbstractProtocol {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
-| $key | 未声明（看模块默认） |
-| $key | 开启 |
-| $key | 关闭 |
+| `plugin.oauth.enable` | `@ConditionalOnProperty(prefix="plugin.oauth", name="enable", havingValue="true", matchIfMissing=true)`（`AuthClientConfiguration` 类级总开关，注意是单数 `enable`） | 开启（不配置即装配客户端） |
+| `plugin.oauth.ak-sk.enabled` | `@ConditionalOnProperty(prefix="plugin.oauth.ak-sk", name="enabled", havingValue="true")`（`AkSkClientAutoConfiguration` 类级，无 matchIfMissing，另需 `ClientHttpRequestInterceptor` 类存在） | 关闭（不装 AK/SK 签名客户端） |
+| `plugin.oauth.ai-app-key.enabled` | `@ConditionalOnProperty(prefix="plugin.oauth.ai-app-key", name="enabled", havingValue="true")`（`AuthClientConfiguration#aiAppKeySupport` Bean 级，无 matchIfMissing） | 关闭（不装 AppKey 支持） |
+| `plugin.oauth.temp.open` | `@ConditionalOnProperty(name="plugin.oauth.temp.open", havingValue="true", matchIfMissing=false)`（临时令牌 Provider Bean 级） | 关闭（缺省 `false`，临时令牌不开） |
 

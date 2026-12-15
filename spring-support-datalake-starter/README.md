@@ -210,7 +210,7 @@ curl "$BASE/v2/datalake/sinks"
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | 、datalake.enabled（详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty，8 Bean 复用） | 支持 | `datalake.enabled`（`DatalakeManageAutoConfiguration` 八 Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/datalake,/stream |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -219,6 +219,5 @@ curl "$BASE/v2/datalake/sinks"
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 未声明（看模块默认） |
-| $key | 未声明（看模块默认） |
+| `datalake.enabled` | `@ConditionalOnProperty(name="datalake.enabled", havingValue="true")`（无 `plugin.` 前缀、无 matchIfMissing，八 Bean 共用） | 关闭（不装配管理端点与服务端原材料；注意与全仓 `plugin.*` 前缀约定不同，勿写成 `plugin.datalake.enabled`） |
 

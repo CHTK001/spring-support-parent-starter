@@ -16,7 +16,7 @@
 | 动态多数据源 / @DS 路由 / 分组负载 | 支持 | `plugin.datasource.runtime.enabled`（默认开） |
 | ShardingSphere 分库分表 / Calcite 联邦查询 | 支持 | `plugin.datasource.partition.*`、`plugin.datasource.calcite.enabled` |
 | H2 / SQLite 嵌入引擎（provided） | 降级 | 生产模块不携带，仅测试/临时环境（`plugin.h2.*` / `plugin.sqlite.*`） |
-| 配置开关（共 8 处 ConditionalOnProperty） | 支持 | enable、enabled、plugin.datasource.calcite.enabled、plugin.datasource.enc.enabled、plugin.datasource.graceful-shutdown.enabl…（详见模块 README 开关表） |
+| 配置开关（共 8 处 ConditionalOnProperty，按键分组列全） | 支持 | `plugin.datasource.runtime.enabled`（类级，matchIfMissing）、`plugin.datasource.calcite.enabled`（无 matchIfMissing）、`plugin.datasource.enc.enabled`（`matchIfMissing=false`）、`plugin.datasource.health.enabled`（matchIfMissing）、`plugin.datasource.graceful-shutdown.enabled`（matchIfMissing）、`plugin.datasource.engine.cache.enabled`（无 matchIfMissing）、`plugin.datasource.document.enable`（matchIfMissing）、`plugin.h2.enable`/`plugin.sqlite.enable`（无 matchIfMissing）、`seata.enabled`（matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /ms/ds-runtime/materialized,/ms/ds-runtime/partition,/ms/ds-runtime |
 | SPI 提供（索引文件 dispatcher×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |

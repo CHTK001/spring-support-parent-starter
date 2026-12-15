@@ -713,7 +713,7 @@ ParameterLogFilter 的装配条件是 `matchIfMissing=false`，不显式配置 `
 | 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关）；`ApiGrayEvaluator` 判定单测 10/10（白名单/SpEL/百分比稳定哈希/拦截器命中头与强制拒绝） |
 | 接口聚合（批量入参转发） | 支持 | `@ApiAggregate` + `ApiAggregateAdvisor` + `AggregateExecutor`：只收集合入参的方法逐 target 调同名单元素方法后合并去重保序；`plugin.policy.aggregate.*`（单次上限默认 200、并行、部分失败容错、单 target 超时）；策略中心 `aggregate` 模块可热更可调项，装配期项回 `requiresRestart`。门户测试 8/8 |
 | 验证码 / Actuator 认证 / SPI 短名映射 | 支持 | `plugin.captcha.enable`、`plugin.actuator.enable-auth`、`plugin.api.spi.enable` |
-| 配置开关（共 17 处 ConditionalOnProperty） | 支持 | enable、plugin.actuator.enable-auth、plugin.actuator.enable、plugin.api.cors.enable、plugin.api.decode.enable、plugin.api.enc…（详见模块 README 开关表） |
+| 配置开关（共 17 处 ConditionalOnProperty，按键分组列全） | 支持 | `plugin.optional.enable`、`plugin.captcha.enable`、`plugin.captcha.external.enable/provider/api-token`、`plugin.async.enable`、`plugin.security.sniff.enabled`、`plugin.api.permission.enable`、`plugin.api.security.header.enable`、`plugin.api.cors.enable`、`plugin.api.feature.enable`、`plugin.api.encode.enable`、`plugin.api.decode.enable`、`plugin.api.version.enable`、`plugin.api.uniform`、`plugin.policy.enable`、`plugin.actuator.enable`、`plugin.actuator.enable-auth`、`plugin.codec.manage.enable`（详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /api/admin,${plugin.api.feature.path:/api/features},${plugin.captcha.context-path:/v1/},/v1/option |
 | SPI 提供（索引文件 dispatcher×1、ast×1、spi×1、invoker×2、formatter×2、media×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -722,21 +722,23 @@ ParameterLogFilter 的装配条件是 `matchIfMissing=false`，不显式配置 `
 
 | 开关 | 不配置时 |
 | --- | --- |
-| $key | 开启 |
-| $key | 未声明（看模块默认） |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 开启 |
-| $key | 未声明（看模块默认） |
-| $key | 关闭 |
-| $key | 开启 |
-| $key | 开启 |
+| `plugin.optional.enable` | `@ConditionalOnProperty(prefix="plugin.optional", name="enable", havingValue="true", matchIfMissing=false)`（`OptionalProvider`，无 matchIfMissing） | 关闭（不装可选 SPI 映射） |
+| `plugin.captcha.enable` | `@ConditionalOnProperty(prefix="plugin.captcha", name="enable", havingValue="true", matchIfMissing=false)`（`CaptchaProvider`，无 matchIfMissing；与下行验证码配置同键不同门控） | 关闭（不装验证码 Provider） |
+| `plugin.captcha.enable`（配置级） | `@ConditionalOnProperty(prefix="plugin.captcha", name="enable", havingValue="true", matchIfMissing=true)`（`CaptchaConfiguration` 类级 + 同键 Bean 级，未配置此键视为开启） | 开启 |
+| `plugin.captcha.external.enable` | `@ConditionalOnProperty(prefix="plugin.captcha.external", name="enable", havingValue="true", matchIfMissing=false)`（`ExternalCaptchaConfiguration` 类级，无 matchIfMissing） | 关闭（不装外部验证码） |
+| `plugin.captcha.external.provider` | 按值分流：`yescaptcha`（matchIfMissing，未配置此键走 yescaptcha）/ `captcha-run`（显式选）；另有 `api-token` 键存在门控（无 havingValue，未配 token 不装） | `yescaptcha`（未配置 provider 时按 yescaptcha 分流，仍受上一行 enable 门控） |
+| `plugin.async.enable` | `@ConditionalOnProperty(prefix="plugin.async", name="enable", havingValue="true", matchIfMissing=true)`（`AsyncThreadPoolConfiguration`，注意前缀是 `plugin.async` 而非属性类前缀 `plugin.thread`） | 开启 |
+| `plugin.security.sniff.enabled` | `@ConditionalOnProperty(prefix="plugin.security.sniff", name="enabled", havingValue="true", matchIfMissing=true)`（`BotSniffAutoConfiguration`，运维硬停开关） | 开启 |
+| `plugin.api.permission.enable` | `@ConditionalOnProperty(name="plugin.api.permission.enable", havingValue="true", matchIfMissing=true)`（`PermissionControlConfiguration`） | 开启 |
+| `plugin.api.security.header.enable` | `@ConditionalOnProperty(name="plugin.api.security.header.enable", matchIfMissing=true, havingValue="true")`（`ApiSecurityHeaderFilter`） | 开启 |
+| `plugin.api.cors.enable` | `@ConditionalOnProperty(name="plugin.api.cors.enable", matchIfMissing=true, havingValue="true")`（`ApiCorsConfiguration`） | 开启 |
+| `plugin.api.feature.enable` | `@ConditionalOnProperty(name="plugin.api.feature.enable", havingValue="true", matchIfMissing=true)`（`ApiFeatureConfiguration`；控制器另带 `matchIfMissing=false` 同键门控，未配置时配置在、控制器不在） | 开启（配置装配；功能目录控制器需显式 `true` 才装配） |
+| `plugin.api.encode.enable` | `@ConditionalOnProperty(name="plugin.api.encode.enable", havingValue="true", matchIfMissing=true)`（`ApiConfiguration` 两 Bean 级，请求编码） | 开启 |
+| `plugin.api.decode.enable` | `@ConditionalOnProperty(name="plugin.api.decode.enable", havingValue="true", matchIfMissing=true)`（`ApiConfiguration` 两 Bean 级，响应解码） | 开启 |
+| `plugin.api.version.enable` | `@ConditionalOnProperty(name="plugin.api.version.enable", havingValue="true", matchIfMissing=true)`（`ApiConfiguration` 版本路由 Bean 级） | 开启 |
+| `plugin.api.uniform` | `@ConditionalOnProperty(name="plugin.api.uniform", havingValue="true", matchIfMissing=true)`（统一响应 Bean 级，注意是单键无 `.enable` 后缀） | 开启 |
+| `plugin.policy.enable` | `@ConditionalOnProperty(prefix="plugin.policy", name="enable", matchIfMissing=true)`（`PolicyAutoConfiguration`，无 havingValue，仅键缺失视为真） | 开启 |
+| `plugin.actuator.enable` | `@ConditionalOnProperty(prefix="plugin.actuator", name="enable", havingValue="true", matchIfMissing=true)`（`ActuatorConfiguration` 类级） | 开启 |
+| `plugin.actuator.enable-auth` | `@ConditionalOnProperty(name="plugin.actuator.enable-auth", havingValue="true")`（同类 Bean 级，无 matchIfMissing） | 关闭（不装 actuator 鉴权） |
+| `plugin.codec.manage.enable` | `@ConditionalOnProperty(prefix="plugin.codec.manage", name="enable", matchIfMissing=true)`（`CodecCapabilityAutoConfiguration`，无 havingValue） | 开启 |
 
