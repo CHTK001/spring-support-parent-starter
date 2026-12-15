@@ -32,6 +32,7 @@
 
 ## 5. 任务：进行中
 
+- README 按源码完善（2026-12-15 开始）：补齐零配置口径、端点全集、Bean/开关与 SPI 矩阵，与 `DeltaLakeHistoryAutoConfiguration`/`DeltaHistoryController` 源码对齐；下一步：改 README 后回写 §4。
 - 增强端点浏览器真点复验（2026-12-14 开始，阻塞：18196 已就绪且 `/range-page`、`/export`、`/shards` 接口复验通过，但 9222 新页登录截图全白未挂载、9223 已回收；下一步：登录态通道稳定后在共享 8848 点分页/导出/分片并回读）
 
 ## 6. 任务：未完成

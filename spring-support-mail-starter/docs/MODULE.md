@@ -28,6 +28,7 @@
 
 ## 5. 任务：进行中
 
+- README 按源码完善（2026-12-15 开始）：补齐条件装配（有 `JavaMailSender` 且无宿主 `MailService` 才注册）、`spring.mail.*` 配置口径与缺失降级说明，与 `MailAutoConfiguration` 源码对齐；下一步：改 README 后回写 §4。
 - 暂无
 
 ## 6. 任务：未完成

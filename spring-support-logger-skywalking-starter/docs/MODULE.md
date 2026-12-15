@@ -28,6 +28,7 @@
 
 ## 5. 任务：进行中
 
+- README 按源码完善（2026-12-15 开始）：补齐键存在门控与 SkyWalking 上下文口径，与 `LoggerSkywalkingProperties` 及自动配置源码对齐；下一步：改 README 后回写 §4。
 - 暂无
 
 ## 6. 任务：未完成

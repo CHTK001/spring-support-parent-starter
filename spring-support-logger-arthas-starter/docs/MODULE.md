@@ -32,6 +32,7 @@
 
 ## 5. 任务：进行中
 
+- README 按源码完善（2026-12-15 开始）：补齐 SPI 提供、受限诊断口径与 attach 配置说明，与 `LoggerArthasProperties`/`LoggerArthasAutoConfiguration` 源码对齐；下一步：改 README 后回写 §4。
 - 暂无
 
 ## 6. 任务：未完成
