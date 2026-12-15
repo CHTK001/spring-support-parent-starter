@@ -343,8 +343,8 @@ flowchart LR
 
 仓库的扩展点分五类，按介入时机从早到晚排列：
 
-1. **`spring.factories` 环境扩展**（9 个模块）——注册 `EnvironmentPostProcessor`、`AdviceResolver`、`Protocol` 等扩展点，早于容器启动，见 5.3。
-2. **自动装配清单**（`AutoConfiguration.imports`）——53 个模块携带、50 个登记 111 条自动配置类；宿主可用 `spring.autoconfigure.exclude` 整类排除（见 5.5）。
+1. **`spring.factories` 环境扩展**（5 个模块：`spring-support-datasource-starter`、`spring-support-common-starter`、`spring-support-oauth-starter`、`spring-support-swagger-starter`、`spring-support-configcenter-starter`）——注册 `EnvironmentPostProcessor`、`AdviceResolver`、`Protocol` 等扩展点，早于容器启动，见 5.3。
+2. **自动装配清单**（`AutoConfiguration.imports`）——50 个模块携带、48 个登记 115 条自动配置类（`socket-io`、`socket-rsocket` 的文件只保留说明，不登记类）；宿主可用 `spring.autoconfigure.exclude` 整类排除（见 5.5）。
 3. **`META-INF/extensions` SPI**——部分能力的扩展实现走该通道（见 5.2）。
 4. **业务 SPI 接口**——面向新增实现方，注册后由门面 / 注册表统一调度：`ChatClient`（模型对话客户端 SPI，实现在 account 侧注册、ai 只消费；免登录渠道实现为 `FreeChannelChatClient`）、`DeviceProvider`（device 厂商接入）、`OtnlEngine`（链路查询后端：opentelemetry、skywalking）、`TunnelProvider`（tunnel 隧道实现：ngrok、cloudflared、tailscale）、`CaptchaProvider`（common 验证码）。
 5. **Bean 覆盖与开关**——`@ConditionalOnMissingBean` 让宿主同类型 Bean 优先；关开关、排除自动配置、同名覆盖三种手段见 5.5。socket 门面另按 `plugin.socket.protocol` 在 SSE / Socket.IO / RSocket 实现间切换。
