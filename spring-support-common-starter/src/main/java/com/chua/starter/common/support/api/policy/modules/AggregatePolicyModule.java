@@ -3,6 +3,7 @@ package com.chua.starter.common.support.api.policy.modules;
 import com.chua.starter.common.support.api.policy.AggregateProperties;
 import com.chua.starter.common.support.api.policy.PolicyApplyResult;
 import com.chua.starter.common.support.api.policy.PolicyModule;
+import com.chua.starter.common.support.api.policy.PolicyValidationResult;
 
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,45 @@ public class AggregatePolicyModule implements PolicyModule {
     public List<String> keys() {
         return List.of("enable", "parallel", "maxElementsPerCall", "targetTimeoutMillis",
                 "parallelThreads", "partialFailureTolerant", "defaultTargets");
+    }
+
+    @Override
+    public PolicyValidationResult validate(String configKey, Object value) {
+        return switch (configKey) {
+            case "maxElementsPerCall" -> {
+                long n = toLongOrNegative(value);
+                yield n < 1 || n > 100000
+                        ? PolicyValidationResult.rejected(name(),
+                        "maxElementsPerCall 必须在 1~100000，实际: " + value)
+                        : PolicyValidationResult.ok(name());
+            }
+            case "parallelThreads" -> {
+                long n = toLongOrNegative(value);
+                yield n < 1 || n > 32
+                        ? PolicyValidationResult.rejected(name(),
+                        "parallelThreads 必须在 1~32，实际: " + value)
+                        : PolicyValidationResult.ok(name());
+            }
+            case "targetTimeoutMillis" -> {
+                long n = toLongOrNegative(value);
+                yield n < 1
+                        ? PolicyValidationResult.rejected(name(),
+                        "targetTimeoutMillis 必须大于 0，实际: " + value)
+                        : PolicyValidationResult.ok(name());
+            }
+            default -> PolicyValidationResult.ok(name());
+        };
+    }
+
+    private static long toLongOrNegative(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     @Override

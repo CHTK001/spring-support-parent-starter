@@ -41,6 +41,14 @@ public class PolicyCenter {
     private final Map<String, Map<String, Object>> memory = new ConcurrentHashMap<>();
 
     /**
+     * 变更审计流水（内存环形，上限 500 条；密钥只记掩码）。
+     * 进程重启清空，不落盘——落盘台账在 {@link PolicyStore}。
+     */
+    private final java.util.Deque<PolicyAuditEntry> audit = new java.util.ArrayDeque<>();
+
+    private static final int AUDIT_LIMIT = 500;
+
+    /**
      * 构造。
      *
      * @param store 配置存储
@@ -112,7 +120,56 @@ public class PolicyCenter {
     }
 
     /**
+     * 保存前校验单键（只校验、不落盘、不应用）。
+     *
+     * <p>未注册模块的键只能落存储、装配后生效——校验同样放行并在
+     * {@code message} 里如实说明，不拦截。已注册模块调其
+     * {@link PolicyModule#validate}。</p>
+     *
+     * @param module    模块键
+     * @param configKey 键名
+     * @param value     待保存值
+     * @return 校验结果
+     */
+    public PolicyValidationResult validate(String module, String configKey, Object value) {
+        PolicyModule target = modules.get(module);
+        if (target == null) {
+            return new PolicyValidationResult(module, true,
+                    "策略模块未注册: " + module + "（已保存，装配对应模块后生效）");
+        }
+        try {
+            return target.validate(configKey, value);
+        } catch (RuntimeException e) {
+            return PolicyValidationResult.rejected(module, "校验异常: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 整模块批量校验（逐键；任一拒绝则整批拒绝文案里点名第一键）。
+     *
+     * @param module 模块键
+     * @param config 键 → 值
+     * @return 校验结果（valid=true 表示全部通过）
+     */
+    public PolicyValidationResult validateModule(String module, Map<String, Object> config) {
+        if (config == null || config.isEmpty()) {
+            return PolicyValidationResult.ok(module);
+        }
+        for (Map.Entry<String, Object> entry : config.entrySet()) {
+            PolicyValidationResult one = validate(module, entry.getKey(), entry.getValue());
+            if (!one.valid()) {
+                return PolicyValidationResult.rejected(module,
+                        "键 " + entry.getKey() + " 校验拒绝: " + one.message());
+            }
+        }
+        return PolicyValidationResult.ok(module);
+    }
+
+    /**
      * 保存单键并立即通知模块应用（热更新）。
+     *
+     * <p>先校验后落盘：模块 {@link PolicyModule#validate} 拒绝时不落盘、
+     * 不进内存镜像、不触发 apply，返回 {@code applied=false} 并点明原因。</p>
      *
      * @param module      模块键
      * @param configKey   键名
@@ -122,10 +179,16 @@ public class PolicyCenter {
      * @return 应用结果（未注册模块返回 applied=false 且说明原因）
      */
     public PolicyApplyResult save(String module, String configKey, Object value, String valueType, String description) {
+        PolicyValidationResult check = validate(module, configKey, value);
+        if (!check.valid()) {
+            return new PolicyApplyResult(module, false, false, check.message());
+        }
         String text = flatten(value);
         store.put(module, configKey, text, valueType == null ? inferType(value) : valueType, description);
         memory.computeIfAbsent(module, key -> new ConcurrentHashMap<>()).put(configKey, normalize(text));
-        return applyTo(module);
+        PolicyApplyResult result = applyTo(module);
+        appendAudit(module, configKey, "save", text, result);
+        return result;
     }
 
     /**
@@ -141,7 +204,67 @@ public class PolicyCenter {
         if (mirror != null) {
             mirror.remove(configKey);
         }
-        return applyTo(module);
+        PolicyApplyResult result = applyTo(module);
+        appendAudit(module, configKey, "delete", "", result);
+        return result;
+    }
+
+    /**
+     * 追记一条变更审计（密钥只记掩码；环形上限见 {@link #AUDIT_LIMIT}）。
+     */
+    private void appendAudit(String module, String configKey, String action,
+                             String text, PolicyApplyResult result) {
+        PolicyAuditEntry entry = new PolicyAuditEntry(module, configKey, action,
+                PolicyAuditEntry.summarize(configKey, text),
+                result.applied(), result.requiresRestart(), java.time.Instant.now());
+        synchronized (audit) {
+            audit.addLast(entry);
+            while (audit.size() > AUDIT_LIMIT) {
+                audit.removeFirst();
+            }
+        }
+        log.info("[policy] 变更审计: {}.{} {} applied={} requiresRestart={}",
+                module, configKey, action, result.applied(), result.requiresRestart());
+    }
+
+    /**
+     * 变更审计流水（新→旧，最多 limit 条）。
+     *
+     * @param limit 最多条数（&lt;=0 或大于上限按上限）
+     * @return 审计条目列表（副本）
+     */
+    public List<PolicyAuditEntry> auditLog(int limit) {
+        List<PolicyAuditEntry> snapshot;
+        synchronized (audit) {
+            snapshot = new ArrayList<>(audit);
+        }
+        int max = limit <= 0 ? AUDIT_LIMIT : Math.min(limit, AUDIT_LIMIT);
+        List<PolicyAuditEntry> result = new ArrayList<>();
+        for (int i = snapshot.size() - 1; i >= 0 && result.size() < max; i--) {
+            result.add(snapshot.get(i));
+        }
+        return result;
+    }
+
+    /**
+     * 检查存储文件是否被外部改过；改过则重载并逐模块重应用。
+     *
+     * <p>文件存储时轮询（{@code plugin.policy.watch-interval-ms}，默认 5s）调用本方法：
+     * 无变更直接返回空列表；有变更走 {@link FilePolicyStore#reload} 后
+     * 对全部已注册模块逐个 apply，手工改 {@code policy.csv} 即可热生效，
+     * 不必重启、也不必再点页面上的「重新应用」。</p>
+     *
+     * @return 有变更时的逐模块应用结果；无变更返回空列表
+     */
+    public List<PolicyApplyResult> reloadIfChanged() {
+        if (!(store instanceof FilePolicyStore fileStore) || !fileStore.externallyChanged()) {
+            return List.of();
+        }
+        if (!fileStore.reload()) {
+            return List.of();
+        }
+        log.info("[policy] 检测到策略文件外部变更，已重载并重新应用全部模块");
+        return loadAllOnStartup();
     }
 
     /**

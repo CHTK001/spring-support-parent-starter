@@ -49,15 +49,17 @@
 
 ## 4. 任务：已完成
 
+- ~~策略中心 UI/功能增强（保存前校验 `PolicyModule.validate` + `/validate`、整模块逐键回执、变更审计流水 `/audit`、灰度策略模块 `gray`、文件外部变更感知 `reloadIfChanged` + `plugin.policy.watch-interval-ms` 轮询、聚合失败明细 `AggregateResult`；前端孤儿行徽标/审计区/逐键失败提示）~~（2026-12-15，证据：三类门户测试 35/35 `EXIT=0`（`temp/policy-enh-test5.log`，聚合 9 + 灰度 10 + 策略中心 16，`@Test` 计数一致）；编译 `EXIT=0`；前端定向 vue-tsc 本轮两文件零错误（宿主全量 62 个既有基线错误在 ReTabs/JobView 等无关文件））
 - ~~接口聚合注解与参数上限、聚合执行门面（`@ApiAggregate` + `AggregateProperties` + `AggregateExecutor`/`ApiAggregateAdvisor`，批量入参转发；`plugin.policy.aggregate.*`）~~（2026-12-15，证据：`ApiAggregatePortalTest` 8/8、聚合+灰度+策略中心三类 30/30 `EXIT=0`（`temp/aggregate-test4.log`）；编译 `EXIT=0`）
 - ~~灰度评估器与策略注册集成测试（`ApiGrayPortalTest` 评估器+拦截器路径 10/10；`PolicyCenterPortalTest` 新增 registerAll/启动加载 2 例达 12/12；`ApiAggregatePortalTest.policyAutoConfigurationCollectsExternalModules` 真实 Spring 上下文收集验）~~（2026-12-15，证据：三类合计 30/30，`@Test` 计数 8+10+12 与 surefire 一致）
 - ~~统一策略中心落地（common 契约+文件存储+动态 CORS+路径穿透+Codec/Nonce 热更新；system/oauth/ai 适配注册）~~（2026-12-15，证据：`PolicyCenterPortalTest` 10/10、`mvn -o -q compile -pl spring-support-common-starter` EXIT=0；路径穿透双斜杠误判已修，194 单类热补后 8082 200）
-- ~~P3C 逐文件深度审查修复 AggregateExecutor 经典池工厂~~（2026-12-15，证据：`Executors.newFixedThreadPool(threads, factory)` 改显式 `ThreadPoolExecutor(threads, threads, 0L, LinkedBlockingQueue, 同一 factory)`，api-aggregate 守护线程名不变；编码待复核回填）
+- ~~P3C 逐文件深度审查修复 AggregateExecutor 经典池工厂~~（2026-12-15，证据：`Executors.newFixedThreadPool(threads, factory)` 改显式 `ThreadPoolExecutor(threads, threads, 0L, LinkedBlockingQueue, 同一 factory)`，api-aggregate 守护线程名不变；`mvn -o -q compile -DskipTests` EXIT=0）
 - ~~默认 RestTemplate/HttpClient 统一挂 trace 拦截器并发版 194~~（2026-12-14，证据：mvn compile SUCCESS；194 8082 providers/stats/traces 200；本地探针 12/12）
 - ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 
 ## 5. 任务：进行中
 
+- 策略中心页签浏览器验收（2026-12-15 开始；待起宿主真点：保存前校验拦截、逐键回执、孤儿行徽标、审计区）
 - 配合 Logger 六页生产级验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性）
 
 ## 6. 任务：未完成

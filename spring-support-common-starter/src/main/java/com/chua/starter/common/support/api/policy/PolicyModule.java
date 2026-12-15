@@ -45,4 +45,19 @@ public interface PolicyModule {
      * @return 应用结果：是否已生效、是否需要重启
      */
     PolicyApplyResult apply(String trigger, Map<String, Object> config);
+
+    /**
+     * 保存前校验（只校验值合法性，不落盘、不应用）。
+     *
+     * <p>默认实现放行全部——存量模块零改动即兼容。需要强校验的模块
+     * （如 codec 的算法枚举、aggregate 的数值范围）覆写本方法，
+     * {@link PolicyCenter#validate} 在落盘前调用，拒绝时前端拦下不保存。</p>
+     *
+     * @param configKey 键名
+     * @param value     待保存值（已归一）
+     * @return 校验结果；{@code valid=false} 时 {@code message} 为拒绝原因
+     */
+    default PolicyValidationResult validate(String configKey, Object value) {
+        return PolicyValidationResult.ok(name());
+    }
 }

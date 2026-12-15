@@ -142,24 +142,70 @@ public class AggregateExecutor {
         boolean parallel = (annotation != null && annotation.parallel()) || properties.isParallel();
         parallel = beans.size() > 1 && parallel;
 
+        List<String> failures = new ArrayList<>();
         List<Object> rawResults = parallel
-                ? invokeParallel(beans, method, elements, tolerant, annotation)
-                : invokeSequential(beans, method, elements, tolerant, annotation);
+                ? invokeParallel(beans, method, elements, tolerant, annotation, failures)
+                : invokeSequential(beans, method, elements, tolerant, annotation, failures);
         return merge(rawResults, annotation, method);
     }
 
     /**
+     * 聚合转发（含部分失败明细）：与 {@link #aggregate} 同口径，
+     * 额外把容错模式下每个被跳过的 target 记进 {@link AggregateResult#failures}。
+     *
+     * @param annotation 被标方法的聚合注解
+     * @param method     被标方法
+     * @param elements   已校验的元素列表
+     * @return 合并值 + 失败明细
+     */
+    public AggregateResult aggregateWithReport(ApiAggregate annotation, Method method,
+                                               List<Object> elements) {
+        List<String> targets = effectiveTargets(annotation);
+        if (CollectionUtils.isEmpty(targets)) {
+            throw new IllegalStateException(
+                    "聚合未配置 target（注解 targets 与 plugin.policy.aggregate.default-targets 均为空）: "
+                            + method);
+        }
+        List<Object> beans = new ArrayList<>(targets.size());
+        for (String name : targets) {
+            Object bean = resolver == null ? null : resolver.resolve(name);
+            if (bean == null) {
+                throw new IllegalStateException(
+                        "聚合 target Bean 未找到: " + name + "（" + aggregateName(annotation, method) + "）");
+            }
+            beans.add(bean);
+        }
+        boolean tolerant = annotation == null
+                ? properties.isPartialFailureTolerant()
+                : annotation.partialFailureTolerant();
+        boolean parallel = (annotation != null && annotation.parallel()) || properties.isParallel();
+        parallel = beans.size() > 1 && parallel;
+        List<String> failures = new ArrayList<>();
+        List<Object> rawResults = parallel
+                ? invokeParallel(beans, method, elements, tolerant, annotation, failures)
+                : invokeSequential(beans, method, elements, tolerant, annotation, failures);
+        return new AggregateResult(merge(rawResults, annotation, method), failures);
+    }
+
+    /**
      * 串行转发：逐 target 调同名方法，逐元素收集返回值。
+     * 容错跳过的失败明细追加进 {@code failures}（供 {@link #aggregateWithReport}）。
      */
     private List<Object> invokeSequential(List<Object> beans, Method method,
                                           List<Object> elements, boolean tolerant,
                                           ApiAggregate annotation) {
+        return invokeSequential(beans, method, elements, tolerant, annotation, null);
+    }
+
+    private List<Object> invokeSequential(List<Object> beans, Method method,
+                                          List<Object> elements, boolean tolerant,
+                                          ApiAggregate annotation, List<String> failures) {
         List<Object> results = new ArrayList<>();
         for (Object bean : beans) {
             try {
                 results.add(callSingle(bean, method, elements));
             } catch (RuntimeException e) {
-                handleFailure(e, bean, method, tolerant, annotation);
+                handleFailure(e, bean, method, tolerant, annotation, failures);
             }
         }
         return results;
@@ -172,6 +218,12 @@ public class AggregateExecutor {
     private List<Object> invokeParallel(List<Object> beans, Method method,
                                         List<Object> elements, boolean tolerant,
                                         ApiAggregate annotation) {
+        return invokeParallel(beans, method, elements, tolerant, annotation, null);
+    }
+
+    private List<Object> invokeParallel(List<Object> beans, Method method,
+                                        List<Object> elements, boolean tolerant,
+                                        ApiAggregate annotation, List<String> failures) {
         ExecutorService executor = pool();
         List<Future<Object>> futures = new ArrayList<>(beans.size());
         for (Object bean : beans) {
@@ -187,7 +239,7 @@ public class AggregateExecutor {
                 futures.get(i).cancel(true);
                 handleFailure(new IllegalStateException(
                         "聚合 target 调用超时(" + timeout + "ms): " + bean.getClass().getName()),
-                        bean, method, tolerant, annotation);
+                        bean, method, tolerant, annotation, failures);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 if (!tolerant) {
@@ -198,7 +250,7 @@ public class AggregateExecutor {
                 Throwable cause = e.getCause() == null ? e : e.getCause();
                 handleFailure(cause instanceof RuntimeException re ? re
                                 : new IllegalStateException(cause.getMessage(), cause),
-                        bean, method, tolerant, annotation);
+                        bean, method, tolerant, annotation, failures);
             }
         }
         return results;
@@ -342,11 +394,19 @@ public class AggregateExecutor {
 
     private void handleFailure(RuntimeException e, Object bean, Method method,
                                boolean tolerant, ApiAggregate annotation) {
+        handleFailure(e, bean, method, tolerant, annotation, null);
+    }
+
+    private void handleFailure(RuntimeException e, Object bean, Method method,
+                               boolean tolerant, ApiAggregate annotation, List<String> failures) {
         if (!tolerant) {
             throw e;
         }
         log.warn("[aggregate] target {} 调用失败已跳过（{}）: {}",
                 bean.getClass().getName(), aggregateName(annotation, method), e.getMessage());
+        if (failures != null) {
+            failures.add(bean.getClass().getName() + ": " + e.getMessage());
+        }
     }
 
     private List<Object> toElementList(Object arg, Class<?> paramType, Method method) {

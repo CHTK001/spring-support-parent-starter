@@ -249,6 +249,96 @@ class PolicyCenterPortalTest {
     }
 
     /**
+     * 保存前校验：非法 CodecType 在 validate 与 save 两路都被拒且不落盘。
+     */
+    @Test
+    void validateRejectsInvalidCodecTypeWithoutPersisting() {
+        PolicyValidationResult rejected = center.validate("codec", "CodecType", "rot13");
+        assertFalse(rejected.valid(), "非法算法必须在校验阶段被拒");
+        PolicyApplyResult saveResult = center.save("codec", "CodecType", "rot13", "string", "");
+        assertFalse(saveResult.applied(), "校验拒绝的保存必须返回未生效");
+        assertNull(center.get("codec", "CodecType"), "被拒的值不得落盘");
+        PolicyValidationResult moduleCheck = center.validateModule("codec",
+                Map.of("CodecType", "aes", "CodecRequestOpen", true));
+        assertTrue(moduleCheck.valid(), "整模块合法值应通过校验，实际 " + moduleCheck.message());
+    }
+
+    /**
+     * 审计流水：save/delete 各记一条（新在前），密钥只记掩码。
+     */
+    @Test
+    void auditLogRecordsSaveAndDelete() {
+        center.save("cors", "allowedMethods", List.of("GET"), "list", "");
+        center.save("codec", "CodecRequestKey", "s3cr3t-value", "string", "");
+        center.delete("cors", "allowedMethods");
+        List<PolicyAuditEntry> log = center.auditLog(10);
+        assertEquals(3, log.size(), "应记三条审计，实际 " + log);
+        assertEquals("delete", log.get(0).action(), "流水应新在前");
+        String secretSummary = log.stream()
+                .filter(e -> "CodecRequestKey".equals(e.configKey()))
+                .findFirst().orElseThrow().valueSummary();
+        assertEquals("******", secretSummary, "密钥审计只记掩码");
+        assertFalse(log.toString().contains("s3cr3t"), "审计不得含密钥原文");
+    }
+
+    /**
+     * 灰度模块：保存即写回运行时（百分比/白名单），越界百分比保存前被拒。
+     */
+    @Test
+    void grayModuleHotAppliesAndValidates() {
+        com.chua.starter.common.support.api.properties.ApiProperties props =
+                new com.chua.starter.common.support.api.properties.ApiProperties();
+        PolicyCenter grayCenter = new PolicyCenter(new MemoryPolicyStore());
+        grayCenter.register(new com.chua.starter.common.support.api.policy.modules.GrayPolicyModule(props));
+
+        PolicyValidationResult rejected = grayCenter.validate("gray", "defaultPercentage", 150);
+        assertFalse(rejected.valid(), "百分比越界必须在校验阶段被拒");
+        PolicyApplyResult badSave = grayCenter.save("gray", "defaultPercentage", 150, "number", "");
+        assertFalse(badSave.applied(), "越界保存必须未生效");
+        assertEquals(0, props.getGray().getDefaultPercentage(), "被拒值不得写回运行时");
+
+        PolicyApplyResult ok = grayCenter.save("gray", "defaultPercentage", 30, "number", "");
+        assertTrue(ok.applied(), "合法百分比必须生效，实际 " + ok.message());
+        assertEquals(30, props.getGray().getDefaultPercentage());
+        grayCenter.save("gray", "globalUsers", "alice,bob", "list", "");
+        assertEquals(List.of("alice", "bob"), props.getGray().getGlobalUsers(),
+                "白名单列表应写回运行时");
+    }
+
+    /**
+     * 文件外部变更感知：手工改文件后 reloadIfChanged 重载并重应用。
+     *
+     * @param dir 临时目录
+     * @throws Exception 文件读写异常向上抛
+     */
+    @Test
+    void fileExternalChangeReloadsAndReapplies(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("policy.csv");
+        FilePolicyStore store = new FilePolicyStore(file);
+        assertTrue(store.available());
+        ApiCorsProperties props = new ApiCorsProperties();
+        props.setAllowedOrigins(new java.util.HashSet<>(Set.of("https://before.example.com")));
+        PolicyCenter fileCenter = new PolicyCenter(store);
+        fileCenter.register(new CorsPolicyModule(props));
+        fileCenter.save("cors", "allowedOrigins", "https://saved.example.com", "list", "");
+        assertTrue(props.getAllowedOrigins().contains("https://saved.example.com"));
+
+        // 手工改文件（绕过本类写入，等价于运维直接编辑 policy.csv）
+        String content = java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
+        String edited = content.replace("https://saved.example.com", "https://manual.example.com");
+        java.nio.file.Files.writeString(file, edited, java.nio.charset.StandardCharsets.UTF_8);
+        // 确保 mtime 与上次快照不同（同秒写入时强制推后）
+        java.nio.file.Files.setLastModifiedTime(file,
+                java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5000));
+
+        List<PolicyApplyResult> results = fileCenter.reloadIfChanged();
+        assertFalse(results.isEmpty(), "外部变更后必须重应用");
+        assertTrue(props.getAllowedOrigins().contains("https://manual.example.com"),
+                "手工改的值应已写回运行时，实际 " + props.getAllowedOrigins());
+        assertTrue(fileCenter.reloadIfChanged().isEmpty(), "无后续变更时不应重复重应用");
+    }
+
+    /**
      * 构造一条只含 URI 的模拟请求。
      *
      * @param uri 请求 URI

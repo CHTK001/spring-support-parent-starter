@@ -5,6 +5,7 @@ import com.chua.starter.common.support.api.decode.ApiRequestDecodeSetting;
 import com.chua.starter.common.support.api.encode.ApiResponseEncodeConfiguration;
 import com.chua.starter.common.support.api.policy.PolicyApplyResult;
 import com.chua.starter.common.support.api.policy.PolicyModule;
+import com.chua.starter.common.support.api.policy.PolicyValidationResult;
 import com.chua.starter.common.support.api.policy.PolicyValues;
 import lombok.extern.slf4j.Slf4j;
 
@@ -46,6 +47,19 @@ public class CodecPolicyModule implements PolicyModule {
     public List<String> keys() {
         return List.of("CodecRequestOpen", "CodecResponseOpen", "CodecTraceOpen",
                 "CodecSniffOpen", "CodecType", "ApiSignOpen");
+    }
+
+    @Override
+    public PolicyValidationResult validate(String configKey, Object value) {
+        if ("CodecType".equals(configKey)) {
+            String type = value == null ? "" : String.valueOf(value).trim();
+            if (type.isEmpty() || "aes".equalsIgnoreCase(type) || "keylog".equalsIgnoreCase(type)) {
+                return PolicyValidationResult.ok(NAME);
+            }
+            return PolicyValidationResult.rejected(NAME,
+                    "CodecType 只接受 aes / keylog，实际: " + type);
+        }
+        return PolicyValidationResult.ok(NAME);
     }
 
     @Override

@@ -203,6 +203,27 @@ class ApiAggregatePortalTest {
     }
 
     /**
+     * 失败明细可见：aggregateWithReport 带回被跳过 target 的类名与原因。
+     */
+    @Test
+    void aggregateWithReportListsFailures() throws Exception {
+        AggregateExecutor executor = new AggregateExecutor(properties, beans::get);
+        Method method = UserFacade.class.getMethod("findByIdsTolerant", Collection.class);
+        ApiAggregate annotation = method.getAnnotation(ApiAggregate.class);
+        List<Object> elements = executor.elements(annotation, method, new Object[]{List.of(1L, 2L)});
+        com.chua.starter.common.support.api.aggregate.AggregateResult report =
+                executor.aggregateWithReport(annotation, method, elements);
+        assertEquals(List.of("profile:1", "profile:2"), report.value(),
+                "带报告的合并值应与普通 aggregate 一致，实际 " + report.value());
+        assertTrue(report.hasFailures(), "容错跳过后报告必须带失败明细");
+        assertEquals(1, report.failures().size(), "应恰好记一个失败 target，实际 " + report.failures());
+        assertTrue(report.failures().get(0).contains("BrokenTarget"),
+                "失败明细应点名 target 类，实际 " + report.failures());
+        assertTrue(report.failures().get(0).contains("下游不可用"),
+                "失败明细应带原因，实际 " + report.failures());
+    }
+
+    /**
      * 并行转发结果与串行一致（合并去重保序不依赖执行顺序之外的完成时序）。
      */
     @Test
@@ -245,12 +266,14 @@ class ApiAggregatePortalTest {
     @Test
     void policyAutoConfigurationCollectsExternalModules() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-            // 预置假外部策略模块与 CorsPolicyModule 所需的 ApiCorsProperties
-            // （PolicyAutoConfiguration 直接以参数注入它，脱离宿主时须自备）
+            // 预置假外部策略模块与 CorsPolicyModule/GrayPolicyModule 所需属性 Bean
+            // （PolicyAutoConfiguration 直接以参数注入它们，脱离宿主时须自备）
             FakeExternalModule fake = new FakeExternalModule();
             context.getBeanFactory().registerSingleton("fakeExternalPolicyModule", fake);
             context.getBeanFactory().registerSingleton("apiCorsProperties",
                     new com.chua.starter.common.support.api.cors.ApiCorsProperties());
+            context.getBeanFactory().registerSingleton("apiProperties",
+                    new com.chua.starter.common.support.api.properties.ApiProperties());
             context.register(PolicyAutoConfiguration.class);
             context.refresh();
 
@@ -259,6 +282,8 @@ class ApiAggregatePortalTest {
                     "外部 PolicyModule 必须被自动配置收集进台账，实际 " + center.modules().keySet());
             assertTrue(center.modules().containsKey("aggregate"),
                     "aggregate 模块必须由 PolicyAutoConfiguration 装配，实际 " + center.modules().keySet());
+            assertTrue(center.modules().containsKey("gray"),
+                    "gray 模块必须由 PolicyAutoConfiguration 装配，实际 " + center.modules().keySet());
             assertEquals(1, fake.applyCalls, "启动加载必须逐模块应用一次");
             assertTrue(context.getBeansOfType(com.chua.starter.common.support.api.aggregate.ApiAggregateAdvisor.class)
                     .size() == 1, "聚合 Advisor 必须装配恰好一个");

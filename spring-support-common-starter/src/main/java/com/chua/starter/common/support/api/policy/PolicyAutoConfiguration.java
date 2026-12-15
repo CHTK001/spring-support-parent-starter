@@ -5,8 +5,10 @@ import com.chua.starter.common.support.api.cors.ApiCorsProperties;
 import com.chua.starter.common.support.api.policy.modules.AggregatePolicyModule;
 import com.chua.starter.common.support.api.policy.modules.CodecPolicyModule;
 import com.chua.starter.common.support.api.policy.modules.CorsPolicyModule;
+import com.chua.starter.common.support.api.policy.modules.GrayPolicyModule;
 import com.chua.starter.common.support.api.policy.modules.NoncePolicyModule;
 import com.chua.starter.common.support.api.policy.modules.PathPolicyModule;
+import com.chua.starter.common.support.api.properties.ApiProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -66,6 +68,18 @@ public class PolicyAutoConfiguration {
     @ConditionalOnMissingBean(AggregatePolicyModule.class)
     public AggregatePolicyModule aggregatePolicyModule(AggregateProperties aggregateProperties) {
         return new AggregatePolicyModule(aggregateProperties);
+    }
+
+    /**
+     * Gray 策略模块（写回 {@link ApiProperties.GrayConfig}，与拦截器同一实例）。
+     *
+     * @param apiProperties {@code plugin.api.*} 属性
+     * @return 模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(GrayPolicyModule.class)
+    public GrayPolicyModule grayPolicyModule(ApiProperties apiProperties) {
+        return new GrayPolicyModule(apiProperties);
     }
 
     /**
@@ -231,6 +245,42 @@ public class PolicyAutoConfiguration {
         long ok = results.stream().filter(r -> r.applied()).count();
         log.info("[policy] 策略中心启动加载完成: 模块={} 已生效={}", results.size(), ok);
         return new PolicyCenterRegistrar(center);
+    }
+
+    /**
+     * 策略文件外部变更轮询：手工改 {@code policy.csv} 后自动重载并重应用全部模块。
+     *
+     * <p>间隔取 {@code plugin.policy.watch-interval-ms}（默认 5s，&lt;=0 关闭）。
+     * 守护线程随宿主进程退出；单次轮询异常只记日志不中断后续轮询。</p>
+     *
+     * @param center     策略中心
+     * @param properties 策略中心配置
+     * @return 调度线程（宿主停机由 JVM 退出回收）
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "policyFileWatcher")
+    public Thread policyFileWatcher(PolicyCenter center, PolicyProperties properties) {
+        long interval = properties.getWatchIntervalMs();
+        Thread watcher = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    center.reloadIfChanged();
+                } catch (RuntimeException e) {
+                    log.warn("[policy] 策略文件轮询异常: {}", e.getMessage());
+                }
+                try {
+                    Thread.sleep(Math.max(1L, interval));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }, "policy-file-watcher");
+        watcher.setDaemon(true);
+        if (interval > 0) {
+            watcher.start();
+            log.info("[policy] 策略文件变更轮询已启动: 间隔={}ms", interval);
+        }
+        return watcher;
     }
 
     /**

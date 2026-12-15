@@ -29,6 +29,12 @@ public class PolicyProperties {
     private String file = "~/.chua/policy/policy.csv";
 
     /**
+     * 策略文件外部变更轮询间隔（毫秒，默认 5000）。
+     * 设为 0 或负数关闭轮询（手工改文件需重启或点页面「重新应用」）。
+     */
+    private long watchIntervalMs = 5000L;
+
+    /**
      * 取得启用开关。
      *
      * @return 是否启用
@@ -80,5 +86,23 @@ public class PolicyProperties {
      */
     public void setFile(String file) {
         this.file = file;
+    }
+
+    /**
+     * 取得文件变更轮询间隔（毫秒）。
+     *
+     * @return 间隔毫秒，&lt;=0 表示关闭轮询
+     */
+    public long getWatchIntervalMs() {
+        return watchIntervalMs;
+    }
+
+    /**
+     * 设置文件变更轮询间隔（毫秒）。
+     *
+     * @param watchIntervalMs 间隔毫秒，&lt;=0 关闭
+     */
+    public void setWatchIntervalMs(long watchIntervalMs) {
+        this.watchIntervalMs = watchIntervalMs;
     }
 }

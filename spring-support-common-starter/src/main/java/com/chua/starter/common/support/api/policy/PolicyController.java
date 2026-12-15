@@ -126,7 +126,36 @@ public class PolicyController {
         }
         PolicyApplyResult result = center.save(module, key, body.get("value"),
                 stringOf(body.get("valueType")), stringOf(body.get("description")));
-        return ReturnResult.ok(applyView(module, result));
+        return ReturnResult.ok(applyView(module, result, key));
+    }
+
+    /**
+     * 保存前校验（只校验、不落盘）：前端在真正保存前先调本端点预检。
+     *
+     * @param body 请求体：{module, key, value} 或 {module, config:{键→值}}
+     * @return 校验结果（valid / message）
+     */
+    @Operation(summary = "策略保存前校验")
+    @PostMapping("/validate")
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> validate(@RequestBody Map<String, Object> body) {
+        String module = stringOf(body.get("module"));
+        if (module.isBlank()) {
+            return ReturnResult.error("module 不能为空");
+        }
+        PolicyValidationResult result;
+        if (body.get("config") instanceof Map<?, ?> raw) {
+            Map<String, Object> config = new LinkedHashMap<>();
+            raw.forEach((k, v) -> config.put(String.valueOf(k), v));
+            result = center.validateModule(module, config);
+        } else {
+            result = center.validate(module, stringOf(body.get("key")), body.get("value"));
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("module", module);
+        view.put("valid", result.valid());
+        view.put("message", result.message());
+        return ReturnResult.ok(view);
     }
 
     /**
@@ -142,14 +171,25 @@ public class PolicyController {
     @Permission(role = {"admin", "super_admin"})
     public ReturnResult<Map<String, Object>> saveModule(@PathVariable String module,
                                                           @RequestBody Map<String, Object> config) {
+        List<Map<String, Object>> results = new ArrayList<>();
         PolicyApplyResult last = null;
+        boolean anyFailed = false;
+        boolean anyRestart = false;
         for (Map.Entry<String, Object> entry : config.entrySet()) {
-            last = center.save(module, entry.getKey(), entry.getValue(), null, "");
+            PolicyApplyResult one = center.save(module, entry.getKey(), entry.getValue(), null, "");
+            last = one;
+            anyFailed |= !one.applied() && !one.requiresRestart();
+            anyRestart |= one.requiresRestart();
+            results.add(applyView(module, one, entry.getKey()));
         }
         if (last == null) {
             last = new PolicyApplyResult(module, false, false, "空配置");
         }
-        return ReturnResult.ok(applyView(module, last));
+        Map<String, Object> view = applyView(module, last);
+        view.put("results", results);
+        view.put("anyFailed", anyFailed);
+        view.put("anyRestart", anyRestart);
+        return ReturnResult.ok(view);
     }
 
     /**
@@ -189,6 +229,31 @@ public class PolicyController {
     }
 
     /**
+     * 变更审计流水（最近 N 条，密钥掩码）。
+     *
+     * @param limit 最多条数（默认 100）
+     * @return 审计条目列表（新→旧）
+     */
+    @Operation(summary = "策略变更审计")
+    @GetMapping("/audit")
+    public ReturnResult<List<Map<String, Object>>> audit(
+            @RequestParam(defaultValue = "100") int limit) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PolicyAuditEntry entry : center.auditLog(limit)) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("module", entry.module());
+            view.put("configKey", entry.configKey());
+            view.put("action", entry.action());
+            view.put("valueSummary", entry.valueSummary());
+            view.put("applied", entry.applied());
+            view.put("requiresRestart", entry.requiresRestart());
+            view.put("at", entry.at().toString());
+            result.add(view);
+        }
+        return ReturnResult.ok(result);
+    }
+
+    /**
      * 应用结果视图（不回显密钥）。
      *
      * @param module 模块键
@@ -196,8 +261,23 @@ public class PolicyController {
      * @return 视图映射
      */
     private Map<String, Object> applyView(String module, PolicyApplyResult result) {
+        return applyView(module, result, null);
+    }
+
+    /**
+     * 应用结果视图（带键名，供整模块逐键回执定位）。
+     *
+     * @param module 模块键
+     * @param result 应用结果
+     * @param key    本次保存的键名（可为空）
+     * @return 视图映射
+     */
+    private Map<String, Object> applyView(String module, PolicyApplyResult result, String key) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("module", module);
+        if (key != null) {
+            view.put("key", key);
+        }
         view.put("applied", result.applied());
         view.put("requiresRestart", result.requiresRestart());
         view.put("message", result.message());

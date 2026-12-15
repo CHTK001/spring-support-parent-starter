@@ -51,6 +51,21 @@ public class FilePolicyStore implements PolicyStore {
     private final boolean available;
 
     /**
+     * 策略 CSV 文件路径（变更感知轮询用；不可用时为 null）。
+     */
+    private final Path filePath;
+
+    /**
+     * 上次观察到的文件修改时刻（毫秒；-1 表示尚未观察）。
+     */
+    private volatile long lastModifiedMillis = -1L;
+
+    /**
+     * 上次观察到的文件大小（字节；与 mtime 一起判手工改动）。
+     */
+    private volatile long lastSize = -1L;
+
+    /**
      * 构造：按路径建表并加载。
      *
      * @param file 策略 CSV 文件路径
@@ -73,6 +88,65 @@ public class FilePolicyStore implements PolicyStore {
         }
         this.engine = created;
         this.available = ok;
+        this.filePath = ok ? file.toAbsolutePath() : null;
+        if (ok) {
+            refreshStamp();
+        }
+    }
+
+    /**
+     * 刷新文件时间戳快照（构造后与每次本类写入后调用）。
+     */
+    private void refreshStamp() {
+        if (filePath == null) {
+            return;
+        }
+        try {
+            lastModifiedMillis = Files.getLastModifiedTime(filePath).toMillis();
+            lastSize = Files.size(filePath);
+        } catch (IOException ignored) {
+            // 文件刚被删等竞态：保持旧快照，下轮轮询再判
+        }
+    }
+
+    /**
+     * 文件是否被外部改过（mtime 或大小与上次快照不一致）。
+     *
+     * <p>本类自己的写入会先刷新快照，不会误报；手工改文件（编辑器保存）
+     * 必改 mtime（大小可能不变），故两项一起判。</p>
+     *
+     * @return true 表示检测到外部变更
+     */
+    public boolean externallyChanged() {
+        if (!available || filePath == null) {
+            return false;
+        }
+        try {
+            long mtime = Files.getLastModifiedTime(filePath).toMillis();
+            long size = Files.size(filePath);
+            return mtime != lastModifiedMillis || size != lastSize;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 重新加载文件到引擎并刷新快照（外部变更后调用）。
+     *
+     * @return true 表示重载成功
+     */
+    public synchronized boolean reload() {
+        if (!available || !(engine instanceof FileEngine)) {
+            return false;
+        }
+        try {
+            ((FileEngine) engine).load(TABLE, filePath.toString(), "csv");
+            refreshStamp();
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("[policy] 策略文件重载失败: {}", e.getMessage());
+            return false;
+        }
     }
 
     /**
@@ -162,20 +236,24 @@ public class FilePolicyStore implements PolicyStore {
         boolean exists = listAll().stream()
                 .anyMatch(row -> module.equals(row.getModule()) && configKey.equals(row.getConfigKey()));
         try {
+            int affected;
             if (!exists) {
-                return engine.executeSql("insert into " + TABLE
+                affected = engine.executeSql("insert into " + TABLE
                                 + "(module, configKey, configValue, valueType, description, enabled, updatedAt)"
                                 + " values(?, ?, ?, ?, ?, ?, ?)",
                         module, configKey, configValue == null ? "" : configValue,
                         valueType == null ? "string" : valueType,
                         description == null ? "" : description, "true", now);
+            } else {
+                affected = engine.executeSql("update " + TABLE
+                                + " set configValue = ?, valueType = ?, description = ?, updatedAt = ?"
+                                + " where module = ? and configKey = ?",
+                        configValue == null ? "" : configValue,
+                        valueType == null ? "string" : valueType,
+                        description == null ? "" : description, now, module, configKey);
             }
-            return engine.executeSql("update " + TABLE
-                            + " set configValue = ?, valueType = ?, description = ?, updatedAt = ?"
-                            + " where module = ? and configKey = ?",
-                    configValue == null ? "" : configValue,
-                    valueType == null ? "string" : valueType,
-                    description == null ? "" : description, now, module, configKey);
+            refreshStamp();
+            return affected;
         } catch (RuntimeException e) {
             log.warn("[policy] 策略写入失败: {}.{} - {}", module, configKey, e.getMessage());
             return 0;
@@ -188,8 +266,10 @@ public class FilePolicyStore implements PolicyStore {
             return 0;
         }
         try {
-            return engine.executeSql("delete from " + TABLE + " where module = ? and configKey = ?",
+            int affected = engine.executeSql("delete from " + TABLE + " where module = ? and configKey = ?",
                     module, configKey);
+            refreshStamp();
+            return affected;
         } catch (RuntimeException e) {
             log.warn("[policy] 策略删除失败: {}.{} - {}", module, configKey, e.getMessage());
             return 0;
