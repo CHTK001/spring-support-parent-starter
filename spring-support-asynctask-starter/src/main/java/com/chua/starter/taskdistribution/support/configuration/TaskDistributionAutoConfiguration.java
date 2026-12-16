@@ -10,6 +10,11 @@ import com.chua.common.support.scatter.Scatter;
 import com.chua.starter.taskdistribution.support.discovery.ScatterNodeSynchronizer;
 import com.chua.common.support.taskdistribution.dispatcher.DispatcherProvider;
 import com.chua.common.support.taskdistribution.dispatcher.InMemoryDispatcherProvider;
+import com.chua.common.support.taskdistribution.journal.FileResultJournal;
+import com.chua.common.support.taskdistribution.journal.MemoryResultJournal;
+import com.chua.common.support.taskdistribution.journal.ResultJournal;
+import com.chua.common.support.taskdistribution.journal.ResultSender;
+import com.chua.common.support.taskdistribution.journal.ResultWriteBack;
 import com.chua.common.support.taskdistribution.manager.ResultBuffer;
 import com.chua.common.support.taskdistribution.manager.TaskManager;
 import com.chua.common.support.taskdistribution.node.NodeMeta;
@@ -191,15 +196,84 @@ public class TaskDistributionAutoConfiguration {
     public DispatcherProvider dispatcherProvider(TaskDistributionProperties properties,
                                                  TaskManager taskManager,
                                                  TaskExecutorRegistry executorRegistry,
+                                                 org.springframework.beans.factory.ObjectProvider<ResultWriteBack> writeBackProvider,
                                                  org.springframework.core.env.Environment environment) {
         int batchSize = properties.getBatchSize();
         int consumerThreads = properties.getConsumerThreads();
         InMemoryDispatcherProvider provider = new InMemoryDispatcherProvider(
                 InMemoryDispatcherProvider.DEFAULT_CAPACITY, batchSize, consumerThreads);
         provider.listener(new TaskExecutorDispatcherListener(taskManager, executorRegistry,
-                resolveNodeId(properties, environment)));
+                resolveNodeId(properties, environment), writeBackProvider.getIfAvailable()));
         provider.start();
         return provider;
+    }
+
+    /**
+     * 待写回结果流水 Bean（执行节点本地持久化：{@code memory} / {@code file}）。
+     *
+     * @param properties 配置
+     * @return 流水
+     */
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean
+    public ResultJournal resultJournal(TaskDistributionProperties properties) {
+        String storeType = properties.getJournalStoreType();
+        if (storeType == null || storeType.isBlank()) {
+            storeType = properties.getStoreType();
+        }
+        boolean file = "file".equalsIgnoreCase(storeType) || "db".equalsIgnoreCase(storeType);
+        if (!file) {
+            return new MemoryResultJournal();
+        }
+        String dir = properties.getJournalPath();
+        if (dir == null || dir.isBlank()) {
+            String base = properties.getStorePath();
+            dir = (base == null || base.isBlank() ? "./data/taskstore" : base.replaceAll("[/\\\\]+$", "")) + "/results";
+        }
+        log.info("任务结果写回流水目录: {}", dir);
+        return new FileResultJournal(java.nio.file.Paths.get(dir));
+    }
+
+    /**
+     * 结果写回器 Bean：执行完成后把结果重试写回派发节点（{@code source-url}）。
+     *
+     * @param properties 配置
+     * @param journal    流水
+     * @return 写回器（已启动）
+     */
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean
+    public ResultWriteBack resultWriteBack(TaskDistributionProperties properties, ResultJournal journal) {
+        java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofMillis(properties.getConnectTimeoutMs()))
+                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+                .build();
+        String token = properties.getToken();
+        ResultSender sender = envelope -> {
+            String base = envelope.sourceUrl().replaceAll("/+$", "");
+            java.net.http.HttpRequest.Builder builder = java.net.http.HttpRequest.newBuilder(
+                            java.net.URI.create(base + "/v2/taskdistribution/task/result"))
+                    .timeout(java.time.Duration.ofMillis(properties.getConnectTimeoutMs()))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(
+                            envelope.resultJson(), java.nio.charset.StandardCharsets.UTF_8));
+            if (token != null && !token.isBlank()) {
+                builder.header("X-Task-Token", token);
+            }
+            java.net.http.HttpResponse<String> response = client.send(builder.build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            boolean ok = response.statusCode() >= 200 && response.statusCode() < 300;
+            if (!ok) {
+                log.warn("写回派发节点失败: taskId={}, status={}", envelope.taskId(), response.statusCode());
+            }
+            return ok;
+        };
+        ResultWriteBack writeBack = new ResultWriteBack(journal, sender,
+                properties.getWriteBackIntervalMs(),
+                properties.getWriteBackBaseBackoffMs(),
+                properties.getWriteBackMaxBackoffMs());
+        writeBack.start();
+        return writeBack;
     }
 
     /**
@@ -233,6 +307,7 @@ public class TaskDistributionAutoConfiguration {
     @ConditionalOnMissingBean(name = "taskDispatchClient")
     public TaskDispatchClient taskDispatchClient(LocalTaskDispatchClient localTaskDispatchClient,
                                                  NodeTable nodeTable,
+                                                 TaskManager taskManager,
                                                  TaskDistributionProperties properties,
                                                  org.springframework.beans.factory.ObjectProvider<Scatter> scatterProvider) {
         Scatter scatter = scatterProvider.getIfAvailable();
@@ -247,7 +322,10 @@ public class TaskDistributionAutoConfiguration {
             localNodeId = scatter.discovery().getSetting().getNodeId() + ":http";
         }
         HttpTaskDispatchClient remote = new HttpTaskDispatchClient(nodeTable,
-                localNodeId, properties.getToken(), 0, properties.getConnectTimeoutMs());
+                localNodeId, properties.getToken(), 0, properties.getConnectTimeoutMs())
+                .sourceNodeId(localTaskDispatchClient.nodeId())
+                .sourceUrl(properties.getSourceUrl())
+                .shadowTaskManager(taskManager);
         return new RoutingTaskDispatchClient(localTaskDispatchClient, remote, nodeTable);
     }
 
@@ -418,6 +496,7 @@ public class TaskDistributionAutoConfiguration {
             }
             nodeTable.register(NodeMeta.builder()
                     .nodeId(config.getNodeId())
+                    .nodeType(config.getType())
                     .host(config.getHost())
                     .port(config.getPort())
                     .tags(config.getTags() == null ? null : new java.util.LinkedHashMap<>(config.getTags()))
