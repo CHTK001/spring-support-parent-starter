@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -64,6 +65,26 @@ public class FilePolicyStore implements PolicyStore {
      * 上次观察到的文件大小（字节；与 mtime 一起判手工改动）。
      */
     private volatile long lastSize = -1L;
+
+    /**
+     * 上次留快照的时刻（毫秒；0 表示还没留过）。
+     */
+    private volatile long lastSnapshotMillis = 0L;
+
+    /**
+     * 快照文件名时间格式（字典序即时间序，故用定宽 yyyyMMdd-HHmmss-SSS）。
+     */
+    private static final DateTimeFormatter SNAPSHOT_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
+
+    /**
+     * 保留快照份数（超出删最旧）。
+     */
+    private static final int SNAPSHOT_KEEP = 20;
+
+    /**
+     * 自动快照最小间隔（毫秒）：整模块保存会连续多次写入，只留一份就够。
+     */
+    private static final long SNAPSHOT_MIN_INTERVAL_MILLIS = 10_000L;
 
     /**
      * 构造：按路径建表并加载。
@@ -190,6 +211,149 @@ public class FilePolicyStore implements PolicyStore {
         return available;
     }
 
+    /**
+     * 策略文件路径（快照目录与审计文件按它推导）。
+     *
+     * @return 绝对路径；不可用时为 null
+     */
+    public Path filePath() {
+        return filePath;
+    }
+
+    /**
+     * 留一份当前策略快照（写入前调用，供回滚）。
+     *
+     * <p>同一文件 10 秒内只留一份：整模块保存会连续多次 put/delete，
+     * 逐个留快照没有意义，还会把快照目录刷满。</p>
+     */
+    private void maybeSnapshot() {
+        long now = System.currentTimeMillis();
+        if (now - lastSnapshotMillis < SNAPSHOT_MIN_INTERVAL_MILLIS) {
+            return;
+        }
+        if (snapshot()) {
+            lastSnapshotMillis = now;
+        }
+    }
+
+    /**
+     * 立即留一份快照（不论节流；管理端点手工留档用）。
+     *
+     * <p>快照落在策略文件同级 {@code snapshots/} 目录，文件名
+     * {@code policy-<yyyyMMdd-HHmmss-SSS>.csv}（字典序即时间序），
+     * 超过 {@link #SNAPSHOT_KEEP} 份时删最旧的。</p>
+     *
+     * @return true 表示已落盘
+     */
+    public synchronized boolean snapshot() {
+        if (!available || filePath == null) {
+            return false;
+        }
+        try {
+            Path dir = snapshotDir();
+            Files.createDirectories(dir);
+            String name = "policy-" + SNAPSHOT_TIME.format(LocalDateTime.now()) + ".csv";
+            Path target = dir.resolve(name);
+            Files.copy(filePath, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            pruneSnapshots(dir);
+            log.debug("[policy] 已留策略快照: {}", target);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            log.warn("[policy] 策略快照失败（不影响保存）: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 快照目录。
+     *
+     * @return 快照目录
+     */
+    public Path snapshotDir() {
+        if (filePath == null) {
+            return Paths.get("snapshots");
+        }
+        Path parent = filePath.getParent();
+        return (parent == null ? Paths.get(".") : parent).resolve("snapshots");
+    }
+
+    /**
+     * 快照文件名列表（新 → 旧）。
+     *
+     * @return 文件名；不可用或没有快照时为空
+     */
+    public List<String> listSnapshots() {
+        if (!available) {
+            return List.of();
+        }
+        Path dir = snapshotDir();
+        if (!Files.isDirectory(dir)) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        try (java.util.stream.Stream<Path> stream = Files.list(dir)) {
+            stream.filter(Files::isRegularFile)
+                    .map(path -> path.getFileName().toString())
+                    .filter(name -> name.startsWith("policy-") && name.endsWith(".csv"))
+                    .sorted(java.util.Comparator.reverseOrder())
+                    .forEach(names::add);
+        } catch (IOException e) {
+            log.warn("[policy] 快照目录读取失败: {}", e.getMessage());
+        }
+        return names;
+    }
+
+    /**
+     * 回滚到指定快照：覆盖策略文件后重新加载引擎表。
+     *
+     * <p>只接受 {@link #listSnapshots()} 给出的文件名（拒绝任何路径分隔符，
+     * 防目录穿越）。回滚前会先给「当前状态」留一份快照，回滚本身可撤销。</p>
+     *
+     * @param name 快照文件名
+     * @return true 表示已覆盖并重新加载
+     */
+    public synchronized boolean restore(String name) {
+        if (!available || filePath == null || name == null || name.isBlank()) {
+            return false;
+        }
+        String fileName = name.trim();
+        if (fileName.contains("/") || fileName.contains("\\") || fileName.contains("..")) {
+            log.warn("[policy] 拒绝非法快照名: {}", fileName);
+            return false;
+        }
+        Path source = snapshotDir().resolve(fileName);
+        if (!Files.isRegularFile(source)) {
+            log.warn("[policy] 快照不存在: {}", source);
+            return false;
+        }
+        try {
+            snapshot();
+            Files.copy(source, filePath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            boolean reloaded = reload();
+            log.info("[policy] 已回滚策略文件到快照: {}（reload={}）", fileName, reloaded);
+            return reloaded;
+        } catch (IOException | RuntimeException e) {
+            log.warn("[policy] 快照回滚失败: {} - {}", fileName, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 快照数量超限时删最旧的。
+     *
+     * @param dir 快照目录
+     */
+    private void pruneSnapshots(Path dir) {
+        List<String> names = listSnapshots();
+        for (int i = SNAPSHOT_KEEP; i < names.size(); i++) {
+            try {
+                Files.deleteIfExists(dir.resolve(names.get(i)));
+            } catch (IOException e) {
+                log.debug("[policy] 旧快照删除失败: {} - {}", names.get(i), e.getMessage());
+            }
+        }
+    }
+
     @Override
     public Map<String, String> getModuleConfig(String module) {
         Map<String, String> result = new LinkedHashMap<>();
@@ -232,6 +396,7 @@ public class FilePolicyStore implements PolicyStore {
             log.warn("[policy] 策略文件存储不可用，写入仅内存生效（重启丢失）: {}.{}", module, configKey);
             return 0;
         }
+        maybeSnapshot();
         String now = now();
         boolean exists = listAll().stream()
                 .anyMatch(row -> module.equals(row.getModule()) && configKey.equals(row.getConfigKey()));
@@ -265,6 +430,7 @@ public class FilePolicyStore implements PolicyStore {
         if (!available) {
             return 0;
         }
+        maybeSnapshot();
         try {
             int affected = engine.executeSql("delete from " + TABLE + " where module = ? and configKey = ?",
                     module, configKey);

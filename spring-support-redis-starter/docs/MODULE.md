@@ -21,9 +21,11 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | dispatcher | redis-bean | RedisBeanDispatcherProvider | spring-support-redis-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.concurrent.dispatcher |
+| com.chua.common.support.lang.datasource.kv.KvEngine | redis-bean | RedisKvEngine | spring-support-redis-starter | 支持 | 索引 `META-INF/extensions/...kv.KvEngine` + `@Spi("redis-bean")`；无参构造经 `SpringBeanUtils` 自取 `StringRedisTemplate`（缺上下文/Bean 时抛可读 `IllegalStateException`）；探针 `temp/kv-bean-spi` 4/4（含注册表列举与按名解析） |
 
 ## 4. 任务：已完成
 
+- ~~RedisKvEngine 升为 SPI（自适配 Spring 的 StringRedisTemplate）~~（2026-12-16，证据：`@Spi("redis-bean")` + 索引登记；无参构造 `SpringBeanUtils.getBean(StringRedisTemplate.class)`，缺失时显式失败；`mvn -o compile` EXIT=0；最小 Spring 上下文探针 `KvSpiBeanProbe` 4/4（`EXTENSIONS` 含 REDIS-BEAN、`getExtension("redis-bean")` 返回 RedisKvEngine）；补 `utils-support-spring-starter` 依赖）
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 
 ## 5. 任务：进行中

@@ -35,6 +35,17 @@ public class PolicyProperties {
     private long watchIntervalMs = 5000L;
 
     /**
+     * 是否按应用名隔离策略文件（默认开启）。
+     *
+     * <p>同一台机器上常跑多个宿主（monitor / system / webacc / datalake / payment），
+     * 若共用 {@code ~/.chua/policy/policy.csv}，各 JVM 会互相覆盖对方的写入，
+     * 且彼此的 mtime 轮询会互相触发。开启后未显式配置 {@code file} 时，
+     * 路径变为 {@code ~/.chua/policy/<spring.application.name>/policy.csv}；
+     * 显式配置的 {@code file} 一律原样使用，不做任何改写。</p>
+     */
+    private boolean isolateByApp = true;
+
+    /**
      * 取得启用开关。
      *
      * @return 是否启用
@@ -104,5 +115,23 @@ public class PolicyProperties {
      */
     public void setWatchIntervalMs(long watchIntervalMs) {
         this.watchIntervalMs = watchIntervalMs;
+    }
+
+    /**
+     * 是否按应用名隔离策略文件。
+     *
+     * @return true 表示按 {@code spring.application.name} 分目录
+     */
+    public boolean isIsolateByApp() {
+        return isolateByApp;
+    }
+
+    /**
+     * 设置是否按应用名隔离策略文件。
+     *
+     * @param isolateByApp true 表示按应用名分目录
+     */
+    public void setIsolateByApp(boolean isolateByApp) {
+        this.isolateByApp = isolateByApp;
     }
 }

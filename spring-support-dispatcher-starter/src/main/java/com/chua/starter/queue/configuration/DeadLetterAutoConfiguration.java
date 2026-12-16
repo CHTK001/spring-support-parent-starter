@@ -28,7 +28,7 @@ import org.springframework.context.annotation.Configuration;
 @Slf4j
 @Configuration
 @EnableConfigurationProperties(DeadLetterProperties.class)
-@ConditionalOnProperty(prefix = DeadLetterProperties.PREFIX, name = "enable", havingValue = "true")
+@ConditionalOnProperty(prefix = DeadLetterProperties.PREFIX, name = "enable", havingValue = "true", matchIfMissing = true)
 public class DeadLetterAutoConfiguration {
 
     @Autowired

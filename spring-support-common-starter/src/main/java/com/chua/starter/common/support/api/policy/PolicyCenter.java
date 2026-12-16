@@ -290,6 +290,10 @@ public class PolicyCenter implements ApplicationEventPublisherAware {
                 audit.removeFirst();
             }
         }
+        PolicyAuditStore store = this.auditStore;
+        if (store != null && store.available()) {
+            store.append(entry);
+        }
         log.info("[policy] 变更审计: {}.{} {} applied={} requiresRestart={} traceId={}",
                 module, configKey, action, result.applied(), result.requiresRestart(), traceId);
     }
@@ -297,20 +301,116 @@ public class PolicyCenter implements ApplicationEventPublisherAware {
     /**
      * 变更审计流水（新→旧，最多 limit 条）。
      *
-     * @param limit 最多条数（&lt;=0 或大于上限按上限）
-     * @return 审计条目列表（副本）
+     * <p>装配了落盘存储时优先读文件（重启可查、跨进程可见）；
+     * 未装配或文件不可用时回落内存环形。</p>
+     *
+     * @param limit 最多条数
+     * @return 审计条目列表（新→旧）
      */
     public List<PolicyAuditEntry> auditLog(int limit) {
+        int max = limit <= 0 ? AUDIT_LIMIT : Math.min(limit, AUDIT_LIMIT);
+        PolicyAuditStore store = this.auditStore;
+        if (store != null && store.available()) {
+            List<PolicyAuditEntry> persisted = store.tail(max);
+            if (!persisted.isEmpty()) {
+                return persisted;
+            }
+        }
         List<PolicyAuditEntry> snapshot;
         synchronized (audit) {
             snapshot = new ArrayList<>(audit);
         }
-        int max = limit <= 0 ? AUDIT_LIMIT : Math.min(limit, AUDIT_LIMIT);
         List<PolicyAuditEntry> result = new ArrayList<>();
         for (int i = snapshot.size() - 1; i >= 0 && result.size() < max; i--) {
             result.add(snapshot.get(i));
         }
         return result;
+    }
+
+    /**
+     * 台账导出（供备份 / 迁移 / 前端下载）。
+     *
+     * @return 全部策略行
+     */
+    public List<PolicyRow> exportRows() {
+        return store.listAll();
+    }
+
+    /**
+     * 台账导入：逐行校验后落盘，返回逐行结果（不中断整批）。
+     *
+     * @param rows 行数据（module/configKey/configValue/valueType/description）
+     * @return 逐行应用结果
+     */
+    public List<PolicyApplyResult> importRows(List<Map<String, Object>> rows) {
+        List<PolicyApplyResult> results = new ArrayList<>();
+        if (rows == null) {
+            return results;
+        }
+        for (Map<String, Object> row : rows) {
+            String module = stringOf(row.get("module"));
+            String key = stringOf(row.get("configKey"));
+            if (module.isBlank() || key.isBlank()) {
+                results.add(new PolicyApplyResult(module, false, false, "行缺少 module/configKey"));
+                continue;
+            }
+            results.add(save(module, key, row.get("configValue"),
+                    stringOf(row.get("valueType")), stringOf(row.get("description"))));
+        }
+        return results;
+    }
+
+    /**
+     * 模块健康快照：已注册模块 + 最近一次应用结果（不回读、不重新应用）。
+     *
+     * @return 每模块一行
+     */
+    public List<Map<String, Object>> health() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PolicyModule module : modules.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("module", module.name());
+            row.put("displayName", module.displayName());
+            row.put("keys", module.keys());
+            PolicyApplyResult last = lastResults.get(module.name());
+            row.put("applied", last != null && last.applied());
+            row.put("requiresRestart", last != null && last.requiresRestart());
+            row.put("message", last == null ? "尚未应用（等待启动加载或保存）" : last.message());
+            row.put("config", config(module.name()).keySet());
+            result.add(row);
+        }
+        return result;
+    }
+
+    /**
+     * 策略快照列表（仅文件存储支持；其它存储返回空）。
+     *
+     * @return 快照文件名（新→旧）
+     */
+    public List<String> snapshots() {
+        return store instanceof FilePolicyStore fileStore
+                ? fileStore.listSnapshots() : List.of();
+    }
+
+    /**
+     * 回滚到指定快照（仅文件存储支持），回滚后逐模块重新应用。
+     *
+     * @param name 快照文件名
+     * @return 逐模块应用结果；快照不存在或存储不支持时返回单条失败
+     */
+    public List<PolicyApplyResult> rollback(String name) {
+        if (!(store instanceof FilePolicyStore fileStore)) {
+            return List.of(new PolicyApplyResult("", false, false, "当前存储不支持快照回滚"));
+        }
+        if (!fileStore.restore(name)) {
+            return List.of(new PolicyApplyResult(name, false, false, "快照不存在或恢复失败: " + name));
+        }
+        log.info("[policy] 已回滚到快照 {}，重新应用全部模块", name);
+        return loadAllOnStartup();
+    }
+
+    private static String stringOf(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
     }
 
     /**
@@ -366,12 +466,15 @@ public class PolicyCenter implements ApplicationEventPublisherAware {
         }
         try {
             PolicyApplyResult result = target.apply("save", config(module));
+            lastResults.put(module, result);
             log.info("[policy] 模块 {} 应用完成: applied={}, requiresRestart={}, note={}",
                     module, result.applied(), result.requiresRestart(), result.message());
             return result;
         } catch (RuntimeException e) {
             log.warn("[policy] 模块 {} 应用失败: {}", module, e.getMessage());
-            return new PolicyApplyResult(module, false, false, "应用失败: " + e.getMessage());
+            PolicyApplyResult failed = new PolicyApplyResult(module, false, false, "应用失败: " + e.getMessage());
+            lastResults.put(module, failed);
+            return failed;
         }
     }
 

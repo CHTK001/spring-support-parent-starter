@@ -90,7 +90,28 @@ public class PolicyAutoConfiguration {
      * @return 解析后的路径
      */
     static Path resolvePath(String raw) {
-        String value = raw == null || raw.isBlank() ? "~/.chua/policy/policy.csv" : raw.trim();
+        return resolvePath(raw, null, false);
+    }
+
+    /**
+     * 路径解析：{@code ~} 展开为 user.home；未显式配置且开启隔离时按应用名分目录。
+     *
+     * <p>「未显式配置」判据是空白或等于默认值（{@code ~/.chua/policy/policy.csv}）——
+     * 用户写了别的路径一律原样使用，不做改写。</p>
+     *
+     * @param raw           原始路径
+     * @param appName       {@code spring.application.name}（可空）
+     * @param isolateByApp  是否按应用名隔离
+     * @return 解析后的路径
+     */
+    static Path resolvePath(String raw, String appName, boolean isolateByApp) {
+        String defaultValue = "~/.chua/policy/policy.csv";
+        String value = raw == null || raw.isBlank() ? defaultValue : raw.trim();
+        if (isolateByApp && appName != null && !appName.isBlank()
+                && (value.equals(defaultValue) || value.isBlank())) {
+            String app = appName.trim().replaceAll("[^A-Za-z0-9._-]", "_");
+            value = "~/.chua/policy/" + app + "/policy.csv";
+        }
         if (value.startsWith("~/")) {
             value = System.getProperty("user.home") + value.substring(1);
         } else if ("~".equals(value)) {
@@ -102,19 +123,42 @@ public class PolicyAutoConfiguration {
     /**
      * 策略存储（文件模式；file 引擎未装配时回落内存）。
      *
-     * @param properties 策略中心配置
+     * @param properties  策略中心配置
+     * @param environment 环境（读 {@code spring.application.name} 做按应用隔离）
      * @return 存储实现
      */
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnClass(name = "com.chua.datasource.support.engine.FileEngine")
-    public PolicyStore policyStore(PolicyProperties properties) {
-        Path file = resolvePath(properties.getFile());
+    public PolicyStore policyStore(PolicyProperties properties,
+                                   org.springframework.core.env.Environment environment) {
+        String appName = environment.getProperty("spring.application.name");
+        Path file = resolvePath(properties.getFile(), appName, properties.isIsolateByApp());
         FilePolicyStore store = new FilePolicyStore(file);
         if (!store.available()) {
             log.warn("[policy] 文件策略存储不可用（{}），回落内存存储，重启不保", file);
+        } else if (appName != null && !appName.isBlank() && properties.isIsolateByApp()) {
+            log.info("[policy] 策略文件按应用隔离: app={} file={}", appName, file);
         }
         return store;
+    }
+
+    /**
+     * 策略变更审计落盘（文件存储时与策略文件同目录，独立 CSV）。
+     *
+     * <p>内存存储（未引 datasource）没有文件位置，不注册本 Bean，
+     * 策略中心回落内存环形队列。</p>
+     *
+     * @param store 策略存储
+     * @return 审计存储；非文件存储返回 null（不注册）
+     */
+    @Bean
+    @ConditionalOnMissingBean(PolicyAuditStore.class)
+    public PolicyAuditStore policyAuditStore(PolicyStore store) {
+        if (!(store instanceof FilePolicyStore fileStore) || fileStore.filePath() == null) {
+            return null;
+        }
+        return new FilePolicyAuditStore(fileStore.filePath());
     }
 
     /**

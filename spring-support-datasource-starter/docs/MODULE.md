@@ -26,9 +26,11 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | dispatcher | datasource-bean | JdbcDispatcherProvider | spring-support-datasource-starter | 支持 | 索引文件 META-INF/extensions/com.chua.common.support.concurrent.dispatcher |
+| com.chua.common.support.lang.datasource.kv.KvEngine | bean-jdbc | SpringJdbcKvEngine | spring-support-datasource-starter | 支持 | 索引 `META-INF/extensions/...kv.KvEngine` + `@Spi("bean-jdbc")`；无参构造经 `SpringBeanUtils` 自取宿主 `DataSource`（缺失/多候选时抛可读 `IllegalStateException`，多数据源请改用 `new JdbcKvEngine(ds)`）；探针 4/4 |
 
 ## 4. 任务：已完成
 
+- ~~新增 bean-jdbc（自取宿主 DataSource 的 JDBC KvEngine）~~（2026-12-16，证据：`SpringJdbcKvEngine extends JdbcKvEngine` + `@Spi("bean-jdbc")` + 索引登记；`mvn -o compile` EXIT=0；探针 `KvSpiBeanProbe` 中 `getExtension("bean-jdbc")` 返回 SpringJdbcKvEngine；补 `utils-support-spring-starter` 依赖）
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-15，证据：imports 16 行与 `DsRuntimeAutoConfiguration` 源码实测；`temp/module-quality-report.txt`）
 - ~~GraalVM Native AOT 适配：DynamicDataSource 运行时单候选自举回填 master，数据源未就绪时不拖垮应用（DlServiceStore 读路径同步降级）~~（2026-12-15，证据：datasource/datalake install EXIT=0；tenanted aot38 BUILD SUCCESS；datalake native 冒烟待重建完成复验）

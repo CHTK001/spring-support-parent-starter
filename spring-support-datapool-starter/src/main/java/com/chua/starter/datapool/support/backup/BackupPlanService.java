@@ -160,6 +160,11 @@ public class BackupPlanService {
      *
      * <p>间隔与队列扫描同周期（30 秒），但只挑 {@code plan_next_run_at <= now} 的计划；
      * 入队失败只告警并把下次时间顺延一个周期，避免坏计划每轮刷屏。</p>
+     *
+     * <p><b>多实例安全</b>：多实例共用同一张计划表时，每个实例的 {@code @Scheduled} 都会扫到
+     * 同一批到点计划。这里先用 {@code plan_next_run_at} 做一次条件更新（CAS）抢占——只有
+     * 「更新到 1 行」的实例才入队，其余实例看到值已变即跳过，因此同一到点时刻只会产生一个
+     * 队列任务，不需要额外引入选主或分布式锁。</p>
      */
     @Scheduled(fixedDelayString = "${plugin.backup.queue.interval-ms:30000}")
     public void tickPlans() {
@@ -172,18 +177,31 @@ public class BackupPlanService {
                     .orderByAsc(MsBackupPlan::getId)
                     .last("LIMIT 20"));
             for (MsBackupPlan plan : due) {
+                LocalDateTime claimedFrom = plan.getPlanNextRunAt();
+                LocalDateTime nextRunAt = nextAfter(plan.getPlanCron(), 1);
+                int claimed = planMapper.update(null, Wrappers.<MsBackupPlan>lambdaUpdate()
+                        .eq(MsBackupPlan::getId, plan.getId())
+                        .eq(MsBackupPlan::getPlanEnabled, 1)
+                        .eq(MsBackupPlan::getPlanNextRunAt, claimedFrom)
+                        .set(MsBackupPlan::getPlanNextRunAt, nextRunAt)
+                        .set(MsBackupPlan::getUpdateTime, now));
+                if (claimed == 0) {
+                    log.debug("[backup-plan] 计划 #{} 已被其它实例领取，本实例跳过", plan.getId());
+                    continue;
+                }
                 try {
                     Long taskId = enqueuePlan(plan);
-                    plan.setPlanLastTaskId(taskId);
-                    plan.setPlanLastRunAt(now);
-                    plan.setPlanNextRunAt(nextAfter(plan.getPlanCron(), 1));
-                    plan.setUpdateTime(now);
-                    planMapper.updateById(plan);
+                    planMapper.update(null, Wrappers.<MsBackupPlan>lambdaUpdate()
+                            .eq(MsBackupPlan::getId, plan.getId())
+                            .set(MsBackupPlan::getPlanLastTaskId, taskId)
+                            .set(MsBackupPlan::getPlanLastRunAt, now)
+                            .set(MsBackupPlan::getUpdateTime, now));
                 } catch (Exception e) {
                     log.warn("[backup-plan] 计划 #{} 到点入队失败: {}", plan.getId(), e.getMessage());
-                    plan.setPlanNextRunAt(now.plusMinutes(5));
-                    plan.setUpdateTime(now);
-                    planMapper.updateById(plan);
+                    planMapper.update(null, Wrappers.<MsBackupPlan>lambdaUpdate()
+                            .eq(MsBackupPlan::getId, plan.getId())
+                            .set(MsBackupPlan::getPlanNextRunAt, now.plusMinutes(5))
+                            .set(MsBackupPlan::getUpdateTime, now));
                 }
             }
         } catch (Exception e) {
