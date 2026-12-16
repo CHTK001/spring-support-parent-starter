@@ -77,7 +77,7 @@ flowchart TB
 | 实时通信 | socket、socket-websocket、socket-io、socket-sse、socket-rsocket、sync、rpc | `SocketSessionTemplate`、`SseTemplate`、`SyncServer`/`SyncClient`、`@RpcService`/`@RpcResource` |
 | 任务与治理 | job、taskdistribution、collect、discovery、configcenter、osgi、bundle、mcp、support | `JobOperator`、`DataSyncServer`、`DiscoveryService`、`ConfigCenter`、`BundleManagerService`、`McpToolContributor`、`SupportObjectClient` |
 | 训练与公共数据 | ai-training、ueba、datasearch | `TrainService`、`UebaEngine`、`CreditQueryProvider` |
-| 可观测 | logger-opentelemetry、logger-skywalking | `OtnlEngine`、`TraceContextProvider` |
+| 可观测 | logger-arthas、logger-opentelemetry、logger-skywalking | `OtnlEngine`、`TraceContextProvider` |
 | 文件与远程能力 | control、cdp、filesystem、ssh | `FileStorageTemplate`、`FileServerManager`、`SshServerService`、`WebRtcServer` |
 | 隧道与云 | tunnel、tunnel-ngrok、tunnel-cloudflared、tunnel-tailscale、tencent、aliyun | `TunnelProvider`、`TencentWechatPayGateway`、`AliyunAlipayGateway`、`AlipayClient` |
 
@@ -125,6 +125,7 @@ flowchart TB
 | spring-support-ai-training-starter | AI 训练平台 REST 接入：ZIP 数据上传、异步训练调度、进度与超参数管理 | [README.md](spring-support-ai-training-starter/README.md) |
 | spring-support-ueba-starter | UEBA 行为分析引擎装配：IP 异常流量检测 + 行为序列分析 + 风险融合 + 语义解释 | [README.md](spring-support-ueba-starter/README.md) |
 | spring-support-asynctask-starter | 异步任务与任务分发：状态机 / 取消 / 进度 / 超时 / 重播 / 任务链 + 本机与远端派发、结果回传、节点保活与负载均衡 | [README.md](spring-support-asynctask-starter/README.md) |
+| spring-support-logger-arthas-starter | Logger 的 Arthas 4 桥接：telnet 受限诊断出链路（`OtnlEngine` SPI `arthas`）并落 `LoggerEvent` | [README.md](spring-support-logger-arthas-starter/README.md) |
 | spring-support-logger-opentelemetry-starter | Logger 链路桥接：OpenTelemetry/OTLP 客户端装配、HTTP 请求级 Span 埋点与本地查询 | [README.md](spring-support-logger-opentelemetry-starter/README.md) |
 | spring-support-logger-skywalking-starter | Logger 链路桥接：`plugin.logger.skywalking.*` 写入 OAP 地址（引擎与上下文 SPI 由 utils 提供） | [README.md](spring-support-logger-skywalking-starter/README.md) |
 | spring-support-apm-hotspot-starter | 自研 hotspot agent 扩展：进程内 Span 数据的 `ApmProvider`（SPI `hotspot`），无外部后端 | [README.md](spring-support-apm-hotspot-starter/README.md) |
@@ -407,6 +408,7 @@ mvn -Pnative native:compile
 | spring-support-configcenter-starter | 远程配置中心客户端（Nacos/Apollo/ZK/Redis）+ 热更新 | 1 处 | — | [README](spring-support-configcenter-starter/README.md) · [MODULE.md](spring-support-configcenter-starter/docs/MODULE.md) |
 | spring-support-datasearch-starter | 公共数据服务：天气/定位/台风/汇率/节假日/IP 归属地 | 1 处 | 40 注解 | [README](spring-support-datasearch-starter/README.md) · [MODULE.md](spring-support-datasearch-starter/docs/MODULE.md) |
 | spring-support-logger-starter | 日志采集/检索：服务端存储、查询、链路汇聚与诊断端点 | 4 处 | 1 索引 | [README](spring-support-logger-starter/README.md) · [MODULE.md](spring-support-logger-starter/docs/MODULE.md) |
+| spring-support-logger-arthas-starter | Logger 的 Arthas 4 桥接：受限 telnet 诊断转 `OtnlEngine`（SPI `arthas`）并落 `LoggerEvent` | 1 处 | 1 索引 | [README](spring-support-logger-arthas-starter/README.md) · [MODULE.md](spring-support-logger-arthas-starter/docs/MODULE.md) |
 | spring-support-tencent-starter | 腾讯微信：五种支付下单/查单/退款/通知验签 + 小程序登录 | 1 处 | 1 索引 | [README](spring-support-tencent-starter/README.md) · [MODULE.md](spring-support-tencent-starter/docs/MODULE.md) |
 | spring-support-aliyun-starter | 支付宝开放平台：下单/查单/退款/转账/通知验签 + 登录 | 1 处 | 1 索引 | [README](spring-support-aliyun-starter/README.md) · [MODULE.md](spring-support-aliyun-starter/docs/MODULE.md) |
 | spring-support-ssh-starter | Apache SSHD 服务端：SSH/SFTP 登录服务（默认关闭） | 2 处 | — | [README](spring-support-ssh-starter/README.md) · [MODULE.md](spring-support-ssh-starter/docs/MODULE.md) |
