@@ -153,7 +153,7 @@ sequenceDiagram
 | `plugin.job.log.cleanup-enabled` | `boolean` | `false` | 日志自动清理开关（本模块仅声明配置项，未装配定时清理任务；实际清理入口为 `POST /v2/job/log/cleanup`） |
 | `plugin.job.log.cleanup-retention-days` | `int` | `30` | 日志保留天数（供上述清理入口使用） |
 | `plugin.job.log.cleanup-cron` | `String` | `0 0 0 * * ?` | 清理 cron 表达式（声明项，同上未装配定时任务） |
-| `plugin.job.manage.enable` | `boolean` | `false` | 是否暴露 `/v2/job/**` 治理接口 |
+| `plugin.job.manage.enable` | `boolean` | `true` | 是否暴露 `/v2/job/**` 治理接口（缺省开启，显式 `false` 才关闭；整组管理员权限） |
 | `plugin.job.cache.enabled` | `boolean` | `false` | 是否启用扫描结果缓存 |
 | `plugin.job.cache.ttl-ms` | `long` | `5000` | 缓存 TTL；开启后扫描相位最多滞后 TTL，要求严格相位精度请保持关闭 |
 
@@ -235,7 +235,7 @@ plugin:
 plugin:
   job:
     manage:
-      enable: false   # 是否暴露 /v2/job/** 治理 HTTP 接口；默认 false。需 Servlet Web + spring-webmvc 同时在位
+      enable: true    # 是否暴露 /v2/job/** 治理 HTTP 接口；缺省开启。需 Servlet Web + spring-webmvc 同时在位
 ```
 
 #### ⑦ 扫描缓存（cache.*）
@@ -332,7 +332,7 @@ plugin:
 ### 5.4 生产注意事项
 
 - **持久化实现已并入核心**：宿主持有 MyBatis/数据源运行时（本模块对 `spring-support-mybatis-starter` 为 `provided`）时自动注册三个 `MapperFactoryBean`，不补扫描内部包；数据库驱动由部署壳提供。缺少 MyBatis 时按设计回退内存台账。
-- **治理接口默认关闭是有意设计**：`sys_job` 是全局资源（无归属列），`/v2/job/**` 整组要求管理员权限；`manage.enable=true` 必须配合网关/会话鉴权使用，不要裸暴露。
+- **治理接口缺省开启（管理员权限）**：`sys_job` 是全局资源（无归属列），`/v2/job/**` 整组要求管理员权限；缺省装配，需要时显式 `manage.enable=false` 关闭，不要裸暴露。
 - **两处「分组」不要混**：作业分组 `cluster.group`（对应 `sys_job.sys_job_group`，`@Job(group=...)` 必须与之相等，否则任务登记成功却永不被派发）与选主租约键 `cluster.election-namespace`（同一集群所有节点必须一致，通常留空按应用名推导）是两个概念；后者不一致会分裂成多个各自当 Leader 的集群。
 - **协议两端一致**：调度端 `sync.scheduler.protocol` 与执行器 `server-url` 的 scheme 必须一致，否则执行器「连得上但注册不进去」，调度端执行器列表恒为空。
 - **相位精度取舍**：`scan-interval-ms` 运行下限 100ms；开启 `cache.enabled` 后扫描相位最多滞后 `cache.ttl-ms`，强实时（秒级以内）场景请保持缓存关闭。
@@ -441,7 +441,7 @@ SPI 注册位于 `META-INF/extensions/<接口全限定名>`（内容格式 `alia
 ## 9. 常见问题
 
 - **数据库任务没有持久化？** MyBatis 实现已并入本模块，但运行时依赖为 `provided`：确认宿主持有 MyBatis/数据源并暴露 `SqlSessionFactory`，同时检查数据源、驱动及 `plugin.job.enable`。缺少 MyBatis 时按设计回退内存台账。
-- **`plugin.job.manage.enable=true` 但 `/v2/job/**` 404？** 需同时满足三个条件：Servlet Web 应用 + classpath 有 `spring-webmvc`（`DispatcherServlet`）+ 显式 `enable=true`。缺一则 `jobGovernanceService` / `jobManageController` 均不装配；进程内 `JobOperator` 不受影响。
+- **没有 `/v2/job/**` 治理端点？** 需同时满足三个条件：Servlet Web 应用 + classpath 有 `spring-webmvc`（`DispatcherServlet`）+ 未显式 `enable=false`（缺省开启）。缺一则 `jobGovernanceService` / `jobManageController` 均不装配；进程内 `JobOperator` 不受影响。
 - **任务登记成功了，却永远不被派发？** 检查两层「分组」概念：`@Job(group=...)` / `sys_job.sys_job_group` 必须等于 `plugin.job.cluster.group`（Leader 只扫同组任务）；选主租约键 `cluster.election-namespace` 是另一概念，同集群所有节点取值必须一致（通常留空按 `spring.application.name` 推导），否则会分裂成多个各自当 Leader 的集群。另注意 `@Job` 方法必须无参、`value` 全局唯一，触发方式优先级 cron > fixedDelay > fixedRate。
 - **Spring Boot 4 兼容性？** 核心和扩展均通过 `META-INF/spring/...AutoConfiguration.imports` 登记 `@AutoConfiguration`，按扩展在前、核心兜底在后的顺序装配；生命周期使用 `jakarta.annotation`。`pool.virtual=true`（默认）依赖 JDK 21+ 虚拟线程，需限流时可设 `false` 回退平台线程池。
 

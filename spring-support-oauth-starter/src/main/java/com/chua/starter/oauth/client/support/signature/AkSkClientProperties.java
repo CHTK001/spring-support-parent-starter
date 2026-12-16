@@ -5,7 +5,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * AK/SK 客户端签名配置。
  *
- * <p>{@code plugin.oauth.ak-sk.enabled=true} 且 AK/SK 非空时，
+ * <p>装配条件：{@code plugin.oauth.ak-sk.enabled=true}（缺省开启）；签名动作还要求
+ * {@code enabled && ak/sk 非空}（{@link #available()}）——缺省未配 AK/SK 时拦截器透传不签名，
+ * 配齐凭据即生效，无需再改开关。显式 {@code enabled=false} 才整体不装配。</p>
  * {@link AkSkRequestInterceptor} 才会对 RestTemplate 请求签名。</p>
  *
  * @author CH
@@ -17,7 +19,7 @@ public class AkSkClientProperties {
     /**
      * 是否启用。
      */
-    private boolean enabled;
+    private boolean enabled = true;
 
     /**
      * AccessKeyId。

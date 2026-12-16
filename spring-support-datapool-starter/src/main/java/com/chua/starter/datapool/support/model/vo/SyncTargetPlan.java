@@ -17,6 +17,8 @@ import java.util.List;
  * @param columnMapping      字段映射 JSON，空表示自动配对
  * @param batchSize          批量提交条数
  * @param lastSeq            该目标自己的增量水位（复合水位用 JSON 数组串）
+ * @param csvSpool           是否走文件导入通道（仅全量 + INSERT/OVERWRITE 生效）
+ * @param csvSpoolRows       文件导入每段行数，已归一化（空/小于 1 时为默认值）
  * @author CH
  * @since 4.0.0.44
  */
@@ -29,7 +31,9 @@ public record SyncTargetPlan(
         Integer incBatchSize,
         String columnMapping,
         Integer batchSize,
-        String lastSeq) {
+        String lastSeq,
+        boolean csvSpool,
+        int csvSpoolRows) {
 
     /**
      * 是否增量目标。

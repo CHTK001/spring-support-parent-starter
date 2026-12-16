@@ -196,7 +196,7 @@ public class JobAutoConfiguration {
     @ConditionalOnMissingBean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(name = "org.springframework.web.servlet.DispatcherServlet")
-    @ConditionalOnProperty(prefix = JobProperties.PRE, name = "manage.enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = JobProperties.PRE, name = "manage.enable", havingValue = "true", matchIfMissing = true)
     public JobGovernanceService jobGovernanceService(JobOperator jobOperator,
                                                       JobLogRepository jobLogRepository,
                                                       LeaderElector jobLeaderElector,
@@ -222,7 +222,7 @@ public class JobAutoConfiguration {
     @ConditionalOnMissingBean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(name = "org.springframework.web.servlet.DispatcherServlet")
-    @ConditionalOnProperty(prefix = JobProperties.PRE, name = "manage.enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = JobProperties.PRE, name = "manage.enable", havingValue = "true", matchIfMissing = true)
     public JobManageController jobManageController(JobGovernanceService governance) {
         return new JobManageController(governance);
     }

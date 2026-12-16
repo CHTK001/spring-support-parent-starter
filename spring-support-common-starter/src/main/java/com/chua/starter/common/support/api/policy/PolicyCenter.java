@@ -146,6 +146,40 @@ public class PolicyCenter implements ApplicationEventPublisherAware {
     }
 
     /**
+     * 经 SPI 门户发现并注册模块（OSGi 后装包 / 独立 jar 提供者）。
+     *
+     * <p>只认 {@link PolicyModuleProvider}：{@link PolicyModule} 本身不按 SPI 遍历——
+     * 内置模块多数需要运行时对象（过滤器/属性），而无参实例会以同名把 Spring Bean
+     * 覆盖掉，静默换成一个没接线的对象。</p>
+     *
+     * <p>提供者或单个模块出错只记 WARN 并继续：后装包坏了不能让启动失败。</p>
+     *
+     * @return 新注册的模块数
+     */
+    public int registerSpiModules() {
+        int before = modules.size();
+        try {
+            Map<String, PolicyModuleProvider> providers = com.chua.common.support.spi.ServiceProvider
+                    .of(PolicyModuleProvider.class).list();
+            for (Map.Entry<String, PolicyModuleProvider> entry : providers.entrySet()) {
+                try {
+                    Collection<PolicyModule> provided = entry.getValue().provide();
+                    if (provided != null) {
+                        registerAll(provided);
+                    }
+                    log.info("[policy] SPI 策略模块提供者已装载: {} 模块={}",
+                            entry.getKey(), provided == null ? 0 : provided.size());
+                } catch (RuntimeException e) {
+                    log.warn("[policy] SPI 策略模块提供者 {} 装载失败: {}", entry.getKey(), e.getMessage());
+                }
+            }
+        } catch (RuntimeException | LinkageError e) {
+            log.debug("[policy] SPI 策略模块门户不可用（{}），只用容器 Bean", e.getMessage());
+        }
+        return modules.size() - before;
+    }
+
+    /**
      * 读取模块完整配置：文件策略优先，内存镜像兜底。
      *
      * @param module 模块键

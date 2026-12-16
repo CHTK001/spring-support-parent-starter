@@ -38,8 +38,8 @@ import java.util.Set;
  *
  * <p>把 MCP SDK 的 streamable-HTTP 传输注册成宿主的 Servlet，用它驱动一个
  * 进程内 {@link McpSyncServer}；不另起进程、不内置 Web 容器，端点是否可达
- * 取决于宿主的 Tomcat/Jetty 等容器。默认关闭，需显式配置
- * {@code plugin.mcp.enabled=true}。</p>
+ * 取决于宿主的 Tomcat/Jetty 等容器。缺省开启（{@code matchIfMissing=true}）；
+ * 需要时用 {@code plugin.mcp.enabled=false} 关闭。</p>
  *
  * <p>工具由 {@link McpToolContributor} 提供：本模块只做「收集定义 → 转成
  * SDK 规格 → 调用处理器 → 序列化结果」，不实现任何具体业务。</p>
@@ -49,7 +49,7 @@ import java.util.Set;
  */
 @AutoConfiguration
 @EnableConfigurationProperties(McpProperties.class)
-@ConditionalOnProperty(prefix = "plugin.mcp", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "plugin.mcp", name = "enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Slf4j
 public class McpAutoConfiguration {

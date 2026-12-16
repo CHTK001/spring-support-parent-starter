@@ -34,7 +34,7 @@ flowchart LR
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.mcp.enabled` | `boolean` | `false` | 总开关；显式 `true` 且 Servlet Web 宿主才装配 |
+| `plugin.mcp.enabled` | `boolean` | `true` | 总开关（缺省开启）；显式 `false` 才关闭，Servlet Web 宿主才装配 |
 | `plugin.mcp.endpoint` | `String` | `/mcp` | streamable-HTTP 端点路径（空白回落 `/mcp`，必须与客户端配置一致） |
 | `plugin.mcp.server-name` | `String` | `chua-mcp` | `initialize` 响应中的服务名 |
 | `plugin.mcp.server-version` | `String` | `1.0.0` | `initialize` 响应中的服务版本 |
@@ -44,7 +44,7 @@ flowchart LR
 ```yaml
 plugin:
   mcp:
-    enabled: true                 # 默认 false，不开则全模块不装配
+    enabled: true                 # 缺省 true；仅显式 false 才关闭端点
     endpoint: /mcp                # 可省
     server-name: chua-mcp         # 可省
     server-version: 1.0.0         # 可省
@@ -91,7 +91,7 @@ public McpToolContributor serverTools(ServerManageService serverManageService) {
 
 - `auth-token` 非空才装配安全校验器：请求必须带 `Authorization: Bearer <token>` 或 `X-MCP-Token: <token>`（令牌比较由 SDK 校验器按常量时间比较执行）；未带/错误返回 401 且不进入工具分发。
 - `auth-token` 为空即不鉴权（与未升级节点兼容）；生产暴露端点时务必配置令牌并走环境变量/配置中心，不要把明文写进仓库。
-- 端点默认关闭：引入本模块不等于开放 MCP；只有显式 `plugin.mcp.enabled=true` 才挂端点。`/mcp` 需同时进宿主 OAuth/网关白名单口径核对（本模块不自建用户体系，鉴权只认这枚令牌）。
+- 端点缺省开启：引入本模块即挂端点；不需要时显式 `plugin.mcp.enabled=false`。`/mcp` 需同时进宿主 OAuth/网关白名单口径核对（本模块不自建用户体系，鉴权只认这枚令牌）。
 - SSE 保活由 `keep-alive-seconds` 控制（缺省 30s）；长连接被网关空闲超时掐断时调小或配合网关保活，不要改代码硬编码。
 
 ## 6. 能力矩阵
@@ -108,7 +108,7 @@ public McpToolContributor serverTools(ServerManageService serverManageService) {
 
 | 开关 | 装配条件 | 不配置时 |
 |---|---|---|
-| `plugin.mcp.enabled` | `@ConditionalOnProperty(prefix="plugin.mcp", name="enabled", havingValue="true")` + `@ConditionalOnWebApplication(SERVLET)`（`McpAutoConfiguration` 类级，无 matchIfMissing） | 关闭（缺省 `false`，无 MCP 端点） |
+| `plugin.mcp.enabled` | `@ConditionalOnProperty(prefix="plugin.mcp", name="enabled", havingValue="true", matchIfMissing=true)` + `@ConditionalOnWebApplication(SERVLET)`（`McpAutoConfiguration` 类级） | 开启（缺省 `true`，无配置也挂端点；显式 `false` 才关闭） |
 
 ## SPI
 

@@ -37,6 +37,8 @@ import java.util.List;
  * @param incBatchSize       增量每批数量（单次执行最多同步条数），可为 空表示不限
  * @param hookUrl            Hook 通知地址（http/https），可为 空表示不通知
  * @param hookNotify         Hook 通知时机 DONE/ROW，可为 空默认 DONE；全量模式固定按 DONE 处理
+ * @param csvSpool           是否走文件导入通道（仅全量 + INSERT/OVERWRITE，单目标生效），可为 空默认 false
+ * @param csvSpoolRows       文件导入每段行数，可为 空默认 50000；小于 1 时按默认处理
  * @author CH
  * @since 4.0.0.43
  */
@@ -59,5 +61,7 @@ public record SyncTaskDTO(
         String incField,
         Integer incBatchSize,
         String hookUrl,
-        String hookNotify) {
+        String hookNotify,
+        Boolean csvSpool,
+        Integer csvSpoolRows) {
 }

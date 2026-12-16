@@ -37,7 +37,9 @@ import com.chua.starter.datapool.support.datasync.SyncSourceType;
 import com.chua.starter.datapool.support.datasync.SyncTaskHookNotifier;
 import com.chua.starter.datapool.support.datasync.SyncWriteMode;
 import com.chua.datasource.support.csv.JdbcCsvLoader;
+import com.chua.datasource.support.csv.JdbcCsvLoaders;
 import com.chua.datasource.support.csv.JdbcCsvTarget;
+import com.chua.starter.datapool.support.datasync.MonitorCsvSpoolSyncSink;
 import com.chua.starter.datapool.support.entity.MsSyncTask;
 import com.chua.starter.datapool.support.entity.MsSyncTaskRunLog;
 import com.chua.starter.datapool.support.mapper.MsSyncTaskMapper;
@@ -128,6 +130,11 @@ public class SyncTaskServiceImpl implements SyncTaskService {
        * 默认批量提交条数
        */
     private static final int DEFAULT_BATCH_SIZE = 500;
+
+      /**
+       * 文件导入通道的默认每段行数
+       */
+    private static final int DEFAULT_CSV_SPOOL_ROWS = 50000;
 
       /**
        * 执行开始时刻格式（与 {@code SyncTaskRunLogVO} 的 runTime 一致，供列表/详情展示）
@@ -2200,9 +2207,54 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                     }
                     return converted;
                 });
-        long written = buildSinkFor(task, plan, mapping).writeStream(mapped);
+        long written = writeWithSinkFor(task, plan, mapping, mapped);
         runLogBuffer.info(task.getId(), "写入完成：读 " + readCounter.get() + " 行 / 写 " + written + " 行");
         return written;
+    }
+
+      /**
+       * 按计划选择普通 JDBC Sink 或文件导入 Sink。
+       *
+       * @param task    任务
+       * @param plan    目标计划
+       * @param mapping 字段映射
+       * @param mapped  映射后的行流
+       * @return 实际导入行数
+       * @throws Exception Sink 构造、写入或导入失败
+       */
+    private long writeWithSinkFor(MsSyncTask task, SyncTargetPlan plan, List<SyncFieldMappingVO> mapping,
+                                  Flux<Map<String, Object>> mapped) throws Exception {
+        if (plan.csvSpool()) {
+            return buildCsvSpoolSinkFor(task, plan, mapping).writeStream(mapped);
+        }
+        return buildSinkFor(task, plan, mapping).writeStream(mapped);
+    }
+
+      /**
+       * 构造全量文件导入 Sink。
+       *
+       * <p>方言、CSV 转义和分段导入全部由 utils 层负责；这里只把台账连接转成
+       * {@code JdbcCsvTarget}，并使用映射后的目标列顺序。</p>
+       *
+       * @param task    任务
+       * @param plan    目标计划
+       * @param mapping 字段映射
+       * @return 文件导入 Sink
+       * @throws Exception 目标连接信息不可用或表名非法
+       */
+    private MonitorCsvSpoolSyncSink buildCsvSpoolSinkFor(MsSyncTask task, SyncTargetPlan plan,
+                                                         List<SyncFieldMappingVO> mapping) throws Exception {
+        List<String> targetColumns = mapping.stream().map(SyncFieldMappingVO::target).toList();
+        DatasourceJdbcInfo targetInfo = datasourceService.jdbcInfo(plan.targetDatasourceId());
+        SyncWriteMode mode = SyncWriteMode.from(plan.writeMode());
+        runLogBuffer.info(task.getId(), "写入计划：目标数据源 " + plan.targetDatasourceId()
+                + "，表 " + plan.targetTable() + "，模式 " + mode + "，通道 文件导入，每段 "
+                + plan.csvSpoolRows() + " 行");
+        return new MonitorCsvSpoolSyncSink(
+                "sync-csv-sink-" + task.getId() + "-" + Integer.toHexString(plan.targetTable().hashCode()),
+                targetInfo, plan.targetTable(), targetColumns, plan.csvSpoolRows(),
+                mode == SyncWriteMode.OVERWRITE, null,
+                message -> runLogBuffer.info(task.getId(), message));
     }
 
       /**
@@ -2625,7 +2677,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                     .toList();
             targets.add(new SyncTargetDTO(item.targetDatasourceId(), table, item.writeMode(), item.syncMode(),
                     incFields.isEmpty() ? null : incFields, item.columnMapping(), item.batchSize(),
-                    item.incBatchSize()));
+                    item.incBatchSize(), item.csvSpool(), item.csvSpoolRows()));
         }
         return targets;
     }
@@ -2667,6 +2719,10 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             }
             if (syncMode == SyncMode.CDC) {
                 anyCdc = true;
+                if (Boolean.TRUE.equals(target.csvSpool())) {
+                    throw new IllegalArgumentException(target.targetTable()
+                            + "：文件导入仅全量可用，CDC 请用普通通道");
+                }
                 if (sourceType != SyncSourceType.JDBC) {
                     throw new IllegalArgumentException("CDC 变更捕获仅支持 JDBC 输入源（"
                               + target.targetTable() + "），请改用全量或增量");
@@ -2678,10 +2734,18 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                 }
                 continue;
             }
+            if (syncMode == SyncMode.FULL) {
+                validateCsvSpool(target, writeMode, target.targetDatasourceId());
+                continue;
+            }
             if (syncMode != SyncMode.INCREMENTAL) {
                 continue;
             }
             anyIncremental = true;
+            if (Boolean.TRUE.equals(target.csvSpool())) {
+                throw new IllegalArgumentException(target.targetTable()
+                        + "：文件导入仅全量可用，增量请改用普通通道");
+            }
             if (sourceType != SyncSourceType.JDBC && !sourceType.isHttp()) {
                 throw new IllegalArgumentException("增量模式仅支持 JDBC / HTTP 输入源，文件/目录源请用全量模式（"
                           + target.targetTable() + "）");
@@ -2869,6 +2933,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             task.setSyncTaskLastSeq(null);
         }
         if (syncMode == SyncMode.CDC) {
+            if (Boolean.TRUE.equals(request.csvSpool())) {
+                throw new IllegalArgumentException("文件导入仅全量可用，CDC 请用普通通道");
+            }
             if (sourceType != SyncSourceType.JDBC) {
                 throw new IllegalArgumentException("CDC 变更捕获仅支持 JDBC 输入源，请改用全量或增量");
             }
@@ -2879,6 +2946,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             }
         }
         if (syncMode == SyncMode.INCREMENTAL) {
+            if (Boolean.TRUE.equals(request.csvSpool())) {
+                throw new IllegalArgumentException("文件导入仅全量可用，增量请改用普通通道");
+            }
             if (sourceType != SyncSourceType.JDBC && !sourceType.isHttp()) {
                 throw new IllegalArgumentException("增量模式仅支持 JDBC / HTTP 输入源，文件/目录源请用全量模式");
             }
@@ -2921,6 +2991,10 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                 task.setSyncTaskLastSeq(null);
             }
         }
+        if (syncMode == SyncMode.FULL && Boolean.TRUE.equals(request.csvSpool())) {
+            validateCsvSpoolRequest(request);
+        }
+        applySingleTargetCsvSpool(task, request);
         applyHookConfig(task, request);
     }
 
@@ -3561,7 +3635,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                             item.incBatchSize(),
                             item.columnMapping(),
                             item.batchSize(),
-                            findTargetSeq(task, item.targetDatasourceId(), item.targetTable())));
+                            findTargetSeq(task, item.targetDatasourceId(), item.targetTable()),
+                            Boolean.TRUE.equals(item.csvSpool()),
+                            csvSpoolRowsOf(item.csvSpoolRows())));
                 }
                 return plans;
             }
@@ -3583,7 +3659,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                 task.getSyncTaskIncBatchSize(),
                 task.getSyncTaskColumnMapping(),
                 task.getSyncTaskBatchSize(),
-                task.getSyncTaskLastSeq()));
+                task.getSyncTaskLastSeq(),
+                false,
+                DEFAULT_CSV_SPOOL_ROWS));
     }
 
       /**
@@ -3829,6 +3907,81 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             return DEFAULT_BATCH_SIZE;
         }
         return value;
+    }
+
+      /**
+       * 规范化文件导入每段行数。
+       *
+       * @param value 入参，可为空
+       * @return 每段行数
+       */
+    private int csvSpoolRowsOf(Integer value) {
+        return value == null || value < 1 ? DEFAULT_CSV_SPOOL_ROWS : value;
+    }
+
+      /**
+       * 校验多目标全量目标的文件导入配置。
+       *
+       * @param target          目标配置
+       * @param writeMode       已解析的写入模式
+       * @param datasourceId    目标数据源 ID
+       */
+    private void validateCsvSpool(SyncTargetDTO target, SyncWriteMode writeMode, Long datasourceId) {
+        if (!Boolean.TRUE.equals(target.csvSpool())) {
+            return;
+        }
+        String label = target.targetTable() + "：文件导入";
+        if (writeMode != SyncWriteMode.INSERT && writeMode != SyncWriteMode.OVERWRITE) {
+            throw new IllegalArgumentException(label + "仅支持「追加插入」或「先清空再插入」");
+        }
+        DatasourceJdbcInfo info = datasourceService.jdbcInfo(datasourceId);
+        if (info == null || !JdbcCsvLoaders.supports(info.url())) {
+            throw new IllegalArgumentException(label + "目标库方言暂不支持（" + (info == null ? "无连接信息" : info.url()) + "）");
+        }
+    }
+
+      /**
+       * 校验单目标全量任务的文件导入配置。
+       *
+       * @param request 入参
+       */
+    private void validateCsvSpoolRequest(SyncTaskDTO request) {
+        if (!Boolean.TRUE.equals(request.csvSpool())) {
+            return;
+        }
+        SyncWriteMode writeMode = SyncWriteMode.from(request.writeMode());
+        if (writeMode != SyncWriteMode.INSERT && writeMode != SyncWriteMode.OVERWRITE) {
+            throw new IllegalArgumentException("文件导入仅支持「追加插入」或「先清空再插入」");
+        }
+        DatasourceJdbcInfo info = datasourceService.jdbcInfo(request.targetDatasourceId());
+        if (info == null || !JdbcCsvLoaders.supports(info.url())) {
+            throw new IllegalArgumentException("文件导入目标库方言暂不支持（"
+                    + (info == null ? "无连接信息" : info.url()) + "）");
+        }
+    }
+
+      /**
+       * 将单目标文件导入配置物化为单目标 JSON。
+       *
+       * <p>多目标 JSON 是唯一持久化位置；单目标开启文件导入时选择该位置，
+       * 这样 {@code resolveTargets} 不需要依赖未上线的兼容列。关闭时删除已有 JSON，
+       * 恢复旧三件套解析。</p>
+       *
+       * @param task    目标实体
+       * @param request 入参
+       */
+    private void applySingleTargetCsvSpool(MsSyncTask task, SyncTaskDTO request) {
+        if (!Boolean.TRUE.equals(request.csvSpool())) {
+            if (task.getSyncTaskTargets() != null) {
+                task.setSyncTaskTargets(null);
+                task.setSyncTaskTargetSeqs(null);
+            }
+            return;
+        }
+        SyncTargetDTO target = new SyncTargetDTO(request.targetDatasourceId(), request.targetTable(),
+                request.writeMode(), SyncMode.FULL.name(), null, request.columnMapping(),
+                request.batchSize(), request.incBatchSize(), true, csvSpoolRowsOf(request.csvSpoolRows()));
+        task.setSyncTaskTargets(toJson(List.of(target)));
     }
 
       /**

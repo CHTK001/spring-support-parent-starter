@@ -151,7 +151,7 @@ flowchart TD
 | `plugin.oauth.request-timeout` | long | `15000` | 请求超时（毫秒） |
 | `plugin.oauth.static-token-expire-seconds` | long | `86400`（24 小时） | 静态账号令牌有效期，实际取值夹到 `[60, 604800]` |
 | `plugin.oauth.local-admin-fallback` | boolean | `false` | 取不到用户上下文时兜底为本地 admin（等价绕过鉴权，仅联调） |
-| `plugin.oauth.ak-sk.enabled` | boolean | `false` | AK/SK 请求签名开关；开启且 ak/sk 非空时注册签名拦截器 |
+| `plugin.oauth.ak-sk.enabled` | boolean | `true` | AK/SK 请求签名开关（缺省开启）；仅当 `ak`/`sk` 都非空时才真正签名，缺省未配凭据时拦截器透传 |
 | `plugin.oauth.ak-sk.ak` | String | 无 | AccessKeyId，随请求头发送 |
 | `plugin.oauth.ak-sk.sk` | String | 无 | SecretAccessKey，只用于本地 HMAC，不发送 |
 | `plugin.oauth.retry.enabled` | boolean | `true` | 是否启用重试 |
@@ -441,7 +441,7 @@ plugin:
 ### 5.4 AK/SK 请求签名（对外 API 调用）
 
 - 请求头：`X-Ak` / `X-Time`（毫秒）/ `X-Random`（nonce）/ `X-Sign`；算法 `oauth-app-v1`（common 的 `AppRequestSignature`，与 oauth 握手同一实现）。
-- 客户端：配置 `plugin.oauth.ak-sk.enabled=true`、`ak`、`sk` 后，把 `AkSkRequestInterceptor` 加入 RestTemplate；SK 只参与本地 HMAC，不出网。
+- 客户端：配置 `plugin.oauth.ak-sk.ak` / `sk` 后（开关缺省开启），把 `AkSkRequestInterceptor` 加入 RestTemplate 即签名；SK 只参与本地 HMAC，不出网。
 - 服务端：account 模块的 `AccountApiCredentialFilter`（`plugin.account.api-credential.*`）按 AK 查台账，校验启用 / 过期 / IP 白名单 / 可访问前缀 / 5 分钟时间窗 / nonce 防重放，再验签。
 - 请求体按 UTF-8 文本参与签名；multipart / 二进制接口不要启用该拦截器。
 

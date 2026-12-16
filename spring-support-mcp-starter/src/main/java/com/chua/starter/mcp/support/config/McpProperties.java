@@ -6,14 +6,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * MCP 服务端配置属性。
  *
- * <p>配置前缀：{@code plugin.mcp}。端点默认关闭，只有显式设置
- * {@code plugin.mcp.enabled=true} 才会把 streamable-HTTP 端点挂到宿主
- * Servlet 容器上。完整 YAML 配置示例：</p>
+ * <p>配置前缀：{@code plugin.mcp}。端点缺省开启（`plugin.mcp.enabled` 默认 `true`，显式
+ * `false` 才关闭）；需要鉴权时再配 `auth-token`（非空才校验）。完整 YAML 配置示例：</p>
  *
  * <pre>
  * plugin:
  *   mcp:
- *     enabled: true                 # 是否暴露 MCP 端点（默认 false）
+ *     enabled: true                 # 是否暴露 MCP 端点（默认 true，显式 false 才关闭）
  *     endpoint: /mcp                # 端点路径，必须与客户端配置一致
  *     server-name: chua-mcp         # initialize 响应中的服务名
  *     server-version: 1.0.0         # initialize 响应中的服务版本
@@ -29,9 +28,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class McpProperties {
 
     /**
-     * 是否暴露 MCP 端点，默认关闭
+     * 是否暴露 MCP 端点，默认开启（缺省 true；显式 false 才关闭）
      */
-    private boolean enabled = false;
+    private boolean enabled = true;
 
     /**
      * MCP 端点路径，默认 {@code /mcp}

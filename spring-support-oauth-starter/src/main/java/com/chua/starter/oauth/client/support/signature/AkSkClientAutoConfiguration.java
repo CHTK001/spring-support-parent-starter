@@ -18,7 +18,7 @@ import org.springframework.http.client.ClientHttpRequestInterceptor;
  */
 @AutoConfiguration
 @ConditionalOnClass(ClientHttpRequestInterceptor.class)
-@ConditionalOnProperty(prefix = "plugin.oauth.ak-sk", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "plugin.oauth.ak-sk", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(AkSkClientProperties.class)
 public class AkSkClientAutoConfiguration {
 

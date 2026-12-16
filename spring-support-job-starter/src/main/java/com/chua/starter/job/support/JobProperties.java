@@ -633,13 +633,13 @@ public class JobProperties {
     public static class ManageConfig {
 
         /**
-         * 是否暴露任务治理 HTTP 接口, 默认 false (需应用显式开启)。
+         * 是否暴露任务治理 HTTP 接口, 默认 {@code true}（缺省开启，显式 {@code false} 才关闭）。
          *
          * <p>需 Servlet Web 应用且 classpath 含 {@code spring-webmvc}; 开启后
          * {@code /v2/job/**} 整组要求管理员权限, 请勿裸暴露。</p>
          *
-         * <p>YAML 示例: {@code plugin.job.manage.enable: false}</p>
+         * <p>YAML 示例: {@code plugin.job.manage.enable: true}</p>
          */
-        private boolean enable = false;
+        private boolean enable = true;
     }
 }
