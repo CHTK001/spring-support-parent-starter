@@ -49,7 +49,7 @@ public class DeadLetterProperties {
      *       enable: true
      * }</pre>
      */
-    private boolean enable = false;
+    private boolean enable = true;
 
     /**
      * 死信通道类型（plugin.queue.dead-letter.type）。

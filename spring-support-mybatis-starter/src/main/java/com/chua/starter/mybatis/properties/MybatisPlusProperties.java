@@ -21,7 +21,7 @@ import static com.chua.starter.mybatis.properties.MybatisPlusProperties.PRE;
  *   mybatis:
  *     enable: true                  # 预留开关，模块内暂无消费方，写 false 不会关闭模块
  *     read-only: false              # 只读模式：true 时写操作抛 ReadOnlyException
- *     open-xml-reload: true         # XML 热重载开关，须显式 true 才注册 mapper-reload
+ *     open-xml-reload: true         # XML 热重载开关，缺省 true；显式 false 才不注册 mapper-reload
  *     reload-type: AUTO             # 热重载方式：NONE 不刷新 / AUTO 自动监听
  *     reload-time: 3000             # 热重载轮询间隔（毫秒）
  *     reload-directories:           # 热重载监听目录列表

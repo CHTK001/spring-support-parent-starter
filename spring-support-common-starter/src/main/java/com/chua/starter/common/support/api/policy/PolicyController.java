@@ -272,6 +272,154 @@ public class PolicyController {
     }
 
     /**
+     * 模块健康快照：已注册模块 + 最近一次应用结果（不回读、不重新应用）。
+     *
+     * <p>页面角标用它汇总「有多少模块处于需重启 / 未应用状态」，
+     * 不必逐模块点开。</p>
+     *
+     * @return 每模块一行
+     */
+    @Operation(summary = "策略模块健康")
+    @GetMapping("/health")
+    public ReturnResult<List<Map<String, Object>>> health() {
+        return ReturnResult.ok(center.health());
+    }
+
+    /**
+     * 导出全部策略行（备份 / 迁移用）。
+     *
+     * @param includeSecrets 是否含密钥明文（默认 false，密文只留掩码）
+     * @return {rows, count, exportedAt}
+     */
+    @Operation(summary = "导出策略台账")
+    @GetMapping("/export")
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> export(
+            @RequestParam(defaultValue = "false") boolean includeSecrets) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (PolicyRow row : center.exportRows()) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("module", row.getModule());
+            view.put("configKey", row.getConfigKey());
+            view.put("configValue", !includeSecrets && isSecret(row.getConfigKey())
+                    ? "******" : row.getConfigValue());
+            view.put("valueType", row.getValueType());
+            view.put("description", row.getDescription());
+            rows.add(view);
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("rows", rows);
+        view.put("count", rows.size());
+        view.put("exportedAt", java.time.Instant.now().toString());
+        return ReturnResult.ok(view);
+    }
+
+    /**
+     * 导入策略行：逐行校验后落盘，逐行回执（不中断整批）。
+     *
+     * @param body {rows:[{module,configKey,configValue,valueType?,description?}]}
+     * @return 逐行结果 + anyFailed
+     */
+    @Operation(summary = "导入策略台账")
+    @PostMapping("/import")
+    @SysLog
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> importRows(@RequestBody Map<String, Object> body,
+                                                        jakarta.servlet.http.HttpServletRequest request) {
+        Object raw = body.get("rows");
+        if (!(raw instanceof List<?> list)) {
+            return ReturnResult.error("rows 必须是数组");
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> map) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                map.forEach((k, v) -> row.put(String.valueOf(k), v));
+                rows.add(row);
+            }
+        }
+        String traceId = PolicyTraceContext.current(request);
+        PolicyTraceContext.bind(traceId);
+        try {
+            List<PolicyApplyResult> results = center.importRows(rows);
+            List<Map<String, Object>> view = new ArrayList<>(results.size());
+            boolean anyFailed = false;
+            for (PolicyApplyResult one : results) {
+                view.add(applyView(one.module(), one));
+                anyFailed |= !one.applied() && !one.requiresRestart();
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("total", results.size());
+            result.put("results", view);
+            result.put("anyFailed", anyFailed);
+            result.put("traceId", traceId);
+            return ReturnResult.ok(result);
+        } finally {
+            PolicyTraceContext.unbind();
+        }
+    }
+
+    /**
+     * 策略快照列表（仅文件存储支持，新 → 旧）。
+     *
+     * @return 快照文件名
+     */
+    @Operation(summary = "策略快照列表")
+    @GetMapping("/snapshots")
+    public ReturnResult<List<String>> snapshots() {
+        return ReturnResult.ok(center.snapshots());
+    }
+
+    /**
+     * 立即留一份快照（手工留档 / 大改前兜底）。
+     *
+     * @return 留档后的快照列表
+     */
+    @Operation(summary = "手工留策略快照")
+    @PostMapping("/snapshots")
+    @SysLog
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<List<String>> snapshot() {
+        if (store instanceof FilePolicyStore fileStore) {
+            fileStore.snapshot();
+        }
+        return ReturnResult.ok(center.snapshots());
+    }
+
+    /**
+     * 回滚到指定快照并逐模块重新应用。
+     *
+     * @param name 快照文件名（来自 {@code GET /snapshots}）
+     * @return 逐模块应用结果
+     */
+    @Operation(summary = "回滚策略快照")
+    @PostMapping("/rollback")
+    @SysLog
+    @Permission(role = {"admin", "super_admin"})
+    public ReturnResult<Map<String, Object>> rollback(@RequestParam String name,
+                                                      jakarta.servlet.http.HttpServletRequest request) {
+        String traceId = PolicyTraceContext.current(request);
+        PolicyTraceContext.bind(traceId);
+        try {
+            List<PolicyApplyResult> results = center.rollback(name);
+            Map<String, Object> view = new LinkedHashMap<>();
+            boolean anyFailed = false;
+            List<Map<String, Object>> rows = new ArrayList<>(results.size());
+            for (PolicyApplyResult one : results) {
+                rows.add(applyView(one.module(), one));
+                anyFailed |= !one.applied() && !one.requiresRestart();
+            }
+            view.put("snapshot", name);
+            view.put("results", rows);
+            view.put("anyFailed", anyFailed);
+            view.put("traceId", traceId);
+            return ReturnResult.ok(view);
+        } finally {
+            PolicyTraceContext.unbind();
+        }
+    }
+
+    /**
      * 变更审计流水（最近 N 条，密钥掩码）。
      *
      * @param limit 最多条数（默认 100）

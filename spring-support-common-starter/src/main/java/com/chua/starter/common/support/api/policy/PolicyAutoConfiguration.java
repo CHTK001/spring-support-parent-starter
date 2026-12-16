@@ -234,13 +234,19 @@ public class PolicyAutoConfiguration {
     /**
      * 策略中心门户。
      *
-     * @param store 存储
+     * @param store      存储
+     * @param auditStore 审计落盘存储（可缺失：缺失时只用内存环形）
      * @return 策略中心
      */
     @Bean
     @ConditionalOnMissingBean
-    public PolicyCenter policyCenter(PolicyStore store) {
-        return new PolicyCenter(store);
+    public PolicyCenter policyCenter(PolicyStore store, ObjectProvider<PolicyAuditStore> auditStore) {
+        PolicyCenter center = new PolicyCenter(store);
+        PolicyAuditStore audit = auditStore.getIfAvailable();
+        if (audit != null) {
+            center.setAuditStore(audit);
+        }
+        return center;
     }
 
     /**
