@@ -22,6 +22,8 @@ import java.util.List;
  * @param columnMapping      字段映射 JSON 数组，空表示按同名自动匹配
  * @param batchSize          批量提交条数，空默认 500
  * @param incBatchSize       增量每批数量，空表示不限
+ * @param csvSpool           是否走「文件导入」通道（全量专用：先落 CSV 分段再按段导入），空默认 false
+ * @param csvSpoolRows       文件导入每段行数，空默认 50000；小于 1 按默认处理
  * @author CH
  * @since 4.0.0.44
  */
@@ -33,5 +35,7 @@ public record SyncTargetDTO(
         List<String> incFields,
         String columnMapping,
         Integer batchSize,
-        Integer incBatchSize) {
+        Integer incBatchSize,
+        Boolean csvSpool,
+        Integer csvSpoolRows) {
 }

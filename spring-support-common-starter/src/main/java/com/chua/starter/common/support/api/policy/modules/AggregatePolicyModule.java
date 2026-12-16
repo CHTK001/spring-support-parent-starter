@@ -12,11 +12,11 @@ import java.util.Map;
  * 接口聚合策略模块（{@code aggregate}）：把策略文件里的聚合项写回
  * {@link AggregateProperties} 运行时对象。
  *
- * <p>可热更：{@code maxElementsPerCall} / {@code parallel} /
+ * <p>全部键都可热更：{@code maxElementsPerCall} / {@code parallel} /
  * {@code partialFailureTolerant} / {@code targetTimeoutMillis} /
- * {@code defaultTargets}（下一次聚合调用即按新值）。
- * 装配期项：{@code enable} / {@code parallelThreads} 改了回
- * {@code requiresRestart=true}，不伪装已生效。</p>
+ * {@code defaultTargets} 下一次聚合调用即按新值；{@code enable} 由执行门面
+ * 每次调用实时读 {@link AggregateProperties}，{@code parallelThreads} 变更时
+ * {@code AggregateExecutor} 换池（旧池 shutdown，新池按新线程数建）。</p>
  *
  * @author CH
  * @since 4.0.0.52
@@ -94,11 +94,8 @@ public class AggregatePolicyModule implements PolicyModule {
         if (config == null || config.isEmpty()) {
             return new PolicyApplyResult(name(), true, false, "无聚合策略配置，沿用 YAML");
         }
-        boolean needsRestart = false;
-        boolean needsRestart = false;
-        boolean needsRestart = false;
-        boolean needsRestart = false;
-        Object value;        if ((value = config.get("maxElementsPerCall")) != null) {
+        Object value;
+        if ((value = config.get("maxElementsPerCall")) != null) {
             properties.setMaxElementsPerCall(toInt(value, properties.getMaxElementsPerCall()));
         }
         if ((value = config.get("parallel")) != null && value instanceof Boolean bool) {
