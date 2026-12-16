@@ -113,7 +113,7 @@ flowchart TB
 | spring-support-datasearch-starter | 数据检索服务化：天气/定位/台风/汇率/节假日/IP 归属地的统一 `/v2/**` 契约 | [README.md](spring-support-datasearch-starter/README.md) |
 | spring-support-tencent-starter | 腾讯（微信）能力：五种微信支付下单/查单/退款/通知验签 + 微信小程序登录 | [README.md](spring-support-tencent-starter/README.md) |
 | spring-support-aliyun-starter | 支付宝开放平台集成：下单/查单/退款/单笔转账/通知验签 + 支付宝登录（仅支付宝） | [README.md](spring-support-aliyun-starter/README.md) |
-| spring-support-ssh-starter | Apache SSHD 的 SSH 服务端：随应用启动可登录的 SSH/SFTP 服务端（默认关闭） | [README.md](spring-support-ssh-starter/README.md) |
+| spring-support-ssh-starter | Apache SSHD 的 SSH 服务端：随应用启动可登录的 SSH/SFTP 服务端（缺省不监听，Bean 仍注册；显式 `enabled=true` 才起） | [README.md](spring-support-ssh-starter/README.md) |
 | spring-support-job-starter | 自研分布式任务调度：`@Job` + `@Scheduled` 双扫描，SCHEDULER/EXECUTOR/SINGLE 三角色 | [README.md](spring-support-job-starter/README.md) |
 | spring-support-tunnel-starter | 内网穿透统一入口：`TunnelProvider` SPI 折叠 ngrok/cloudflared/tailscale 差异 | [README.md](spring-support-tunnel-starter/README.md) |
 | spring-support-tunnel-ngrok-starter | ngrok 官方 Agent SDK 实现：本机服务自动暴露公网 URL，无需独立 ngrok CLI | [README.md](spring-support-tunnel-ngrok-starter/README.md) |
@@ -413,7 +413,7 @@ mvn -Pnative native:compile
 | spring-support-logger-arthas-starter | Logger 的 Arthas 4 桥接：受限 telnet 诊断转 `OtnlEngine`（SPI `arthas`）并落 `LoggerEvent` | 1 处 | 1 索引 | [README](spring-support-logger-arthas-starter/README.md) · [MODULE.md](spring-support-logger-arthas-starter/docs/MODULE.md) |
 | spring-support-tencent-starter | 腾讯微信：五种支付下单/查单/退款/通知验签 + 小程序登录 | 1 处 | 1 索引 | [README](spring-support-tencent-starter/README.md) · [MODULE.md](spring-support-tencent-starter/docs/MODULE.md) |
 | spring-support-aliyun-starter | 支付宝开放平台：下单/查单/退款/转账/通知验签 + 登录 | 1 处 | 1 索引 | [README](spring-support-aliyun-starter/README.md) · [MODULE.md](spring-support-aliyun-starter/docs/MODULE.md) |
-| spring-support-ssh-starter | Apache SSHD 服务端：SSH/SFTP 登录服务（默认关闭） | 2 处 | — | [README](spring-support-ssh-starter/README.md) · [MODULE.md](spring-support-ssh-starter/docs/MODULE.md) |
+| spring-support-ssh-starter | Apache SSHD 服务端：SSH/SFTP 登录服务（缺省不监听，Bean 仍注册） | 1 处 | — | [README](spring-support-ssh-starter/README.md) · [MODULE.md](spring-support-ssh-starter/docs/MODULE.md) |
 | spring-support-job-starter | 分布式任务调度：`@Job` + `@Scheduled`，三角色选主 | 4 处 | 6 索引 | [README](spring-support-job-starter/README.md) · [MODULE.md](spring-support-job-starter/docs/MODULE.md) |
 | spring-support-asynctask-starter | 异步任务与任务分发：状态机/取消/进度/超时/重播 + 远端派发 | 5 处 | — | [README](spring-support-asynctask-starter/README.md) · [MODULE.md](spring-support-asynctask-starter/docs/MODULE.md) |
 | spring-support-tunnel-starter | 内网穿透统一入口：`TunnelProvider` SPI | 1 处 | — | [README](spring-support-tunnel-starter/README.md) · [MODULE.md](spring-support-tunnel-starter/docs/MODULE.md) |
