@@ -375,7 +375,7 @@ mvn -Pnative native:compile
 
 ## 附录 C：全模块能力矩阵（2026-12-14）
 
-矩阵按代码扫描填充（`@ConditionalOnProperty`、`@RequestMapping`、`META-INF/extensions` 索引）：开关列为条件装配处数，SPI 列为索引/注解数。逐模块明细见各模块 `README.md` 的「能力矩阵 / 配置开关」与 `docs/MODULE.md` §2/§3。
+矩阵按代码扫描填充（`@ConditionalOnProperty`、`@RequestMapping`、`META-INF/extensions` 索引）：开关列为条件装配处数，SPI 列为索引/注解数。**表中计数是 2026-12-14 的扫描快照**（之后代码仍在演进，例如 2026-12-16 复核发现多处开关默认值已改为「缺省开」），判断当前装配行为请以各模块 `README.md` 的「能力矩阵 / 配置开关」与 `docs/MODULE.md` §2/§3 为准，不要拿本表数字当现状。逐模块明细见同两处文档。
 
 | 模块 | 一句话定位 | 开关 | SPI | 文档 |
 | --- | --- | --- | --- | --- |
