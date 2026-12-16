@@ -196,18 +196,20 @@ com.chua.starter.redis.support.LockTemplateConfiguration
 | 模块 | 开关 | 不配置时 |
 | --- | --- | --- |
 | redis | `plugin.redis.server.enable` | 开 |
-| cache（Redis 二级） | `plugin.cache.enabled` | 关 |
+| cache（Redis 二级） | `plugin.cache.enabled` | 开（`CacheProperties.enabled` 默认 true） |
 | job | `plugin.job.enable` | 开 |
-| queue | `plugin.queue.enable` | 关 |
-| filesystem | `plugin.filesystem.enable` | 关 |
-| socket | `plugin.socket.enable` | 关 |
-| socket-websocket | `plugin.websocket.enable` | 关 |
-| ssh 服务端 | `plugin.ssh.server.enabled` | 关 |
-| bundle | `plugin.bundle.enabled` | 关 |
-| config-center | `plugin.config-center.enable` | 关 |
+| queue | `plugin.queue.enable` | 开（死信 `plugin.queue.dead-letter.enable` 默认关） |
+| filesystem | `plugin.filesystem.enable` | 开（HTTP 文件服务器另有 `plugin.filesystem.storage-server.enable`） |
+| socket | `plugin.socket.enable` | 开 |
+| socket-websocket | `plugin.websocket.enable` | 开（P2P 房间配置前缀 `room.*`，需宿主自备 `RoomProperties` Bean） |
+| ssh 服务端 | `plugin.ssh.server.enabled` | 装配开、**不监听**：`SshServerProperties.enabled` 默认 false，只注册 Bean；显式 true 才起 SSHD |
+| bundle | `plugin.bundle.enabled` | 开 |
+| config-center | `plugin.config-center.enable` | 开（未配置远端地址时无实际配置可拉） |
 | oauth-client | `plugin.oauth.enable` | 开 |
 | swagger | `plugin.swagger.enable` | 开 |
 | tunnel | `plugin.tunnel.enable` | 开 |
+
+> 表里「开/关」指 **Spring 自动装配**（`matchIfMissing`）与属性默认值，2026-12-16 按源码逐条核对；此前本表多处写成「关」是错的。装配开 ≠ 开箱可用：真正监听端口、连外部服务或出业务数据，还需要依赖与配置（见下文「依赖即带入」与各模块 README 的装配说明）。
 | control | `control.webrtc.enabled` | 开 |
 | cdp | `spring.cdp.enabled` | 开（会启动本机 Chromium） |
 
