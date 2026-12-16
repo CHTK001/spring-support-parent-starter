@@ -188,7 +188,7 @@ flowchart LR
 | 操作日志 | `DatasourceOperLogController` / `DatasourceOperLogScheduler` / `DatasourceOperLogListener` | `/ms/datasource/oper-log`（清理每日 04:40，保留 90 天） |
 | 服务信息登记 | `datapoolServiceInfoContributor` | 控制台模块能力 |
 | 数据同步任务 | `SyncTaskController` / `SyncTaskService` / `SyncTaskServiceImpl`（`datasync` 包：源读取、字段映射、Sink、目录监听、写模式） | `/ms/monitor/datasync`（`/tasks` CRUD + run/enable/disable、`/logs` 列表/详情/统计/趋势/重跑、`/preview`、`/validate-source`、`/write-modes`） |
-| CSV 批量导入 | `BulkImportController` / `JdbcCsvLoader` SPI（`mysql` / `postgresql`） | `/ms/monitor/bulkimport`、`/ms/monitor/bulkimport/preview` |
+| CSV 批量导入 | `BulkImportController` / 按方言取 utils 层 `JdbcCsvLoader` SPI（`mysql` / `postgresql`） | `/ms/monitor/bulkimport`、`/ms/monitor/bulkimport/preview` |
 | 数据库备份与恢复 | `DatabaseBackupController` / `DatabaseBackupService` / `BackupEventStreamRegistry` | `/ms/datasource/database-backup`，兼容 `/ms/monitor/database-backup`；历史表 `ms_backup_history` |
 | 数据初始化 | `db/init/V3.2__init_all_datapool.sql` | `datasource_info` 等 10 张表 + 备份历史与 `ms_sync_task*`（幂等，单文件） |
 
@@ -231,7 +231,6 @@ flowchart LR
 | `JdbcDatasourceConnector`（`@Spi("datasource-jdbc")`） | 同上 | 200 |
 | `MiddlewareClientProvider` 各实现（Kafka / InfluxDB / ZooKeeper / SkyWalking …） | 各 `utils-support-*-starter` 的 `META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider`，或 OSGi bundle / 上传 jar（同名以上传为准） | 按 SPI 优先级 |
 | `LocalNginxExecutor`（`@Spi("nginx-local", order=300)`）、`SshNginxExecutor`、`WindowsNginxCommandProvider`、`PosixNginxCommandProvider` | `@Spi` 注解，由 `NginxRuntimeRouter`（`@Component`）按「平台 + 执行通道」配对路由 | 见注解 |
-| `MysqlCsvLoader`（`@Spi("mysql")`）、`PostgresqlCsvLoader`（`@Spi("postgresql")`） | `META-INF/extensions/com.chua.starter.datapool.support.datasync.loader.JdbcCsvLoader` | `键=类名` |
 
 ## 5. 完整配置
 
@@ -531,7 +530,7 @@ curl -N http://127.0.0.1:8080/ms/datasource/metric/stream/1
 
 ### 8.5 CSV 直灌 SPI `JdbcCsvLoader`
 
-`com.chua.starter.datapool.support.datasync.loader.JdbcCsvLoader`：与 datasync 逐行引擎并行的「LOAD 直灌」路径，按目标方言取用（`mysql` 走 `LOAD DATA LOCAL INFILE`，`postgresql` 走 `COPY ... FROM STDIN`）。索引登记在 `META-INF/extensions/com.chua.starter.datapool.support.datasync.loader.JdbcCsvLoader`（`键=类名`）；未注册的方言返回「不支持」，由调用方回退逐行路径。PostgreSQL 实现按类名反射取 pgjdbc 类型，不携带驱动制品——部署方需提供 `org.postgresql:postgresql`，缺驱动时只影响该目标并给出可读原因。
+契约在 utils 层 `com.chua.datasource.support.csv.JdbcCsvLoader`（同包 `MysqlCsvLoader` / `PostgresqlCsvLoader`，索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`，`键=类名`），本模块只按目标方言取用（`mysql` 走 `LOAD DATA LOCAL INFILE`，`postgresql` 走 `COPY ... FROM STDIN`），把台账连接信息转成 `JdbcCsvTarget` 传入。未注册的方言返回「不支持」，由调用方如实报错；PostgreSQL 实现按类名反射取 pgjdbc 类型，不携带驱动制品——部署方需提供 `org.postgresql:postgresql`，缺驱动时只影响该目标并给出可读原因。
 
 ## 9. 常见问题
 

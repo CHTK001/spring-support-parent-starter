@@ -182,7 +182,8 @@ public interface SyncTaskService {
      *
      * <p>与 datasync 逐行引擎分离：文件统一转成规范 CSV 后，按目标库方言走
      * LOAD/COPY 直灌（MySQL {@code LOAD DATA LOCAL INFILE} / PG {@code COPY FROM STDIN}），
-     * 由 SPI（{@code JdbcCsvLoader}）按 {@code jdbc:mysql:/jdbc:postgresql:} 方言选择实现；
+     * 由 utils 层 SPI（{@code com.chua.datasource.support.csv.JdbcCsvLoader}）按
+     * {@code jdbc:mysql:/jdbc:postgresql:} 方言选择实现；
      * 目标库不支持快速导入时该目标直接标记失败并说明原因（不降级逐行——快速模式
      * 的语义就是「只走 LOAD 直灌」，逐行路径由普通同步任务承担）。</p>
      *

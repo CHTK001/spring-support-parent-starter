@@ -48,6 +48,16 @@ public class PolicyCenter implements ApplicationEventPublisherAware {
      */
     private final java.util.Deque<PolicyAuditEntry> audit = new java.util.ArrayDeque<>();
 
+    /**
+     * 审计落盘存储（可空：为空时只用内存环形）。
+     */
+    private volatile PolicyAuditStore auditStore;
+
+    /**
+     * 各模块最近一次应用结果（health 端点用，不触发重新应用）。
+     */
+    private final Map<String, PolicyApplyResult> lastResults = new ConcurrentHashMap<>();
+
     private static final int AUDIT_LIMIT = 500;
 
     /**
@@ -58,6 +68,18 @@ public class PolicyCenter implements ApplicationEventPublisherAware {
     @Override
     public void setApplicationEventPublisher(ApplicationEventPublisher publisher) {
         this.publisher = publisher;
+    }
+
+    /**
+     * 装配审计落盘存储。
+     *
+     * @param auditStore 审计存储（null 表示只用内存环形）
+     */
+    public void setAuditStore(PolicyAuditStore auditStore) {
+        this.auditStore = auditStore;
+        if (auditStore != null) {
+            log.info("[policy] 审计落盘已启用: available={}", auditStore.available());
+        }
     }
 
     /**
@@ -166,6 +188,11 @@ public class PolicyCenter implements ApplicationEventPublisherAware {
         if (target == null) {
             return new PolicyValidationResult(module, true,
                     "策略模块未注册: " + module + "（已保存，装配对应模块后生效）");
+        }
+        // 键白名单：不在模块 keys() 里的键一律拒绝，避免拼错键名静默落盘、模块永远读不到
+        if (configKey != null && !configKey.isBlank() && !target.keys().contains(configKey)) {
+            return PolicyValidationResult.rejected(module,
+                    "键 " + configKey + " 不属于模块 " + module + "（可用: " + target.keys() + "）");
         }
         try {
             return target.validate(configKey, value);

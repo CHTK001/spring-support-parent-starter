@@ -161,6 +161,11 @@
             <artifactId>utils-support-sqlite-starter</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- Spring Bean 取用工具（SpringBeanUtils）：SpringJdbcKvEngine（SPI bean-jdbc）按类型自取宿主 DataSource -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-spring-starter</artifactId>
+        </dependency>
 
     </dependencies>
 

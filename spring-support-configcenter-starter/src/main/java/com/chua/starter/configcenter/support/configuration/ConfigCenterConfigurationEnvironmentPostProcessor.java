@@ -90,7 +90,17 @@ public class ConfigCenterConfigurationEnvironmentPostProcessor implements Enviro
             return;
         }
 
-        configCenter.start();
+        try {
+            configCenter.start();
+        } catch (Exception e) {
+            // 默认开启后配置中心属可选外部依赖：连不上必须降级继续启动，
+            // 不能因远端不可达导致整个应用起不来。
+            log.warn("[配置中心]启动失败，已降级为不使用远程配置: protocol={}, error={}",
+                    configCenterProperties.getProtocol(), e.getMessage());
+            ServiceInfoRegistry.getInstance().registerFlag("config-center", "配置中心", false,
+                    "远程配置中心不可达，已降级", null);
+            return;
+        }
         
         // 保存到全局持有者，供后续使用
         ConfigCenterHolder.setInstance(configCenter);

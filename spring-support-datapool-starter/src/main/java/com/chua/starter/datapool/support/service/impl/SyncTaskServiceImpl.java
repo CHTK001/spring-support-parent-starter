@@ -36,7 +36,8 @@ import com.chua.starter.datapool.support.datasync.SyncSourceOptions;
 import com.chua.starter.datapool.support.datasync.SyncSourceType;
 import com.chua.starter.datapool.support.datasync.SyncTaskHookNotifier;
 import com.chua.starter.datapool.support.datasync.SyncWriteMode;
-import com.chua.starter.datapool.support.datasync.loader.JdbcCsvLoader;
+import com.chua.datasource.support.csv.JdbcCsvLoader;
+import com.chua.datasource.support.csv.JdbcCsvTarget;
 import com.chua.starter.datapool.support.entity.MsSyncTask;
 import com.chua.starter.datapool.support.entity.MsSyncTaskRunLog;
 import com.chua.starter.datapool.support.mapper.MsSyncTaskMapper;
@@ -649,7 +650,8 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                     Path csvFile = Files.createTempFile("bulk-import-", ".csv");
                     try {
                         long written = writeMappedCsv(csvFile, dataRows, output.getColumnMapping(), targetColumns);
-                        long loaded = loader.load(target, output.getTargetTable(), targetColumns, csvFile, encodingOf(request));
+                        long loaded = loader.load(csvTargetOf(target), output.getTargetTable(),
+                                targetColumns, csvFile, encodingOf(request));
                         out.setWriteCount(loaded > 0 ? loaded : written);
                         out.setStatus("SUCCESS");
                         out.setCostMs(costMs(targetStart));
@@ -727,6 +729,16 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             log.warn("[bulk-import] 未找到方言 {} 的 CSV 快速导入实现: {}", dialect, e.getMessage());
             return null;
         }
+    }
+
+      /**
+       * 把台账连接信息转成 utils 层 CSV 直灌契约。
+       *
+       * @param target 台账 JDBC 连接三元组
+       * @return 直灌目标（账号 / 口令为空时归一为空串）
+       */
+    private JdbcCsvTarget csvTargetOf(DatasourceJdbcInfo target) {
+        return new JdbcCsvTarget(target.url(), target.username(), target.password(), target.driverClassName());
     }
 
       /**

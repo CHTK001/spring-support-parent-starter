@@ -46,7 +46,7 @@ public class CodecPolicyModule implements PolicyModule {
     @Override
     public List<String> keys() {
         return List.of("CodecRequestOpen", "CodecResponseOpen", "CodecTraceOpen",
-                "CodecSniffOpen", "CodecType", "ApiSignOpen");
+                "CodecSniffOpen", "CodecType", "CodecRequestKey", "ApiSignOpen");
     }
 
     @Override

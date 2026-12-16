@@ -140,7 +140,7 @@ plugin:
 
 | 配置项 | 类型 | 默认值 | 含义 |
 |---|---|---|---|
-| `plugin.cache.enabled` | `boolean` | `false` | 多级缓存总开关，必须显式开启 |
+| `plugin.cache.enabled` | `boolean` | `true` | 多级缓存总开关（缺省开启；显式 `false` 才不装配） |
 | `plugin.cache.levels` | `List<String>` | `[caffeine, redis]` | 层级读取顺序，越靠前越接近调用方；`caffeine`/`redis` 映射到下方 Bean 名，其余值按 Bean 名大写匹配 |
 | `plugin.cache.caffeine-bean` | `String` | `caffeineCacheManager` | 本地层 `CacheManager` Bean 名 |
 | `plugin.cache.redis-bean` | `String` | `redisCacheManager` | 分布式层 `CacheManager` Bean 名 |
@@ -394,7 +394,7 @@ Redis 层由独立 redis 模块装配，其 `redisCacheManager` 沿用 `RedisCac
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.cache.enabled`（`CacheConfiguration` 类级 + 两 Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.cache.enabled`（`CacheConfiguration` 类级 + 两 Bean 级，`havingValue="true"` + `matchIfMissing=true`，缺省开启，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -402,5 +402,5 @@ Redis 层由独立 redis 模块装配，其 `redisCacheManager` 沿用 `RedisCac
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.cache.enabled` | `@ConditionalOnProperty(prefix="plugin.cache", name="enabled", havingValue="true")`（`CacheConfiguration` 类级，无 matchIfMissing） | 关闭（缺省 `false`，不装配缓存） |
+| `plugin.cache.enabled` | `@ConditionalOnProperty(prefix="plugin.cache", name="enabled", havingValue="true", matchIfMissing=true)`（`CacheConfiguration` 类级 + 两 Bean 级） | 开启（缺省 `true`，不配置即装配缓存；显式 `false` 才关闭） |
 

@@ -15,7 +15,7 @@
 | 路径穿透防护 | 支持 | `FileStorageServerFilter` 统一筛查 `..` 段、反斜杠、NUL 字节与双重编码，命中 400 |
 | 统一对象存储抽象（多 Provider） | 支持 | `FileStorageTemplate`，Provider 经 SPI 选择 |
 | 内置 HTTP 文件服务器 + 分片上传 | 支持 | `FileStorageServerProperties`（`allowed-origins` 默认 `*`） |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.filesystem.enable`（客户端层，无 matchIfMissing）、`plugin.filesystem.storage-server.enable`+`mode`（服务端层，enable matchIfMissing + mode 分流，详见模块 README 开关表） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.filesystem.enable`（客户端层，`matchIfMissing=true`，缺省开启）、`plugin.filesystem.storage-server.enable`+`mode`（服务端层，enable matchIfMissing + mode 分流，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /ms/monitor/file-assets,/v2/file/collab,/{id}/hub,/{id}/events,/v2/file/dir,/v2/file,/v2/file/upload-task,/simple,/task/{taskId}/chunk,/even… |
 | SPI 提供（索引文件 storage×1、spi×6、spi×2、spi×2) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |

@@ -874,7 +874,8 @@ public class DatasourceServiceImpl implements DatasourceService {
     /**
      * 是否支持 CSV 快速导入（LOAD/COPY 直灌）：按 JDBC 方言自动计算。
      *
-     * <p>当前仅 MySQL / PostgreSQL 有 {JdbcCsvLoader} SPI 实现（LOAD DATA INFILE /
+     * <p>当前仅 MySQL / PostgreSQL 有 utils 层 {@code com.chua.datasource.support.csv.JdbcCsvLoader}
+     * SPI 实现（LOAD DATA INFILE /
      * COPY FROM STDIN），其余 JDBC 方言或非 JDBC 类型返回 null（前端据此显示
      * 「不支持快速导入」）。判断依据是台账 database 字段（JDBC 类型存完整 URL
      * 或库名，两者都能带出方言前缀）。</p>

@@ -28,7 +28,7 @@ import org.springframework.context.annotation.Configuration;
  * @since 4.0.0.51
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(prefix = ScatterProperties.PREFIX + ".management", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = ScatterProperties.PREFIX + ".management", name = "enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class ScatterManagementConfiguration {
 

@@ -55,7 +55,7 @@ import static com.chua.starter.common.support.logger.ModuleLog.highlight;
 @Slf4j
 @Configuration
 @EnableConfigurationProperties(QueueProperties.class)
-@ConditionalOnProperty(prefix = QueueProperties.PREFIX, name = "enable", havingValue = "true")
+@ConditionalOnProperty(prefix = QueueProperties.PREFIX, name = "enable", havingValue = "true", matchIfMissing = true)
 @ComponentScan("com.chua.starter.queue")
 public class QueueAutoConfiguration {
 

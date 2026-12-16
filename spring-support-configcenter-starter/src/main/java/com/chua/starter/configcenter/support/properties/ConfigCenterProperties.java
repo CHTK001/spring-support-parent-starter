@@ -15,7 +15,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <pre>{@code
  * plugin:
  *   config-center:
- *     enable: true                            # 总开关，默认 false
+ *     enable: true                            # 总开关，缺省 true（显式 false 才停用）
  *     protocol: nacos                         # 协议：nacos / apollo / zookeeper / redis
  *     address: http://127.0.0.1:8848          # 配置中心地址
  *     username: your-username                 # 认证账号
@@ -56,7 +56,7 @@ public class ConfigCenterProperties {
      *     enable: true
      * }</pre>
      */
-    private boolean enable = false;
+    private boolean enable = true;
 
     /**
      * 连接超时（毫秒）。

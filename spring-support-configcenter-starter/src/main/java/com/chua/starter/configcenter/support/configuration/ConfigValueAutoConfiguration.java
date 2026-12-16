@@ -29,7 +29,7 @@ import org.springframework.context.annotation.Configuration;
 @Slf4j
 @Configuration
 @EnableConfigurationProperties(ConfigCenterProperties.class)
-@ConditionalOnProperty(prefix = ConfigCenterProperties.PRE, name = "enable", havingValue = "true")
+@ConditionalOnProperty(prefix = ConfigCenterProperties.PRE, name = "enable", havingValue = "true", matchIfMissing = true)
 public class ConfigValueAutoConfiguration {
 
     /**

@@ -8,6 +8,7 @@ import com.chua.starter.common.support.api.policy.modules.CorsPolicyModule;
 import com.chua.starter.common.support.api.policy.modules.GrayPolicyModule;
 import com.chua.starter.common.support.api.policy.modules.NoncePolicyModule;
 import com.chua.starter.common.support.api.policy.modules.PathPolicyModule;
+import com.chua.starter.common.support.api.policy.modules.TimeWindowPolicyModule;
 import com.chua.starter.common.support.api.properties.ApiProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -43,7 +44,7 @@ import java.util.List;
 @Configuration(proxyBeanMethods = false)
 @AutoConfiguration
 @EnableConfigurationProperties({PolicyProperties.class, PathTraversalProperties.class,
-        AggregateProperties.class})
+        AggregateProperties.class, TimeWindowProperties.class})
 @ConditionalOnProperty(prefix = "plugin.policy", name = "enable", matchIfMissing = true)
 public class PolicyAutoConfiguration {
 
@@ -126,6 +127,51 @@ public class PolicyAutoConfiguration {
     @ConditionalOnMissingClass("com.chua.datasource.support.engine.FileEngine")
     public PolicyStore memoryPolicyStore() {
         return new MemoryPolicyStore();
+    }
+
+    /**
+     * 时间区间过滤器 Bean（time-window 模块写回目标）。
+     *
+     * @param properties 时间区间 YAML 配置
+     * @return 过滤器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public TimeWindowFilter timeWindowFilter(TimeWindowProperties properties) {
+        return new TimeWindowFilter(properties);
+    }
+
+    /**
+     * 时间区间过滤器注册（路径穿透之后，顺序 MIN_VALUE+4）。
+     *
+     * <p>放在路径穿透之后：先判路径合法性，再判时间窗口，
+     * 避免穿透请求先被时间窗口挡成 403 而看不出真实原因。</p>
+     *
+     * @param filter 过滤器
+     * @return 注册 Bean
+     */
+    @Bean("policyTimeWindowFilterRegistration")
+    @ConditionalOnMissingBean(name = "policyTimeWindowFilterRegistration")
+    public FilterRegistrationBean<TimeWindowFilter> policyTimeWindowFilterRegistration(TimeWindowFilter filter) {
+        FilterRegistrationBean<TimeWindowFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setName("policyTimeWindowFilter");
+        registration.addUrlPatterns("/*");
+        // ApiVersion(MIN) < Nonce(MIN+1) < CodecTrace(MIN+2) < PathTraversal(MIN+3) < 本过滤器(MIN+4)
+        registration.setOrder(Integer.MIN_VALUE + 4);
+        registration.setAsyncSupported(true);
+        return registration;
+    }
+
+    /**
+     * Time-window 策略模块。
+     *
+     * @param filter 时间区间过滤器
+     * @return 模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(TimeWindowPolicyModule.class)
+    public TimeWindowPolicyModule timeWindowPolicyModule(TimeWindowFilter filter) {
+        return new TimeWindowPolicyModule(filter);
     }
 
     /**

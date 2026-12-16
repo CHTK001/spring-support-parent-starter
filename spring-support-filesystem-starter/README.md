@@ -76,7 +76,7 @@ flowchart TB
 
 ## 4. Bean 能力矩阵
 
-自动配置类 `FileSystemAutoConfiguration`：类级 `@ConditionalOnProperty(prefix="plugin.filesystem", name="enable", havingValue="true")`，**默认关闭，必须显式开启**。
+自动配置类 `FileSystemAutoConfiguration`：类级 `@ConditionalOnProperty(prefix="plugin.filesystem", name="enable", havingValue="true")`，**缺省开启（显式 `enable: false` 才停用）**。
 
 | Bean 名 | 类型 | 装配条件（含默认值） | 可否覆盖 | 典型用途 |
 |:--------|:-----|:---------------------|:---------|:---------|
@@ -186,7 +186,7 @@ flowchart TB
 ```yaml
 plugin:
   filesystem:
-    enable: true                 # 总开关，默认 false，必须显式开启
+    enable: true                 # 总开关，缺省开启（显式 false 才停用）
     dir-list: false              # 本机目录浏览接口，生产建议保持 false
     mode: BOTH                   # VIEW / DOWNLOAD / BOTH
     default-provider: local      # 留空取第一个注册成功的 Provider
@@ -316,12 +316,12 @@ plugin:
 </dependency>
 ```
 
-**最小启用示例**（必须显式 `enable: true`，默认关闭）：
+**最小启用示例**（缺省即开启，显式 `enable: false` 才停用）：
 
 ```yaml
 plugin:
   filesystem:
-    enable: true               # 必须显式开启，默认 false
+    enable: true               # 缺省开启，显式 false 才停用
     default-provider: local
     providers:
       local:
@@ -394,7 +394,7 @@ plugin:
 
 **生产注意事项**：
 
-- **安全**：总开关必须显式 `enable: true`（默认 false，漏配则整个模块不装配）；`dir-list` 生产保持 `false`（本机目录浏览接口）；`access-key`/`secret-key` 走配置中心或环境变量注入，不要明文进仓库；`allowed-extensions` 按需放开并自评回显（存储型 XSS）风险；私有桶需 classpath 提供 oauth 模块，并配置 `plugin.oauth.file-storage.private-buckets`（或 `storage-server.private-buckets`）。
+- **安全**：总开关缺省开启（显式 `enable: false` 才不装配）；`dir-list` 生产保持 `false`（本机目录浏览接口）；`access-key`/`secret-key` 走配置中心或环境变量注入，不要明文进仓库；`allowed-extensions` 按需放开并自评回显（存储型 XSS）风险；私有桶需 classpath 提供 oauth 模块，并配置 `plugin.oauth.file-storage.private-buckets`（或 `storage-server.private-buckets`）。
 - **CORS 头**：`allowed-headers` 必须覆盖前端实际发出的全部自定义头（`X-Trace-Id`、`X-Requested-With`、`X-Req-Fingerprint`、`x-oauth-token` 等），缺一个预检即整体失败；开启 `allow-credentials` 后 `allowed-origins` 应从 `*` 收紧为具体来源白名单。
 - **内存任务易失**：分片上传任务保存在 `UploadTaskManager` 的内存 `ConcurrentHashMap`，重启即清空（`temp-path`/`temp-dir` 当前仅声明未生效，分片暂存在系统临时目录）；对强持久化有要求时，需自行落库或接受重启丢任务的窗口。
 - **端口**：`storage-server.port=18082` 仅在 `mode=standalone` 时监听；默认 `embedded` 形态走应用端口 + `/fs`。历史 `plugin.filesystem.servers`（`FileServerManager`）与 `storage-server` 相互独立，两套同时开启会各占一套端口，排查冲突时不要只看 `storage-server`。
@@ -461,7 +461,7 @@ plugin:
 | 路径穿透防护 | 支持 | `FileStorageServerFilter` 统一筛查 `..` 段、反斜杠、NUL 字节与双重编码，命中 400 |
 | 统一对象存储抽象（多 Provider） | 支持 | `FileStorageTemplate`，Provider 经 SPI 选择 |
 | 内置 HTTP 文件服务器 + 分片上传 | 支持 | `FileStorageServerProperties`（`allowed-origins` 默认 `*`） |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.filesystem.enable`（`FileSystemAutoConfiguration` 客户端层，`havingValue="true"` 无 matchIfMissing）、`plugin.filesystem.storage-server.enable`（服务端层，`havingValue="true"` + `matchIfMissing=true`；其 `mode=embedded|standalone` 决定装配哪侧，详见模块 README 开关表） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.filesystem.enable`（`FileSystemAutoConfiguration` 客户端层，`havingValue="true"` + `matchIfMissing=true`，缺省开启）、`plugin.filesystem.storage-server.enable`（服务端层，`havingValue="true"` + `matchIfMissing=true`；其 `mode=embedded|standalone` 决定装配哪侧，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /ms/monitor/file-assets,/v2/file/collab,/{id}/hub,/{id}/events,/v2/file/dir,/v2/file,/v2/file/upload-task,/simple,/task/{taskId}/chunk,/even… |
 | SPI 提供（索引文件 storage×1、spi×6、spi×2、spi×2) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -470,6 +470,6 @@ plugin:
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.filesystem.enable` | `@ConditionalOnProperty(prefix="plugin.filesystem", name="enable", havingValue="true")`（客户端模板层，无 matchIfMissing） | 关闭（缺省 `false`，不装客户端模板） |
+| `plugin.filesystem.enable` | `@ConditionalOnProperty(prefix="plugin.filesystem", name="enable", havingValue="true", matchIfMissing=true)`（客户端模板层） | 开启（缺省 `true`，不配置即装客户端模板；显式 `false` 才关闭） |
 | `plugin.filesystem.storage-server.enable` + `mode` | `@ConditionalOnProperty(prefix="plugin.filesystem.storage-server", name="enable", havingValue="true", matchIfMissing=true)`，再按 `mode` 分流：`embedded`（matchIfMissing）走嵌入式服务端，`standalone` 走独立服务端 | 开启（缺省 `enable=true`、`mode=embedded`，不配置即嵌入式服务端） |
 

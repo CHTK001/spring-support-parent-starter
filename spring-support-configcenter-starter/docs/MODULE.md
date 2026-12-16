@@ -6,7 +6,7 @@
 - 依赖方向：上游为远程配置中心连接（`protocol/address` 等配置）；下游：宿主开启 `plugin.config-center.enable=true` 后自动装配与热更新生效。
 - 边界：归属本模块的是配置加载/绑定/热刷新机制；不归属各业务自身的配置语义（见规则.md R1/R2）。
 - 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `ConfigValueAutoConfiguration`（单行，实测）；另有环境后置处理器 `ConfigCenterConfigurationEnvironmentPostProcessor` 于启动早期绑定同一 `ConfigCenterProperties`。
-- 协作契约（与相邻模块）：总开关 `enable` 默认 false（§2 注解与属性类注释一致），协议四选一由 `protocol` 决定，连不上走失败关闭（后置处理器直接返回、不建连接）。
+- 协作契约（与相邻模块）：总开关 `enable` 缺省 true（§2 注解与属性类注释一致），协议四选一由 `protocol` 决定；远端不可达时环境后处理器降级继续启动（WARN + 服务信息标记不可用），不阻断应用启动。
 
 ## 2. 功能矩阵
 
@@ -38,6 +38,6 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`ConfigValueAutoConfiguration`（imports 单行，`@ConditionalOnProperty(PRE, "enable", havingValue="true")`）、`ConfigCenterProperties`（`PRE = "plugin.config-center"`，`ignoreInvalidFields=true` 全文示例在类 javadoc）、`ConfigCenterConfigurationEnvironmentPostProcessor`（启动早期绑定）。
-- 当前有效口径：`enable` 默认 false，未开启时后置处理器直接返回且不建远程连接；热更新三子开关默认均 true（value/config-value 注解与防抖 100ms，见属性类示例注释）。
+- 当前有效口径：`enable` 缺省 true；开启后环境后处理器按 `protocol` 取 SPI 建连，远端不可达时降级继续启动（后置处理器 WARN 后返回，Bean 层取不到实例也直通）；热更新三子开关默认均 true（value/config-value 注解与防抖 100ms，见属性类示例注释）。
 - 易踩坑：`ignoreInvalidFields=true` 会吞绑定错误，配置写错时先查日志而非断言未装配；`namespace-id` 缺省回落 `spring.profiles.active`，多环境同中心时先核归属命名空间。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`ConfigCenterProperties.java` L9–44 与 `ConfigValueAutoConfiguration.java` L31–32、imports 单行实测）。

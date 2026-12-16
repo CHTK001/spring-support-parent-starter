@@ -18,7 +18,7 @@ import java.util.List;
  * <pre>{@code
  * plugin:
  *   bundle:
- *     # 总开关：默认 false，必须显式置 true，自动配置才会注册任何 Bean
+ *     # 总开关：缺省 true（显式 false 才让自动配置不注册任何 Bean）
  *     enabled: true
  *     # 启动时先卸载（按 Bundle 符号名），再安装（按 Maven 坐标）；单项失败仅 warn
  *     uninstall-at-startup:
@@ -53,7 +53,7 @@ public class BundleProperties {
      *     enabled: true
      * }</pre>
      */
-    private boolean enabled = false;
+    private boolean enabled = true;
 
     /**
      * 启动时自动安装的 Bundle Maven 坐标列表。

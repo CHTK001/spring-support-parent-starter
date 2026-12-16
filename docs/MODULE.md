@@ -83,7 +83,8 @@
 
 ## 6. 任务：未完成
 
-- 暂无
+- job-starter 三个 Native 主类入口需拆 profile 或由宿主分别指定主类。
+- `AuthClientConfiguration` 改为 `proxyBeanMethods = false` 后，需在 system 的 Native 产物上复验（构建+冒烟）。
 
 ## 7. 上下文说明（大任务后必更新）
 

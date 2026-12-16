@@ -1,4 +1,4 @@
-模块：spring-support-datapool-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datapool-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-datapool-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datapool-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
@@ -14,15 +14,14 @@
 | --- | --- | --- |
 | 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
 | HTTP 端点 | 支持 | /ms/monitor,/ms/datasource/database-backup,/stream,/ms/datasource/metric,/ms/datasource/oper-log,/ms/datasource/tunnel,/ms/monitor/db,struct… |
-| SPI 提供（索引文件 loader×2、cdc×2、connector×5) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
+| SPI 提供（索引文件 cdc×2、connector×5）与消费（utils 层 `JdbcCsvLoader`） | 支持 | META-INF/extensions 索引登记，按名/默认取用；CSV 直灌实现已下沉 utils-support-datasource-starter |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| loader | mysql | MysqlCsvLoader | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.datasync.loader |
-| loader | postgresql | PostgresqlCsvLoader | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.datasync.loader |
+| com.chua.datasource.support.csv.JdbcCsvLoader（消费） | mysql / postgresql | MysqlCsvLoader / PostgresqlCsvLoader | utils-support-datasource-starter | 支持 | 索引 META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader；本模块经 `ServiceProvider.of(JdbcCsvLoader.class).getExtension(dialect)` 取用 |
 | cdc | datasource-mysql | MysqlCdcCapabilityProbe | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.cdc |
 | cdc | datasource-postgresql | PostgresqlCdcCapabilityProbe | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.cdc |
 | connector | datasource-app | AppDatasourceConnector | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.connector |
@@ -33,8 +32,8 @@
 
 ## 4. 任务：已完成
 
-- ~~备份中心全面增强后端（按表重试 / 计划台账与调度 / 保留可配 / 自动校验回写 / 恢复建库与语句预览）~~（2026-12-15，证据：定向编译 EXIT=0；新 jar SHA `9E85E038…` 已备好待独占窗口部署，当前 194 lib 被别会话同批覆盖为 `6DD35AF4…`，`/plans` 与 `/restore/preview` 直连回 404 系旧 jar 未换新所致）
-- ~~备份中心统计扩展（近7日成功率 / 失败Top数据源 / 平均耗时，仍走 `/history/stats` 同范围聚合）~~（2026-12-15，证据：194 直连验证 weekTotal=2、failureTop=[monitordb:2]、avgDurationMs=3196，jar SHA `3A1C6B1F…` 已整批部署；浏览器下钻待窗口）
+- ~~备份中心全面增强后端（按表重试 / 计划台账与调度 / 保留可配 / 自动校验回写 / 恢复建库与语句预览）~~（2026-12-16，证据：整批部署完成——194 `upgrade-20261202\lib` 的 datapool jar 替换为 SHA `9E85E038…`（1577048 B，备份 `*.bak-enhance1-20261215-191903`），停进程按 `monitor.args` 命令行精确匹配后 `schtasks /run /tn MonitorBackend` 拉起，上传/落地 SHA 双端一致；直连 `/plans` 200 空列表、`/history/stats` 含 `weekTotal/failureTop/avgDurationMs`、`/restore/preview` 对不存在目标回业务错误、`/config` 可读；浏览器复验通过统计下钻、导出当前页（863 B 内容一致）、队列抽屉、整任务重试（`/queue/38/retry` 200 → #38 SUCCESS）、计划新建停用→手动触发 #50（396 表 6m12s SUCCESS、历史「已校验」）→删除双路径、保留上限 5↔0 保存回读、恢复建库开关与只读预览（取消未执行）、操作列几何全部入视口、操作日志 BACKUP/BACKUP_DELETE 落库；写入数据已还原基线，详见 `D:\ch\验收报告\03-数据中心\备份中心验收文档\备份中心验收文档.md` §十九与同目录 `F2-01`～`F2-09` 截图。2026-12-16 09:00 补验收口：导出三档（当前页 2 行 / 筛选全部 2 行 / 已勾选 1 行，用页面钩子截取生成内容）与按表重试真实路径（造 item=FAILED 夹具 task 51 → `retry-tables` 返回 true → 执行后 `failedTables=[{sys_database_version, 数据源不存在: 999999}]`）均通过，夹具与日志已删回基线）
+- ~~备份中心统计扩展（近7日成功率 / 失败Top数据源 / 平均耗时，仍走 `/history/stats` 同范围聚合）~~（2026-12-15，证据：194 直连验证 weekTotal=2、failureTop=[monitordb:2]、avgDurationMs=3196；2026-12-16 浏览器统计带与两处下钻均已真点通过）
 - ~~备份中心增强后端（历史服务端状态/范围/内容筛选与排序、统计端点、操作人落库与 V3.7 增列）~~（2026-12-14，证据：`mvn -o -pl spring-support-datapool-starter -am compile` EXIT=0，源文件 BOM=0/FFFD=0；浏览器复验待共享窗口）
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`DatapoolAutoConfiguration` 全文与 imports 单行实测；`temp/module-quality-report.txt`）
@@ -42,17 +41,19 @@
 - ~~文件表多格式实测（8082 宿主侧）~~（2026-12-14，证据：补 `utils-support-excel-starter`/`utils-support-dbf-starter`/`javadbf` 到 8082 lib 后六格式经五端点全通，id 90–95 均已删回读，报告 `03-数据中心\文件表生产级验收\` 下 `formats-8082-output.txt`；8848 后半程仍在前端包 §5）
 - ~~依赖瘦身：mongodb 驱动版本上提 parent 根 POM~~（2026-12-14，证据：5.13.0 inline 删除、5.15.0 由 spring-support-parent-starter dependencyManagement 单源托管；`mvn -o -llr clean compile` EXIT=0；debezium connector 版本缺失为本地仓 utils-support-debezium-starter 旧 POM 失效，与本次无关）
 - ~~P3C 逐文件深度审查修复 PostgresqlCsvLoader 裸构造器实例化~~（2026-12-14，证据：CopyManager 构造改为 `ReflectUtils.newInstance`，`copyIn` 目标异常解包与驱动缺失显式异常不变；编码 BOM=0/UTF8=OK/FFFD=0；单文件影子编译 `javac` EXIT=0 后整模块 `mvn compile` 已于 23:49 真落盘 class，退出码以命令回传为准）
+- ~~CSV 直灌 SPI 下沉 utils（本模块只留消费方）~~（2026-12-16，证据：`JdbcCsvLoader` / `MysqlCsvLoader` / `PostgresqlCsvLoader` 与索引迁到 `utils-support-datasource-starter` 的 `com.chua.datasource.support.csv`，本模块旧 `support/datasync/loader` 三个源文件与 `META-INF/extensions/com.chua.starter.datapool.support.datasync.loader.JdbcCsvLoader` 已删；`SyncTaskServiceImpl` 改为注入 utils 契约并把台账 `DatasourceJdbcInfo` 转 `JdbcCsvTarget`；`mvn -o -q compile -DskipTests -pl spring-support-datapool-starter` EXIT=0；真实 jar 上 `ServiceProvider.of(JdbcCsvLoader.class).getExtension("mysql"/"postgresql")` 均命中、`oracle` 回 null；utils 侧门户测试 4/4；编改文件 BOM=0/NOT_UTF8=0/FFFD=0。bulkImport 真实落库回归未做，见 §6）
 
 ## 5. 任务：进行中
 
-- 备份中心增强浏览器复验（2026-12-14 开始；代码已落：服务端筛选/排序/统计、操作人、前端统计带与批量动作；阻塞：共享 8848/8082 间歇不可达，下一步：稳定窗口内真点搜索/导出/调度/配置/工具并截图）
+
+- 备份中心增强浏览器复验（2026-12-14 开始；已收口，见 §4：2026-12-16 完成整批部署与全项复验，含导出三档与按表重试真实路径；剩余仅有 194 环境侧的整组刷新事项，见 §6）
 - ~~文件表管理台门控收口（后端）~~（2026-12-15，证据：`mvn -o -pl spring-support-datapool-starter -DskipTests compile` BUILD SUCCESS；802 最终补丁整包替换 8082 业务口 200，`filetable-gate-accept.cjs` 21/21 全过（CSV 只读导出 rowCount=5 + 12 类写操作可读拒绝 + 数据不变 + 删源回读），见 `03-数据中心\文件表生产级验收\gate-backend-output.txt`；前端门控与浏览器验收仍在下条）
 - MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：employees 示例库经 datapool 管理台五端点对 JDBC/file 的只读链路复验；本地 Engine 探针已 44/44 落 `03-数据中心\文件表生产级验收\文件表生产级验收.md`「MySQL 官方例子全 Engine 实测」章节；阻塞：8082 间歇不可达）
 
 ## 6. 任务：未完成
 
-- 备份中心全面增强的整组部署与浏览器复验（原因：194 lib 同目录被别会话同批覆盖、8082 实际 classpath 不带 upgrade 目录，前端构建又被别会话模板语法错误挡住；前置：目录独占窗口整组替换新 jar 并重启宿主，直连验证 `/plans`、`/config/retention`、`/restore/preview` 后再逐控件截图）
-- 备份中心增强的浏览器复验（原因：共享 8848/8082 间歇不可达，未在同一窗口拿到搜索/导出/调度切换/配置/工具终态；前置：后端稳定 200 后逐控件断言请求+界面+业务状态并截图）
+- CSV 直灌（bulkImport → utils `JdbcCsvLoader`）真实落库回归（原因：迁包后只做到 SPI 可达与编译绿，未在真实目标库跑 `LOAD DATA LOCAL INFILE` / `COPY ... FROM STDIN`；前置：可用的 MySQL/PostgreSQL 目标与 8082 新 datapool jar，断言写入行数与目标表实际行数一致、失败目标如实报错）
+- 备份中心全面增强的剩余验收：**已收口**（2026-12-16 补验：导出三档内容全部核验通过；按表重试真实路径以 task 51 / item FAILED 夹具验证返回 `true` 并产出 `failedTables` 表级错误，夹具与日志已删回基线）
 - 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
 
 ## 7. 上下文说明（大任务后必更新）
@@ -60,4 +61,5 @@
 - 关键类/入口：`DatapoolAutoConfiguration`（imports 单行；全包组件+Mapper 扫描）、`DatapoolProperties`（`enabled`/连接 TTL）、§4 已落的备份中心与文件表五端点（`DbConsoleController`）。
 - 当前有效口径：无 `@ConditionalOnProperty` 总开关行，随宿主装配生效（§2 原扫描行属实）；服务信息标志读 `properties.isEnabled()` 与 TTL 配置，改名需同步前端开关表。
 - 易踩坑：`@EnableScheduling` 在本配置内开启，引入即带定时副作用（R5，宿主评估）；新建子包组件须在本包扫描范围内存放，包外类静默漏装配。
-- 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`DatapoolAutoConfiguration.java` 全文 39 行与 imports 单行实测；§5 备份/文件表复验未动）。
+- 最近一次大任务结论：2026-12-16 备份中心全面增强已完成整批部署与**全项**复验（jar `9E85E038…` 上线；统计下钻、导出三档（当前页 2 行 / 筛选全部 2 行 / 已勾选 1 行，用页面钩子截取前端生成内容）、队列抽屉、整任务重试、按表重试真实路径（item=FAILED 夹具 → 受理 true → `failedTables` 表级错误）、计划新建/手动触发/删除、保留上限保存回读、恢复建库开关与只读预览、操作列几何、操作日志落库全部通过，截图 `F2-01`～`F2-09`）。**部署口径**：停旧进程必须按 `monitor.args` 命令行匹配而不是只按 8082 监听 PID——慢启中的实例尚未监听却持有 jar 句柄，只按端口停会漏停并与计划任务并发拉起第二份。**环境口径**：成对模块（`utils-common` ↔ `utils-spring`）必须同批对齐，只换其一会在 `spring.factories` 反射阶段报 `NoClassDefFoundError` 使 8082 反复启不来、登录 500；判定就绪要按 PID 过滤 `boot.log` 并真打一次登录。**验收口径**：`retryTables` 只放行 FAILED/SKIPPED 的 item（item=DONE 返回 false 是设计）；浏览器会拦截连续自动下载，导出类验收应断言前端生成内容而非只等文件落地。
+- CSV 直灌 SPI 归属（2026-12-16 定版）：`JdbcCsvLoader` / `JdbcCsvTarget` / `MysqlCsvLoader` / `PostgresqlCsvLoader` 属 utils 层 `com.chua.datasource.support.csv`，本模块只保留「按 `jdbc:mysql:/jdbc:postgresql:` 选方言 + `DatasourceJdbcInfo → JdbcCsvTarget` 转换」。改名/迁包时索引文件名与行内 FQN 必须同改，且不得在本模块再放第二份实现（R4 重复实现 = S0）。**发版必须成对**：新的 datapool jar 依赖 `utils-support-datasource-starter` 里的这些类，旧 utils jar 会让取用落空（`getExtension` 返回 null → bulkImport 报「方言不支持」），两个 jar 必须同批替换。

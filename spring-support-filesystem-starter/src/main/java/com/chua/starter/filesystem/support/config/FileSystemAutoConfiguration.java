@@ -48,7 +48,7 @@ import org.springframework.core.Ordered;
 @Configuration
 @EnableConfigurationProperties({FileStorageProperties.class, FileStorageUploadProperties.class,
         FileStorageServerProperties.class})
-@ConditionalOnProperty(prefix = FileStorageProperties.PREFIX, name = "enable", havingValue = "true")
+@ConditionalOnProperty(prefix = FileStorageProperties.PREFIX, name = "enable", havingValue = "true", matchIfMissing = true)
 public class FileSystemAutoConfiguration {
 
       /**

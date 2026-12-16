@@ -104,6 +104,48 @@ public final class PolicyValues {
     }
 
     /**
+     * 取列表值（Collection 或逗号分隔文本），保留出现顺序。
+     *
+     * @param config 配置
+     * @param key    键
+     * @return 去空列表
+     */
+    public static java.util.List<String> list(Map<String, Object> config, String key) {
+        return list((Object) config.get(key));
+    }
+
+    /**
+     * 取列表值（单值或集合，兼容 validate 收到的原始值）。
+     *
+     * @param value 原始值
+     * @return 去空列表
+     */
+    public static java.util.List<String> list(Object value) {
+        java.util.List<String> result = new java.util.ArrayList<>();
+        if (value == null) {
+            return result;
+        }
+        if (value instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                if (item != null) {
+                    String text = String.valueOf(item).trim();
+                    if (!text.isEmpty()) {
+                        result.add(text);
+                    }
+                }
+            }
+            return result;
+        }
+        for (String part : String.valueOf(value).split(",")) {
+            String text = part.trim();
+            if (!text.isEmpty()) {
+                result.add(text);
+            }
+        }
+        return result;
+    }
+
+    /**
      * 加入非空项。
      *
      * @param target 目标集合

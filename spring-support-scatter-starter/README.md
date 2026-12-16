@@ -602,7 +602,7 @@ public class ClusterInfoService {
 
 | 功能 | 状态 | 依据 |
 |---|---|---|
-| 配置开关（共 4 处 ConditionalOnProperty，外加管理面双条件） | 支持 | `enabled`（缺省 true）、`self-balance`（缺省 true）、`management.enabled`（缺省 false + Servlet Web 双条件）、`management.write-enabled`（缺省 false 且需先开 enabled）；见下开关表 |
+| 配置开关（共 4 处 ConditionalOnProperty，外加管理面双条件） | 支持 | `enabled`（缺省 true）、`self-balance`（缺省 true）、`management.enabled`（缺省 true + Servlet Web 双条件）、`management.write-enabled`（缺省 false 且需先开 enabled）；见下开关表 |
 | HTTP 端点 | 支持 | 只读 `/scatter/status|members|pool|events|faults|health|cluster|events/stream`；写端点 `/scatter/admin/state|sync|sync/state|sync/cancel|drain|undrain|strategy|weight|metrics/reset`（`ScatterManagementController` / `ScatterAdminController` 源码映射） |
 | 流式转发 | 支持 | `plugin.scatter.forward-streaming`（缺省 true）：响应头交付即逐块中继，断流计 `streamBroken` 不重试；关闭走整段快照（`ScatterForwardEngine#attemptStreaming`） |
 | 跨节点聚合 | 支持 | `plugin.scatter.cluster.enabled`（缺省 false）：本节点直读、逐台拉对端 `status`+`health`、失败标 `unreachable` 只累加可达节点（`ScatterManagementController#cluster`） |
@@ -616,7 +616,7 @@ public class ClusterInfoService {
 |---|---|---|
 | `plugin.scatter.enabled` | `ScatterConfiguration` 类级 `@ConditionalOnProperty(..., havingValue="true", matchIfMissing=true)` | 开启（不写配置即组网） |
 | `plugin.scatter.self-balance` | `selfBalanceFilter` Bean 级同款门控 | 开启（不写配置即注册 Filter） |
-| `plugin.scatter.management.enabled` | `ScatterManagementConfiguration` 类级：`havingValue="true"`（无 matchIfMissing）+ Servlet Web 双条件 | 关闭（不注册任何管理端点与事件桥） |
+| `plugin.scatter.management.enabled` | `ScatterManagementConfiguration` 类级：`havingValue="true"` + `matchIfMissing=true`（缺省开启）+ Servlet Web 双条件 | 开启（只读管理端点与事件桥；显式 `false` 才关闭） |
 | `plugin.scatter.management.write-enabled` | `scatterAdminController` Bean 级：`havingValue="true"`（且外层管理面已装配） | 关闭（无写端点） |
 | `plugin.scatter.cluster.enabled` | 非装配条件，是端点内二次判断：`/scatter/cluster` 仅在 `management.enabled=true` 时存在，`cluster.enabled=false` 时返回 `enabled=false` 空视图 | 关闭（聚合为空视图，不伪造数据） |
 

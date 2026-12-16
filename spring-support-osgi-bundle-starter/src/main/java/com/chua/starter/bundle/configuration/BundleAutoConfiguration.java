@@ -28,27 +28,30 @@ import java.util.Map;
 @Slf4j
 @AutoConfiguration
 @ConditionalOnClass({FelixOsgiLauncher.class, OsgiLauncher.class})
-@ConditionalOnProperty(prefix = "plugin.bundle", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "plugin.bundle", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(BundleProperties.class)
 public class BundleAutoConfiguration {
 
     /**
      * 创建 Bundle 管理器服务。
      *
-     * @param launcher   osgi 启动器（由 spring-支持-osgi-启动 提供）
+     * <p>默认开启后 {@link OsgiLauncher} 属可选依赖（由 spring-support-osgi-starter
+     * 的 {@code plugin.osgi.server.enabled} 或宿主自定义 Bean 提供）：
+     * 缺失时返回 {@code null} 不注册，仅 WARN 降级，不能因此让宿主启动失败。</p>
+     *
+     * @param launcherProvider osgi 启动器（可能不存在）
      * @param properties Bundle 配置
-     * @return Bundle 管理器
+     * @return Bundle 管理器；无启动器时 {@code null}
      */
     @Bean
     public BundleManagerService bundleManagerService(
-            OsgiLauncher launcher,
+            ObjectProvider<OsgiLauncher> launcherProvider,
             BundleProperties properties) {
-        /**
-         * bundle管理器服务。
-         * @param launcher launcher
-         * @param properties 属性
-         * @return bundle管理器服务的结果
-         */
+        OsgiLauncher launcher = launcherProvider.getIfAvailable();
+        if (launcher == null) {
+            log.warn("[Bundle] 未找到 OsgiLauncher（spring-support-osgi-starter 的 plugin.osgi.server.enabled 未开启且宿主未提供替代 Bean），bundle 管理已跳过");
+            return null;
+        }
         return new BundleManagerService(launcher, properties);
     }
 
@@ -64,9 +67,13 @@ public class BundleAutoConfiguration {
      */
     @Bean
     public org.springframework.beans.factory.SmartInitializingSingleton bundleStartupProcessor(
-            BundleManagerService bundleManager,
+            ObjectProvider<BundleManagerService> bundleManagerProvider,
             BundleProperties properties) {
         return () -> {
+            BundleManagerService bundleManager = bundleManagerProvider.getIfAvailable();
+            if (bundleManager == null) {
+                return;
+            }
             for (String symbolicName : properties.getUninstallAtStartup()) {
                 if (symbolicName == null || symbolicName.isBlank()) {
                     continue;

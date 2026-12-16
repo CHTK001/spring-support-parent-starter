@@ -20,7 +20,7 @@ import java.util.Map;
  * <pre>{@code
  * plugin:
  *   filesystem:
- *     enable: true                    # 模块总开关（默认 false，必须显式开启）
+ *     enable: true                    # 模块总开关（缺省 true，显式 false 才停用）
  *     default-provider: local         # 默认 Provider 名称（缺省取第一个注册成功的）
  *     mode: both                      # 访问模式: view / download / both（默认 both）
  *     dir-list: false                 # 是否开放本机目录浏览接口（默认 false，安全开关）
@@ -77,7 +77,7 @@ public class FileStorageProperties {
      *     enable: true
      * }</pre>
      */
-    private boolean enable = false;
+    private boolean enable = true;
 
     /**
      * 是否开放服务器目录浏览接口（安全开关，默认关闭）。

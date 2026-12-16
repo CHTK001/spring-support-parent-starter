@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <pre>{@code
  * plugin:
  *   queue:
- *     enable: true                       # 总开关，默认 false
+ *     enable: true                       # 总开关，缺省 true（显式 false 才停用）
  *     type: local                        # 队列类型，默认 chronicle-queue；本模块仅内置 local
  *     default-destination: order.events  # 默认目标地址（预留，当前代码未消费）
  *     local:
@@ -84,7 +84,7 @@ public class QueueProperties {
      *     enable: true
      * }</pre>
      */
-    private boolean enable = false;
+    private boolean enable = true;
 
     /**
      * 默认分发类型（plugin.queue.type）。

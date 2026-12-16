@@ -1,0 +1,1 @@
+bean-jdbc=com.chua.starter.datasource.support.kv.SpringJdbcKvEngine

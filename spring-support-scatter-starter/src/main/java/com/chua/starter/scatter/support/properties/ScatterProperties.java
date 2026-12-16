@@ -410,15 +410,15 @@ public class ScatterProperties {
      *
      * <p>{@code enabled=true} 时在 Servlet Web 宿主上暴露
      * {@code GET /scatter/status}、{@code /scatter/members}、{@code /scatter/pool}
-     * 三个只读端点，并订阅成员变更事件；缺省 {@code false}，零装配、零副作用。</p>
+     * 三个只读端点，并订阅成员变更事件；缺省 {@code true}，显式 {@code false} 才零装配。</p>
      */
     @Data
     public static class Management {
 
         /**
-         * 是否启用只读管理端点与成员事件桥，缺省 {@code false}。
+         * 是否启用只读管理端点与成员事件桥，缺省 {@code true}（显式 {@code false} 才零装配）。
          */
-        private boolean enabled = false;
+        private boolean enabled = true;
 
         /**
          * 是否启用写操作端点（排空/恢复、策略热切换、权重调整），缺省 {@code false}。

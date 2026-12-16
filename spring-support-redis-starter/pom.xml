@@ -52,6 +52,11 @@
       <groupId>org.redisson</groupId>
       <artifactId>redisson</artifactId>
     </dependency>
+    <!-- Spring Bean 取用工具（SpringBeanUtils）：RedisKvEngine 的 SPI 无参构造按类型自取 StringRedisTemplate -->
+    <dependency>
+      <groupId>com.chua</groupId>
+      <artifactId>utils-support-spring-starter</artifactId>
+    </dependency>
   </dependencies>
   <!-- 构建配置 -->
   <build>

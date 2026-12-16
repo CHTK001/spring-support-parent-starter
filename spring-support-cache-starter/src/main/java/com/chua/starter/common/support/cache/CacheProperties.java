@@ -18,7 +18,7 @@ import java.util.Map;
  * <pre>
  * plugin:
  *   cache:
- *     enabled: true                        # 总开关，默认 false，必须显式开启
+ *     enabled: true                        # 总开关，缺省 true（显式 false 才停用）
  *     levels:                              # 层级顺序，越靠前越接近调用方（L1 在前）
  *       - caffeine
  *       - redis
@@ -88,7 +88,7 @@ public class CacheProperties {
      *     enabled: true
      * </pre>
      */
-    private boolean enabled = false;
+    private boolean enabled = true;
 
     /**
      * 多级缓存层级（按读取顺序，越靠前越接近调用方）。

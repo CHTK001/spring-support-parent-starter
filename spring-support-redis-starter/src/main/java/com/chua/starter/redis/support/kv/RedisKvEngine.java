@@ -1,6 +1,8 @@
 package com.chua.starter.redis.support.kv;
 
 import com.chua.common.support.lang.datasource.kv.KvEngine;
+import com.chua.common.support.spi.annotations.Spi;
+import com.chua.spring.support.configuration.SpringBeanUtils;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -49,6 +51,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  * @author CH
  */
+@Spi("redis-bean")
 public class RedisKvEngine implements KvEngine {
 
     /**
@@ -109,6 +112,34 @@ public class RedisKvEngine implements KvEngine {
      */
     public RedisKvEngine(StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
+    }
+
+    /**
+     * SPI 无参构造：从 Spring 容器自取 {@link StringRedisTemplate}（SPI 名 {@code redis-bean}）。
+     *
+     * <p>宿主持有 Spring 上下文且存在 {@code StringRedisTemplate} Bean 时可直接
+     * {@code ServiceProvider.of(KvEngine.class).getExtension("redis-bean")} 取用；
+     * 上下文未初始化或没有该 Bean 时抛 {@link IllegalStateException} 给出可读原因，
+     * 不做隐式降级（SPI 层会把实例化失败吞成 null，需按名取用方自行判断）。</p>
+     */
+    public RedisKvEngine() {
+        this(requireTemplate());
+    }
+
+    /** 从 Spring 容器取 {@link StringRedisTemplate}；缺失时显式失败并说明原因。 */
+    private static StringRedisTemplate requireTemplate() {
+        StringRedisTemplate template;
+        try {
+            template = SpringBeanUtils.getBean(StringRedisTemplate.class);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException(
+                    "redis-bean KvEngine 需要 Spring 容器（ApplicationContext 未初始化）: " + e.getMessage(), e);
+        }
+        if (template == null) {
+            throw new IllegalStateException(
+                    "redis-bean KvEngine 需要 Spring 容器中存在 StringRedisTemplate Bean");
+        }
+        return template;
     }
 
     @Override

@@ -44,7 +44,7 @@ public class CacheConfiguration {
     @Bean(name = CacheProperties.CAFFEINE_BEAN_NAME)
     @ConditionalOnMissingBean(name = CacheProperties.CAFFEINE_BEAN_NAME)
     @ConditionalOnClass(Caffeine.class)
-    @ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true", matchIfMissing = true)
     public CacheManager caffeineCacheManager(CacheProperties properties) {
         CacheProperties.CaffeineProperties caffeineProps = properties.getCaffeine();
         Caffeine<Object, Object> builder = Caffeine.newBuilder()
@@ -86,7 +86,7 @@ public class CacheConfiguration {
     @Primary
     @Bean(name = CACHE_MANAGER_FOR_MULTI)
     @ConditionalOnMissingBean(name = CACHE_MANAGER_FOR_MULTI)
-    @ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true", matchIfMissing = true)
     public MultiLevelCacheManager multiLevelCacheManager(ApplicationContext applicationContext) {
         MultiLevelCacheManager manager = new MultiLevelCacheManager();
         manager.setApplicationContext(applicationContext);
@@ -160,7 +160,7 @@ public class CacheConfiguration {
  */
 @Bean
 @ConditionalOnMissingBean(CacheTemplate.class)
-@ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true", matchIfMissing = true)
 public CacheTemplate cacheTemplate(
         MultiLevelCacheManager multiLevelCacheManager,
         TenantedKeyGenerator tenantedKeyGenerator) {
