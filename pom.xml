@@ -861,7 +861,7 @@
             <!-- deltaLake 历史版本与时间旅行（门户 + JDBC 存储）：版本随 utils 体系 -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-datalake-delta-starter</artifactId>
+                <artifactId>utils-support-datalake-deltalake-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>

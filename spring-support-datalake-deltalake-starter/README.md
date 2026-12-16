@@ -12,7 +12,7 @@ Delta Lake 表格式读写与历史查询（`/v2/delta-history/**`）：把 util
 
 ## 1. 架构与边界
 
-- **上游**：`utils-support-datalake-delta-starter`（门户与 JDBC 存储）、`utils-support-datalake-starter`（`DatalakeServer`/`SinkManager`）、`utils-support-datalake-sink-starter`（`HistorySink` 契约）、宿主 `DataSource`。
+- **上游**：`utils-support-datalake-deltalake-starter`（门户与 JDBC 存储）、`utils-support-datalake-starter`（`DatalakeServer`/`SinkManager`）、`utils-support-datalake-sink-starter`（`HistorySink` 契约）、宿主 `DataSource`。
 - **装配入口**：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `DeltaLakeHistoryAutoConfiguration`（`@AutoConfiguration`，排在数据源自动配置与 `DatalakeManageAutoConfiguration` 之后）。
 - **与数据湖主模块同开关**：历史存储、Sink 接线、控制器三 Bean 同受 `datalake.enabled=true` 门控（无 `plugin.` 前缀、无 matchIfMissing）。未开启或宿主无单数据源时整体不装配，前端据 404 呈现未启用空态，不返回假数据。
 - **本模块不负责**：数据湖管线/采集器/订阅器主端点（归 `spring-support-datalake-starter`）、Delta 表 DDL 的业务语义（归 utils 存储实现）、前端页面。

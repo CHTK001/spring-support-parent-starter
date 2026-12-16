@@ -20,6 +20,12 @@
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
 
+        <!-- 统一鉴权契约：管理端点用 @Permission 标注管理员角色 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+
         <!-- 自动配置内核：条件装配 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

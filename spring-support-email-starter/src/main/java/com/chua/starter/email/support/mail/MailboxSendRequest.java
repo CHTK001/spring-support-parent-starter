@@ -10,7 +10,7 @@ import java.util.Map;
  * 发信箱提交体。
  *
  * <p>发送统一走 utils 的 {@code MessagePush} SPI：邮件用 {@code email}，
- * 短信按账号 {@code vendor} 选 {@code alibaba-sms} / {@code tencent-sms} / {@code baidu-sms}。
+ * 短信统一用 {@code sms}（sms4j），厂商按账号 {@code vendor} 选择（{@code sms.supplier}）。
  * 模板发送用 {@code templateCode} + {@code templateParams}，由实现侧替换占位符。</p>
  *
  * @author CH

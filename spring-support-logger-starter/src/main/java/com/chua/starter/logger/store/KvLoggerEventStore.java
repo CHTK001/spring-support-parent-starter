@@ -260,6 +260,11 @@ public class KvLoggerEventStore implements LoggerEventStore {
         // 避免全量物化大前缀数据把堆打爆
         List<Object[]> matched = new ArrayList<>();
         String afterKey = fullKeyCursor ? cursorKey : "";
+        // 首页若带时间窗，直接把起始键跳到窗口起点（键内 D16 时间戳与字典序同序）。
+        // 否则从最旧键升序扫描，在大表上扫描预算耗尽会返回空页——界面表现为「日志检索恒空」。
+        if (afterKey.isEmpty() && start != null && start > 0L) {
+            afterKey = prefix + String.format("%016d", Math.max(0L, start - 1L));
+        }
         while (matched.size() < limit + 1) {
             Map<String, String> batch = kv.findAllByPrefix(prefix, afterKey, SCAN_BATCH);
             if (batch.isEmpty()) {

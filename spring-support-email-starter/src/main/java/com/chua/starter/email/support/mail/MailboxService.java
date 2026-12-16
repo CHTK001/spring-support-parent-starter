@@ -38,8 +38,9 @@ import java.util.concurrent.TimeoutException;
  *
  * <p>收信走 {@link AccountInboxProvider} SPI（邮件由 {@code email-imap} 实现提供），
  * 发信统一走 utils 的 {@link MessagePush} SPI：邮件用 {@link EmailPush}（按账号的
- * SMTP 配置注入 {@link MessageEnvironment}），短信按账号厂商选
- * {@code alibaba-sms} / {@code tencent-sms} / {@code baidu-sms}。</p>
+ * SMTP 配置注入 {@link MessageEnvironment}），短信统一走 {@code sms} 通道（sms4j 实现），
+ * 厂商由账号 {@code vendor} 决定（{@code sms.supplier} = alibaba / tencent / baidu），
+ * 发送日志的通道列沿用 {@code alibaba-sms} / {@code tencent-sms} / {@code baidu-sms} 口径。</p>
  *
  * <p>本服务不落任何信箱数据：所有消息都实时来自收信实现，账号表只存凭据与主机配置。</p>
  *
@@ -65,6 +66,11 @@ public class MailboxService {
      * 邮件发送通道的 MessagePush 标识
      */
     private static final String EMAIL_PROVIDER = "email";
+
+    /**
+     * 短信发送通道的 MessagePush 标识（sms4j 统一实现，厂商由 sms.supplier 决定）
+     */
+    private static final String SMS_PROVIDER = "sms";
 
     /**
      * 邮件默认 SMTP 端口（SSL / SMTPS）
@@ -954,7 +960,7 @@ public class MailboxService {
         }
         MessagePush push = createSmsPush(alias, account, secret);
         if (push == null) {
-            throw new MailboxException("UPSTREAM_ERROR", "当前部署未安装短信通道：" + alias);
+            throw new MailboxException("UPSTREAM_ERROR", "当前部署未安装短信通道：" + SMS_PROVIDER);
         }
         // 运营商模板码：请求显式指定优先，其次取账号配置的默认模板
         String templateCode = StringUtils.trimToNull(request.getTemplateCode());
@@ -971,7 +977,7 @@ public class MailboxService {
         try {
             // 短信实现统一读 MessageRequest 的 templateId + templateParams（sendTemplate 需要
             // 实现已注册模板元数据，运营商实现多数没有，会误报「模板不存在」）
-            return result(push.getProvider(), push.send(message));
+            return result(alias, push.send(message));
         } catch (Exception e) {
             throw new MailboxException("UPSTREAM_ERROR", "短信发送失败：" + rootMessage(e), e);
         }
@@ -994,7 +1000,7 @@ public class MailboxService {
         }
         MessagePush push = createSmsPush(alias, account, resolver.secret(account.getAccountId()));
         if (push == null) {
-            throw new MailboxException("UPSTREAM_ERROR", "当前部署未安装短信通道：" + alias);
+            throw new MailboxException("UPSTREAM_ERROR", "当前部署未安装短信通道：" + SMS_PROVIDER);
         }
         return push;
     }
@@ -1076,7 +1082,7 @@ public class MailboxService {
             return false;
         }
         try {
-            return MessagePush.create(alias) != null;
+            return MessagePush.create(SMS_PROVIDER) != null;
         } catch (RuntimeException e) {
             return false;
         }
@@ -1180,7 +1186,9 @@ public class MailboxService {
     }
 
     /**
-     * 选择短信 MessagePush 通道。
+     * 选择短信通道的日志标识（发送日志的 provider 列沿用旧口径）。
+     *
+     * <p>实际发送统一走 {@code sms} 通道，厂商由 {@link #supplierOfAlias(String)} 从该标识还原。</p>
      *
      * @param vendor 厂商
      * @return 通道标识；不支持返回 {@code null}
@@ -1204,6 +1212,20 @@ public class MailboxService {
     }
 
     /**
+     * 从日志标识还原 sms4j 服务商标识（alibaba-sms → alibaba）。
+     *
+     * @param alias 通道标识
+     * @return 服务商标识；入参为空返回 {@code null}
+     */
+    private static String supplierOfAlias(String alias) {
+        if (StringUtils.isBlank(alias)) {
+            return null;
+        }
+        String suffix = "-sms";
+        return alias.endsWith(suffix) ? alias.substring(0, alias.length() - suffix.length()) : alias;
+    }
+
+    /**
      * 构造「短信厂商不受支持」异常：带上账号实际填写的 vendor，便于用户定位问题。
      *
      * @param vendor 账号填写的厂商
@@ -1218,10 +1240,11 @@ public class MailboxService {
     /**
      * 创建短信通道，并按账号配置注入环境。
      *
-     * <p>短信实现若提供 {@code (MessageEnvironment)} 构造器，则按账号的密钥 / 签名 /
-     * 模板码注入；否则回退到实现自己的全局配置。两种情况的失败都会带上上游原因。</p>
+     * <p>通道统一是 {@code sms}（sms4j 实现），厂商经 {@code sms.supplier} 指定；
+     * 账号的密钥 / 签名 / 模板码 / 应用 ID / 地域全部注入 {@link MessageEnvironment}。
+     * 创建失败只记 WARN 并返回 {@code null}，由调用方转成可读的业务错误。</p>
      *
-     * @param alias   通道标识
+     * @param alias   通道日志标识（alibaba-sms 等）
      * @param account 账号
      * @param secret  明文凭据
      * @return 通道实例；未安装返回 {@code null}
@@ -1229,9 +1252,10 @@ public class MailboxService {
     private MessagePush createSmsPush(String alias, MailboxAccountView account, String secret) {
         MessagePush push;
         try {
-            push = MessagePush.create(alias);
+            push = MessagePush.create(SMS_PROVIDER);
         } catch (RuntimeException e) {
-            log.warn("[account-mailbox] 短信通道解析失败: alias={}, error={}", alias, e.getMessage());
+            log.warn("[account-mailbox] 短信通道解析失败: provider={}, alias={}, error={}",
+                    SMS_PROVIDER, alias, e.getMessage());
             return null;
         }
         if (push == null) {
@@ -1251,6 +1275,7 @@ public class MailboxService {
             region = StringUtils.defaultString(ref.getRegion(), region);
         }
         MessageEnvironment environment = new MessageEnvironment()
+                .set("sms.supplier", supplierOfAlias(alias))
                 .set("sms.secretKey", secretKey)
                 .set("sms.accessKey", accessKey)
                 .set("sms.signName", StringUtils.defaultString(configString(account, "signName"), ""))

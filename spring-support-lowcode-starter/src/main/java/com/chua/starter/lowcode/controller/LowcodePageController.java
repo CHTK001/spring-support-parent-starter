@@ -1,6 +1,7 @@
 package com.chua.starter.lowcode.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.starter.common.support.annotations.Permission;
 import com.chua.starter.lowcode.entity.LowcodePage;
 import com.chua.starter.lowcode.model.LowcodePageQuery;
 import com.chua.starter.lowcode.model.LowcodePageRequest;

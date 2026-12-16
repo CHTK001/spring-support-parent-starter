@@ -44,8 +44,12 @@ public class TimeWindowProperties {
 
     /**
      * 豁免路径（Ant 风格，如 {@code /actuator/**}）。
+     *
+     * <p>默认豁免管理面（策略中心、Actuator）：区间窗口一旦把「改配置的入口」也挡在外面，
+     * 就只能重启进程才能解除，属于必须避免的自锁。</p>
      */
-    private Set<String> excludePaths = new LinkedHashSet<>();
+    private Set<String> excludePaths = new LinkedHashSet<>(java.util.Set.of(
+            "/v2/policy-center/**", "/actuator/**"));
 
     /**
      * 区间外拒绝的状态码（默认 403）。

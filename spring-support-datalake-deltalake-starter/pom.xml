@@ -15,10 +15,10 @@
 
     <dependencies>
         <!-- deltaLake 门户与 JDBC 存储（utils 层）：DeltaHistoryStore / JdbcDeltaHistoryStore / HistorySink。
-             坐标是 utils-support-datalake-delta-starter（历史误写成 utils-support-delta-lake-starter 会让整仓 POM 解析失败） -->
+             坐标是 utils-support-datalake-deltalake-starter（历史误写成 utils-support-delta-lake-starter 会让整仓 POM 解析失败） -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>utils-support-datalake-delta-starter</artifactId>
+            <artifactId>utils-support-datalake-deltalake-starter</artifactId>
         </dependency>
         <!-- 数据湖服务端（DatalakeServer / SinkManager）：装配层接线 HistorySink 时读取已注册 Sink -->
         <dependency>

@@ -1,0 +1,62 @@
+模块：spring-support-lowcode-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-lowcode-starter｜构建：pom.xml｜最后更新：2026-12-16
+
+# spring-support-lowcode-starter
+
+## 1. 模块说明
+
+低代码页面搭建的**后端存储与版本能力**：页面 schema（JSON 树）的增删改查、草稿修订、发布快照与渲染取数。
+
+- 定位：给可视化搭建前端（`@pages/lowcode`）提供唯一的 schema 权威存储；页面渲染只读取已发布快照，编辑中的草稿不影响线上。
+- 依赖方向：`spring-support-api-*`（部署壳，如 `spring-api-support-monitor-starter`）→ 本模块 → `utils-support-common-starter`（JSON/ReturnResult）。
+- 边界：本模块**不做**可视化编辑器、不做物料组件实现、不做表单数据收集、不做鉴权（沿用宿主统一鉴权）。编辑器 UI 归 `vue-support-parent-starter/pages/lowcode`；页面访问入口与权限归宿主。
+- 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `com.chua.starter.lowcode.configuration.LowcodeAutoConfiguration`。
+- 协作契约：REST `/v2/lowcode/**`。schema 采用 `{ "type": "page", "items": [ { "id", "type", "props", "items" } ] }`，与 tmagic-editor 的 DSL 形状一致，便于后续把画布换成 `@tmagic/editor` 而不改存储。
+
+## 2. 功能矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 页面 schema 落库（`sys_lowcode_page`，构造时幂等建表） | 支持 | `store/LowcodePageStore.java` 的 `ensureTable` |
+| 分页查询（关键字/类型/状态，服务端分页） | 支持 | `GET /v2/lowcode/pages`，`LowcodePageService#list` |
+| 新建/详情/保存草稿/删除 | 支持 | `POST /pages`、`GET /pages/{id}`、`PUT /pages/{id}`、`DELETE /pages/{id}` |
+| 草稿修订号与状态回落 | 支持 | 每次保存 `version + 1`、`status = DRAFT`（`LowcodePageService#update`） |
+| 发布快照 | 支持 | `POST /pages/{id}/publish`，冻结 `publishedSchema` / `publishedVersion` |
+| 下线（清快照、保留草稿） | 支持 | `POST /pages/{id}/unpublish` |
+| 渲染取数（只读已发布快照） | 支持 | `GET /pages/{id}/render`、`GET /render/{code}` |
+| 编码唯一且不可修改 | 支持 | `LowcodePageService#create` 校验 `CODE_PATTERN` + `getByCode`；`update` 忽略请求里的 code |
+| schema 合法性校验（JSON 对象根节点） | 支持 | `LowcodePageService#normalSchema`（`Json.validate` + `Json.fromJson`） |
+| 无 DataSource 时降级 | 支持（不装配） | 自动配置 `@ConditionalOnSingleCandidate(DataSource.class)`，跳过并告警，不伪造内存存储 |
+| 真实链路（HTTP → 库 → 渲染） | 未实测 | 尚未部署到宿主实跑；编译证据见 §4 |
+| 鉴权 | 不支持（由宿主负责） | 控制器未加 `@Permission`，按部署壳统一鉴权口径执行 |
+| schema 版本历史（可回滚到任意历史版本） | 不支持 | 只保留草稿与最近一次发布快照，无版本表 |
+
+## 3. SPI 支持矩阵
+
+本模块无 SPI 提供与消费。依据：`grep -R "ServiceProvider\\|@Spi" spring-support-lowcode-starter/src` 命中 0。
+
+| SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
+| --- | --- | --- | --- | --- | --- |
+| 无 | - | - | - | - | 模块内无 `@Spi`、无 `META-INF/extensions` 索引 |
+
+## 4. 任务：已完成
+
+- ~~建立低代码后端 starter（schema 存储 / 草稿发布 / 渲染取数 / 自动配置 / 宿主依赖装配）~~（2026-12-16，证据：`mvn -o -q compile -pl spring-support-lowcode-starter` EXIT=0；`mvn -o -q install -pl spring-support-lowcode-starter -Dmaven.test.skip=true` EXIT=0）
+- ~~父 POM 登记模块与 `dependencyManagement`；monitor 部署壳与 api 根 POM 声明依赖~~（2026-12-16，证据：`spring-support-parent-starter/pom.xml`、`spring-support-api-starter/pom.xml`、`spring-api-support-monitor-starter/pom.xml` 三处改动）
+
+## 5. 任务：进行中
+
+- 部署与真实链路验收（开始 2026-12-16）：需重建 194 monitor 宿主 jar 并实跑 `POST /pages` → `PUT /pages/{id}` → `publish` → `GET /render/{code}`；当前只有编译证据，未在运行态验证。
+
+## 6. 任务：未完成
+
+- 表单数据收集（FORM 类型的提交/回收）：需要单独的提交接口、数据表与权限口径，尚未设计。
+- 历史版本与回滚：当前只有草稿 + 最近一次发布快照。
+- 物料清单服务端化：物料清单目前在前端 `pages/lowcode/src/materials.ts` 静态声明；如需按租户/权限裁剪物料，需要服务端下发。
+- 鉴权装饰：等宿主确定管理端点权限口径（`@Permission(ADMIN)` 或回环限制）后再加。
+
+## 7. 上下文说明（大任务后必更新）
+
+- 关键类：`LowcodePageStore`（JDBC，裸 `DataSource`，不依赖 MyBatis，构造即建表）、`LowcodePageService`（全部业务规则）、`LowcodePageController`（`/v2/lowcode`）、`LowcodeAutoConfiguration`。
+- 当前有效口径：渲染只读 `publishedSchema`；`publishedVersion = 0` 表示从未发布，渲染返回业务错误而不是空页面；保存后 `status` 一律回落 `DRAFT`（有未发布改动）。
+- 易踩坑：`ensureTable` 的失败只 WARN（数据源未就绪不拖垮启动），此时页面「能进不能存」；`save` 用「先查后插/更」而非 `ON DUPLICATE KEY`，并发创建同 code 依赖 `uk_lowcode_page_code` 唯一键兜底（会抛保存失败，属业务可读错误）。
+- 最近一次大任务结论：后端能力已编译通过并装入本地仓库，尚未部署；前端 `@pages/lowcode` 已接入 monitor 宿主路由与 `/v2` 代理。

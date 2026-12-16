@@ -42,6 +42,6 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：
-- 当前有效口径：
+- 当前有效口径：所有装配门控（server/shell/endpoint/deploy/source）**缺省关闭**，属特权面例外——`/osgi/**` 目前**没有** `@Permission` / `@TokenForIgnore`（`OsgiMonitorController` 类级无鉴权注解，且本模块未依赖 `spring-support-common-starter`，无法直接用平台注解）。因此不得缺省开启 endpoint；要开启时必须由宿主侧限定回环地址/前置网关鉴权，或先决定「为本模块补 common-starter 依赖并加 `@Permission("admin")`」。这是已知待定项（见 `D:\ch\project\AGENTS.md` 的「仍未缺省开启」清单）。
 - 易踩坑：`plugin.osgi.id`（2026-12-15 新增，缺省 `default`）只是当前单实例装配的认领键，改非默认 id 后 `ServiceProvider` 动态视图（只集成 `default`）不会跟随——非默认实例不接管 shell/部署监听/桥接/观测端点，宿主需显式处理；发布门面按唯一 Felix 实例注入，框架未装配时恒 no-op（与服务器门控关闭等价），不要误判为配置未生效。**194 部署判活**：整机内存耗尽时 `/ms/server/host` 与 `/osgi/stats` 会 30s 超时（`000`），此时用 `D:\monitor\boot.log` 判成败（内置发布器启用 / 复用内置 / framework started id=default），别当部署失败重复重启；**该机 `COMMIT≈19.9G/耗时 20h` 就会耗尽内存（`FreeMB<100`），重启 194 可一次性恢复（实测 `FreeMB 78→3315`、`COMMIT 18570→5156`），重启前确认 sshd/Redis 为 Automatic（2026-12-16 实测两者自启成功）**。
 - 最近一次大任务结论：2026-12-16 194 部署复验闭环（三 jar SHA256 双端一致 → 内存耗尽超时 → 用户授权重启 → `/ms/server/host` 200/34ms、`/osgi/stats` 200 且 `"id":"default"`、bundle 全 ACTIVE），此前 2026-12-15 OSGi 按 id 装配与发布链下沉（证据：compile EXIT=0；契约与持有层见 utils common/osgi §4）
