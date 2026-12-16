@@ -241,3 +241,8 @@ pmt_proxy/
 /spring-support-filesystem-starter/run-fs-accept.bat
 node_modules/.tmp/
 
+# Probe artifacts written to repo root (classpath dumps / acceptance PASS logs), not source
+/*-cp.txt
+/*-result.txt
+
+
