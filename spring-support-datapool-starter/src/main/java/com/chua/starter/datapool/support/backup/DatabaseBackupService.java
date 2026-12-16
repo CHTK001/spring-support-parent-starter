@@ -738,7 +738,7 @@ public class DatabaseBackupService {
             finishTask();
             // 成功后自动校验回写（最佳努力，不改备份终态；失败备份不跑校验）
             if (result != null && result.isSuccess() && result.getBackupPath() != null) {
-                autoVerifyAndRecord(result.getBackupPath().toString());
+                autoVerifyAndRecord(result.getBackupPath().toString(), logContext);
             }
             recordBackupLog(request, logContext, result, failure, System.currentTimeMillis() - startedAt);
         }
@@ -1090,9 +1090,23 @@ public class DatabaseBackupService {
      * @param backupPath 产物目录或脚本路径（可空）
      */
     public void autoVerifyAndRecord(String backupPath) {
+        autoVerifyAndRecord(backupPath, null);
+    }
+
+    /**
+     * 自动校验并回写历史；校验未通过（或校验本身抛错）时补一条 {@code BACKUP_VERIFY} 操作日志作为告警痕迹。
+     *
+     * <p>备份成功后的自动校验是「最佳努力」，不改任务终态；但用户需要能追到「产物不对」的现场，
+     * 所以只在未通过时落日志，通过时不刷屏。</p>
+     *
+     * @param backupPath 产物路径
+     * @param context    触发人上下文（可为 null；队列收口传入入队时捕获的上下文，需由调用方自行移除）
+     */
+    public void autoVerifyAndRecord(String backupPath, BackupOperLogRecorder.OperLogContext context) {
         if (backupPath == null || backupPath.isBlank()) {
             return;
         }
+        long startedAt = System.currentTimeMillis();
         try {
             Path path = resolveBackupPath(backupPath, false);
             if (path == null || !Files.exists(path)) {
@@ -1106,8 +1120,39 @@ public class DatabaseBackupService {
             history.setVerifyStatus(result.success() ? "PASS" : "FAIL");
             history.setVerifyTime(java.time.LocalDateTime.now());
             backupHistoryMapper.updateById(history);
+            if (!result.success()) {
+                recordAutoVerifyAlert(context, history, path, result, null, startedAt);
+            }
         } catch (Exception e) {
             log.warn("[database-backup] 自动校验回写失败（不影响备份结果）: {}", e.getMessage());
+            try {
+                Path path = resolveBackupPath(backupPath, false);
+                MsBackupHistory history = path == null ? null : historyAt(path);
+                recordAutoVerifyAlert(context, history, path, null, e.getMessage(), startedAt);
+            } catch (Exception ignored) {
+                // 告警留痕失败不影响备份结果
+            }
+        }
+    }
+
+    /**
+     * 自动校验未通过时补一条操作日志（成功=0），供「操作日志」筛选与排障。
+     */
+    private void recordAutoVerifyAlert(BackupOperLogRecorder.OperLogContext context, MsBackupHistory history,
+                                      Path path, BackupVerifier.VerificationResult result, String failure,
+                                      long startedAt) {
+        try {
+            operLogRecorder.record(new BackupOperLogRecorder.OperLogEntry(
+                    context,
+                    history == null ? null : history.getDatasourceId(),
+                    "BACKUP_VERIFY",
+                    "自动校验未通过",
+                    path == null ? "" : absolutePosix(path),
+                    verifyDetail(history, path, result, failure),
+                    0,
+                    System.currentTimeMillis() - startedAt));
+        } catch (RuntimeException e) {
+            log.warn("[database-backup] 自动校验告警留痕失败: {}", e.getMessage());
         }
     }
 

@@ -50,6 +50,7 @@
 ## 5. 任务：进行中
 
 
+- 自动校验未通过时的告警留痕（2026-12-16 开始；代码已落：`autoVerifyAndRecord(path, context)` 新重载，校验未通过或抛错时补一条 `BACKUP_VERIFY`（成功=0、明细复用 `verifyDetail`）；直接备份传 `logContext`、队列收口传 `taskContexts.get(id)`（get 不 remove，避免抢掉 `recordOperLog` 的操作人）；`mvn -o -f <module>/pom.xml compile` EXIT=0。**运行时未实测**：需「备份成功但产物校验失败」场景，现有环境无法自然构造；且本轮 `target/` 被他会话 `mvn clean` 清空、reactor 被 `spring-support-delta-lake-starter` 缺版本 POM 卡住，未重新打包部署。前置：下次整批时部署，并造一个校验必失败的产物后触发一次直接备份）
 - 备份中心增强浏览器复验（2026-12-14 开始；已收口，见 §4：2026-12-16 完成整批部署与全项复验，含导出三档与按表重试真实路径；剩余仅有 194 环境侧的整组刷新事项，见 §6）
 - ~~文件表管理台门控收口（后端）~~（2026-12-15，证据：`mvn -o -pl spring-support-datapool-starter -DskipTests compile` BUILD SUCCESS；802 最终补丁整包替换 8082 业务口 200，`filetable-gate-accept.cjs` 21/21 全过（CSV 只读导出 rowCount=5 + 12 类写操作可读拒绝 + 数据不变 + 删源回读），见 `03-数据中心\文件表生产级验收\gate-backend-output.txt`；前端门控与浏览器验收仍在下条）
 - MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：employees 示例库经 datapool 管理台五端点对 JDBC/file 的只读链路复验；本地 Engine 探针已 44/44 落 `03-数据中心\文件表生产级验收\文件表生产级验收.md`「MySQL 官方例子全 Engine 实测」章节；阻塞：8082 间歇不可达）
@@ -60,6 +61,7 @@
 - 全量「文件导入」通道的前端浏览器验收（原因：同步向导新增「写入通道：普通 JDBC / 文件导入」与「每段行数」，含切模式自动退回普通通道、UPSERT 时置灰；本轮只做定向类型检查（触碰文件 0 报错），未在 8848 真点——194:8082 局域网访问仍被环境拦截。前置：后端可达后真点保存/回读/执行一次并核对目标表行数）
 - 备份中心全面增强的剩余验收：**已收口**（2026-12-16 补验：导出三档内容全部核验通过；按表重试真实路径以 task 51 / item FAILED 夹具验证返回 `true` 并产出 `failedTables` 表级错误，夹具与日志已删回基线）
 - 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
+- 全量 reactor 构建恢复（原因：`spring-support-delta-lake-starter/pom.xml` 声明 `utils-support-delta-lake-starter` 未给版本、根 POM 也无对应 `dependencyManagement` 条目，`mvn -pl ...` 在读取工程阶段即失败（他会话在途）；期间后端单模块编译/打包用 `mvn -o -f <module>/pom.xml compile|package`。另：`target/` 会被他会话 `mvn clean` 清空，部署前必须即编即传，不能复用昨天的 target 产物）
 
 ## 7. 上下文说明（大任务后必更新）
 
@@ -73,4 +75,4 @@
   - **判活口径**：按 PID 过滤 `boot.log`（`Select-String 'pid号'`），并真打一次登录；`boot.log` 是追加式共享日志，不能只看「最后一次 Started」。194 内存仅剩几十 MB 时启动可达 15 分钟以上，别把慢启当故障。
   - **验收口径**：`retryTables` 只放行 FAILED/SKIPPED 的 item（item=DONE 返回 false 是设计）；浏览器会拦截连续自动下载，导出类验收应断言前端生成内容而非只等文件落地；`el-input-number` 用原生 setter + `input/change` 才落 v-model。
   - **能力实证**：保留策略不是「只显示」——`buildBackupConfig` 把 `retentionDays/maxBackupCount` 传给 utils 的 `DatabaseBackupConfig`，由备份构建侧执行清理；「恢复到不存在的库」由 `ensureDatabaseExists` 建库后恢复（实测 `acc_restore_newdb_1216`：库与表真实建立、`RESTORE` 日志成功，验后 DROP）。
-- CSV 直灌 SPI 归属（2026-12-16 定版）：`JdbcCsvLoader` / `JdbcCsvTarget` / `MysqlCsvLoader` / `PostgresqlCsvLoader` 属 utils 层 `com.chua.datasource.support.csv`，本模块只保留「按 `jdbc:mysql:/jdbc:postgresql:` 选方言 + `DatasourceJdbcInfo → JdbcCsvTarget` 转换」。改名/迁包时索引文件名与行内 FQN 必须同改，且不得在本模块再放第二份实现（R4 重复实现 = S0）。**发版必须成对**：新的 datapool jar 依赖 `utils-support-datasource-starter` 里的这些类，旧 utils jar 会让取用落空（`getExtension` 返回 null → bulkImport 报「方言不支持」），两个 jar 必须同批替换。
+- CSV 直灌 SPI 归属（2026-12-16 定版）：`JdbcCsvLoader` / `JdbcCsvTarget` / `JdbcCsvSpooler` / `JdbcCsvLoaders` 与五方言实现（mysql/mariadb/postgresql/h2/duckdb）属 utils 层 `com.chua.datasource.support.csv`，本模块只保留「`JdbcCsvLoaders.find(url)` 解析 + `DatasourceJdbcInfo → JdbcCsvTarget` 转换 + 全量文件导入编排（`MonitorCsvSpoolSyncSink`）」。改名/迁包时索引文件名与行内 FQN 必须同改，且不得在本模块再放第二份实现（R4 重复实现 = S0）。**发版必须成对**：新的 datapool jar 依赖 `utils-support-datasource-starter` 里的这些类，旧 utils jar 会让取用落空/启动即 `ClassNotFoundException`，两个 jar 必须同批替换。**文件导入开关不进库表**：只存 `ms_sync_task_targets` JSON（单目标开启时也写该 JSON，关闭即清空），不要为它加列——加列要递进 init 版本，且多目标本来就只有 JSON 一处权威。

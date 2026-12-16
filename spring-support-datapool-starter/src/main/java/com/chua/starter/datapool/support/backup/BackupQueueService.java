@@ -649,8 +649,9 @@ public class BackupQueueService {
         // 若先记操作日志再记历史，操作人就只剩空值了。
         recordHistory(task, status, error, backupPath, fileCount, totalSize, finishedAt);
         // 备份成功后自动校验一次并回写历史（最佳努力，不改任务终态）
+        // 注意：这里用 get 而不是 remove——操作人上下文还要交给 recordOperLog 消费
         if (SUCCESS.equals(status) && backupPath != null && !backupPath.isBlank()) {
-            backupService.autoVerifyAndRecord(backupPath);
+            backupService.autoVerifyAndRecord(backupPath, taskContexts.get(task.getId()));
         }
         recordOperLog(task, status, error, fileCount);
         scheduleNextByPolicy();
