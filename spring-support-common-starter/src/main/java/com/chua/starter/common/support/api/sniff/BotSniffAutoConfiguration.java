@@ -39,19 +39,44 @@ public class BotSniffAutoConfiguration {
     private static final int FILTER_ORDER = Ordered.HIGHEST_PRECEDENCE + 30;
 
     /**
-     * 注册嗅探过滤器。
+     * 嗅探过滤器（策略中心 {@code bot-sniff} 模块的热更新写回目标）。
+     *
+     * <p>必须是 Bean：策略模块要写回同一个实例；注册器只负责挂到过滤链上。</p>
      *
      * @param properties 嗅探属性
      * @param publisher  事件发布器（用于通知业务模块记录审计日志）
+     * @return 过滤器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public BotSniffFilter botSniffFilter(BotSniffProperties properties,
+                                         ObjectProvider<ApplicationEventPublisher> publisher) {
+        return new BotSniffFilter(properties, publisher.getIfAvailable());
+    }
+
+    /**
+     * 爬虫拦截策略模块（{@code bot-sniff}）：把开关与参数纳入统一策略中心热更新。
+     *
+     * @param filter 嗅探过滤器
+     * @return 策略模块
+     */
+    @Bean
+    @ConditionalOnMissingBean(com.chua.starter.common.support.api.policy.modules.BotSniffPolicyModule.class)
+    public com.chua.starter.common.support.api.policy.modules.BotSniffPolicyModule botSniffPolicyModule(
+            BotSniffFilter filter) {
+        return new com.chua.starter.common.support.api.policy.modules.BotSniffPolicyModule(filter);
+    }
+
+    /**
+     * 注册嗅探过滤器。
+     *
+     * @param filter 嗅探过滤器
      * @return 过滤器注册 Bean
      */
     @Bean("botSniffFilterRegistration")
     @ConditionalOnMissingBean(name = "botSniffFilterRegistration")
-    public FilterRegistrationBean<BotSniffFilter> botSniffFilterRegistration(
-            BotSniffProperties properties,
-            ObjectProvider<ApplicationEventPublisher> publisher) {
-        FilterRegistrationBean<BotSniffFilter> registration = new FilterRegistrationBean<>(
-                new BotSniffFilter(properties, publisher.getIfAvailable()));
+    public FilterRegistrationBean<BotSniffFilter> botSniffFilterRegistration(BotSniffFilter filter) {
+        FilterRegistrationBean<BotSniffFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setUrlPatterns(Collections.singletonList("/*"));
         registration.setName("botSniffFilter");
         registration.setOrder(FILTER_ORDER);

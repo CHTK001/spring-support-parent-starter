@@ -41,7 +41,8 @@ public class PolicyController {
     /**
      * 密钥类键名（回显掩码）。
      */
-    private static final List<String> SECRET_KEYS = List.of("CodecRequestKey", "codecRequestKey", "secret", "apiKey");
+    private static final List<String> SECRET_KEYS = List.of("CodecRequestKey", "codecRequestKey",
+            "secret", "apiKey", "secretKey", "botSniffSecretKey");
 
     /**
      * 策略中心。

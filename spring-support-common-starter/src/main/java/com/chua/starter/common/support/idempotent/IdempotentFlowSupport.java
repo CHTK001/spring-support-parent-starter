@@ -67,13 +67,7 @@ public final class IdempotentFlowSupport {
             requireKvType(kv);
             provider.kv(kv);
         }
-        IdempotentFlow flow = IdempotentFlow.of(scene).ttl(settings.ttl()).provider(provider);
-        // 记录本次装配口径，便于启动日志排查「到底用了哪种锁」
-        providerName = provider.getType();
-        if ("lock".equals(providerName) && !settings.isEnabled()) {
-            providerName = "memory";
-        }
-        return flow;
+        return IdempotentFlow.of(scene).ttl(settings.ttl()).provider(provider);
     }
 
     /**
@@ -151,10 +145,14 @@ public final class IdempotentFlowSupport {
     public static IdempotentProvider provider(String scene, IdempotentProperties properties) {
         IdempotentProperties settings = properties == null ? new IdempotentProperties() : properties;
         DefaultIdempotentProvider provider = DefaultIdempotentProvider.of(scene);
-        if ("lock".equals(normalize(settings.getProvider(), "lock"))) {
+        String providerName = normalize(settings.getProvider(), "lock");
+        if (!settings.isEnabled()) {
+            return provider;
+        }
+        if ("lock".equals(providerName)) {
             provider.lock(normalize(settings.getLockType(), "object"), Math.max(1L, settings.getLockWaitMs()))
                     .strictLock(settings.isStrictLock());
-        } else if ("kv".equals(normalize(settings.getProvider(), "lock"))) {
+        } else if ("kv".equals(providerName)) {
             provider.kv(settings.getKv() == null ? "" : settings.getKv().trim());
         }
         return provider;

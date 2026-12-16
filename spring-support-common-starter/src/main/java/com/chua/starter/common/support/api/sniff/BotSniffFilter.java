@@ -89,6 +89,37 @@ public class BotSniffFilter implements Filter {
     private volatile Boolean appliedRuntime;
 
     /**
+     * 当前生效的「硬开关」：来自 yaml {@code plugin.security.sniff.enabled}。
+     */
+    private volatile boolean configEnabled;
+
+    /**
+     * 策略中心显式开关：null = 未设置（沿用 yaml ∧ 系统开关），
+     * 非 null 时<b>优先</b>——显式配置优先于缺省，避免「策略中心打开了却还要去改系统设置」。
+     */
+    private volatile Boolean policyEnable;
+
+    /**
+     * 当前生效的嗅探路径（空 = 沿用引擎内置 {@code /v2/**}、{@code /api/**}）。
+     */
+    private volatile List<String> configInclude;
+
+    /**
+     * 当前生效的豁免路径（空 = 沿用引擎内置豁免，含设置水合/登录/验证码）。
+     */
+    private volatile List<String> configExclude;
+
+    /**
+     * 当前生效的 ticket 有效期（秒）。
+     */
+    private volatile long configTicketTtlSeconds;
+
+    /**
+     * 当前生效的 ticket 签名密钥（只在策略中心显式写入时替换）。
+     */
+    private volatile String configSecretKey;
+
+    /**
      * 构造过滤器。
      *
      * @param properties 嗅探属性
@@ -107,6 +138,80 @@ public class BotSniffFilter implements Filter {
                 properties.getSolvedHeader(),
                 properties.getIncludePaths(),
                 exclude);
+        this.configEnabled = properties.isEnabled();
+        this.configInclude = properties.getIncludePaths() == null
+                ? List.of() : List.copyOf(properties.getIncludePaths());
+        this.configExclude = properties.getExcludePaths() == null
+                ? List.of() : List.copyOf(properties.getExcludePaths());
+        this.configTicketTtlSeconds = properties.getTicketTtlSeconds();
+        this.configSecretKey = properties.getSecretKey();
+    }
+
+    /**
+     * 配置快照（策略中心读取 / 页面回显 / 单测断言用）。
+     *
+     * @param enabled            硬开关
+     * @param includePaths       嗅探路径（空 = 内置默认）
+     * @param excludePaths       豁免路径（空 = 内置豁免）
+     * @param ticketTtlSeconds   ticket 有效期（秒）
+     * @param challengeTtlSeconds 挑战有效期（秒）
+     * @param secretKey          密钥（回显时由调用方掩码）
+     */
+    public record Config(boolean enabled, List<String> includePaths, List<String> excludePaths,
+                         long ticketTtlSeconds, long challengeTtlSeconds, String secretKey) {
+    }
+
+    /**
+     * 当前配置快照。
+     *
+     * @return 配置
+     */
+    public Config config() {
+        boolean effective = policyEnable != null ? policyEnable : configEnabled;
+        return new Config(effective, configInclude, configExclude,
+                configTicketTtlSeconds, guard.getChallengeTtlSeconds(), configSecretKey);
+    }
+
+    /**
+     * 策略中心热更新入口：整体写回嗅探参数，下一次请求即按新值判定。
+     *
+     * <p>null 表示该键未提交、保持现值（与 {@link BotSniffGuard#configure} 的
+     * 「参数存在才覆盖」同口径）；显式空列表表示「清空自定义」——嗅探路径清空回落
+     * 引擎内置 {@code /v2/**}、{@code /api/**}，豁免清空回落内置豁免，
+     * 不会把登录/验证码一起拦掉。密钥传掩码 {@code ******} 视为未修改。</p>
+     *
+     * @param enabled           硬开关（null 保持）
+     * @param includePaths      嗅探路径（null 保持）
+     * @param excludePaths      豁免路径（null 保持）
+     * @param ticketTtlSeconds  ticket 有效期秒（null/非正保持）
+     * @param secretKey         签名密钥（null/空白/掩码保持）
+     */
+    public void applyConfig(Boolean enabled, List<String> includePaths, List<String> excludePaths,
+                            Long ticketTtlSeconds, String secretKey) {
+        if (null != enabled) {
+            this.policyEnable = enabled;
+            this.configEnabled = enabled;
+        }
+        if (null != includePaths) {
+            this.configInclude = List.copyOf(includePaths);
+        }
+        if (null != excludePaths) {
+            this.configExclude = List.copyOf(excludePaths);
+        }
+        if (null != ticketTtlSeconds && ticketTtlSeconds > 0) {
+            this.configTicketTtlSeconds = ticketTtlSeconds;
+        }
+        if (null != secretKey && !secretKey.isBlank() && !"******".equals(secretKey.trim())) {
+            this.configSecretKey = secretKey.trim();
+        }
+        this.guard.configure(null, this.configSecretKey, this.configTicketTtlSeconds,
+                null, null,
+                this.configInclude.isEmpty() ? null : this.configInclude,
+                this.configExclude.isEmpty() ? null : this.configExclude);
+        // 下一次请求重新把「硬开关 ∧ 系统开关」合进引擎
+        this.appliedRuntime = null;
+        log.info("[sniff] 配置已热更新: enable={}, include={}, exclude={}, ticketTtl={}s",
+                this.configEnabled, this.configInclude, this.configExclude, this.configTicketTtlSeconds);
     }
 
     /**
@@ -210,7 +315,7 @@ public class BotSniffFilter implements Filter {
     }
 
     /**
-     * 运行时开关（sys_setting CodecSniffOpen）。
+     * 运行时开关：策略中心显式开关优先，否则 {@code yaml ∧ sys_setting CodecSniffOpen}。
      *
      * <p>只在值变化时重配引擎：{@code GlobalSettingFactory} 的读取是内存查表，
      * 但引擎的 {@code configure} 是同步方法，逐请求加锁没有必要。</p>
@@ -218,13 +323,20 @@ public class BotSniffFilter implements Filter {
      * @return 是否生效
      */
     private boolean runtimeEnabled() {
+        Boolean override = policyEnable;
         boolean current;
-        try {
-            ApiRequestDecodeSetting setting = GlobalSettingFactory.getInstance()
-                    .get(SETTING_GROUP, ApiRequestDecodeSetting.class);
-            current = null != setting && setting.isCodecSniffOpen();
-        } catch (Exception e) {
+        if (null != override) {
+            current = override;
+        } else if (!configEnabled) {
             current = false;
+        } else {
+            try {
+                ApiRequestDecodeSetting setting = GlobalSettingFactory.getInstance()
+                        .get(SETTING_GROUP, ApiRequestDecodeSetting.class);
+                current = null != setting && setting.isCodecSniffOpen();
+            } catch (Exception e) {
+                current = false;
+            }
         }
         Boolean applied = appliedRuntime;
         if (null == applied || applied.booleanValue() != current) {

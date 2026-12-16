@@ -337,9 +337,11 @@ public class PolicyAutoConfiguration {
     public PolicyCenterRegistrar policyCenterRegistrar(PolicyCenter center,
                                                        ObjectProvider<List<PolicyModule>> modules) {
         center.registerAll(modules.getIfAvailable());
+        int spiCount = center.registerSpiModules();
         List<com.chua.starter.common.support.api.policy.PolicyApplyResult> results = center.loadAllOnStartup();
         long ok = results.stream().filter(r -> r.applied()).count();
-        log.info("[policy] 策略中心启动加载完成: 模块={} 已生效={}", results.size(), ok);
+        log.info("[policy] 策略中心启动加载完成: 模块={}（SPI 追加 {}） 已生效={}",
+                results.size(), spiCount, ok);
         return new PolicyCenterRegistrar(center);
     }
 
