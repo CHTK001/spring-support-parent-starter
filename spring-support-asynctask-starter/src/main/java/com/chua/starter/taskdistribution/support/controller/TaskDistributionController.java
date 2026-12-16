@@ -401,6 +401,72 @@ public class TaskDistributionController {
     }
 
     /**
+     * 接收工作端写回的执行结果（执行节点 → 派发节点）。
+     *
+     * <p>工作端执行完成后先落本地待写回流水，再重试调用本端点；派发节点收到后按 taskId 收口
+     * （状态完成 + 清在途持久化）。同一结果重复写回是幂等的。</p>
+     *
+     * @param body    结果（{@code TaskResult} JSON：taskId/success/data/errorMessage/workerNodeId/durationMs）
+     * @param token   访问令牌
+     * @param request HTTP 请求
+     * @return 受理结果
+     */
+    @PostMapping("/task/result")
+    @Operation(summary = "接收工作端写回的任务结果")
+    public ResponseEntity<Map<String, Object>> receiveResult(@RequestBody Map<String, Object> body,
+                                                             @RequestHeader(value = "X-Task-Token", required = false) String token,
+                                                             HttpServletRequest request) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String reject = authError(token, request);
+        if (reject != null) {
+            result.put("success", false);
+            result.put("message", reject);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(result);
+        }
+        Object rawTaskId = body.get("taskId");
+        String taskId = rawTaskId == null ? null : String.valueOf(rawTaskId);
+        if (taskId == null || taskId.isBlank()) {
+            result.put("success", false);
+            result.put("message", "taskId 不能为空");
+            return ResponseEntity.badRequest().body(result);
+        }
+        Object successValue = body.get("success");
+        boolean success = successValue instanceof Boolean bool ? bool : Boolean.parseBoolean(String.valueOf(successValue));
+        TaskResult<Object> taskResult = TaskResult.<Object>builder()
+                .taskId(taskId)
+                .traceId(body.get("traceId") == null ? null : String.valueOf(body.get("traceId")))
+                .success(success)
+                .data(body.get("data"))
+                .errorMessage(body.get("errorMessage") == null ? null : String.valueOf(body.get("errorMessage")))
+                .workerNodeId(body.get("workerNodeId") == null ? null : String.valueOf(body.get("workerNodeId")))
+                .durationMs(body.get("durationMs") instanceof Number number ? number.longValue() : 0L)
+                .build();
+        boolean applied = taskManager.getTask(taskId) != null;
+        taskManager.handleResult(taskResult);
+        result.put("success", true);
+        result.put("applied", applied);
+        result.put("taskId", taskId);
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * 令牌 / 回环鉴权：返回 null 表示通过，否则返回拒绝原因。
+     *
+     * @param token   访问令牌
+     * @param request HTTP 请求
+     * @return 拒绝原因或 null
+     */
+    private String authError(String token, HttpServletRequest request) {
+        String expected = properties.getToken();
+        if (expected != null && !expected.isBlank()) {
+            byte[] expectedBytes = expected.getBytes(StandardCharsets.UTF_8);
+            byte[] actualBytes = (token == null ? "" : token).getBytes(StandardCharsets.UTF_8);
+            return MessageDigest.isEqual(expectedBytes, actualBytes) ? null : "任务令牌无效";
+        }
+        return isLoopback(request.getRemoteAddr()) ? null : "未配置任务令牌，仅允许本机回环提交";
+    }
+
+    /**
      * 是否本机回环地址。
      *
      * @param address 远端地址

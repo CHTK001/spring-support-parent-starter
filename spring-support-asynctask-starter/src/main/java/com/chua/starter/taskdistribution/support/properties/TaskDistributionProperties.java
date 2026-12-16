@@ -149,6 +149,75 @@ public class TaskDistributionProperties {
     private String storePath = "./data/taskstore/";
 
     /**
+     * 本机节点类型：派发 / 执行 / 两者。
+     *
+     * <p>含义：{@code DISPATCH} 只发起远端派发，{@code EXECUTE} 只接工作端任务，
+     * {@code BOTH}（缺省）既派发又执行。</p>
+     * <p>默认值：{@code BOTH}（保持历史行为）。</p>
+     *
+     * <pre>{@code
+     * plugin:
+     *   taskdistribution:
+     *     type: BOTH
+     * }</pre>
+     */
+    private com.chua.common.support.taskdistribution.node.NodeType type =
+            com.chua.common.support.taskdistribution.node.NodeType.BOTH;
+
+    /**
+     * 派发节点对外地址（工作端结果写回用）。
+     *
+     * <p>含义：远端派发时随提交带给工作端；工作端执行完成后把结果写回
+     * {@code {sourceUrl}/v2/taskdistribution/task/result}。为空时工作端不写回，
+     * 仍可按 {@code taskId} 轮询状态。</p>
+     * <p>默认值：{@code null}（不写回）。</p>
+     *
+     * <pre>{@code
+     * plugin:
+     *   taskdistribution:
+     *     source-url: http://192.168.1.10:8082
+     * }</pre>
+     */
+    private String sourceUrl;
+
+    /**
+     * 待写回结果流水的存储类型：{@code memory} / {@code file}。
+     *
+     * <p>含义：工作端执行完成后先落本地流水再重试写回。{@code file} 时跨重启保留，
+     * 派发节点掉线后重启仍会继续写回。</p>
+     * <p>默认值：空 → 复用 {@link #storeType}（{@code db} 按 {@code file} 处理）。</p>
+     */
+    private String journalStoreType;
+
+    /**
+     * 待写回结果流水目录（存储类型 = 文件时生效）。
+     *
+     * <p>默认值：空 → {@code {storePath}/results/}。</p>
+     */
+    private String journalPath;
+
+    /**
+     * 结果写回扫描周期（毫秒）。
+     *
+     * <p>默认值：{@code 2000}。</p>
+     */
+    private long writeBackIntervalMs = 2000L;
+
+    /**
+     * 写回失败基础退避（毫秒）。
+     *
+     * <p>默认值：{@code 5000}。</p>
+     */
+    private long writeBackBaseBackoffMs = 5000L;
+
+    /**
+     * 写回失败最大退避（毫秒）。
+     *
+     * <p>默认值：{@code 300000}。</p>
+     */
+    private long writeBackMaxBackoffMs = 300000L;
+
+    /**
      * 工作端提交令牌（{@code X-Task-Token}）。
      *
      * <p>含义：工作端 {@code /v2/taskdistribution/task/submit} 的访问令牌。
@@ -292,6 +361,14 @@ public class TaskDistributionProperties {
          * 负载均衡权重（{@code WEIGHT} 策略使用），默认 1。
          */
         private int weight = 1;
+
+        /**
+         * 节点类型：派发 / 执行 / 两者，缺省两者。
+         *
+         * <p>{@code DISPATCH} 节点不会被选为工作端；{@code EXECUTE} 节点只接任务。</p>
+         */
+        private com.chua.common.support.taskdistribution.node.NodeType type =
+                com.chua.common.support.taskdistribution.node.NodeType.BOTH;
     }
 
     /**
