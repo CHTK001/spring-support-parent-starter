@@ -106,7 +106,7 @@ flowchart TD
 |:---------|:-----|:-------|:-----|:-----|
 | `plugin.ssh.server.enabled` | `boolean` | `false` | 是否真正启动 SSHD，**必须显式设为 true**；同时是自动装配条件键（缺省时 Bean 仍注册但服务不启动） | ✅ |
 | `plugin.ssh.server.enable` | `boolean` | `false` | 历史声明字段，运行期未读取，配置无效 | ❌ |
-| `plugin.ssh.server.host` | `String` | `0.0.0.0` | 监听地址 | ✅ |
+| `plugin.ssh.server.host` | `String` | `127.0.0.1` | 监听地址（缺省仅回环；跨机管理显式改内网地址或 `0.0.0.0`） | ✅ |
 | `plugin.ssh.server.port` | `int` | `2222` | 监听端口 | ✅ |
 | `plugin.ssh.server.authentication.password` | `boolean` | `true` | 启用密码认证 | ✅ |
 | `plugin.ssh.server.authentication.public-key` | `boolean` | `false` | 启用公钥认证 | ✅ |
@@ -140,7 +140,7 @@ plugin:
   ssh:
     server:
       enabled: true        # ✅ 是否真正启动 SSHD；默认 false（缺省时 Bean 注册但服务不启动）
-      host: 0.0.0.0        # ✅ 监听地址；默认 0.0.0.0（所有网卡）
+      host: 127.0.0.1      # ✅ 监听地址；默认 127.0.0.1（仅回环，跨机管理改内网地址）
       port: 2222           # ✅ 监听端口；默认 2222
       # enable: false      # ❌ 历史保留字段，运行期不读取，配置无效
 ```

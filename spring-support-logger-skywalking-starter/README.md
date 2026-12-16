@@ -29,7 +29,7 @@ plugin:
 
 | 功能 | 状态 | 依据 |
 |---|---|---|
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.logger.skywalking.url`（`LoggerSkywalkingAutoConfiguration` 类级，键存在才装配、无 havingValue，详见下开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | 已移除类级门控（2026-12-16）：桥接 Bean 缺省装配，`url` 缺省 `http://127.0.0.1:12800`，需要时覆盖（详见下开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 `@Spi` 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -37,4 +37,4 @@ plugin:
 
 | 开关 | 装配条件 | 不配置时 |
 |---|---|---|
-| `plugin.logger.skywalking.url` | `@ConditionalOnProperty(prefix="plugin.logger.skywalking", name="url")`（键存在即装配，无 havingValue；`url` 为空串也算存在） | 关闭（不装配 SkyWalking 上报桥） |
+| `plugin.logger.skywalking.url` | 无（2026-12-16 起不再作为装配条件） | 覆盖 OAP 地址，缺省 `http://127.0.0.1:12800` |

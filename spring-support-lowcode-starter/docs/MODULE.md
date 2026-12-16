@@ -27,7 +27,7 @@
 | schema 合法性校验（JSON 对象根节点） | 支持 | `LowcodePageService#normalSchema`（`Json.validate` + `Json.fromJson`） |
 | 无 DataSource 时降级 | 支持（不装配） | 自动配置 `@ConditionalOnSingleCandidate(DataSource.class)`，跳过并告警，不伪造内存存储 |
 | 真实链路（HTTP → 库 → 渲染） | 未实测 | 尚未部署到宿主实跑；编译证据见 §4 |
-| 鉴权 | 不支持（由宿主负责） | 控制器未加 `@Permission`，按部署壳统一鉴权口径执行 |
+| 鉴权 | 支持（管理员） | 9 个端点均 `@Permission(role = {"ADMIN", "SUPER_ADMIN"})`（`LowcodePageController`），依赖 `spring-support-common-starter` 契约；宿主未接鉴权时由注解实现按宿主口径决定 |
 | schema 版本历史（可回滚到任意历史版本） | 不支持 | 只保留草稿与最近一次发布快照，无版本表 |
 
 ## 3. SPI 支持矩阵
@@ -42,6 +42,7 @@
 
 - ~~建立低代码后端 starter（schema 存储 / 草稿发布 / 渲染取数 / 自动配置 / 宿主依赖装配）~~（2026-12-16，证据：`mvn -o -q compile -pl spring-support-lowcode-starter` EXIT=0；`mvn -o -q install -pl spring-support-lowcode-starter -Dmaven.test.skip=true` EXIT=0）
 - ~~父 POM 登记模块与 `dependencyManagement`；monitor 部署壳与 api 根 POM 声明依赖~~（2026-12-16，证据：`spring-support-parent-starter/pom.xml`、`spring-support-api-starter/pom.xml`、`spring-api-support-monitor-starter/pom.xml` 三处改动）
+- ~~管理端点鉴权收敛为管理员（ADMIN / SUPER_ADMIN）~~（2026-12-16，证据：`LowcodePageController` 9 个方法 `@Permission`；加 `spring-support-common-starter` 依赖后 `mvn -o -q compile -pl spring-support-lowcode-starter` EXIT=0）
 
 ## 5. 任务：进行中
 

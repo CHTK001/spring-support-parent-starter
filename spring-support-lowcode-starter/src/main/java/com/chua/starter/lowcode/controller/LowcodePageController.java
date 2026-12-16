@@ -48,6 +48,7 @@ public class LowcodePageController {
      * @param query 查询条件
      * @return 分页结果
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "分页查询页面")
     @GetMapping("/pages")
     public ReturnResult<Map<String, Object>> list(@ModelAttribute LowcodePageQuery query) {
@@ -60,6 +61,7 @@ public class LowcodePageController {
      * @param id 主键
      * @return 页面
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "页面详情")
     @GetMapping("/pages/{id}")
     public ReturnResult<LowcodePage> detail(@PathVariable String id) {
@@ -76,6 +78,7 @@ public class LowcodePageController {
      * @param request 请求
      * @return 新建的页面
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "新建页面")
     @PostMapping("/pages")
     public ReturnResult<LowcodePage> create(@RequestBody LowcodePageRequest request) {
@@ -93,6 +96,7 @@ public class LowcodePageController {
      * @param request 请求
      * @return 更新后的页面
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "保存页面草稿")
     @PutMapping("/pages/{id}")
     public ReturnResult<LowcodePage> update(@PathVariable String id, @RequestBody LowcodePageRequest request) {
@@ -109,6 +113,7 @@ public class LowcodePageController {
      * @param id 主键
      * @return 是否删除成功
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "删除页面")
     @DeleteMapping("/pages/{id}")
     public ReturnResult<Boolean> delete(@PathVariable String id) {
@@ -125,6 +130,7 @@ public class LowcodePageController {
      * @param id 主键
      * @return 发布后的页面
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "发布页面")
     @PostMapping("/pages/{id}/publish")
     public ReturnResult<LowcodePage> publish(@PathVariable String id) {
@@ -141,6 +147,7 @@ public class LowcodePageController {
      * @param id 主键
      * @return 下线后的页面
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "下线页面")
     @PostMapping("/pages/{id}/unpublish")
     public ReturnResult<LowcodePage> unpublish(@PathVariable String id) {
@@ -157,6 +164,7 @@ public class LowcodePageController {
      * @param id 主键
      * @return 渲染数据
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "读取渲染数据")
     @GetMapping("/pages/{id}/render")
     public ReturnResult<Map<String, Object>> render(@PathVariable String id) {
@@ -173,6 +181,7 @@ public class LowcodePageController {
      * @param code 页面编码
      * @return 渲染数据
      */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
     @Operation(summary = "按编码读取渲染数据")
     @GetMapping("/render/{code}")
     public ReturnResult<Map<String, Object>> renderByCode(@PathVariable String code) {
