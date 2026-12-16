@@ -51,6 +51,25 @@ public class AggregatePolicyModule implements PolicyModule {
     }
 
     @Override
+    public Map<String, com.chua.starter.common.support.api.policy.PolicyKeyMeta> keyMetas() {
+        return Map.ofEntries(
+                Map.entry("enable", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "聚合总开关；关闭时 @ApiAggregate 不生效（下一次调用即按新值）")),
+                Map.entry("parallel", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "逐 target 并行转发；关闭则串行")),
+                Map.entry("maxElementsPerCall", com.chua.starter.common.support.api.policy.PolicyKeyMeta.number(
+                        "单次聚合元素上限，超限整次拒绝", 1, 100000)),
+                Map.entry("targetTimeoutMillis", com.chua.starter.common.support.api.policy.PolicyKeyMeta.number(
+                        "单个 target 超时（毫秒）", 1, 600000)),
+                Map.entry("parallelThreads", com.chua.starter.common.support.api.policy.PolicyKeyMeta.number(
+                        "并行池线程数；改值后执行器换池（旧池关闭）", 1, 32)),
+                Map.entry("partialFailureTolerant", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "部分 target 失败时跳过并记录明细，不整批抛错")),
+                Map.entry("defaultTargets", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "list", "注解未指定 targets 时使用的默认 target Bean 名（逗号分隔）")));
+    }
+
+    @Override
     public PolicyValidationResult validate(String configKey, Object value) {
         return switch (configKey) {
             case "maxElementsPerCall" -> {

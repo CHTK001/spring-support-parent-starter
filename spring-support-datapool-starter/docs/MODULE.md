@@ -21,7 +21,7 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.datasource.support.csv.JdbcCsvLoader（消费） | mysql / postgresql | MysqlCsvLoader / PostgresqlCsvLoader | utils-support-datasource-starter | 支持 | 索引 META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader；本模块经 `ServiceProvider.of(JdbcCsvLoader.class).getExtension(dialect)` 取用 |
+| com.chua.datasource.support.csv.JdbcCsvLoader（消费） | mysql / mariadb / postgresql / h2 / duckdb | MysqlCsvLoader / MariadbCsvLoader / PostgresqlCsvLoader / H2CsvLoader / DuckdbCsvLoader | utils-support-datasource-starter | 支持 | 索引 META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader；本模块经 `JdbcCsvLoaders.find(url)` 取用（不写方言分支）；`MonitorCsvSpoolSyncSink` 是全量「文件导入」通道的消费方 |
 | cdc | datasource-mysql | MysqlCdcCapabilityProbe | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.cdc |
 | cdc | datasource-postgresql | PostgresqlCdcCapabilityProbe | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.cdc |
 | connector | datasource-app | AppDatasourceConnector | spring-support-datapool-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.datapool.support.spi.connector |

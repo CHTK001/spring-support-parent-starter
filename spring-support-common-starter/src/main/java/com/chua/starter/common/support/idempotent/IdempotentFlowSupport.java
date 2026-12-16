@@ -5,6 +5,7 @@ import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.idempotent.DefaultIdempotentProvider;
 import com.chua.common.support.task.idempotent.IdempotentFlow;
 import com.chua.common.support.task.idempotent.IdempotentProvider;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.Locale;
 import java.util.Set;
@@ -26,6 +27,7 @@ import java.util.TreeSet;
  *
  * @since 4.0.0.51
  */
+@Slf4j
 public final class IdempotentFlowSupport {
 
     /** IdempotentProvider SPI 支持的模式名（小写基线） */
@@ -59,7 +61,7 @@ public final class IdempotentFlowSupport {
         DefaultIdempotentProvider provider = DefaultIdempotentProvider.of(scene);
         if ("lock".equals(providerName)) {
             String lockType = normalize(settings.getLockType(), "object");
-            requireLockType(lockType);
+            requireLockType(lockType, settings.isStrictLock());
             provider.lock(lockType, Math.max(1L, settings.getLockWaitMs()))
                     .strictLock(settings.isStrictLock());
         } else if ("kv".equals(providerName)) {
@@ -92,15 +94,23 @@ public final class IdempotentFlowSupport {
     /**
      * 校验锁类型已注册；不存在时列出已注册名单，避免静默退化。
      *
+     * <p>严格模式下直接抛错；非严格模式只告警（保留 LockFlow 回落对象锁的历史行为）。</p>
+     *
      * @param lockType 锁 SPI 名
+     * @param strict   是否严格模式
      */
-    private static void requireLockType(String lockType) {
+    private static void requireLockType(String lockType, boolean strict) {
         Set<String> registered = ServiceProvider.of(LockProvider.class).getExtensions();
-        if (!containsIgnoreCase(registered, lockType)) {
-            throw new IllegalStateException("未注册的锁实现: " + lockType
-                    + "（LockProvider SPI 已注册: " + new TreeSet<>(registered)
-                    + "）；分布式部署请改用 redis 并确保宿主装配 RedissonClient");
+        if (containsIgnoreCase(registered, lockType)) {
+            return;
         }
+        String reason = "未注册的锁实现: " + lockType
+                + "（LockProvider SPI 已注册: " + new TreeSet<>(registered)
+                + "）；分布式部署请改用 redis 并确保宿主装配 RedissonClient";
+        if (strict) {
+            throw new IllegalStateException(reason);
+        }
+        log.warn("[idempotent] {}，已按 strictLock=false 回落本地对象锁（仅单实例有效）", reason);
     }
 
     /**

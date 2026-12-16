@@ -50,6 +50,25 @@ public class CodecPolicyModule implements PolicyModule {
     }
 
     @Override
+    public Map<String, com.chua.starter.common.support.api.policy.PolicyKeyMeta> keyMetas() {
+        return Map.ofEntries(
+                Map.entry("CodecRequestOpen", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "请求加密开关；关闭时请求按明文处理")),
+                Map.entry("CodecResponseOpen", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "响应加密开关；响应加密绑定请求侧材料，单开响应不产信封")),
+                Map.entry("CodecTraceOpen", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "分段传输开关（traceId 分片协议）")),
+                Map.entry("CodecSniffOpen", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "爬虫嗅探挑战开关；策略中心 bot-sniff 模块显式 enable 时优先")),
+                Map.entry("CodecType", com.chua.starter.common.support.api.policy.PolicyKeyMeta.options(
+                        "加密算法；留空按当前算法继续", "aes", "keylog")),
+                Map.entry("CodecRequestKey", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "secret", "请求/响应加密密钥；留空表示不变，回显恒为 ******")),
+                Map.entry("ApiSignOpen", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of(
+                        "bool", "强制签名：缺签名头直接 403（白名单除外）")));
+    }
+
+    @Override
     public PolicyValidationResult validate(String configKey, Object value) {
         if ("CodecType".equals(configKey)) {
             String type = value == null ? "" : String.valueOf(value).trim();

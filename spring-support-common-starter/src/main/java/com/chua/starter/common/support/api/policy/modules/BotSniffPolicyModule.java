@@ -1,6 +1,7 @@
 package com.chua.starter.common.support.api.policy.modules;
 
 import com.chua.starter.common.support.api.policy.PolicyApplyResult;
+import com.chua.starter.common.support.api.policy.PolicyKeyMeta;
 import com.chua.starter.common.support.api.policy.PolicyModule;
 import com.chua.starter.common.support.api.policy.PolicyValidationResult;
 import com.chua.starter.common.support.api.policy.PolicyValues;
@@ -68,6 +69,21 @@ public class BotSniffPolicyModule implements PolicyModule {
     @Override
     public List<String> keys() {
         return List.of("enable", "includePaths", "excludePaths", "ticketTtlSeconds", "secretKey");
+    }
+
+    @Override
+    public java.util.Map<String, PolicyKeyMeta> keyMetas() {
+        return java.util.Map.of(
+                "enable", PolicyKeyMeta.of("bool",
+                        "总开关；显式设置后优先于 yaml 与 sys_setting 的 CodecSniffOpen"),
+                "includePaths", PolicyKeyMeta.of("list",
+                        "需要嗅探的路径（逗号分隔，如 /v2/**,/api/**）；留空 = 内置默认"),
+                "excludePaths", PolicyKeyMeta.of("list",
+                        "豁免路径（逗号分隔）；留空 = 内置豁免（设置水合/登录/验证码/第三方回调）"),
+                "ticketTtlSeconds", PolicyKeyMeta.number(
+                        "ticket 有效期（秒），改后新签发的 ticket 才按新值", 60, 86400),
+                "secretKey", PolicyKeyMeta.of("secret",
+                        "ticket 的 HMAC 密钥（≥16 字符）；留空表示不变，改后旧 ticket 仍按原密钥验签"));
     }
 
     @Override

@@ -57,6 +57,25 @@ public class TimeWindowPolicyModule implements PolicyModule {
     }
 
     @Override
+    public Map<String, com.chua.starter.common.support.api.policy.PolicyKeyMeta> keyMetas() {
+        return Map.of(
+                "enable", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of("bool",
+                        "总开关（默认关）；误配会切断业务，开启前先确认区间"),
+                "windows", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of("list",
+                        "允许访问的时间段（逗号分隔，HH:mm-HH:mm）；start>end 视为跨零点，留空=不限制"),
+                "toleranceSeconds", com.chua.starter.common.support.api.policy.PolicyKeyMeta.number(
+                        "边界容错秒数：起止各放宽该值，吸收时钟偏差", 0, 86400),
+                "days", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of("list",
+                        "允许的星期（MON~SUN 或 1~7，逗号分隔）；留空=每天"),
+                "excludePaths", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of("list",
+                        "豁免路径（Ant 风格，逗号分隔，如 /actuator/**）"),
+                "statusCode", com.chua.starter.common.support.api.policy.PolicyKeyMeta.number(
+                        "区间外的拒绝状态码（400~599）", 400, 599),
+                "message", com.chua.starter.common.support.api.policy.PolicyKeyMeta.of("text",
+                        "区间外的拒绝文案"));
+    }
+
+    @Override
     public PolicyValidationResult validate(String configKey, Object value) {
         switch (configKey) {
             case "windows": {

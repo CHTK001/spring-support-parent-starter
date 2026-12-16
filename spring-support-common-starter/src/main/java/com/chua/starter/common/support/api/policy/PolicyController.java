@@ -68,6 +68,8 @@ public class PolicyController {
             row.put("name", module.name());
             row.put("displayName", module.displayName());
             row.put("keys", module.keys());
+            // 键的渲染元数据（类型/范围/说明/是否热更），前端据此出控件；空表时前端走老口径兜底
+            row.put("keyMetas", module.keyMetas());
             row.put("config", maskSecrets(center.config(module.name())));
             result.add(row);
         }
@@ -423,15 +425,25 @@ public class PolicyController {
     /**
      * 变更审计流水（最近 N 条，密钥掩码）。
      *
-     * @param limit 最多条数（默认 100）
+     * @param limit  最多条数（默认 100）
+     * @param module 只看某模块（可空）
+     * @param action 只看某动作（save / delete / reload，可空）
      * @return 审计条目列表（新→旧）
      */
     @Operation(summary = "策略变更审计")
     @GetMapping("/audit")
     public ReturnResult<List<Map<String, Object>>> audit(
-            @RequestParam(defaultValue = "100") int limit) {
+            @RequestParam(defaultValue = "100") int limit,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String action) {
         List<Map<String, Object>> result = new ArrayList<>();
         for (PolicyAuditEntry entry : center.auditLog(limit)) {
+            if (module != null && !module.isBlank() && !module.equals(entry.module())) {
+                continue;
+            }
+            if (action != null && !action.isBlank() && !action.equalsIgnoreCase(entry.action())) {
+                continue;
+            }
             Map<String, Object> view = new LinkedHashMap<>();
             view.put("module", entry.module());
             view.put("configKey", entry.configKey());

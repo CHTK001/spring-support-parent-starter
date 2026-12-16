@@ -60,4 +60,17 @@ public interface PolicyModule {
     default PolicyValidationResult validate(String configKey, Object value) {
         return PolicyValidationResult.ok(name());
     }
+
+    /**
+     * 键的渲染元数据（供前端按类型出编辑器，而不是一律单行文本框）。
+     *
+     * <p>默认返回空表：存量模块零改动，前端按「布尔 → 开关、其余 → 文本」的
+     * 老口径兜底。覆写后 {@code /v2/policy-center/modules} 会带上 `keyMetas`，
+     * 前端据此渲染多值标签、枚举分段、数字输入与密钥框，并从 `hint` 取字段说明。</p>
+     *
+     * @return 键名 → 元数据
+     */
+    default Map<String, PolicyKeyMeta> keyMetas() {
+        return Map.of();
+    }
 }

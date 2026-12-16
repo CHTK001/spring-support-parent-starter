@@ -188,7 +188,7 @@ flowchart LR
 | 操作日志 | `DatasourceOperLogController` / `DatasourceOperLogScheduler` / `DatasourceOperLogListener` | `/ms/datasource/oper-log`（清理每日 04:40，保留 90 天） |
 | 服务信息登记 | `datapoolServiceInfoContributor` | 控制台模块能力 |
 | 数据同步任务 | `SyncTaskController` / `SyncTaskService` / `SyncTaskServiceImpl`（`datasync` 包：源读取、字段映射、Sink、目录监听、写模式） | `/ms/monitor/datasync`（`/tasks` CRUD + run/enable/disable、`/logs` 列表/详情/统计/趋势/重跑、`/preview`、`/validate-source`、`/write-modes`） |
-| CSV 批量导入 | `BulkImportController` / 按方言取 utils 层 `JdbcCsvLoader` SPI（`mysql` / `postgresql`） | `/ms/monitor/bulkimport`、`/ms/monitor/bulkimport/preview` |
+| CSV 批量导入 / 全量文件导入 | `BulkImportController` / `MonitorCsvSpoolSyncSink`（按方言取 utils 层 `JdbcCsvLoader`：mysql / mariadb / postgresql / h2 / duckdb） | `/ms/monitor/bulkimport`、`/ms/monitor/bulkimport/preview`；全量同步在目标上用「写入通道」切换 |
 | 数据库备份与恢复 | `DatabaseBackupController` / `DatabaseBackupService` / `BackupEventStreamRegistry` | `/ms/datasource/database-backup`，兼容 `/ms/monitor/database-backup`；历史表 `ms_backup_history` |
 | 数据初始化 | `db/init/V3.2__init_all_datapool.sql` | `datasource_info` 等 10 张表 + 备份历史与 `ms_sync_task*`（幂等，单文件） |
 
@@ -528,9 +528,13 @@ curl -N http://127.0.0.1:8080/ms/datasource/metric/stream/1
 - 方言级能力（用户/权限/进程/慢查询）走 `DbSpiCapabilityController` 背后的数据库 SPI，按方言分发；
 - **没有**的扩展点：`DynamicApiService` 只有接口契约，当前无实现可替换的运行时行为。
 
-### 8.5 CSV 直灌 SPI `JdbcCsvLoader`
+### 8.5 CSV 直灌 SPI `JdbcCsvLoader` 与全量「文件导入」通道
 
-契约在 utils 层 `com.chua.datasource.support.csv.JdbcCsvLoader`（同包 `MysqlCsvLoader` / `PostgresqlCsvLoader`，索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`，`键=类名`），本模块只按目标方言取用（`mysql` 走 `LOAD DATA LOCAL INFILE`，`postgresql` 走 `COPY ... FROM STDIN`），把台账连接信息转成 `JdbcCsvTarget` 传入。未注册的方言返回「不支持」，由调用方如实报错；PostgreSQL 实现按类名反射取 pgjdbc 类型，不携带驱动制品——部署方需提供 `org.postgresql:postgresql`，缺驱动时只影响该目标并给出可读原因。
+契约在 utils 层 `com.chua.datasource.support.csv.JdbcCsvLoader`（同包 `MysqlCsvLoader` / `MariadbCsvLoader` / `PostgresqlCsvLoader` / `H2CsvLoader` / `DuckdbCsvLoader`，索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`，`键=类名`；按 URL 取用走 `JdbcCsvLoaders.find(url)`，本模块不写方言分支），本模块把台账连接转成 `JdbcCsvTarget` 后使用。
+
+全量同步可把目标写入通道切成两种：**普通 JDBC**（`MonitorJdbcSyncSink`，逐批 `addBatch`）与**文件导入**（`MonitorCsvSpoolSyncSink`，utils `JdbcCsvSpooler`）。文件导入的行为：数据每写满 `csvSpoolRows` 行（默认 50000）落成一个 CSV 分段并**立即**导入该段，成功后删除分段；不等全表导出，内存占用只与段大小有关；导入失败的分段文件保留在服务端临时目录（`java.io.tmpdir/datapool-csv-spool/sync-<目标>-<时间戳>/`）以便重试，错误原文进同步日志。`OVERWRITE` 先 `TRUNCATE TABLE`（不可回滚；DuckDB 用 `DELETE FROM` 兜底）。
+
+**只对「全量 + 追加插入 / 先清空再插入」开放**：CSV 直灌没有「按主键更新已存在行」的语义，增量、CDC、UPSERT/REPLACE 必须走普通通道；保存期与执行期都会拒绝并把原因写进日志。前端在同步向导的「目标」区，全量模式下提供「写入通道：普通 JDBC / 文件导入」与「每段行数」。PostgreSQL 实现按类名反射取 pgjdbc 类型，不携带驱动制品——部署方需提供 `org.postgresql:postgresql`。
 
 ## 9. 常见问题
 

@@ -2247,6 +2247,10 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         List<String> targetColumns = mapping.stream().map(SyncFieldMappingVO::target).toList();
         DatasourceJdbcInfo targetInfo = datasourceService.jdbcInfo(plan.targetDatasourceId());
         SyncWriteMode mode = SyncWriteMode.from(plan.writeMode());
+        if (mode != SyncWriteMode.INSERT && mode != SyncWriteMode.OVERWRITE) {
+              // 保存期已拦；这里再兜一次，防止有人直改库把增量语义套进全量直灌
+            throw new IllegalStateException("文件导入只支持「追加插入」或「先清空再插入」，当前模式: " + mode);
+        }
         runLogBuffer.info(task.getId(), "写入计划：目标数据源 " + plan.targetDatasourceId()
                 + "，表 " + plan.targetTable() + "，模式 " + mode + "，通道 文件导入，每段 "
                 + plan.csvSpoolRows() + " 行");
