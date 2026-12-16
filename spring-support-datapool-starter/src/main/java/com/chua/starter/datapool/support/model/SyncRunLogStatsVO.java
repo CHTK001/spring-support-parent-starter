@@ -15,6 +15,7 @@ import java.util.List;
  * @param avgCostMs    平均耗时毫秒（无记录为 0）
  * @param hourly       近 24 小时逐小时执行分布（新在前，最多 24 个）
  * @param failureGroups 失败原因分组（按 ERROR 行关键文案归类，最多返回 N 组）
+ * @param failureGroupFilter 是否支持按失败归类筛选（本服务恒 true；前端据此决定归类 chip 可点）
  * @author CH
  * @since 4.0.0.45
  */
@@ -25,7 +26,8 @@ public record SyncRunLogStatsVO(
         double successRate,
         long avgCostMs,
         List<Hourly> hourly,
-        List<FailureGroup> failureGroups) {
+        List<FailureGroup> failureGroups,
+        boolean failureGroupFilter) {
 
     /**
      * 一小时窗口内的执行分布。

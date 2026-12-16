@@ -18,7 +18,7 @@ import java.util.List;
  *   ssh:
  *     server:
  *       enabled: true                 # 总开关：是否真正启动 SSHD（缺省 false，仅注册 Bean 不启动）
- *       host: 0.0.0.0                 # 监听地址，默认所有网卡
+ *       host: 127.0.0.1               # 监听地址，缺省仅回环（跨机管理时改内网地址）
  *       port: 2222                    # 监听端口
  *       authentication:
  *         password: true              # 密码认证（单账号字面量比对）
@@ -90,16 +90,17 @@ public class SshServerProperties {
     /**
      * SSH服务端监听地址。
      *
-     * <p>默认值：{@code 0.0.0.0}（监听本机所有网卡；生产环境建议收敛到内网地址）。
+     * <p>默认值：{@code 127.0.0.1}（只监听回环，特权面缺省不外露；需要跨机管理时显式改成
+     * 内网地址，例如 {@code 172.16.9.194} 或 {@code 0.0.0.0}）。</p>
      *
      * <pre>{@code
      * plugin:
      *   ssh:
      *     server:
-     *       host: 0.0.0.0
+     *       host: 127.0.0.1   # 跨机管理时改为内网地址
      * }</pre>
      */
-    private String host = "0.0.0.0";
+    private String host = "127.0.0.1";
 
     /**
      * SSH服务端监听端口。

@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -163,24 +164,14 @@ public class SyncTaskController {
     /**
      * 分页查询全部任务的执行日志记录（「同步日志」菜单页的全局列表）。
      *
-     * @param page    页码（从 1 开始）
-     * @param size    每页条数
-     * @param taskId  任务 ID 过滤（可选）
-     * @param status  执行状态过滤 SUCCESS/FAILED（可选）
-     * @param trigger 触发方式过滤 MANUAL/SCHEDULED/REALTIME（可选）
-     * @param keyword 过程日志正文关键词过滤（可选，LIKE 匹配）
+     * @param query 查询条件（分页 + 任务/状态/触发/关键词/失败归类）
      * @return 分页记录（新在前，不带过程行；点开单条取详情）
      */
     @Operation(summary = "分页查询全部同步执行日志记录")
     @GetMapping("/logs")
     public ReturnResult<com.baomidou.mybatisplus.core.metadata.IPage<SyncTaskRunLogItemVO>> runLogPage(
-            @RequestParam(defaultValue = "1") long page,
-            @RequestParam(defaultValue = "20") long size,
-            @RequestParam(required = false) Long taskId,
-            @RequestParam(required = false) String status,
-            @RequestParam(required = false) String trigger,
-            @RequestParam(required = false) String keyword) {
-        return syncTaskService.runLogPage(page, size, taskId, status, trigger, keyword);
+            @ModelAttribute com.chua.starter.datapool.support.model.SyncRunLogQueryRequest query) {
+        return syncTaskService.runLogPage(query);
     }
 
     /**

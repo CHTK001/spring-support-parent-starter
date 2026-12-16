@@ -25,6 +25,7 @@
 ## 4. 任务：已完成
 
 - ~~README 开关口径纠错：`SshAutoConfiguration` 只有 `plugin.ssh.server.enabled` 一个类级开关（不存在 `enable` 双键同真），`enabled` 属性默认 false 时 Bean 在、SSHD 不监听~~（2026-12-16，证据：`SshAutoConfiguration` L29 唯一注解、`SshServerProperties.enabled=false`；README 能力矩阵与开关表同步；编码 BOM=0/FFFD=0）
+- ~~监听地址缺省收敛到回环（特权面默认安全阀）~~（2026-12-16，证据：`SshServerProperties.host` 由 `0.0.0.0` 改 `127.0.0.1`，类注释与示例同步；跨机管理需显式改内网地址。`enabled` 仍缺省 false，双重门控不变）
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 

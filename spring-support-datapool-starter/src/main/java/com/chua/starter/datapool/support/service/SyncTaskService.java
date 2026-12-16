@@ -97,16 +97,11 @@ public interface SyncTaskService {
      * 每一次执行一行记录（带任务名），可跨任务翻页，并按需用任务 / 状态 / 触发方式过滤。
      * 列表行不携带过程行（LONGTEXT 正文只出「行数」），点开单条再取详情。</p>
      *
-     * @param page    页码（从 1 开始）
-     * @param size    每页条数
-     * @param taskId  任务 ID 过滤，null/空不过滤
-     * @param status  执行状态过滤（SUCCESS/FAILED），null/空不过滤
-     * @param trigger 触发方式过滤（MANUAL/SCHEDULED/REALTIME），null/空不过滤
-     * @param keyword 过程日志正文关键词过滤（LIKE 匹配 lines），null/空不过滤
+     * @param query 查询条件（任务/状态/触发/关键词/失败归类 + 分页）
      * @return 分页记录；无数据时 total=0
      */
     ReturnResult<com.baomidou.mybatisplus.core.metadata.IPage<SyncTaskRunLogItemVO>> runLogPage(
-            long page, long size, Long taskId, String status, String trigger, String keyword);
+            com.chua.starter.datapool.support.model.SyncRunLogQueryRequest query);
 
     /**
      * 查询单条执行日志的详情（记录 + 完整过程行）。

@@ -21,6 +21,12 @@
             <artifactId>utils-support-skywalking-starter</artifactId>
             <version>${utils.version}</version>
         </dependency>
+        <!-- 追踪数据来源（trace 门户按名 skywalking 读取上下文），与本模块的 OAP 查询能力解耦 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-skywalking-starter</artifactId>
+            <version>${utils.version}</version>
+        </dependency>
         <!-- 自动配置与条件注解 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

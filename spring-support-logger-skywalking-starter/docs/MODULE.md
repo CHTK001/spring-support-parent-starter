@@ -12,8 +12,8 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.logger.skywalking.url`（键存在才装配、无 havingValue，详见模块 README 开关表） |
-| SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
+| OAP 地址桥接（`plugin.logger.skywalking.*` → 进程级 `SkywalkingSettings`） | 支持 | 缺省装配（2026-12-16 起无 `@ConditionalOnProperty` 门控），`url` 缺省 `http://127.0.0.1:12800` 可覆盖；本机无 OAP 只影响查询降级 |
+| SPI 提供与消费 | 不支持 | 代码扫描未发现 SPI 索引与 `@Spi`（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
@@ -25,11 +25,11 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~按「依赖即开启」口径改缺省值~~（2026-12-16，证据：`LoggerSkywalkingProperties.url` 缺省 `http://127.0.0.1:12800`、自动配置移除 `@ConditionalOnProperty` 与对应 import；本机无 OAP 只降级查询）
 
 ## 5. 任务：进行中
 
-- README 按源码完善（2026-12-15 开始）：补齐键存在门控与 SkyWalking 上下文口径，与 `LoggerSkywalkingProperties` 及自动配置源码对齐；下一步：改 README 后回写 §4。
-- 暂无
+- README 按源码完善（2026-12-15 开始）：键存在门控已由默认地址取代，待同步 README 开关表后回写 §4。
 
 ## 6. 任务：未完成
 
@@ -37,7 +37,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`LoggerSkywalkingProperties`（`plugin.logger.skywalking.url/username/password/timeout`）、`LoggerSkywalkingAutoConfiguration`（启动期把配置写进 utils 的 `SkywalkingSettings`）。
+- 当前有效口径：缺省装配，地址缺省 `http://127.0.0.1:12800`；本机没有 OAP 时只影响 OAP 查询降级，不影响应用启动，也不再需要写 `url` 才生效。
+- 易踩坑：本 Bean 声明在 utils `SkywalkingAutoConfiguration` 之后，同名项以本模块为准；若同时配了 utils 的 `skywalking.*`，排查顺序是先看本模块默认值是否覆盖了期望地址。
+- 最近一次大任务结论：2026-12-16 按「依赖即开启」口径改缺省地址并移除条件门控（`docs/MODULE.md -Verify pass=1`）。

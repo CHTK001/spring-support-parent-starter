@@ -6,14 +6,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 /**
  * 把 {@code plugin.logger.skywalking.*} 写入进程级 SkyWalking 设置。
  *
  * <p>声明在 utils 的 {@link SkywalkingAutoConfiguration} 之后执行，同名项以本模块配置为准；
- * 未配置 {@code url} 时本 Bean 不装配，保持 {@code skywalking.*} 的效果。</p>
+ * 缺省装配（{@code url} 缺省 {@code http://127.0.0.1:12800}），需要时显式覆盖地址。
+ * 本机无 OAP 时只影响查询降级，不阻断启动。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -21,7 +21,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 @Slf4j
 @AutoConfiguration(after = SkywalkingAutoConfiguration.class)
 @ConditionalOnClass(SkywalkingSettings.class)
-@ConditionalOnProperty(prefix = "plugin.logger.skywalking", name = "url")
 @EnableConfigurationProperties(LoggerSkywalkingProperties.class)
 public class LoggerSkywalkingAutoConfiguration implements InitializingBean {
 

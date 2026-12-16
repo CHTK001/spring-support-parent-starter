@@ -704,6 +704,7 @@ ParameterLogFilter 的装配条件是 `matchIfMissing=false`，不显式配置 `
 | 策略文件按应用隔离 | 支持 | `plugin.policy.isolate-by-app` 默认 true：未显式配置 `plugin.policy.file` 时路径为 `~/.chua/policy/<spring.application.name>/policy.csv`（同机多宿主不再抢同一个 CSV） |
 | 策略审计落盘 / 快照回滚 | 支持 | `FilePolicyAuditStore`（策略文件同级 `.audit.csv`，2000 行、超限裁最旧；不可用时回落内存环形 500）+ `FilePolicyStore.snapshot/listSnapshots/restore`（写入前 10 秒节流留档、保留 20 份、回滚前再留当前态） |
 | 策略模块 SPI 门户（OSGi 可安装） | 支持 | `PolicyModuleProvider`（索引 `META-INF/extensions/com.chua.starter.common.support.api.policy.PolicyModuleProvider`）+ `PolicyCenter.registerSpiModules()`；bundle 内 `@Spi` 实现由 `BundleSpiAutoPublisher` 发布后被装载 |
+| 策略键渲染元数据 | 支持 | `PolicyKeyMeta`（type/hint/options/min/max/hot）+ `PolicyModule.keyMetas()`；`/modules` 一并返回，前端按类型出开关/枚举/数字/密钥控件；codec、time-window、bot-sniff、aggregate 已填 |
 | 请求解密 | 支持（默认关） | `plugin.api.decode.enable=false`；`codec-type=aes/keylog`、`codec-request-key`、`keylog-key-file`；策略中心 `CodecRequestOpen/CodecType` 保存即热更新（写回 `config` 分组运行时对象） |
 | 响应加密 | 支持（默认关） | `plugin.api.encode.enable=false`、`response-enable`、`white-list` 不加密路径白名单；策略中心 `CodecResponseOpen` 保存即热更新 |
 | 防重放（nonce 一次性） | 支持 | `NonceUtils` + 策略中心 `nonce` 模块：`x-nonce` 仅可使用一次 + 时间戳窗口 + MD5 签名；已用 nonce 条目自带过期时刻；`windowSeconds` 经 `NonceUtils.setMaxAgeMillis` 热更新（下一次请求生效） |

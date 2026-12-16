@@ -25,6 +25,12 @@
             <artifactId>utils-support-spring-starter</artifactId>
         </dependency>
 
+        <!-- utils 追踪门户：TraceFlow/TraceSource（链路上下文按名从各数据来源读取，写 MDC 供事件存储聚合） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
+
         <!-- 配置元数据处理器：仅构建期使用 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

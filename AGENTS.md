@@ -211,9 +211,9 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
 
 ## 数据同步（datasync）业务归属
 
-- 同步任务（`ms_sync_task` / `ms_sync_task_run_log`）、`SyncTaskController`/`SyncTaskService`、`support/datasync` 引擎（源读取、字段映射、Sink）全部属于 `spring-support-datapool-starter`；monitor 只依赖它并做宿主装配，不得在自己模块内实现同步业务。CSV 直灌（`JdbcCsvLoader` 及 mysql/postgresql 实现）属通用能力，归 utils-support-datasource-starter，datapool 只消费。
+- 同步任务（`ms_sync_task` / `ms_sync_task_run_log`）、`SyncTaskController`/`SyncTaskService`、`support/datasync` 引擎（源读取、字段映射、Sink）全部属于 `spring-support-datapool-starter`；monitor 只依赖它并做宿主装配，不得在自己模块内实现同步业务。CSV 直灌（`JdbcCsvLoader` 五方言实现 + `JdbcCsvSpooler` 分段器）属通用能力，归 utils-support-datasource-starter，datapool 只消费并联编排全量「文件导入」通道。
 - 端点路径沿用前端契约 `/ms/monitor/datasync`、`/ms/monitor/bulkimport`（`BulkImportController` 类级 `/ms/monitor`），迁移模块不改 URL。
-- 引擎的 `JdbcCsvLoader`（`mysql` / `postgresql`）已下沉 utils 层 `com.chua.datasource.support.csv`（契约 + 两个实现 + 索引随实现同迁）；datapool 只按方言取用并把台账连接转成 `JdbcCsvTarget`。迁包时索引文件名与行内实现 FQN 必须同改，否则整份索引静默失效。
+- CSV 直灌与全量「文件导入」通道：SPI `JdbcCsvLoader`（mysql/mariadb/postgresql/h2/duckdb，本模块只经 `JdbcCsvLoaders.find(url)` 消费）、分段器 `JdbcCsvSpooler` 均在 utils 层 `com.chua.datasource.support.csv`；datapool 侧 `MonitorCsvSpoolSyncSink` 只做编排（每段立即导入、失败留段、OVERWRITE 先 `truncate()`）。开关只存 `ms_sync_task_targets` JSON，不加库列。迁包时索引文件名与行内实现 FQN 必须同改，否则整份索引静默失效。
 - **数据变化步骤必须进同步日志（2026-12-11 定版）**：`MonitorJdbcSyncSink`（OVERWRITE 清空、逐批提交）与 `CdcRowApplier`（逐条增删、批量提交、跳过删除）通过构造器 `Consumer<String>` 把「目标表 + 操作 + 行数/主键」写进 `SyncTaskRunLogBuffer`，没有日志出口（引擎调度 / 探针）时传 null 保持静默。逐批最多逐条记 200 批、CDC 逐条最多 200 个变更，超出只记合计，避免把单次 500 行日志预算耗尽后连收尾汇总一起被截断。`extractReadWrite` 同时认「写 N 行」与「写入 N 行」（逐批行「写入第 N 批」不匹配），CDC 汇总的写入数因此能在同步日志列表里显示；累计仍取最后一次命中。
 
 ## CDC 能力探测（2026-12-07 定版）

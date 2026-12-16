@@ -297,7 +297,7 @@ class PolicyCenterPortalTest {
             PolicyTraceContext.unbind();
         }
         PolicyController controller = new PolicyController(center, new MemoryPolicyStore());
-        List<Map<String, Object>> rows = controller.audit(100).getData();
+        List<Map<String, Object>> rows = controller.audit(100, null, null).getData();
         assertEquals(1, rows.size(), "审计端点应回 1 条，实际 " + rows);
         assertEquals("trace-audit-view", rows.get(0).get("traceId"),
                 "审计视图必须回显 traceId，实际 " + rows.get(0));
@@ -362,6 +362,29 @@ class PolicyCenterPortalTest {
         assertTrue(props.getAllowedOrigins().contains("https://manual.example.com"),
                 "手工改的值应已写回运行时，实际 " + props.getAllowedOrigins());
         assertTrue(fileCenter.reloadIfChanged().isEmpty(), "无后续变更时不应重复重应用");
+    }
+
+    /**
+     * 键元数据（前端出控件用）必须自洽：只声明本模块 keys() 里有的键，
+     * 且枚举类型的选项非空。
+     */
+    @Test
+    void keyMetasOnlyReferenceDeclaredKeys() {
+        CodecPolicyModule codec = new CodecPolicyModule();
+        assertFalse(codec.keyMetas().isEmpty(), "codec 必须提供键元数据（前端按类型出控件）");
+        for (Map.Entry<String, PolicyKeyMeta> entry : codec.keyMetas().entrySet()) {
+            assertTrue(codec.keys().contains(entry.getKey()),
+                    "codec 元数据声明了未注册的键: " + entry.getKey());
+            if ("enum".equals(entry.getValue().type())) {
+                assertFalse(entry.getValue().options().isEmpty(),
+                        "枚举键必须带可选值: " + entry.getKey());
+            }
+        }
+        PolicyKeyMeta codecType = codec.keyMetas().get("CodecType");
+        assertNotNull(codecType, "CodecType 必须有元数据");
+        assertEquals(List.of("aes", "keylog"), codecType.options(),
+                "CodecType 的可选值应与校验口径一致，实际 " + codecType.options());
+        assertTrue(codecType.hot(), "CodecType 是热更项");
     }
 
     /**

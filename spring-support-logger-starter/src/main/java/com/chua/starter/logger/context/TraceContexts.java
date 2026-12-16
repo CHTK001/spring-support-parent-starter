@@ -1,8 +1,9 @@
 package com.chua.starter.logger.context;
 
-import com.chua.common.support.spi.ServiceProvider;
-import com.chua.common.support.trace.TraceContextProvider;
+import com.chua.common.support.trace.TraceContext;
 import com.chua.common.support.trace.TraceContextSnapshot;
+import com.chua.common.support.trace.TraceFlow;
+import com.chua.common.support.trace.TraceSource;
 import com.chua.starter.logger.constant.MdcConstant;
 import org.slf4j.MDC;
 
@@ -108,9 +109,13 @@ public final class TraceContexts {
      */
     private static TraceContextSnapshot read(String providerName) {
         try {
-            TraceContextProvider provider = ServiceProvider.of(TraceContextProvider.class)
-                    .getExtension(providerName);
-            return provider == null ? null : provider.capture();
+            TraceSource source = TraceFlow.fromSource(providerName);
+            if (source == null || !source.available()) {
+                return null;
+            }
+            TraceContext context = source.current();
+            return context == null ? null
+                    : new TraceContextSnapshot(context.traceId(), context.segmentId(), context.spanId());
         } catch (Throwable ignored) {
             return null;
         }

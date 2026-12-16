@@ -10,14 +10,15 @@
         <version>4.0.0.51</version>
     </parent>
 
-    <artifactId>spring-support-delta-lake-starter</artifactId>
+    <artifactId>spring-support-datalake-delta-starter</artifactId>
     <description>deltaLake Spring 装配：历史版本/时间旅行存储 Bean 与 /v2/delta-history/** 端点（datalake.enabled=true 时生效）</description>
 
     <dependencies>
-        <!-- deltaLake 门户与 JDBC 存储（utils 层）：DeltaHistoryStore / JdbcDeltaHistoryStore / HistorySink -->
+        <!-- deltaLake 门户与 JDBC 存储（utils 层）：DeltaHistoryStore / JdbcDeltaHistoryStore / HistorySink。
+             坐标是 utils-support-datalake-delta-starter（历史误写成 utils-support-delta-lake-starter 会让整仓 POM 解析失败） -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>utils-support-delta-lake-starter</artifactId>
+            <artifactId>utils-support-datalake-delta-starter</artifactId>
         </dependency>
         <!-- 数据湖服务端（DatalakeServer / SinkManager）：装配层接线 HistorySink 时读取已注册 Sink -->
         <dependency>

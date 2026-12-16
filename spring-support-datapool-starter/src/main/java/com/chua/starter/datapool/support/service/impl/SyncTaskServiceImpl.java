@@ -47,6 +47,7 @@ import com.chua.starter.datapool.support.mapper.MsSyncTaskRunLogMapper;
 import com.chua.starter.datapool.support.model.SyncColumnVO;
 import com.chua.starter.datapool.support.model.SyncFieldMappingVO;
 import com.chua.starter.datapool.support.model.SyncPreviewVO;
+import com.chua.starter.datapool.support.model.SyncRunLogQueryRequest;
 import com.chua.starter.datapool.support.model.SyncRunLogStatsVO;
 import com.chua.starter.datapool.support.model.SyncRunLogTrendVO;
 import com.chua.starter.datapool.support.model.SyncTaskRunLogDetailVO;
@@ -889,11 +890,20 @@ public class SyncTaskServiceImpl implements SyncTaskService {
     }
 
     @Override
-    public ReturnResult<IPage<SyncTaskRunLogItemVO>> runLogPage(long page, long size, Long taskId, String status, String trigger
-        , String keyword) {
+    public ReturnResult<IPage<SyncTaskRunLogItemVO>> runLogPage(SyncRunLogQueryRequest query) {
         try {
-            long safePage = Math.max(page, 1);
-            long safeSize = Math.min(Math.max(size, 1), 500);
+            SyncRunLogQueryRequest q = query == null ? new SyncRunLogQueryRequest(1, 12, null, null, null, null, null) : query;
+            long safePage = Math.max(q.page(), 1);
+            long safeSize = Math.min(Math.max(q.size(), 1), 500);
+            // 失败归类是「按正文归类」的派生口径，必须走服务端同一套 classifyFailure，
+            // 不能把标签当 keyword（标签本身不在日志正文里，LIKE 恒 0 条）。
+            if (hasText(q.failureGroup())) {
+                return runLogPageByFailureGroup(q, safePage, safeSize);
+            }
+            Long taskId = q.taskId();
+            String status = q.status();
+            String trigger = q.trigger();
+            String keyword = q.keyword();
             LambdaQueryWrapper<MsSyncTaskRunLog> wrapper = new LambdaQueryWrapper<MsSyncTaskRunLog>()
                     .eq(taskId != null, MsSyncTaskRunLog::getRunLogTaskId, taskId)
                     .eq(hasText(status), MsSyncTaskRunLog::getRunLogStatus, status)
@@ -906,36 +916,74 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                     MsSyncTaskRunLog::getRunLogRunTime, MsSyncTaskRunLog::getRunLogCostMs,
                     MsSyncTaskRunLog::getRunLogLineCount,
                     MsSyncTaskRunLog::getRunLogReadCount, MsSyncTaskRunLog::getRunLogWriteCount);
-            IPage<MsSyncTaskRunLog> rows = runLogMapper.selectPage(new Page<>(safePage, safeSize), wrapper);
-              // 批量取任务名：日志行可能引用已删除的任务，按 ID 存在性取，缺失回退 "（任务已删除）"
-            Map<Long, String> nameById = new HashMap<>();
-            List<Long> taskIds = rows.getRecords().stream()
-                    .map(MsSyncTaskRunLog::getRunLogTaskId)
-                    .filter(Objects::nonNull)
-                    .distinct().toList();
-            if (!taskIds.isEmpty()) {
-                for (MsSyncTask t : taskMapper.selectBatchIds(taskIds)) {
-                    nameById.put(t.getId(), t.getSyncTaskName());
-                }
-            }
-            List<SyncTaskRunLogItemVO> items = rows.getRecords().stream().map(r -> new SyncTaskRunLogItemVO(
-                    r.getId(),
-                    r.getRunLogTaskId(),
-                    nameById.getOrDefault(r.getRunLogTaskId(), "（任务已删除）"),
-                    r.getRunLogTrigger(),
-                    r.getRunLogStatus(),
-                    r.getRunLogRunTime() == null ? "" : r.getRunLogRunTime().format(RUN_TIME_FORMAT),
-                    r.getRunLogCostMs(),
-                    r.getRunLogLineCount(),
-                    r.getRunLogReadCount(),
-                    r.getRunLogWriteCount())).toList();
+             IPage<MsSyncTaskRunLog> rows = runLogMapper.selectPage(new Page<>(safePage, safeSize), wrapper);
             Page<SyncTaskRunLogItemVO> out = new Page<>(safePage, safeSize, rows.getTotal());
-            out.setRecords(items);
+            out.setRecords(toRunLogItems(rows.getRecords()));
             return ReturnResult.ok(out);
         } catch (Exception e) {
             log.error("[sync-log] 分页查询执行日志失败", e);
             return ReturnResult.error("查询执行日志失败: " + e.getMessage());
         }
+    }
+
+    /** 失败归类筛选单次扫描上限：归类需要正文，超出时让用户改用关键词，避免全量正文进内存 */
+    private static final int FAILURE_GROUP_SCAN_MAX = 5000;
+
+    /**
+     * 按失败归类筛选执行日志（服务端同一套 {@link #classifyFailure} 口径）。
+     *
+     * <p>归类是正文的派生结果、库里没有对应列，因此只能取最近 30 天记录逐条归类后
+     * 过滤再分页；有上限保护，超出给可读提示而不是静默截断。</p>
+     */
+    private ReturnResult<IPage<SyncTaskRunLogItemVO>> runLogPageByFailureGroup(
+            SyncRunLogQueryRequest q, long page, long size) {
+        String label = q.failureGroup() == null ? "" : q.failureGroup().trim();
+        LambdaQueryWrapper<MsSyncTaskRunLog> wrapper = new LambdaQueryWrapper<MsSyncTaskRunLog>()
+                .eq(q.taskId() != null, MsSyncTaskRunLog::getRunLogTaskId, q.taskId())
+                .eq(hasText(q.status()), MsSyncTaskRunLog::getRunLogStatus, q.status())
+                .eq(hasText(q.trigger()), MsSyncTaskRunLog::getRunLogTrigger, q.trigger())
+                .like(hasText(q.keyword()), MsSyncTaskRunLog::getRunLogLines, q.keyword() == null ? "" : q.keyword().trim())
+                .ge(MsSyncTaskRunLog::getRunLogRunTime, LocalDateTime.now().minusDays(30))
+                .orderByDesc(MsSyncTaskRunLog::getRunLogRunTime, MsSyncTaskRunLog::getId)
+                .last("LIMIT " + (FAILURE_GROUP_SCAN_MAX + 1));
+        List<MsSyncTaskRunLog> scanned = runLogMapper.selectList(wrapper);
+        if (scanned.size() > FAILURE_GROUP_SCAN_MAX) {
+            return ReturnResult.error("失败归类筛选仅支持最近 30 天内 "
+                    + FAILURE_GROUP_SCAN_MAX + " 条以内记录，请改用关键词筛选");
+        }
+        List<MsSyncTaskRunLog> matched = scanned.stream()
+                .filter(r -> label.equals(classifyFailure(r.getRunLogLines())))
+                .toList();
+        int from = (int) Math.min((page - 1) * size, matched.size());
+        int to = (int) Math.min(from + size, matched.size());
+        Page<SyncTaskRunLogItemVO> out = new Page<>(page, size, matched.size());
+        out.setRecords(toRunLogItems(matched.subList(from, to)));
+        return ReturnResult.ok(out);
+    }
+
+    /** 日志行 → 列表 VO（批量取任务名，已删除任务回退占位文案） */
+    private List<SyncTaskRunLogItemVO> toRunLogItems(List<MsSyncTaskRunLog> rows) {
+        Map<Long, String> nameById = new HashMap<>();
+        List<Long> taskIds = rows.stream()
+                .map(MsSyncTaskRunLog::getRunLogTaskId)
+                .filter(Objects::nonNull)
+                .distinct().toList();
+        if (!taskIds.isEmpty()) {
+            for (MsSyncTask t : taskMapper.selectBatchIds(taskIds)) {
+                nameById.put(t.getId(), t.getSyncTaskName());
+            }
+        }
+        return rows.stream().map(r -> new SyncTaskRunLogItemVO(
+                r.getId(),
+                r.getRunLogTaskId(),
+                nameById.getOrDefault(r.getRunLogTaskId(), "（任务已删除）"),
+                r.getRunLogTrigger(),
+                r.getRunLogStatus(),
+                r.getRunLogRunTime() == null ? "" : r.getRunLogRunTime().format(RUN_TIME_FORMAT),
+                r.getRunLogCostMs(),
+                r.getRunLogLineCount(),
+                r.getRunLogReadCount(),
+                r.getRunLogWriteCount())).toList();
     }
 
     @Override
@@ -988,7 +1036,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                             .ge(MsSyncTaskRunLog::getRunLogRunTime,
                                     LocalDateTime.now().minusDays(30)));
             if (CollectionUtils.isEmpty(rows)) {
-                return ReturnResult.ok(new SyncRunLogStatsVO(0, 0, 0, 0, 0, List.of(), List.of()));
+                return ReturnResult.ok(new SyncRunLogStatsVO(0, 0, 0, 0, 0, List.of(), List.of(), true));
             }
             long total = rows.size();
             long success = rows.stream().filter(r -> "SUCCESS".equals(r.getRunLogStatus())).count();
@@ -1040,7 +1088,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                     .limit(8)
                     .forEach(e -> failures.add(new SyncRunLogStatsVO.FailureGroup(e.getKey(), e.getValue())));
 
-            return ReturnResult.ok(new SyncRunLogStatsVO(total, success, failed, rate, avgCost, hourly, failures));
+            return ReturnResult.ok(new SyncRunLogStatsVO(total, success, failed, rate, avgCost, hourly, failures, true));
         } catch (Exception e) {
             log.error("[sync-log] 查询执行日志统计失败", e);
             return ReturnResult.error("查询执行日志统计失败: " + e.getMessage());

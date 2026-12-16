@@ -31,6 +31,8 @@
 - ~~18170 部署新 logger jar 并落库复验~~（2026-12-14，证据：`D:\apps\system\lib` 替换 269246 字节 SHA256 `EAA2FCEA…739B`、备份 `.bak-20261214-logmask`；真实登录后 `/v2/log/page` 首行与详情弹窗均为 `password:"***"`、无明文，报告 `04-系统\系统管理与IP归属验收\系统管理与IP归属验收.md` 复验节）
 - ~~8787 单类注入脱敏并双轮落库复验~~（2026-12-14，证据：旧包单轮注入 `AbstractLoggerPointcutAdvisor`+`OperatorResolver` 两类、条目 155→156、类哈希逐条一致，备份 `.bak-20261214-logmask-inject2`；同步端口固化 19392；连续两轮真实登录最新行均为 `password:"***"`，报告同上 8787 复核节）
 
+- ~~Trace 上下文读取切到追踪门户（`TraceContexts` 不再按名取 `TraceContextProvider`，改为 `TraceFlow.fromSource(name).current()`；`skywalking`/`opentelemetry` 两条 MDC 键与 `LoggerEvent` 聚合口径不变）~~（2026-12-16，证据：`mvn -o -q compile -f spring-support-logger-starter/pom.xml` EXIT=0；门户侧 `TraceFlowPortalTest` 9/9）
+
 ## 5. 任务：进行中
 
 - Logger 六页生产级浏览器验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性，下一步先验 Stats 单页）

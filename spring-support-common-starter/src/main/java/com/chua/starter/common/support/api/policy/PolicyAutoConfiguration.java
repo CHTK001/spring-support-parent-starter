@@ -384,20 +384,38 @@ public class PolicyAutoConfiguration {
     /**
      * 通用热更新编排门面（load → parse → validate → refresh 一条线）。
      *
-     * <p>装配 policy 解析器与刷新器、setting 刷新器；业务经本门面触发热更新，
-     * 不再各自直调 {@code GlobalSettingFactory.set} 或 {@code Upgrade.upgrade}。</p>
+     * <p>装配 policy 解析器与刷新器、setting 刷新器；容器内所有
+     * {@link com.chua.starter.common.support.api.hotupdate.HotUpdateRefresher} Bean
+     * 一并注册（业务模块把自己的刷新器声明成 Bean 即可接入，不需要改本门面）。
+     * 业务经本门面触发热更新，不再各自直调 {@code GlobalSettingFactory.set}
+     * 或 {@code Upgrade.upgrade}。</p>
      *
-     * @param center 策略中心
+     * @param center     策略中心
+     * @param refreshers 容器内的刷新器 Bean（可空）
      * @return 热更新门面
      */
     @Bean
     @ConditionalOnMissingBean(com.chua.starter.common.support.api.hotupdate.HotUpdateFlow.class)
-    public com.chua.starter.common.support.api.hotupdate.HotUpdateFlow hotUpdateFlow(PolicyCenter center) {
+    public com.chua.starter.common.support.api.hotupdate.HotUpdateFlow hotUpdateFlow(
+            PolicyCenter center,
+            ObjectProvider<List<com.chua.starter.common.support.api.hotupdate.HotUpdateRefresher>> refreshers) {
         com.chua.starter.common.support.api.hotupdate.HotUpdateFlow flow =
                 new com.chua.starter.common.support.api.hotupdate.HotUpdateFlow();
         flow.setParser(new PolicyHotUpdateParser(center));
         flow.registerRefresher(new PolicyHotUpdateRefresher(center));
         flow.registerRefresher(new com.chua.starter.common.support.api.hotupdate.SettingHotUpdateRefresher());
+        // Bean 刷新器最后注册（registerRefresher 前插），越具体的域越先命中
+        List<com.chua.starter.common.support.api.hotupdate.HotUpdateRefresher> beans =
+                refreshers.getIfAvailable();
+        if (beans != null) {
+            for (com.chua.starter.common.support.api.hotupdate.HotUpdateRefresher refresher : beans) {
+                if (refresher != null
+                        && !(refresher instanceof com.chua.starter.common.support.api.hotupdate.SettingHotUpdateRefresher)
+                        && !(refresher instanceof PolicyHotUpdateRefresher)) {
+                    flow.registerRefresher(refresher);
+                }
+            }
+        }
         return flow;
     }
 
