@@ -24,6 +24,8 @@
 
 ## 4. 任务：已完成
 
+- ~~默认开改造：`mapper-reload`（`open-xml-reload`）的 Bean 条件改为 `matchIfMissing=true`，与属性默认 `true` 对齐，缺省注册、显式 false 才关~~（2026-12-16，证据：`MybatisPlusConfiguration` 注解与 `MybatisPlusProperties` javadoc 同步；`mvn -o -q -pl spring-support-mybatis-starter compile` EXIT=0；README 9 处开关口径同步；编码 BOM=0/FFFD=0）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~codec 旧名切换（`AesCipher`→`AesSymmetricCipher`，EncryptTypeHandler/CryptoInterceptor 同步改类型）~~（2026-12-14，证据：spring-support-mybatis-starter mvn -o compile EXIT=0）
 
