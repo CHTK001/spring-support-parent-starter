@@ -81,16 +81,12 @@ public class FilePolicyAuditStore implements PolicyAuditStore {
     }
 
     /**
-     * 经 SPI 新建 file 引擎（与 {@code FilePolicyStore} 同口径，不共用 load 状态）。
+     * 经 SPI 新建引擎实例（与 {@code FilePolicyStore} 共用同一入口，不共用 load 状态）。
      *
      * @return 引擎实例，未注册返回 null
      */
     private static Engine newFileEngine() {
-        try {
-            return com.chua.common.support.spi.ServiceProvider.of(Engine.class).getNewExtension("file");
-        } catch (RuntimeException e) {
-            return Engine.create("file");
-        }
+        return PolicyFileEngine.create();
     }
 
     /**

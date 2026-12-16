@@ -2620,12 +2620,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             task.setSyncTaskColumnMapping(normalizeMapping(request.columnMapping()));
             task.setSyncTaskWriteMode(SyncWriteMode.from(request.writeMode()).code());
             task.setSyncTaskBatchSize(batchSizeOf(request.batchSize()));
-              // 从「多目标」退回「单目标」时，必须清掉上一版的多目标 JSON：
-              // resolveTargets 优先读它，留着会让界面里已删掉的目标继续被写数据。
-            if (task.getSyncTaskTargets() != null) {
-                task.setSyncTaskTargets(null);
-                task.setSyncTaskTargetSeqs(null);
-            }
+              // 单目标也要走「目标 JSON」这一处持久化：文件导入通道只能存在那里。
+              // 关闭文件导入时该方法会清空 JSON，等价于旧「从多目标退回单目标」的清理。
+            applySingleTargetCsvSpool(task, request);
         }
         task.setSyncTaskCron(request.cron() == null || request.cron().isBlank() ? null : request.cron().trim());
         task.setSyncTaskEnabled(request.enabled() == null ? 0 : (request.enabled() == 1 ? 1 : 0));
@@ -2994,7 +2991,6 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         if (syncMode == SyncMode.FULL && Boolean.TRUE.equals(request.csvSpool())) {
             validateCsvSpoolRequest(request);
         }
-        applySingleTargetCsvSpool(task, request);
         applyHookConfig(task, request);
     }
 
@@ -3979,7 +3975,8 @@ public class SyncTaskServiceImpl implements SyncTaskService {
             return;
         }
         SyncTargetDTO target = new SyncTargetDTO(request.targetDatasourceId(), request.targetTable(),
-                request.writeMode(), SyncMode.FULL.name(), null, request.columnMapping(),
+                SyncWriteMode.from(request.writeMode()).code(), SyncMode.FULL.name(), null,
+                normalizeMapping(request.columnMapping()),
                 request.batchSize(), request.incBatchSize(), true, csvSpoolRowsOf(request.csvSpoolRows()));
         task.setSyncTaskTargets(toJson(List.of(target)));
     }

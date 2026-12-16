@@ -136,6 +136,8 @@
 
 新增 `@Spi` 扩展实现（如 `GlobalSettingProvider`）且未标 `@AutoSpi` 时，必须手工在 `src/main/resources/META-INF/extensions/<SPI 接口全限定名>` 追加实现类全限定名。该文件是 git 跟踪的源码资源，编译期不会为纯 `@Spi` 类自动生成索引；漏加则编译绿但启动时静默不注册（如设置分组永不初始化）。
 
+**`LockProvider` 索引必须齐（2026-12-16）**：utils 登记 `object/filesystem/semaphore/circular`（类上 `@Spi` 名分别是 `object`、`filesystem`、`semaphore`、`circular`）；`spring-support-redis-starter` 登记 `redis=com.chua.starter.redis.support.lock.RedisLockProvider`。**索引缺一条 = `lock("<名>")` 静默回落 `ObjectLockProvider`（单 JVM 锁），分布式幂等直接失效**；`LockFlow` 为此新增 `strict(true)`（缺实现即抛错，列出已注册名），幂等路径默认走严格模式。**redis 锁的 SPI 条件是「容器里真有 RedissonClient」**：`LockTemplateConfiguration` 在有该 Bean 时 `RedisLockProvider.bind(client)`，否则不绑定；SPI 实例拿不到 Spring 上下文，只能靠这个静态入口表达条件，`available()=false` 时取用方必须显式报错而不是降级。
+
 索引口径（2026-11-26 全仓对账实证，704 个索引 / 1548 条实现行）：
 
 - **索引文件名必须等于接口当前的 FQN**。接口随包结构迁移改了包名而索引留在旧文件名时，整份索引静默失效（`CustomServiceResolver` 按 `<接口 FQN>` 找文件，键不存在就连加载都不会发生）；同名旧键文件应改名而不是另存新文件。

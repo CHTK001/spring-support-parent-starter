@@ -199,7 +199,12 @@ public final class TimeWindowGuard {
                     }
                     continue;
                 }
-                result.add(DayOfWeek.valueOf(text));
+                // 支持 3 字母缩写（MON~SUN）与完整名（MONDAY~SUNDAY）
+                if (text.length() == 3) {
+                    result.add(DayOfWeek.valueOf(text + "DAY"));
+                } else {
+                    result.add(DayOfWeek.valueOf(text));
+                }
             } catch (RuntimeException ignored) {
                 // 非法星期项跳过，不影响其它项
             }

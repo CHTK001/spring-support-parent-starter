@@ -1,4 +1,4 @@
-模块：spring-support-common-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-common-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：spring-support-common-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-common-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
@@ -13,17 +13,22 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 跨域 CORS | 支持 | `ApiCorsConfiguration` + `DynamicCorsConfigurationSource`（动态数据源，策略保存即热更新）+ `plugin.api.cors.*`（`enable` 默认 true；`allowed-origins` 默认空=不放行任何跨域来源；`allowed-methods` 默认空=全部方法） |
-| 统一策略中心 | 支持 | `PolicyCenter` + `PolicyStore`（默认 FileEngine 文件模式）+ `PolicyController`（`/v2/policy-center/**`）；`plugin.policy.enable` 默认 true；装配期项如实回 `requiresRestart` |
-| 路径穿透拦截 | 支持 | `PathTraversalFilter`，`plugin.policy.path-traversal.enable` 默认 true（`..`/`%2e`/反斜杠/双斜杠 → 400） |
+| 统一策略中心 | 支持 | `PolicyCenter` + `PolicyStore`（默认 FileEngine 文件模式）+ `PolicyController`（`/v2/policy-center/**`：`modules`/`rows`/`save`/`validate`/`apply`/`delete`/`audit`/`health`/`export`/`import`/`snapshots`/`rollback`）；`plugin.policy.enable` 默认 true；保存前按键白名单校验（键不在 `keys()` 内直接拒不落盘） |
+| 策略文件按应用隔离 | 支持 | `plugin.policy.isolate-by-app` 默认 true：未显式配置 `plugin.policy.file` 时路径为 `~/.chua/policy/<spring.application.name>/policy.csv`，避免同机多宿主（monitor/system/webacc/datalake/payment）互相覆盖；显式路径原样使用 |
+| 策略审计落盘 | 支持 | `PolicyAuditStore` + `FilePolicyAuditStore`（策略文件同级 `.audit.csv`，2000 行上限、超限裁最旧）；未装配/不可用时回落内存环形 500 条；密钥类键一律掩码，`traceId` 串联 |
+| 策略快照与回滚 | 支持 | `FilePolicyStore.snapshot/listSnapshots/restore`：写入前 10 秒节流自动留档、保留 20 份，回滚前再留一份当前态（可撤销）；回滚后逐模块重新应用 |
+| 策略模块 SPI 门户（OSGi 可安装） | 支持 | `PolicyModuleProvider`（SPI，索引 `META-INF/extensions/com.chua.starter.common.support.api.policy.PolicyModuleProvider`）+ `PolicyCenter.registerSpiModules()`：bundle 内实现 + `@Spi` 即由 `BundleSpiAutoPublisher` 发布到宿主注册表并被策略中心装载；提供者异常只跳过自身 |
+| 时间区间校验 | 支持（默认关） | `TimeWindowProperties`（`plugin.policy.time-window.*`）+ `TimeWindowGuard`（纯逻辑）+ `TimeWindowFilter`（`MIN_VALUE+4`，路径穿透之后）；`HH:mm-HH:mm` 可多段、跨零点、`days`（MON~SUN/1~7）、`tolerance-seconds` 边界容错、`exclude-paths`、可配拒绝码/文案；默认 `enable=false` 且「全部区间非法 = 不限制」 |
+| 路径穿透拦截 | 支持 | `PathTraversalFilter`，`plugin.policy.path-traversal.enable` 默认 true（`..`/`%2e`/反斜杠/双斜杠 → 400）；策略中心 `path` 模块可热更 |
 | 请求解密 | 支持（默认关） | `plugin.api.decode.enable=false`；`codec-type=aes/keylog`、`codec-request-key`、`keylog-key-file`；策略中心 `CodecRequestOpen/CodecType` 保存即热更新（写回 `config` 分组运行时对象） |
 | 响应加密 | 支持（默认关） | `plugin.api.encode.enable=false`、`response-enable`、`white-list` 不加密路径白名单；策略中心 `CodecResponseOpen` 保存即热更新 |
-| 防重放（nonce 一次性） | 支持 | `NonceUtils`：`x-nonce` 仅可使用一次 + 时间戳窗口 + MD5 签名，已用 nonce 缓存拒绝重放 |
-| 机器人嗅探挑战 | 支持 | `BotSniffFilter`，`plugin.security.sniff.enabled` 默认 true；utils `BotSniffGuard` 同一判定引擎 |
+| 防重放（nonce 一次性） | 支持 | `NonceUtils`：`x-nonce` 仅可使用一次 + 时间戳窗口 + MD5 签名；已用 nonce 缓存条目自带过期时刻（窗口调大不会被当成「未使用」重放）；策略中心 `nonce.windowSeconds` 经 `NonceUtils.setMaxAgeMillis` **热更新**（下一次请求生效） |
+| 机器人嗅探挑战（爬虫拦截） | 支持 | `BotSniffFilter`（servlet 适配，`plugin.security.sniff.enabled` 默认 true，顺序 `HIGHEST_PRECEDENCE+30`）+ utils `BotSniffGuard`（与 NIO `BotSniffServerFilter` 同一判定引擎）；策略中心 `bot-sniff` 模块热更 `enable/includePaths/excludePaths/ticketTtlSeconds/secretKey`；两段检验 = 428 挑战（一次性随机数）+ `X-Bot-Sniff-Solved` 加密解答重放 + `ticket` 放行，前端 `@repo/core` 的 `botSniff.ts` 配套 |
 | 安全响应头 / 请求指纹 | 支持 | `plugin.api.security.header.enable`、`plugin.security.fingerprint.*` |
 | 黑白名单（内部接口/灰度） | 支持 | `plugin.api.internal.global-allowed-ips/global-allowed-services`、`plugin.api.gray.*-white-list` |
 | 幂等（once 语义） | 支持 | `IdempotentTemplate`：acquire / release / complete 内存幂等键 |
 | 统一响应 / 版本路由 / 平台标识 / 弃用告警 | 支持 | `plugin.api.uniform`、`version.enable`、`platform.enable`、`deprecated.enable` |
-| 接口聚合（批量入参转发） | 支持 | `@ApiAggregate` + `ApiAggregateAdvisor` + `AggregateExecutor`；`plugin.policy.aggregate.*`（enable 默认 true、上限 200、并行、容错、超时 5s）；策略中心 `aggregate` 模块 |
+| 接口聚合（批量入参转发） | 支持 | `@ApiAggregate` + `ApiAggregateAdvisor` + `AggregateExecutor`；`plugin.policy.aggregate.*`（enable 默认 true、上限 200、并行、容错、超时 5s）；策略中心 `aggregate` 模块全部键热更（`enable` 由门面每调用实时读，`parallelThreads` 变更时执行器换池） |
 | 灰度发布 / 功能开关目录 / 权限拦截 / Mock | 支持 | `plugin.api.gray.enable`、`feature.enable`（默认关）、`permission.enable`、`mock.enable`（默认关）；灰度行为单测 `ApiGrayPortalTest` 10/10（评估器 + 拦截器命中头/强制拒绝） |
 | 验证码 / Actuator 认证 / SPI 短名映射 | 支持 | `plugin.captcha.enable`、`plugin.actuator.enable-auth`、`plugin.api.spi.enable` |
 | 配置开关（共 17 处 ConditionalOnProperty，按键分组列全） | 支持 | `plugin.optional.enable`、`plugin.captcha.enable`（Provider 无 matchIfMissing / 配置级 matchIfMissing 双门控）、`plugin.captcha.external.enable/provider/api-token`、`plugin.async.enable`、`plugin.security.sniff.enabled`、`plugin.api.permission.enable`、`plugin.api.security.header.enable`、`plugin.api.cors.enable`、`plugin.api.feature.enable`、`plugin.api.encode.enable`、`plugin.api.decode.enable`、`plugin.api.version.enable`、`plugin.api.uniform`、`plugin.policy.enable`、`plugin.actuator.enable`、`plugin.actuator.enable-auth`、`plugin.codec.manage.enable`（详见模块 README 开关表） |
@@ -43,12 +48,17 @@
 | formatter | - | DateFormatter | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media.formatter |
 | formatter | - | NoneFormatter | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media.formatter |
 | media | - | XmlMediaTypeHandler | spring-support-common-starter | 支持 | 索引文件 META-INF/extensions/com.chua.starter.common.support.media |
-| PolicyModule（消费） | cors/codec/nonce/path/gray/aggregate | CorsPolicyModule/CodecPolicyModule/NoncePolicyModule/PathPolicyModule/GrayPolicyModule/AggregatePolicyModule | spring-support-common-starter | 支持 | `PolicyAutoConfiguration` 收集容器内 {@code PolicyModule} Bean 注册进 `PolicyCenter` 台账，启动逐个应用 |
-| PolicyModule（消费·外部） | system/oauth/ai-moderation | SystemPolicyModule/OauthPolicyModule/AiModerationPolicyModule | common-system/oauth/common-ai | 支持 | 各模块以适配器 Bean 注册，不复制业务；装配期项回 `requiresRestart=true` |
-| PolicyModule（本模块） | aggregate | AggregatePolicyModule | spring-support-common-starter | 支持 | `plugin.policy.aggregate.*` 可调项热更（上限/并行/容错/超时/targets），`enable`/`parallelThreads` 回 `requiresRestart` |
+| PolicyModule（消费） | cors/codec/nonce/path/time-window/gray/aggregate/bot-sniff | CorsPolicyModule/CodecPolicyModule/NoncePolicyModule/PathPolicyModule/TimeWindowPolicyModule/GrayPolicyModule/AggregatePolicyModule/BotSniffPolicyModule | spring-support-common-starter | 支持 | `PolicyAutoConfiguration` 收集容器内 `PolicyModule` Bean 注册进 `PolicyCenter` 台账，启动逐个应用（`bot-sniff` 由 `BotSniffAutoConfiguration` 提供 Bean） |
+| PolicyModule（消费·外部） | system/oauth/ai-moderation | SystemPolicyModule/OauthPolicyModule/AiModerationPolicyModule | common-system/oauth/common-ai | 支持 | 各模块以适配器 Bean 注册，不复制业务 |
+| PolicyModuleProvider（门户） | 任意（bundle 自定义） | 由后装包提供 | 外部 bundle / 独立 jar | 支持 | `PolicyCenter.registerSpiModules()` 经 `ServiceProvider.of(PolicyModuleProvider.class).list()` 装载；索引文件名 = 接口 FQN；测试资源同路径登记 `probe-spi` 验证（`PolicyModuleSpiPortalTest` 2/2） |
+| PolicyModule（本模块） | aggregate | AggregatePolicyModule | spring-support-common-starter | 支持 | 全部键热更（上限/并行/容错/超时/targets/enable/parallelThreads） |
 
 ## 4. 任务：已完成
 
+- ~~爬虫拦截（bot 挑战）接入策略中心 + 两段检验端到端验证~~（2026-12-16，证据：`BotSniffPolicyPortalTest` 7/7 `EXIT=0`（`temp/policy-all-tests3.log`）——策略中心保存开关/路径下一次请求即生效、豁免与 OPTIONS 放行、真实 428 挑战 → 一次性随机数 AES 解答重放 → 签发 ticket、同解答重放 403、未知键被白名单拒、区间校验）
+- ~~时间区间校验（`TimeWindowProperties`/`TimeWindowGuard`/`TimeWindowFilter` + `TimeWindowPolicyModule`；跨零点、星期、边界容错、非法区间跳过、可配拒绝码与文案；默认关）~~（2026-12-16，证据：`TimeWindowPolicyPortalTest` 6/6 `EXIT=0`；`TimeWindowGuard.parseDays` 支持 3 字母缩写 MON~SUN 与 1~7）
+- ~~策略模块 SPI 门户（OSGi 可安装）~~（2026-12-16，证据：`PolicyModuleProvider` + `PolicyCenter.registerSpiModules()`；`PolicyModuleSpiPortalTest` 2/2 `EXIT=0`，测试资源索引 `META-INF/extensions/...PolicyModuleProvider` 真实发现且保存写回同一实例）
+- ~~策略中心缺项补齐（键白名单拒拼错键、审计落盘 `FilePolicyAuditStore`、快照/回滚、`/health`/`/export`/`/import`、按应用隔离策略文件、nonce 窗口与 aggregate enable/parallelThreads 真热更、Socket 变更推送桥）~~（2026-12-16，证据：策略包 56/56 `EXIT=0`（`temp/policy-all-tests3.log`，17 策略中心 + 4 热更新 + 10 灰度 + 10 聚合 + 6 时间区间 + 7 爬虫 + 2 SPI）；`spring-support-socket-starter` 编译 `EXIT=0`）
 - ~~通用热更新 SPI 收敛（`HotUpdateFlow` 门面 + `HotUpdateState/HotUpdateConfigAsset` 瘦身载体 + `HotUpdateLoaderInitializer/HotUpdateConfigParser/HotUpdateRefresher` 三 SPI；setting 走 `SettingHotUpdateRefresher` 只经 `GlobalSettingFactory.set`、不再直调 `Upgrade`；`PolicyChangeEvent` 全量事件推送 + `PolicyTraceContext` 请求头优先串联）~~（2026-12-15，证据：四类门户测试 39/39 `EXIT=0`（`temp/hotupdate-test2.log`，聚合 9 + 灰度 10 + 策略中心 16 + 热更新 4，`@Test` 计数一致）；SPI 索引 `HotUpdateRefresher/HotUpdateConfigParser` 已登记）
 - ~~策略审计端点回显 traceId（本地真链路发现的缺陷）~~（2026-12-15，证据：最小宿主实测 `SAVE_TRACE_OK=true AUDIT_HAS_RECORD=true`（`temp/policy-enh-accept/probe-server7.log`）；新增门户测试 `auditEndpointViewIncludesTraceId` 锁控制器视图（`PolicyCenterPortalTest` 17/17 `EXIT=0`，`temp/policy-audit-test.log`））
 - ~~策略中心 UI/功能增强（保存前校验 `PolicyModule.validate` + `/validate`、整模块逐键回执、变更审计流水 `/audit`、灰度策略模块 `gray`、文件外部变更感知 `reloadIfChanged` + `plugin.policy.watch-interval-ms` 轮询、聚合失败明细 `AggregateResult`；前端孤儿行徽标/审计区/逐键失败提示）~~（2026-12-15，证据：三类门户测试 35/35 `EXIT=0`（`temp/policy-enh-test5.log`，聚合 9 + 灰度 10 + 策略中心 16，`@Test` 计数一致）；编译 `EXIT=0`；前端定向 vue-tsc 本轮两文件零错误（宿主全量 62 个既有基线错误在 ReTabs/JobView 等无关文件））
@@ -70,6 +80,11 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
+- **爬虫拦截模块（2026-12-16 定版）**：判定引擎只有一份 = utils `BotSniffGuard`（`evaluate(method, path, headers)` 返回 pass/challenge/block）；spring 侧 `BotSniffFilter` 只做 servlet 适配（428 挑战体 `application/javascript` + `X-Bot-Sniff-Challenge: 1`、403 拒绝、通过时回写 ticket 头），已提成 Bean（策略模块要写回同一实例）。策略模块 `BotSniffPolicyModule`（键 `enable/includePaths/excludePaths/ticketTtlSeconds/secretKey`）经 `BotSniffFilter.applyConfig` 热写回，**`enable` 是显式开关且优先于 `sys_setting.CodecSniffOpen` 与 yaml**（显式配置优先于缺省），`includePaths/excludePaths` 清空回落引擎内置（含设置水合/登录/验证码/第三方回调豁免，不会把登录一起拦掉），`secretKey` 回显 `******`、提交掩码视为未改。**两段检验未搬走也不需要搬**：挑战下发 + 一次性随机数加密解答重放 + ticket 放行本来就是前端 `@repo/core` `botSniff.ts` 与 guard 的同一套协议，本模块只把参数纳入热更新，不存在第二份判定实现。OSGi 侧走 `ServerFilter` SPI（utils `BotSniffServerFilter`，别名 `bot-sniff`）与 `PolicyModuleProvider` 门户两条路，各自独立。
+- **策略中心补齐口径（2026-12-16）**：① **键白名单**——`PolicyCenter.validate` 先判 `module.keys().contains(key)`，拼错的键当场拒、不落盘（`delete` 不校验，保留清理孤儿行的能力）；② **审计落盘**——`PolicyAuditStore` 默认 `FilePolicyAuditStore`（策略文件同级 `<policy>.audit.csv`，2000 行、超限裁 200 条），内存环形 500 条仍保留为兜底；③ **快照**——`FilePolicyStore.snapshot/listSnapshots/restore`，写入前 10 秒节流留档、保留 20 份，回滚本身先留一份当前态因此可撤销，回滚后 `loadAllOnStartup` 逐模块重应用；④ **端点**——`/health`（模块 + 最近一次 applied/requiresRestart）、`/export|/import`（逐行回执，密钥默认掩码）、`/snapshots`（GET 列表 / POST 手工留档）、`/rollback`；⑤ **按应用隔离**——`plugin.policy.isolate-by-app` 默认 true，未显式写 `file` 时路径为 `~/.chua/policy/<spring.application.name>/policy.csv`（同机五宿主不再抢同一个 CSV、也不再互相触发 mtime 轮询），显式路径原样使用；⑥ **SPI 门户**——`PolicyModuleProvider` 只能由后装包实现（`PolicyModule` 本身不按 SPI 遍历：内置模块多数需要运行时对象，无参实例会把 Spring Bean 静默替换掉）。
+- **真热更收敛（2026-12-16）**：`nonce.windowSeconds` 改走 `NonceUtils.setMaxAgeMillis`（已用 nonce 缓存改为「键 → 过期时刻」，窗口调大后缓存先到期不再等于「未使用」）；`aggregate.enable` 本就被 `AggregateExecutor.enabled()` 每调用读取，`parallelThreads` 变更时执行器换池（旧池 shutdown）。因此这两个模块不再回 `requiresRestart`；oauth 的 enable/protocol/address 等装配期项仍如实回 `requiresRestart`（未做，属宿主装配语义）。
+- **Socket 变更推送（2026-12-16）**：`spring-support-socket-starter` 新增 `SocketPolicyChangeBridge`（`com.chua.socket.support.bridge`），监听 `PolicyChangeEvent` 广播 `module=policy, event=change`，前端 `socket.subscribe("policy","change")` 即可自动刷新台账/审计；桥在 socket 侧、事件契约在 common，策略中心**不依赖 socket**，未启用时只打 debug。
+- **本轮门测口径**：策略包 56/56（`PolicyCenterPortalTest` 17 + `HotUpdatePortalTest` 4 + `ApiGrayPortalTest` 10 + `ApiAggregatePortalTest` 10 + `TimeWindowPolicyPortalTest` 6 + `BotSniffPolicyPortalTest` 7 + `PolicyModuleSpiPortalTest` 2），命令见 `temp/policy-all-tests3.log`。**注意**：`-Dtest=A+B` 不被 Surefire 支持（会报 no tests matching），必须用逗号；测试须同时给 `-Dmaven.test.skip=false -DskipTests=false`。同批 `KeylessChannelTest` 7 例红（`chat-duckduckgo` SPI 解析不到）与本模块无关，属既有环境缺依赖。
 - **脱离 194 的端点级真链路探针配方（2026-12-15 实测定版）**：本模块无 `@SpringBootApplication`，要验 `/v2/policy-center/**` 的真 HTTP 行为时，在 `temp/` 下建最小宿主（不进仓库）：
   1. `@SpringBootApplication(excludeName = "org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration")`——**用 `excludeName` 字符串**，Boot 4 里 `DataSourceAutoConfiguration` 已不在 `autoconfigure.jdbc` 包，直接 import 编译失败；
   2. `@EnableConfigurationProperties({ApiCorsProperties.class, ApiProperties.class}) + @Import(PolicyAutoConfiguration.class)`——两个属性 Bean 不预置则 `corsPolicyModule`/`grayPolicyModule` 注入失败；

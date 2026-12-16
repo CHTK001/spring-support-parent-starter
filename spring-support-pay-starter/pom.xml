@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.chua</groupId>
+    <artifactId>spring-support-parent-starter</artifactId>
+    <version>4.0.0.51</version>
+  </parent>
+  <artifactId>spring-support-pay-starter</artifactId>
+  <description>支付渠道 SPI 的 Spring 封装层：把 utils 支付 SPI 目录装配成宿主可注入的门面，不实现任何渠道协议与订单业务</description>
+  <dependencies>
+    <!-- Spring 装配基础：@AutoConfiguration / @ConditionalOnMissingBean / @Component -->
+    <dependency>
+      <groupId>com.chua</groupId>
+      <artifactId>spring-support-common-starter</artifactId>
+    </dependency>
+    <!-- 支付 SPI 契约与门户（utils 层，纯 Java）：本模块只做 Spring 装配，不复制协议实现 -->
+    <dependency>
+      <groupId>com.chua</groupId>
+      <artifactId>utils-support-pay-starter</artifactId>
+    </dependency>
+  </dependencies>
+</project>

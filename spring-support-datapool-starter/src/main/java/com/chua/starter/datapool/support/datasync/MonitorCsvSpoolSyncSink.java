@@ -1,6 +1,5 @@
 package com.chua.starter.datapool.support.datasync;
 
-import com.chua.common.support.database.JdbcUtils;
 import com.chua.datasource.support.csv.JdbcCsvLoader;
 import com.chua.datasource.support.csv.JdbcCsvLoaders;
 import com.chua.datasource.support.csv.JdbcCsvSpooler;
@@ -14,12 +13,8 @@ import reactor.core.publisher.Flux;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.function.Consumer;
 
 /**
@@ -152,7 +147,8 @@ public class MonitorCsvSpoolSyncSink implements DataSyncAgentSink, Directional {
         }
         Path directory = spoolDirectory();
         if (overwriteFirst) {
-            truncateTarget();
+            loader.truncate(csvTarget, targetTable);
+            logStep("OVERWRITE 已清空目标表 " + targetTable + "（不可回滚）");
         }
         long written;
         try (JdbcCsvSpooler spooler = new JdbcCsvSpooler(loader, csvTarget, targetTable,
@@ -184,26 +180,6 @@ public class MonitorCsvSpoolSyncSink implements DataSyncAgentSink, Directional {
         Path directory = root.resolve("sync-" + sinkId + "-" + System.currentTimeMillis());
         Files.createDirectories(directory);
         return directory;
-    }
-
-    /**
-     * OVERWRITE：清空目标表。
-     *
-     * <p>大表上 {@code DELETE} 会逐行写回滚段，比装载本身还慢；这里用 {@code TRUNCATE}
-     * （DDL、隐式提交、不可回滚），语义正是「全量覆盖」。</p>
-     *
-     * @throws SQLException 清空失败
-     */
-    private void truncateTarget() throws SQLException {
-        Properties props = new Properties();
-        props.setProperty("user", target.username() == null ? "" : target.username());
-        props.setProperty("password", target.password() == null ? "" : target.password());
-        String quoted = SyncJdbcSupport.quoteTable(targetTable);
-        try (Connection connection = JdbcUtils.getConnection(target.url(), props);
-             Statement statement = connection.createStatement()) {
-            statement.executeUpdate("TRUNCATE TABLE " + quoted);
-        }
-        logStep("OVERWRITE 已清空目标表 " + targetTable + "（TRUNCATE，不可回滚）");
     }
 
     /**

@@ -171,18 +171,12 @@ public class FilePolicyStore implements PolicyStore {
     }
 
     /**
-     * 经 SPI 新建一个 file 引擎（门户入口，不走缓存单例）。
+     * 经 SPI 新建一个引擎实例（门户入口，不走缓存单例）。
      *
      * @return 引擎实例，未注册返回 null
      */
     private static Engine newFileEngine() {
-        // getNewExtension 每次新建实例：SPI 缓存的 create("file") 是单例，
-        // 多个 FilePolicyStore 共用会互相覆盖 load 状态（测试与多宿主同进程时尤甚）。
-        try {
-            return com.chua.common.support.spi.ServiceProvider.of(Engine.class).getNewExtension("file");
-        } catch (RuntimeException e) {
-            return Engine.create("file");
-        }
+        return PolicyFileEngine.create();
     }
 
     /**

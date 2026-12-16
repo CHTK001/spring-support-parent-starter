@@ -104,6 +104,8 @@
          <module>spring-support-delta-lake-starter</module>
         <module>spring-support-discovery-starter</module>       <!-- 服务发现 -->
         <module>spring-support-docker-starter</module>          <!-- Docker 管理（用户指定迁回 parent） -->
+        <!-- 支付 SPI 的 Spring 封装层：只装配 utils 支付门面，不含渠道协议与订单业务 -->
+        <module>spring-support-pay-starter</module>
         <!-- scatter 组网：去中心化服务发现 + self-balance 反向代理（谁用谁依赖） -->
         <module>spring-support-scatter-starter</module>
         <module>spring-support-configcenter-starter</module>    <!-- 配置中心 -->
@@ -858,7 +860,7 @@
             <!-- deltaLake 历史版本与时间旅行（门户 + JDBC 存储）：版本随 utils 体系 -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-delta-lake-starter</artifactId>
+                <artifactId>utils-support-deltalake-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>
@@ -1007,6 +1009,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-common-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
+            <!-- 支付 SPI 契约与门户（utils 层）：spring-support-pay-starter 的装配来源 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-pay-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>

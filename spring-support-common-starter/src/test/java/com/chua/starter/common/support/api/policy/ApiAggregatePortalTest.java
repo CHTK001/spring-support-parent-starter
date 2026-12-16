@@ -242,7 +242,8 @@ class ApiAggregatePortalTest {
     }
 
     /**
-     * 策略模块热更：保存上限即刻生效到运行时对象；装配期项如实回 requiresRestart。
+     * 策略模块热更：全部键即刻生效（enable 由执行门面每调用实时读取，
+     * parallelThreads 变更时执行器换池）。
      */
     @Test
     void aggregatePolicyModuleHotUpdates() {
@@ -250,12 +251,37 @@ class ApiAggregatePortalTest {
         PolicyApplyResult result = module.apply("save", Map.of(
                 "maxElementsPerCall", 50,
                 "parallel", true,
+                "parallelThreads", 2,
                 "enable", false));
         assertTrue(result.applied());
-        assertTrue(result.requiresRestart(), "enable 是装配期项，改值必须回需重启");
+        assertFalse(result.requiresRestart(), "enable/parallelThreads 已改为热更，不应再要求重启");
         assertEquals(50, properties.getMaxElementsPerCall());
         assertTrue(properties.isParallel());
-        assertTrue(properties.isEnable(), "enable 未重启前运行时保持原值");
+        assertEquals(2, properties.getParallelThreads(), "并行线程数必须写回运行时对象");
+        assertFalse(properties.isEnable(), "enable 是热更项，改值必须直接生效");
+    }
+
+    /**
+     * 并行池在 {@code parallelThreads} 变化后换池（旧池关闭、新池按新线程数），
+     * 下一次聚合调用即用新配置。
+     */
+    @Test
+    void aggregateParallelThreadsRebuildsPool() throws Exception {
+        AggregateExecutor executor = new AggregateExecutor(properties, beans::get);
+        try {
+            Method method = UserFacade.class.getMethod("findByIdsParallel", Collection.class);
+            ApiAggregate annotation = method.getAnnotation(ApiAggregate.class);
+            List<Object> elements = executor.elements(annotation, method, new Object[]{List.of(1L, 2L)});
+            assertEquals(List.of("profile:1", "profile:2", "order:1", "order:2"),
+                    executor.aggregate(annotation, method, elements));
+            properties.setParallelThreads(3);
+            // 换池后仍能正确合并（旧池被 shutdown，新池按 3 线程重建）
+            assertEquals(List.of("profile:1", "profile:2", "order:1", "order:2"),
+                    executor.aggregate(annotation, method, elements),
+                    "并行线程数变化后必须换池且结果保持一致");
+        } finally {
+            executor.close();
+        }
     }
 
     /**

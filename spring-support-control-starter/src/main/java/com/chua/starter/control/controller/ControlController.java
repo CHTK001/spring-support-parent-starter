@@ -178,9 +178,27 @@ public class ControlController {
                     .toList();
             return ReturnResult.ok(views);
         } catch (Exception e) {
+            // 「列不出屏幕」与「确实没有屏幕」是两件事：前者必须让调用方看到真实原因，
+            // 否则前端只能显示空列表，用户会去查屏幕设置而不是查采集服务。
             log.warn("[webrtc] 枚举桌面源失败: {}", e.getMessage());
-            return ReturnResult.ok(Collections.emptyList());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "桌面采集源枚举失败：" + describeCaptureFailure(e));
         }
+    }
+
+    /**
+     * 把采集异常翻译成一句可读原因（不泄露堆栈与内部类名细节）。
+     *
+     * @param e 采集抛出的异常
+     * @return 可读原因
+     */
+    private static String describeCaptureFailure(Throwable e) {
+        String message = e.getMessage();
+        if (message != null && !message.isBlank()) {
+            return message;
+        }
+        String type = e.getClass().getSimpleName();
+        return type.isEmpty() ? "采集实现未就绪" : type;
     }
 
     /**
@@ -231,7 +249,22 @@ public class ControlController {
         result.put("height", properties.getHeight());
         result.put("running", webRtcService.isRunning());
         result.put("iceServers", properties.getIceServers() == null ? List.of() : properties.getIceServers());
-        String selected = webRtcService.extensions().screenCaptureService().selectedScreenId();
+        // 采集侧诊断：屏幕数量与失败原因分开给出，前端据此区分「无采集实现」与「枚举报错」，
+        // 不再用同一句空态文案盖住两种完全不同的处理路径。
+        int screenCount = 0;
+        String captureError = null;
+        String selected = null;
+        try {
+            ScreenCaptureService capture = webRtcService.extensions().screenCaptureService();
+            ScreenCaptureService.ScreenInfo[] screens = capture.screens();
+            screenCount = screens == null ? 0 : screens.length;
+            selected = capture.selectedScreenId();
+        } catch (Exception e) {
+            captureError = describeCaptureFailure(e);
+            log.warn("[webrtc] 采集诊断失败: {}", captureError);
+        }
+        result.put("screenCount", screenCount);
+        result.put("captureError", captureError);
         result.put("selectedScreenId", selected);
         return ReturnResult.ok(result);
     }

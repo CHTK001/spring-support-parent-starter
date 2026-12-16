@@ -230,6 +230,72 @@ class ControlPortalTest {
         assertEquals(null, result.getData().get("token"));
     }
 
+    @Test
+    void screensFailAsGatewayErrorInsteadOfSilentEmptyList() {
+        // 采集实现报错时必须让调用方看到真实原因（502），不能被当成「没有屏幕」
+        ControlProperties properties = new ControlProperties();
+        properties.setToken("portal-secret-1234567890");
+        TestAuthService authService = new TestAuthService();
+        CurrentUser user = new CurrentUser();
+        user.setRoles(Set.of("ADMIN"));
+        authService.currentUser = user;
+        ControlController controller = new ControlController(
+                new FakeWebRtcService(new FailingScreenCaptureService("DXGI 初始化失败")),
+                properties, providerOf(authService));
+
+        ResponseStatusException failed = assertThrows(ResponseStatusException.class, controller::screens);
+        assertEquals(502, failed.getStatusCode().value());
+        assertTrue(String.valueOf(failed.getReason()).contains("DXGI 初始化失败"));
+    }
+
+    @Test
+    void configReportsScreenCountAndCaptureErrorSeparately() {
+        ControlProperties properties = new ControlProperties();
+        properties.setToken("portal-secret-1234567890");
+        TestAuthService authService = new TestAuthService();
+        CurrentUser user = new CurrentUser();
+        user.setRoles(Set.of("ADMIN"));
+        authService.currentUser = user;
+        HttpServletRequest request = stubRequest();
+
+        ControlController healthy = new ControlController(
+                new FakeWebRtcService(new TwoScreenCaptureService()), properties, providerOf(authService));
+        Map<String, Object> healthyConfig = healthy.config(request).getData();
+        assertEquals(2, healthyConfig.get("screenCount"));
+        assertEquals(null, healthyConfig.get("captureError"));
+
+        ControlController broken = new ControlController(
+                new FakeWebRtcService(new FailingScreenCaptureService("采集器未启动")), properties, providerOf(authService));
+        Map<String, Object> brokenConfig = broken.config(request).getData();
+        assertEquals(0, brokenConfig.get("screenCount"));
+        assertEquals("采集器未启动", brokenConfig.get("captureError"));
+    }
+
+    /** 构造一个只实现 config 需要的 HttpServletRequest 替身 */
+    private static HttpServletRequest stubRequest() {
+        return (HttpServletRequest) newProxyInstance(
+                ControlPortalTest.class.getClassLoader(),
+                new Class[]{HttpServletRequest.class},
+                (proxy, method, args) -> {
+                    if ("isSecure".equals(method.getName())) {
+                        return false;
+                    }
+                    if ("getServerName".equals(method.getName())) {
+                        return "127.0.0.1";
+                    }
+                    if (method.getReturnType() == boolean.class) {
+                        return false;
+                    }
+                    if (method.getReturnType() == int.class) {
+                        return 0;
+                    }
+                    return null;
+                });
+    }
+
+    /**
+     * 会话级令牌、管理员门禁与配置下发的门户断言。
+     */
     private static ObjectProvider<AuthService> providerOf(AuthService authService) {
         return new ObjectProvider<AuthService>() {
             @Override
@@ -333,6 +399,77 @@ class ControlPortalTest {
     }
 
     /**
+     * 枚举即失败的采集替身：验证「列出屏幕失败」不会被当成空列表。
+     */
+    private static class FailingScreenCaptureService extends FakeScreenCaptureService {
+
+        private final String reason;
+
+        FailingScreenCaptureService(String reason) {
+            this.reason = reason;
+        }
+
+        @Override
+        public ScreenInfo[] screens() {
+            throw new IllegalStateException(reason);
+        }
+    }
+
+    /**
+     * 报告两块屏幕的采集替身：验证配置里的 screenCount 是真实数量。
+     */
+    private static class TwoScreenCaptureService extends FakeScreenCaptureService {
+
+        @Override
+        public ScreenInfo[] screens() {
+            return new ScreenInfo[]{
+                    new ScreenInfo() {
+                        @Override
+                        public String id() {
+                            return "0";
+                        }
+
+                        @Override
+                        public String name() {
+                            return "主屏";
+                        }
+
+                        @Override
+                        public int width() {
+                            return 1920;
+                        }
+
+                        @Override
+                        public int height() {
+                            return 1080;
+                        }
+                    },
+                    new ScreenInfo() {
+                        @Override
+                        public String id() {
+                            return "1";
+                        }
+
+                        @Override
+                        public String name() {
+                            return "副屏";
+                        }
+
+                        @Override
+                        public int width() {
+                            return 1280;
+                        }
+
+                        @Override
+                        public int height() {
+                            return 720;
+                        }
+                    }
+            };
+        }
+    }
+
+    /**
      * 持有同一采集替身实例，让门户的选屏断言能读到选中状态。
      */
     private static class FakeCaptureHolder {
@@ -344,14 +481,14 @@ class ControlPortalTest {
      */
     private static class FakeWebRtcService implements WebRtcService {
 
-        private final FakeScreenCaptureService capture;
+        private final ScreenCaptureService capture;
         private int createdSessions;
 
         FakeWebRtcService() {
             this(new FakeScreenCaptureService());
         }
 
-        FakeWebRtcService(FakeScreenCaptureService capture) {
+        FakeWebRtcService(ScreenCaptureService capture) {
             this.capture = capture;
         }
 

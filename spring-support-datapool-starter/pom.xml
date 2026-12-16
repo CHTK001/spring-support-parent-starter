@@ -119,6 +119,19 @@
             <artifactId>mongodb-driver-sync</artifactId>
             <scope>provided</scope>
         </dependency>
+
+        <!-- 单元测试：数据同步「文件导入」通道 Sink 的门户回归（真实 H2 目标库 + 真实分段文件） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 测试态 H2 驱动：CSVREAD 目标库，生产驱动仍由部署壳提供（R7） -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
