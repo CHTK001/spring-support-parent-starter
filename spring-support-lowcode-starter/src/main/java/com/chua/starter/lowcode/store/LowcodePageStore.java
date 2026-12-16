@@ -25,7 +25,7 @@ import java.util.Optional;
  * @since 4.0.0.51
  */
 @Slf4j
-public class LowcodePageStore {
+public class LowcodePageStore implements LowcodePageRepository {
 
     /**
      * 表名。

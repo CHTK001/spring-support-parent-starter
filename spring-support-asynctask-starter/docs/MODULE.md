@@ -39,7 +39,7 @@
 - ~~任务派发页增强配套：`POST /v2/taskdistribution/task/create` 与 `GET /v2/taskdistribution/meta` 落地，列表按 `createdAt` 倒序~~（2026-12-15，证据：提交 `ba0e5a3b4`；`mvn -o -pl spring-support-asynctask-starter compile` EXIT=0；浏览器轮 49/49 中 `api-create-ok`/`create-row-visible` 判定；报告「功能增强轮」节）
 - ~~`/task/create` 返回 `ResponseEntity` 绕过统一响应信封的修复~~（2026-12-15，证据：改为 `Map` 返回后响应体为 `{"code":"00000","data":{"success":true,"taskId":…}}`（`result.json` 的 `BODY /task/create`）；194 单类热补备份 `*.bak-taskcreate-20261215-232122`、条目 57→57、class SHA `640041E6…` 双端一致，拉起后 `8082 /ms/server/host` 200）
 
-- ~~节点类型 + 结果写回 + 在途持久化（执行端写回、派发端收口即清）~~（2026-12-16，证据：`temp/task-writeback-probe/WriteBackProbe` 11/11、`SelfDispatchProbe` 9/9；三条链路回归 job `JobE2eProbe` 6/6、派发 `TaskDistributionContextProbe` 12/12、直接 `ContextProbe` 8/8；持久化 `PersistRecoveryProbe` 8/8；utils 与 spring 均 `mvn -o compile` EXIT=0）
+- ~~节点类型 + 结果写回 + 在途持久化（执行端写回、派发端收口即清）~~（2026-12-16，证据：`temp/task-writeback-probe/WriteBackProbe` 11/11、`SelfDispatchProbe` 9/9、`TwoContextProbe` 15/15（双上下文跨节点写回 + 派发端掉线落流水 + 重开保留 + 恢复补写并删流水）；三条链路回归 job `JobE2eProbe` 6/6、派发 `TaskDistributionContextProbe` 12/12、直接 `ContextProbe` 8/8；持久化 `PersistRecoveryProbe` 8/8；utils 与 spring 均 `mvn -o compile` EXIT=0）
 
 ## 5. 任务：进行中
 

@@ -6,7 +6,7 @@ import com.chua.starter.lowcode.entity.LowcodePageStatus;
 import com.chua.starter.lowcode.entity.LowcodePageType;
 import com.chua.starter.lowcode.model.LowcodePageQuery;
 import com.chua.starter.lowcode.model.LowcodePageRequest;
-import com.chua.starter.lowcode.store.LowcodePageStore;
+import com.chua.starter.lowcode.store.LowcodePageRepository;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.LinkedHashMap;
@@ -46,14 +46,14 @@ public class LowcodePageService {
     /**
      * 页面存储。
      */
-    private final LowcodePageStore store;
+    private final LowcodePageRepository store;
 
     /**
      * 构造业务。
      *
      * @param store 页面存储
      */
-    public LowcodePageService(LowcodePageStore store) {
+    public LowcodePageService(LowcodePageRepository store) {
         this.store = store;
     }
 

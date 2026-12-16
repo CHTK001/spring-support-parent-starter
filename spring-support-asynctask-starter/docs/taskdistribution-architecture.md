@@ -133,6 +133,7 @@ job 的 `LOCAL` / `REMOTE`（`sys_job_dispatch_mode`）是**执行器命令通�
 - `temp/asynctask-dispatch-probe/ScatterSyncProbe`：7/7（真实 `DefaultScatterServiceDiscovery`，只同步 http 业务条目、跳过本机/组网条目、下线摘除）。
 - `temp/task-writeback-probe/WriteBackProbe`：11/11（在线即达、掉线保留并退避、跨重启保留、派发节点恢复后补写并删流水）。
 - `temp/task-writeback-probe/SelfDispatchProbe`：9/9（同机自派发真实 HTTP：提交 → 执行 → 写回 `/task/result` → 派发侧收口 SUCCESS，`applied=true`，流水清空）。
+- `temp/task-writeback-probe/TwoContextProbe`：15/15（两个独立 Spring 上下文 + 两套端口 + 真实 HTTP：跨节点提交与写回收口；停派发端端口后写回失败落文件流水；重开流水仍保留；派发端恢复后补写成功并删流水）。
 
 ## 8. 结果写回与节点类型（2026-12-16 定版）
 

@@ -276,7 +276,7 @@ plugin:
   ssh:
     server:
       enabled: true          # 必须显式开启，键名是 enabled 不是 enable
-      host: 0.0.0.0
+      host: 127.0.0.1        # 缺省仅回环；跨机管理改内网地址（如 172.16.9.194）
       port: 2222
       authentication:
         password: true
@@ -296,7 +296,7 @@ sftp -P 2222 admin@127.0.0.1
 
 ```text
  >>>>>>> 初始化SSH服务端服务，端口: 2222
-[SSH] 服务已启动 0.0.0.0:2222 [开启]
+[SSH] 服务已启动 127.0.0.1:2222 [开启]
 [SSH] SFTP文件传输 [开启] 根目录: /data/sftp
 ```
 

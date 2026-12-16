@@ -13,6 +13,12 @@
     <artifactId>spring-support-lowcode-starter</artifactId>
     <description>低代码页面搭建 Starter：页面 schema 的存储、草稿/发布版本与渲染取数（/v2/lowcode/**）</description>
 
+    <!-- 门户单元测试随模块执行：对外入口是 LowcodePageService -->
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
+
     <dependencies>
         <!-- 通用 JSON 与统一返回信封（Json / ReturnResult）的直接使用方 -->
         <dependency>
@@ -50,6 +56,13 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
             <scope>provided</scope>
+        </dependency>
+
+        <!-- 门户单元测试：只验证 LowcodePageService 的业务规则 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

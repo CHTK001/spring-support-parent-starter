@@ -1,0 +1,223 @@
+package com.chua.starter.lowcode.service;
+
+import com.chua.starter.lowcode.entity.LowcodePage;
+import com.chua.starter.lowcode.model.LowcodePageQuery;
+import com.chua.starter.lowcode.model.LowcodePageRequest;
+import com.chua.starter.lowcode.store.LowcodePageRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 低代码页面业务的门户测试。
+ *
+ * <p>唯一被测入口是 {@link LowcodePageService}（调用方只接触它）；仓储用内存实现替换
+ * 外部数据库，业务规则本身全部真实执行。</p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+class LowcodePageServiceTest {
+
+    /**
+     * 内存仓储。
+     */
+    private MemoryRepository repository;
+
+    /**
+     * 被测业务。
+     */
+    private LowcodePageService service;
+
+    @BeforeEach
+    void setUp() {
+        repository = new MemoryRepository();
+        service = new LowcodePageService(repository);
+    }
+
+    @Test
+    void createNormalizesDefaults() {
+        LowcodePage page = service.create(new LowcodePageRequest("landing-a", "落地页 A", null, null));
+        assertEquals("PAGE", page.type());
+        assertEquals("DRAFT", page.status());
+        assertEquals(1, page.version());
+        assertEquals(0, page.publishedVersion());
+        assertEquals("{\"type\":\"page\",\"items\":[]}", page.schema());
+        assertTrue(page.gmtCreate() > 0);
+    }
+
+    @Test
+    void createRejectsInvalidCode() {
+        LowcodeException error = assertThrows(LowcodeException.class,
+                () -> service.create(new LowcodePageRequest("1bad", "名称", "PAGE", null)));
+        assertTrue(error.getMessage().contains("字母开头"));
+    }
+
+    @Test
+    void createRejectsDuplicateCode() {
+        service.create(new LowcodePageRequest("dup-code", "第一个", "PAGE", null));
+        LowcodeException error = assertThrows(LowcodeException.class,
+                () -> service.create(new LowcodePageRequest("dup-code", "第二个", "PAGE", null)));
+        assertTrue(error.getMessage().contains("已存在"));
+    }
+
+    @Test
+    void createRejectsNonObjectSchema() {
+        LowcodeException error = assertThrows(LowcodeException.class, () -> service.create(
+                new LowcodePageRequest("bad-schema", "名称", "PAGE", "[1,2,3]")));
+        assertTrue(error.getMessage().contains("根节点"));
+        assertThrows(LowcodeException.class, () -> service.create(
+                new LowcodePageRequest("bad-json", "名称", "PAGE", "{oops")));
+    }
+
+    @Test
+    void updateIncrementsVersionAndFallsBackToDraft() {
+        LowcodePage created = service.create(new LowcodePageRequest("edit-me", "页面", "PAGE", "{\"type\":\"page\",\"items\":[]}"));
+        LowcodePage published = service.publish(created.id());
+        assertEquals("PUBLISHED", published.status());
+        assertEquals(1, published.publishedVersion());
+
+        LowcodePage updated = service.update(created.id(),
+                new LowcodePageRequest(null, "页面改名", null, "{\"type\":\"page\",\"items\":[{\"id\":\"n1\",\"type\":\"text\"}]}"));
+        assertEquals("DRAFT", updated.status(), "有未发布改动必须回落草稿");
+        assertEquals(2, updated.version());
+        assertEquals(1, updated.publishedVersion(), "发布快照的修订号不变");
+        assertEquals(published.publishedSchema(), updated.publishedSchema(), "发布快照内容不被草稿覆盖");
+        assertEquals("页面改名", updated.name());
+        assertEquals(created.code(), updated.code(), "编码不可修改");
+    }
+
+    @Test
+    void publishFreezesSnapshot() {
+        LowcodePage created = service.create(new LowcodePageRequest("pub-me", "页面", "FORM", "{\"type\":\"page\",\"items\":[]}"));
+        LowcodePage published = service.publish(created.id());
+        assertEquals("PUBLISHED", published.status());
+        assertEquals(published.version(), published.publishedVersion());
+        assertEquals(published.schema(), published.publishedSchema());
+
+        service.update(created.id(), new LowcodePageRequest(null, null, null, "{\"type\":\"page\",\"items\":[{\"id\":\"a\",\"type\":\"divider\"}]}"));
+        Map<String, Object> rendered = service.render(created.id());
+        assertEquals(published.schema(), rendered.get("schema"), "渲染必须读已发布快照而不是草稿");
+        assertEquals(1, rendered.get("version"));
+    }
+
+    @Test
+    void renderRejectsUnpublishedPage() {
+        LowcodePage created = service.create(new LowcodePageRequest("draft-only", "草稿", "PAGE", null));
+        LowcodeException error = assertThrows(LowcodeException.class, () -> service.render(created.id()));
+        assertTrue(error.getMessage().contains("尚未发布"));
+        assertTrue(service.renderByCode("draft-only").isEmpty());
+    }
+
+    @Test
+    void unpublishClearsSnapshotAndKeepsDraft() {
+        LowcodePage created = service.create(new LowcodePageRequest("off-me", "页面", "PAGE", null));
+        LowcodePage published = service.publish(created.id());
+        LowcodePage offline = service.unpublish(created.id());
+        assertEquals("DRAFT", offline.status());
+        assertEquals(0, offline.publishedVersion());
+        assertNull(offline.publishedSchema());
+        assertEquals(published.schema(), offline.schema(), "草稿内容保留");
+
+        LowcodeException error = assertThrows(LowcodeException.class, () -> service.unpublish(created.id()));
+        assertTrue(error.getMessage().contains("尚未发布"));
+    }
+
+    @Test
+    void listFiltersByKeywordTypeAndStatusWithPaging() {
+        service.create(new LowcodePageRequest("page-one", "活动页 一", "PAGE", null));
+        service.create(new LowcodePageRequest("page-two", "活动页 二", "PAGE", null));
+        LowcodePage form = service.create(new LowcodePageRequest("form-one", "报名表", "FORM", null));
+        service.publish(form.id());
+
+        assertEquals(3, service.list(new LowcodePageQuery("", "", "", 1, 20)).get("total"));
+        assertEquals(2L, service.list(new LowcodePageQuery("活动页", "", "", 1, 20)).get("total"));
+        assertEquals(1L, service.list(new LowcodePageQuery("", "FORM", "", 1, 20)).get("total"));
+        assertEquals(1L, service.list(new LowcodePageQuery("", "", "PUBLISHED", 1, 20)).get("total"));
+
+        Map<String, Object> firstPage = service.list(new LowcodePageQuery("", "", "", 1, 2));
+        assertEquals(2, ((List<?>) firstPage.get("data")).size());
+        Map<String, Object> secondPage = service.list(new LowcodePageQuery("", "", "", 2, 2));
+        assertEquals(1, ((List<?>) secondPage.get("data")).size(), "第二页只剩 1 条");
+    }
+
+    @Test
+    void deleteRejectsMissingPage() {
+        LowcodeException error = assertThrows(LowcodeException.class, () -> service.delete("missing"));
+        assertTrue(error.getMessage().contains("页面不存在"));
+    }
+
+    /**
+     * 内存仓储：只实现契约，不复制业务规则。
+     */
+    private static final class MemoryRepository implements LowcodePageRepository {
+
+        /**
+         * 行数据。
+         */
+        private final Map<String, LowcodePage> rows = new LinkedHashMap<>();
+
+        @Override
+        public List<LowcodePage> list(String keyword, String type, String status, int offset, int limit) {
+            List<LowcodePage> matched = new ArrayList<>(filter(keyword, type, status));
+            matched.sort(Comparator.comparingLong(LowcodePage::gmtModified).reversed());
+            if (offset >= matched.size()) {
+                return List.of();
+            }
+            return new ArrayList<>(matched.subList(offset, Math.min(offset + limit, matched.size())));
+        }
+
+        @Override
+        public long count(String keyword, String type, String status) {
+            return filter(keyword, type, status).size();
+        }
+
+        @Override
+        public Optional<LowcodePage> get(String id) {
+            return Optional.ofNullable(rows.get(id));
+        }
+
+        @Override
+        public Optional<LowcodePage> getByCode(String code) {
+            return rows.values().stream().filter(row -> row.code().equals(code)).findFirst();
+        }
+
+        @Override
+        public void save(LowcodePage page) {
+            rows.put(page.id(), page);
+        }
+
+        @Override
+        public boolean delete(String id) {
+            return rows.remove(id) != null;
+        }
+
+        /**
+         * 过滤。
+         *
+         * @param keyword 关键字
+         * @param type    类型
+         * @param status  状态
+         * @return 匹配行
+         */
+        private List<LowcodePage> filter(String keyword, String type, String status) {
+            String kw = keyword == null ? "" : keyword.trim();
+            return rows.values().stream()
+                    .filter(row -> kw.isEmpty() || row.name().contains(kw) || row.code().contains(kw))
+                    .filter(row -> type == null || type.isBlank() || row.type().equals(type))
+                    .filter(row -> status == null || status.isBlank() || row.status().equals(status))
+                    .toList();
+        }
+    }
+}
