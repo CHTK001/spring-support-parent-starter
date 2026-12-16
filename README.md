@@ -403,7 +403,7 @@ mvn -Pnative native:compile
 | spring-support-osgi-starter | Apache Felix OSGi 运行时：Gogo shell、目录热部署、服务桥接 | 5 处 | — | [README](spring-support-osgi-starter/README.md) · [MODULE.md](spring-support-osgi-starter/docs/MODULE.md) |
 | spring-support-osgi-bundle-starter | Bundle 生命周期：按 Maven 坐标安装/升级/卸载/查询 | 1 处 | — | [README](spring-support-osgi-bundle-starter/README.md) · [MODULE.md](spring-support-osgi-bundle-starter/docs/MODULE.md) |
 | spring-support-datalake-starter | 数据湖：管线编排、采集器、订阅与指标/SSE | 2 处 | — | [README](spring-support-datalake-starter/README.md) · [MODULE.md](spring-support-datalake-starter/docs/MODULE.md) |
-| spring-support-datalake-delta-starter | Delta Lake 表格式读写与历史查询 | 1 处 | — | [README](spring-support-datalake-delta-starter/README.md) · [MODULE.md](spring-support-datalake-delta-starter/docs/MODULE.md) |
+| spring-support-datalake-deltalake-starter | Delta Lake 表格式读写与历史查询 | 1 处 | — | [README](spring-support-datalake-deltalake-starter/README.md) · [MODULE.md](spring-support-datalake-deltalake-starter/docs/MODULE.md) |
 | spring-support-discovery-starter | 服务发现 SPI 多协议装配 + 统一 `DiscoveryService` 门面 | — | — | [README](spring-support-discovery-starter/README.md) · [MODULE.md](spring-support-discovery-starter/docs/MODULE.md) |
 | spring-support-docker-starter | Docker 管理：容器/镜像/网络/卷/模板/SSE 回显，主机令牌契约 | — | — | [README](spring-support-docker-starter/README.md) · [MODULE.md](spring-support-docker-starter/docs/MODULE.md) |
 | spring-support-scatter-starter | Scatter 集群组网：自研 gossip 服务发现与转发 | 3 处 | — | [README](spring-support-scatter-starter/README.md) · [MODULE.md](spring-support-scatter-starter/docs/MODULE.md) |

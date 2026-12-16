@@ -101,7 +101,7 @@
          <!-- 数据中台管理：/v2/datalake/** 管理端点 + 管线配置落库（宿主 datalake.enabled=true 时生效） -->
          <module>spring-support-datalake-starter</module>
          <!-- deltaLake Spring 装配：历史版本/时间旅行存储 Bean 与端点（随 datalake.enabled=true 生效） -->
-         <module>spring-support-datalake-delta-starter</module>
+         <module>spring-support-datalake-deltalake-starter</module>
         <module>spring-support-discovery-starter</module>       <!-- 服务发现 -->
         <module>spring-support-docker-starter</module>          <!-- Docker 管理（用户指定迁回 parent） -->
         <!-- 支付 SPI 的 Spring 封装层：只装配 utils 支付门面，不含渠道协议与订单业务 -->
@@ -136,6 +136,7 @@
         <module>spring-support-mcp-starter</module>              <!-- MCP 服务端通用传输：streamable-HTTP 端点与工具契约 -->
         <module>spring-support-support-starter</module>       <!-- 认证对象分片分发装配：utils 底座 + Server/Client/Holder 自动配置（appkey，待接 oauth） -->
         <module>spring-support-control-starter</module>          <!-- WebRTC 远程控制：信令/桌面采集/键鼠注入 -->
+        <module>spring-support-lowcode-starter</module>          <!-- 低代码页面搭建：schema 存储/草稿发布版本/渲染取数 /v2/lowcode/** -->
         <!-- CDP 调试模块：headless Chromium + /ms/cdp REST + /ws/cdp WebSocket + 实时页面反向代理，
              独立成模块，宿主引入依赖即可使用；monitor-starter 作为聚合方依赖它 -->
         <module>spring-support-cdp-starter</module>
@@ -1296,6 +1297,11 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-control-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-lowcode-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

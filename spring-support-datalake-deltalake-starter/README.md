@@ -1,11 +1,11 @@
-# spring-support-datalake-delta-starter
+# spring-support-datalake-deltalake-starter
 
 Delta Lake 表格式读写与历史查询（`/v2/delta-history/**`）：把 utils 层 `DeltaHistoryStore`/`JdbcDeltaHistoryStore` 装配成 Spring Bean，并把存储接线到数据湖服务端已注册的 `HistorySink`。本模块本身不开新端口、不另建表结构之外的业务，只做装配与时间旅行/版本读端点。
 
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
-    <artifactId>spring-support-datalake-delta-starter</artifactId>
+    <artifactId>spring-support-datalake-deltalake-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
 ```

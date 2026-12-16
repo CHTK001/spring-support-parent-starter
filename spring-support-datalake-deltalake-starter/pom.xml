@@ -10,7 +10,7 @@
         <version>4.0.0.51</version>
     </parent>
 
-    <artifactId>spring-support-datalake-delta-starter</artifactId>
+    <artifactId>spring-support-datalake-deltalake-starter</artifactId>
     <description>deltaLake Spring 装配：历史版本/时间旅行存储 Bean 与 /v2/delta-history/** 端点（datalake.enabled=true 时生效）</description>
 
     <dependencies>

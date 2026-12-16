@@ -37,7 +37,7 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-subscribe-starter</artifactId>
         </dependency>
-        <!-- deltaLake 历史门户契约（DeltaHistoryStore）：运行时由 spring-support-datalake-delta-starter 装配，未装配即关闭 -->
+        <!-- deltaLake 历史门户契约（DeltaHistoryStore）：运行时由 spring-support-datalake-deltalake-starter 装配，未装配即关闭 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-delta-starter</artifactId>

@@ -1,4 +1,4 @@
-模块：spring-support-datalake-delta-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-delta-starter｜构建：pom.xml｜最后更新：2026-12-16
+模块：spring-support-datalake-deltalake-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-deltalake-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
@@ -22,7 +22,7 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 本模块无 SPI 提供与消费 | - | - | spring-support-datalake-delta-starter | 未实测 | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
+| 本模块无 SPI 提供与消费 | - | - | spring-support-datalake-deltalake-starter | 未实测 | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
 
 ## 4. 任务：已完成
 
