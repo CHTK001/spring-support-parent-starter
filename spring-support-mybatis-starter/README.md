@@ -53,7 +53,7 @@ flowchart TD
 | 字段加解密 | `EncryptTypeHandler` | `@TableField(typeHandler = EncryptTypeHandler.class)` + `mybatis-plus.encryptor.*` |
 | 慢 SQL 检测与 SQL 监控 | `SlowSqlDetectInterceptor`、`MybatisSlowSqlEvent`、`MybatisP6SpyLogger` | `plugin.mybatis.slow-sql.*`（默认开启）；p6spy `modulelist` / `logMessageFormat` |
 | 多数据源 / SQL 物理化扩展入口 | `MybatisRoutingCustomizer`、`MapperDataSourceInterceptor`、`MaterializedSqlInterceptor` | 内置路由适配自动配置 `MybatisDatasourceAutoConfiguration` |
-| XML 热重载 | `Reload`、`MapperReload`、`MybatisEndpoint` | `plugin.mybatis.open-xml-reload=true` |
+| XML 热重载 | `Reload`、`MapperReload`、`MybatisEndpoint` | 缺省开启（`plugin.mybatis.open-xml-reload` 默认 `true`，显式 `false` 才关闭） |
 | 自定义 SQL 注入 | `SupportInjector`、`FindAllSqlMethod`、`DynamicSqlMethod` | `plugin.mybatis.sql-method[...]`；⚠️ `SupportInjector` 已注册为 Bean 但未通过 `setSqlInjector` 挂入 `SqlSessionFactory`，当前仅被 `MybatisEndpoint` 消费 |
 | 关联 / 查询构造 | `BaseMapperX`、`MPJLambdaWrapperX`、`QueryWrapperX`、`LambdaQueryWrapperX` | 代码调用 |
 | 操作日志切面 | `SysLoggerPointcutAdvisor` | `@SysLog`（发布 `SysLoggerInfo` 事件由日志服务落库） |
@@ -76,7 +76,7 @@ flowchart TD
 | `deleteOnlySelfInterceptor` | `DeleteOnlySelfInterceptor` | `@ConditionalOnMissingBean`，且需容器已有 `AuthService` Bean | 可 | ⚠️ 未挂入 `Configuration`，实际不拦截 |
 | `mybatisConfigurationCustomizer` | `ConfigurationCustomizer` | `@ConditionalOnMissingBean` | 可 | 按序挂载只读 / 物理化 / 数据源 / 追踪 / 慢 SQL 拦截器 |
 | `slowSqlDetectInterceptor` | `SlowSqlDetectInterceptor` | `@ConditionalOnProperty(prefix="plugin.mybatis.slow-sql", name="enabled", havingValue="true", matchIfMissing=true)`，**无** `@ConditionalOnMissingBean` | 否：同名覆盖抛 `BeanDefinitionOverrideException`；另声明同类型 Bean 会让 customizer 的 `ObjectProvider#getIfAvailable` 命中多个而报错 | 慢 SQL 检测与事件发布 |
-| `mapper-reload`（方法名 `xmlReload`） | `MapperReload`（实现 `Reload`） | `@ConditionalOnMissingBean` + `@ConditionalOnProperty(prefix="plugin.mybatis", name="open-xml-reload", havingValue="true", matchIfMissing=false)` | 可（声明同名 `Reload` Bean） | XML 热重载，被端点消费 |
+| `mapper-reload`（方法名 `xmlReload`） | `MapperReload`（实现 `Reload`） | `@ConditionalOnMissingBean` + `@ConditionalOnProperty(prefix="plugin.mybatis", name="open-xml-reload", havingValue="true", matchIfMissing=true)`（缺省注册，显式 `false` 才跳过） | 可（声明同名 `Reload` Bean） | XML 热重载，被端点消费 |
 | `supportInjector` | `SupportInjector`（继承 `DefaultSqlInjector`） | `@ConditionalOnMissingBean(name="supportInjector")` | 可；⚠️ 仅注册为 Bean 并被 `MybatisEndpoint` 消费，本模块未调用 `setSqlInjector`，故未挂入 `SqlSessionFactory` | Mapper 自定义方法注入（`plugin.mybatis.sql-method` 当前不生效） |
 | `mybatisEndpoint` | `MybatisEndpoint` | `@ConditionalOnMissingBean` + `@ConditionalOnBean(name={"mapper-reload","supportInjector"})` | 可 | 暴露 `/actuator/mybatis-extension` |
 | `mybatisPlusServiceInfoContributor` | `ServiceInfoContributor` | 无条件，**无** `@ConditionalOnMissingBean` | 同名覆盖抛异常；该类型按 `getBeansOfType` 全量收集，异名只并存 | 服务信息面板展示模块状态 |
@@ -92,7 +92,7 @@ flowchart TD
 |---|---|---|---|
 | `plugin.mybatis.enable` | `boolean` | `true` | ⚠️ 预留开关，代码无消费方，写 `false` 不会关闭模块 |
 | `plugin.mybatis.read-only` | `boolean` | `false` | 只读模式，写操作抛 `ReadOnlyException` |
-| `plugin.mybatis.open-xml-reload` | `boolean` | 字段默认 `true`；Bean 条件 `matchIfMissing=false`，不显式写 `true` 不注册 `mapper-reload` | XML 热重载开关 |
+| `plugin.mybatis.open-xml-reload` | `boolean` | 字段默认 `true`；Bean 条件 `matchIfMissing=true`，不配置即注册 `mapper-reload`，显式 `false` 才关闭 | XML 热重载开关 |
 | `plugin.mybatis.reload-type` | 枚举 `ReloadType`（`NONE` / `AUTO`） | `AUTO` | 热重载方式；无 `MANUAL`，手动重载走端点写操作 |
 | `plugin.mybatis.reload-time` | `int` | `3000` | 热重载轮询间隔（毫秒） |
 | `plugin.mybatis.reload-directories[].path` | `String` | 无 | 监听目录；支持本地路径（`D:/mapper`）与 `classpath:` 前缀 |
@@ -156,7 +156,7 @@ plugin:
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
-| `plugin.mybatis.open-xml-reload` | 热重载总开关 | 字段默认 `true`；Bean 条件 `matchIfMissing=false`，须显式写 `true` 才注册 |
+| `plugin.mybatis.open-xml-reload` | 热重载总开关 | 字段默认 `true`；Bean 条件 `matchIfMissing=true`，不配置即注册，显式 `false` 才关闭 |
 | `plugin.mybatis.reload-type` | 重载方式：`NONE` / `AUTO` | `AUTO` |
 | `plugin.mybatis.reload-time` | 文件监听轮询间隔（毫秒） | `3000` |
 | `plugin.mybatis.reload-directories[n].path` | 监听目录，本地路径或 `classpath:` 前缀 | 无（为空跳过该条目） |
@@ -273,7 +273,7 @@ plugin:
 ```yaml
 plugin:
   mybatis:
-    open-xml-reload: true      # 必须显式写 true 才注册 mapper-reload
+    open-xml-reload: true      # 缺省 true；显式 false 才关闭 mapper-reload
     data:
       scope:
         enable: true           # 数据权限，默认 false
@@ -327,7 +327,7 @@ mybatis-plus:
 plugin:
   mybatis:
     read-only: false                   # 报表/从库实例可改 true 拒绝写操作
-    open-xml-reload: true              # 须显式 true 才注册 mapper-reload 与 mybatis-extension 端点
+    open-xml-reload: true              # 缺省 true；显式 false 才关闭 mapper-reload 与 mybatis-extension 端点
     reload-type: AUTO
     reload-time: 3000
     reload-directories:
@@ -404,7 +404,7 @@ public class TenantDataPermissionHandler extends MybatisPlusDataPermissionHandle
 
 1. **模块装配不生效？** ① Mapper 数据源与物化路由已内置在本模块，无需额外引入扩展；② 覆盖了 `sqlSessionFactory` 会使全局配置（逻辑删除）与拦截器链不再进入工厂，应只覆盖 `GlobalConfig` 等细粒度 Bean；③ `deleteOnlySelfInterceptor` 需要容器已有 `AuthService` Bean，缺失会导致创建失败。
 
-2. **开关属性为什么「配了没反应」？** `plugin.mybatis.enable` 是无消费方的预留开关，写 `false` 关不掉模块（关闭请移除依赖）；`open-xml-reload` 字段默认值虽是 `true`，但 Bean 条件 `matchIfMissing=false`，必须显式写 `open-xml-reload: true` 才会注册热重载与端点；`slow-sql.enabled` 默认开启，`data.scope.enable` 默认关闭。
+2. **开关属性为什么「配了没反应」？** `plugin.mybatis.enable` 是无消费方的预留开关，写 `false` 关不掉模块（关闭请移除依赖）；`open-xml-reload` 字段默认 `true`，Bean 条件也已对齐 `matchIfMissing=true`，不配置即注册热重载与端点，生产不需要时显式写 `false`；`slow-sql.enabled` 默认开启，`data.scope.enable` 默认关闭。
 
 3. **Spring Boot 4 兼容性？** 本仓库父 POM 为 Spring Boot 4.1.2 / Java 25；MyBatis-Plus 用 Boot 4 专用坐标 `mybatis-plus-spring-boot4-starter`（3.5.18），不要混入 `spring-boot3-starter` / `spring-boot-starter` 旧坐标。本模块仅提供 `AutoConfiguration.imports` 注册，Spring Boot 2.x 无法使用。
 
@@ -414,7 +414,7 @@ public class TenantDataPermissionHandler extends MybatisPlusDataPermissionHandle
 
 1. **敏感信息脱敏**：`slow-sql.include-sql` / `include-parameters` 会把 SQL 文本与参数带进事件和日志，生产环境建议至少保持 `include-parameters: false`；开启 p6spy SQL 打印时同样注意脱敏。
 2. **密钥管理**：`mybatis-plus.encryptor.password` 会被本模块同步到系统属性供 `EncryptTypeHandler` 读取；请经环境变量/配置中心注入，不要把真实密钥提交进仓库；更换密钥需滚动重启并处理存量密文。
-3. **XML 热重载仅限开发期**：`open-xml-reload=true` 会启动文件监听线程并注册 `/actuator/mybatis-extension` 端点（还需类路径有 Actuator）；生产环境建议不开启，避免资源占用与端点暴露。
+3. **XML 热重载缺省开启**：`open-xml-reload=true`（缺省）会启动文件监听线程并注册 `/actuator/mybatis-extension` 端点（还需类路径有 Actuator）；生产环境若不想要监听线程与端点，显式写 `open-xml-reload: false`。
 4. **端点安全**：`/actuator/mybatis-extension`（及自行注册的 `MapperXmlEndpoint` 对应端点）会暴露 Mapper 元数据与 SQL 定义，生产环境应纳入 Actuator 鉴权或内网隔离。
 5. **数据权限旁路口径**：`SUPER_ADMIN` / `ADMIN` 角色自动旁路，`@DataScope(enabled = false)` 方法级关闭；上线前应核对这些旁路是否符合安全预期，且数据权限依赖的 `AuthService` 必须真实可用。
 6. **慢 SQL 告警要有消费方**：阈值调低前先确认有 `@EventListener(MybatisSlowSqlEvent)` 承接，否则事件无人消费；阈值过小会造成事件风暴，建议结合 p6spy 基线观察后再定。
@@ -426,7 +426,7 @@ public class TenantDataPermissionHandler extends MybatisPlusDataPermissionHandle
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.mybatis.slow-sql.enabled`（`MybatisPlusConfiguration` Bean 级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.mybatis.open-xml-reload`（同 Bean 级 XML 热重载，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表） |
+| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.mybatis.slow-sql.enabled`（`MybatisPlusConfiguration` Bean 级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.mybatis.open-xml-reload`（同 Bean 级 XML 热重载，`havingValue="true"` + `matchIfMissing=true`，缺省开启，详见模块 README 开关表） |
 | SPI 提供（Spi 注解） | 支持 | 注解名：default |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 

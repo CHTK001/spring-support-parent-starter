@@ -59,6 +59,11 @@ public class AggregateExecutor {
     private volatile ExecutorService pool;
 
     /**
+     * 当前池的线程数（策略中心改 {@code parallelThreads} 后据此换池）。
+     */
+    private volatile int poolThreads;
+
+    /**
      * 构造。
      *
      * @param properties 聚合配置
@@ -460,20 +465,27 @@ public class AggregateExecutor {
     }
 
     private ExecutorService pool() {
+        int threads = Math.min(32, Math.max(1, properties.getParallelThreads()));
         ExecutorService current = pool;
-        if (current != null && !current.isShutdown()) {
+        if (current != null && !current.isShutdown() && threads == poolThreads) {
             return current;
         }
         synchronized (this) {
-            if (pool == null || pool.isShutdown()) {
-                int threads = Math.min(32, Math.max(1, properties.getParallelThreads()));
+            int wanted = Math.min(32, Math.max(1, properties.getParallelThreads()));
+            if (pool == null || pool.isShutdown() || wanted != poolThreads) {
+                ExecutorService previous = pool;
+                if (previous != null) {
+                    // 线程数被策略中心改了：换池而不是继续用旧配置（next call 即生效）
+                    previous.shutdown();
+                }
                 ThreadFactory factory = runnable -> {
                     Thread thread = new Thread(runnable, "api-aggregate");
                     thread.setDaemon(true);
                     return thread;
                 };
-                pool = new ThreadPoolExecutor(threads, threads, 0L, TimeUnit.MILLISECONDS,
+                pool = new ThreadPoolExecutor(wanted, wanted, 0L, TimeUnit.MILLISECONDS,
                         new LinkedBlockingQueue<>(), factory);
+                poolThreads = wanted;
             }
             return pool;
         }

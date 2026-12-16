@@ -48,7 +48,7 @@ flowchart TD
     LOCAL --> BPP["messageListenerBeanPostProcessor"]
     SKIP --> BPP
     BPP --> SCAN["扫描 Bean 方法上的 @QueueListener / @QueueEventListener<br/>按 type 从 templateMap 取模板并 subscribe"]
-    CS --> DL{"plugin.dead-letter.enable=true ?"}
+    CS --> DL{"plugin.dead-letter.enable != false ?"}
     DL -->|是| DLT["创建 deadLetterTemplate（DeadLetterTemplate + 本地死信存储）"]
     DL -->|否| END["装配结束"]
     DLT --> END
@@ -64,7 +64,7 @@ flowchart TD
 | 方法级监听 | `MessageListenerBeanPostProcessor` + `@QueueListener` | 方法标注 `@QueueListener`，支持 `group` / `payloadType` / `autoAck` / `concurrency` |
 | 事件式监听 | `MessageListenerBeanPostProcessor` + `@QueueEventListener` | 消息反序列化为 `ApplicationEvent`，可 `republish` 回 Spring 事件总线 |
 | Spring 事件转队列 | `ApplicationEventToQueueListener` + `@EventToQueue` | 对标注 `@EventToQueue` 的事件类 `publishEvent(...)` 自动转发到队列 |
-| 死信队列 | `DeadLetterAutoConfiguration`、`DeadLetterTemplate`、`RetryPolicy` | `plugin.dead-letter.enable=true` |
+| 死信队列 | `DeadLetterAutoConfiguration`、`DeadLetterTemplate`、`RetryPolicy` | 缺省开启（`plugin.dead-letter.enable` 默认 `true`，显式 `false` 才跳过） |
 | 事务消息 | `TransactionalMessageTemplate` | 注入后调 `sendAfterCommit`，事务提交后才发送 |
 | 发送/消费增强 | `MessageInterceptor`（Logging / Metrics / Trace / Audit）、`DuplicateMessageFilter`、`GzipMessageConverter` | 由 `QueueAutoConfiguration` 显式登记（通用件在 utils，Bean 名不变），但**未被收发链路自动调用**，需自行组合 |
 | 限流 / 路由 | `SemaphoreMessageRateLimiter`、`TenantBasedMessageRouter` | 由 `QueueAutoConfiguration` 显式登记，需自行调用 |
@@ -91,7 +91,7 @@ flowchart TD
 | `messageAuditInterceptor` | `MessageAuditInterceptor` | `@ConditionalOnProperty(plugin.queue.audit.enabled=true)`（默认关闭） | 不建议覆盖 | 审计日志 |
 | `duplicateMessageFilter` | `DuplicateMessageFilter`（实现 `MessageFilter`） | 无条件（`@Component`） | 不建议覆盖 | 幂等去重 |
 | `gzipMessageConverter` | `GzipMessageConverter`（实现 `MessageConverter`） | 无条件（`@Component`） | 不建议覆盖 | 大消息压缩 |
-| `deadLetterTemplate` | `DeadLetterTemplate`（实现 `MessageQueueTemplate`） | `DeadLetterAutoConfiguration`：`@ConditionalOnProperty(plugin.dead-letter.enable=true)`，且主配置已激活（被扫描） | 同名定义会冲突 | 重试与死信 |
+| `deadLetterTemplate` | `DeadLetterTemplate`（实现 `MessageQueueTemplate`） | `DeadLetterAutoConfiguration`：`@ConditionalOnProperty(plugin.dead-letter.enable, havingValue="true", matchIfMissing=true)`，缺省创建；显式 `false` 才跳过，且主配置已激活（被扫描） | 同名定义会冲突 | 重试与死信 |
 
 - `QueueProperties`、`DeadLetterProperties` 经 `@EnableConfigurationProperties` 注册为属性 Bean，可直接注入。
 - 只要 `plugin.queue.enable=true`，`messageTemplate` 一定存在（未配置 type 或实现缺失时回落内存分发器），`transactionalMessageTemplate` 的强依赖不会再导致启动失败。
@@ -207,8 +207,8 @@ void onCreated(Message message, DispatchAcknowledgment ack) { ... }
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.dead-letter.enable` | `boolean` | `false` | 死信总开关；需 `plugin.queue.enable=true`（否则 `DeadLetterAutoConfiguration` 不被扫描） |
-| `plugin.dead-letter.type` | `String` | `chronicle-queue` | 死信存储类型；`createDlqStorage` 只实现 `local`，其余取值打印告警并回落本地 |
+| `plugin.dead-letter.enable` | `boolean` | `true` | 死信总开关（缺省开启，与 `matchIfMissing=true` 一致）；显式 `false` 才跳过死信装配（`DeadLetterAutoConfiguration` 仍依赖主配置被扫描，`plugin.queue.enable=false` 时整块不生效） |
+| `plugin.dead-letter.type` | `String` | `chronicle-queue` | 死信底层存储；`createDlqStorage` 先按 `DispatcherProvider` SPI 名解析（`redis-bean` / `kafka` / …），`local` 或未命中/初始化失败一律回落内存分发器并打 WARN |
 | `plugin.dead-letter.delay-threads` | `int` | `2` | 死信延迟调度线程数 |
 | `plugin.dead-letter.max-retries` | `int` | `3` | 最大重试次数 |
 | `plugin.dead-letter.retry-delay-seconds` | `long` | `5` | 首次重试延迟（秒） |
@@ -381,8 +381,8 @@ plugin:
 
 | 配置项 | 含义 | 默认值（含校验/回落） |
 |---|---|---|
-| `plugin.dead-letter.enable` | 死信总开关；需 `plugin.queue.enable=true`（否则死信自动配置不被扫描） | `false` |
-| `plugin.dead-letter.type` | 死信底层存储类型；仅 `local` 有实现，其余（含未识别值）WARN 后回落本地 | `chronicle-queue` |
+| `plugin.dead-letter.enable` | 死信总开关；缺省开启（`matchIfMissing=true`），显式 `false` 才跳过；主配置 `plugin.queue.enable=false` 时整块不生效 | `true` |
+| `plugin.dead-letter.type` | 死信底层存储类型；按 `DispatcherProvider` SPI 名解析，`local`/未命中/初始化失败回落内存分发器并 WARN | `chronicle-queue` |
 | `plugin.dead-letter.delay-threads` | 死信延迟调度线程数 | `2`；≤0 时回落 `2` |
 | `plugin.dead-letter.max-retries` | 最大重试次数 | `3`；必须 >0，否则启动抛 `IllegalArgumentException` |
 | `plugin.dead-letter.retry-delay-seconds` | 首次重试延迟（秒） | `5`；必须 >0，否则启动抛 `IllegalArgumentException` |
@@ -415,8 +415,8 @@ plugin:
     audit:
       enabled: true              # 装配审计拦截器 Bean
   dead-letter:
-    enable: true                 # 开启死信队列（需 plugin.queue.enable=true）
-    type: local                  # 死信底层存储；非 local 会回落 local 并打 WARN
+    enable: true                 # 缺省开启；显式 false 才跳过死信装配
+    type: local                  # 死信底层存储：DispatcherProvider SPI 名（redis-bean/kafka/…），local 或未命中回落内存
     delay-threads: 2
     max-retries: 3               # 最多重试 3 次（必须 >0）
     retry-delay-seconds: 5       # 首次重试等 5 秒（必须 >0）
@@ -546,7 +546,7 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.queue.enable`（`QueueAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`，缺省开启；`SocketQueueAutoConfiguration` 另带 matchIfMissing 见下）、`plugin.queue.dead-letter.enable`（`DeadLetterAutoConfiguration` 类级，缺省关闭）、`plugin.queue.audit.enabled`（`MessageAuditInterceptor` Bean 级，缺省关闭，详见模块 README 开关表） |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.queue.enable`（`QueueAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`，缺省开启；`SocketQueueAutoConfiguration` 另带 matchIfMissing 见下）、`plugin.dead-letter.enable`（`DeadLetterAutoConfiguration` 类级，缺省开启，显式 `false` 才跳过）、`plugin.queue.audit.enabled`（`MessageAuditInterceptor` Bean 级，缺省关闭，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 

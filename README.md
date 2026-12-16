@@ -198,7 +198,7 @@ com.chua.starter.redis.support.LockTemplateConfiguration
 | redis | `plugin.redis.server.enable` | 开 |
 | cache（Redis 二级） | `plugin.cache.enabled` | 开（`CacheProperties.enabled` 默认 true） |
 | job | `plugin.job.enable` | 开 |
-| queue | `plugin.queue.enable` | 开（死信 `plugin.queue.dead-letter.enable` 默认关） |
+| queue | `plugin.queue.enable` | 开（死信 `plugin.queue.dead-letter.enable` 默认开，显式 `false` 才跳过；审计 `plugin.queue.audit.enabled` 默认关） |
 | filesystem | `plugin.filesystem.enable` | 开（HTTP 文件服务器另有 `plugin.filesystem.storage-server.enable`） |
 | socket | `plugin.socket.enable` | 开 |
 | socket-websocket | `plugin.websocket.enable` | 开（P2P 房间配置前缀 `room.*`，需宿主自备 `RoomProperties` Bean） |

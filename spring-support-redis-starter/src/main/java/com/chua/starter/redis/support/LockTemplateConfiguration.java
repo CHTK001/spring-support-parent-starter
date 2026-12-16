@@ -1,14 +1,15 @@
 package com.chua.starter.redis.support;
 
+import com.chua.starter.redis.support.lock.RedisLockProvider;
 import com.chua.starter.redis.support.lock.RedissonLockTemplate;
 import com.chua.starter.redis.support.lock.NoopLockTemplate;
 import com.chua.starter.redis.support.template.LockTemplate;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RedissonClient;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 
 /**
@@ -43,11 +44,22 @@ public class LockTemplateConfiguration {
     @ConditionalOnMissingBean
     public LockTemplate lockTemplate() {
         if (redissonClient == null) {
-            log.warn(">>>>> 未检测到 RedissonClient，使用 NoopLockTemplate");
+            log.warn(">>>>> 未检测到 RedissonClient，使用 NoopLockTemplate；redis 锁 SPI 同时保持不可用");
             return new NoopLockTemplate();
         }
-        log.info(">>>>> 创建基于Redisson的分布式锁模板");
+        // SPI 条件：只有本容器确实有 RedissonClient 时才登记 redis 锁实现。
+        // LockProvider 由 ServiceProvider 直接构造、拿不到 Spring 容器，故经静态入口绑定。
+        RedisLockProvider.bind(redissonClient);
+        log.info(">>>>> 创建基于Redisson的分布式锁模板，并登记 LockProvider SPI: redis");
         return new RedissonLockTemplate(redissonClient);
+    }
+
+    /**
+     * 容器关闭时解除 redis 锁 SPI 绑定，避免静态引用持有已销毁的客户端。
+     */
+    @PreDestroy
+    public void unbindRedisLockProvider() {
+        RedisLockProvider.bind(null);
     }
 
 }

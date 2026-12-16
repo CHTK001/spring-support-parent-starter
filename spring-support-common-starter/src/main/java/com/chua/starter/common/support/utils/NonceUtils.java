@@ -72,11 +72,44 @@ public class NonceUtils {
     private static final long DEFAULT_MAX_AGE_MS = 5 * 60 * 1000L;
 
     /**
+     * 已使用 nonce 缓存的硬上限（真正有效期由条目自身时间戳判定，
+     * 这里只防异常大的窗口把内存撑爆）。
+     */
+    private static final long MAX_CACHE_TTL_MS = 24 * 60 * 60 * 1000L;
+
+    /**
+     * 当前生效的时间窗口（毫秒）：策略中心 {@code nonce.windowSeconds} 热更新写入，
+     * 下一次请求即按新窗口判定，无需重启。
+     */
+    private static volatile long maxAgeMillis = DEFAULT_MAX_AGE_MS;
+
+    /**
+     * 取得当前时间窗口（毫秒）。
+     *
+     * @return 窗口毫秒
+     */
+    public static long getMaxAgeMillis() {
+        return maxAgeMillis;
+    }
+
+    /**
+     * 设置时间窗口（毫秒，热更新入口）。
+     *
+     * @param millis 窗口毫秒；&lt;=0 时保持现值
+     */
+    public static void setMaxAgeMillis(long millis) {
+        if (millis > 0) {
+            maxAgeMillis = millis;
+            log.info("[Nonce] 时间窗口已更新为 {} ms", millis);
+        }
+    }
+
+    /**
      * 已使用的 nonce 缓存，用于防 XHR 重放（TTL 与 时间戳 有效期一致）
     */
-    private static final Cache<String, Boolean> USED_NONCE_CACHE = Caffeine.newBuilder()
+    private static final Cache<String, Long> USED_NONCE_CACHE = Caffeine.newBuilder()
             .maximumSize(50_000)
-            .expireAfterWrite(DEFAULT_MAX_AGE_MS, TimeUnit.MILLISECONDS)
+            .expireAfterWrite(MAX_CACHE_TTL_MS, TimeUnit.MILLISECONDS)
             .build();
 
     /**
@@ -169,7 +202,7 @@ public class NonceUtils {
      * @return 校验nonce的结果
      */
     public static NonceValidationResult validateNonce(HttpServletRequest request) {
-        return validateNonce(request, DEFAULT_MAX_AGE_MS);
+        return validateNonce(request, maxAgeMillis);
     }
 
     /**
@@ -335,7 +368,9 @@ public class NonceUtils {
         if (!StringUtils.hasText(nonce)) {
             return true;
         }
-        return USED_NONCE_CACHE.getIfPresent(nonce) != null;
+        Long expireAt = USED_NONCE_CACHE.getIfPresent(nonce);
+        // 条目自带过期时刻：窗口调大后，缓存 TTL 先到不再等于「未使用」
+        return expireAt != null && expireAt > System.currentTimeMillis();
     }
 
     /**
@@ -346,7 +381,8 @@ public class NonceUtils {
      */
     public static void recordNonce(String nonce, long expireAt) {
         if (StringUtils.hasText(nonce)) {
-            USED_NONCE_CACHE.put(nonce, Boolean.TRUE);
+            long now = System.currentTimeMillis();
+            USED_NONCE_CACHE.put(nonce, expireAt > now ? expireAt : now + maxAgeMillis);
         }
     }
 
@@ -379,7 +415,7 @@ public class NonceUtils {
          * @param nonce nonce
          * @param result.getTimestamp( 结果.获取时间戳(
          */
-        recordNonce(nonce, result.getTimestamp() + DEFAULT_MAX_AGE_MS);
+        recordNonce(nonce, result.getTimestamp() + maxAgeMillis);
         return true;
     }
 

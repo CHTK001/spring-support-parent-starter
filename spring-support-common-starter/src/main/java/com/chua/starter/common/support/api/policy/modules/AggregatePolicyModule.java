@@ -95,8 +95,10 @@ public class AggregatePolicyModule implements PolicyModule {
             return new PolicyApplyResult(name(), true, false, "无聚合策略配置，沿用 YAML");
         }
         boolean needsRestart = false;
-        Object value;
-        if ((value = config.get("maxElementsPerCall")) != null) {
+        boolean needsRestart = false;
+        boolean needsRestart = false;
+        boolean needsRestart = false;
+        Object value;        if ((value = config.get("maxElementsPerCall")) != null) {
             properties.setMaxElementsPerCall(toInt(value, properties.getMaxElementsPerCall()));
         }
         if ((value = config.get("parallel")) != null && value instanceof Boolean bool) {
@@ -111,16 +113,14 @@ public class AggregatePolicyModule implements PolicyModule {
         if ((value = config.get("defaultTargets")) != null) {
             properties.setDefaultTargets(toStringList(value));
         }
-        if ((value = config.get("enable")) != null && value instanceof Boolean bool
-                && bool != properties.isEnable()) {
-            needsRestart = true;
+        if ((value = config.get("enable")) != null && value instanceof Boolean bool) {
+            properties.setEnable(bool);
         }
-        if ((value = config.get("parallelThreads")) != null
-                && toInt(value, properties.getParallelThreads()) != properties.getParallelThreads()) {
-            needsRestart = true;
+        if ((value = config.get("parallelThreads")) != null) {
+            properties.setParallelThreads(toInt(value, properties.getParallelThreads()));
         }
-        return new PolicyApplyResult(name(), true, needsRestart,
-                needsRestart ? "聚合参数已保存，enable/parallelThreads 需重启生效" : "聚合参数已生效");
+        return new PolicyApplyResult(name(), true, false,
+                "聚合参数已生效（enable/parallelThreads 下一次聚合调用即按新值）");
     }
 
     private static int toInt(Object value, int fallback) {
