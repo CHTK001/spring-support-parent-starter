@@ -24,7 +24,7 @@
 | 下线（清快照、保留草稿） | 支持 | `POST /pages/{id}/unpublish` |
 | 渲染取数（只读已发布快照） | 支持 | `GET /pages/{id}/render`、`GET /render/{code}` |
 | 编码唯一且不可修改 | 支持 | `LowcodePageService#create` 校验 `CODE_PATTERN` + `getByCode`；`update` 忽略请求里的 code |
-| schema 合法性校验（JSON 对象根节点） | 支持 | `LowcodePageService#normalSchema`（`Json.validate` + `Json.fromJson`） |
+| schema 合法性校验（JSON 对象根节点） | 支持 | `LowcodePageService#normalSchema`（`Json.validate` + `Json.fromJson`，数组/标量根节点转业务错误，不抛运行时异常） |
 | 无 DataSource 时降级 | 支持（不装配） | 自动配置 `@ConditionalOnSingleCandidate(DataSource.class)`，跳过并告警，不伪造内存存储 |
 | 真实链路（HTTP → 库 → 渲染） | 未实测 | 尚未部署到宿主实跑；编译证据见 §4 |
 | 鉴权 | 支持（管理员） | 9 个端点均 `@Permission(role = {"ADMIN", "SUPER_ADMIN"})`（`LowcodePageController`），依赖 `spring-support-common-starter` 契约；宿主未接鉴权时由注解实现按宿主口径决定 |
@@ -43,6 +43,7 @@
 - ~~建立低代码后端 starter（schema 存储 / 草稿发布 / 渲染取数 / 自动配置 / 宿主依赖装配）~~（2026-12-16，证据：`mvn -o -q compile -pl spring-support-lowcode-starter` EXIT=0；`mvn -o -q install -pl spring-support-lowcode-starter -Dmaven.test.skip=true` EXIT=0）
 - ~~父 POM 登记模块与 `dependencyManagement`；monitor 部署壳与 api 根 POM 声明依赖~~（2026-12-16，证据：`spring-support-parent-starter/pom.xml`、`spring-support-api-starter/pom.xml`、`spring-api-support-monitor-starter/pom.xml` 三处改动）
 - ~~管理端点鉴权收敛为管理员（ADMIN / SUPER_ADMIN）~~（2026-12-16，证据：`LowcodePageController` 9 个方法 `@Permission`；加 `spring-support-common-starter` 依赖后 `mvn -o -q compile -pl spring-support-lowcode-starter` EXIT=0）
+- ~~门户测试 `LowcodePageServiceTest`（10 项：默认值/编码校验/重复编码/schema 校验/修订与草稿回落/发布快照/未发布渲染拒绝/下线清快照/过滤分页/删除不存在）~~（2026-12-16，证据：`mvn -o test -pl spring-support-lowcode-starter` → `Tests run: 10, Failures: 0, Errors: 0, Skipped: 0`，BUILD SUCCESS）
 
 ## 5. 任务：进行中
 
@@ -57,7 +58,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类：`LowcodePageStore`（JDBC，裸 `DataSource`，不依赖 MyBatis，构造即建表）、`LowcodePageService`（全部业务规则）、`LowcodePageController`（`/v2/lowcode`）、`LowcodeAutoConfiguration`。
+- 关键类：`LowcodePageStore`（JDBC，裸 `DataSource`，不依赖 MyBatis，构造即建表）、`LowcodePageRepository`（仓储契约，业务只依赖它，测试可用内存实现替换）、`LowcodePageService`（全部业务规则）、`LowcodePageController`（`/v2/lowcode`）、`LowcodeAutoConfiguration`。
 - 当前有效口径：渲染只读 `publishedSchema`；`publishedVersion = 0` 表示从未发布，渲染返回业务错误而不是空页面；保存后 `status` 一律回落 `DRAFT`（有未发布改动）。
 - 易踩坑：`ensureTable` 的失败只 WARN（数据源未就绪不拖垮启动），此时页面「能进不能存」；`save` 用「先查后插/更」而非 `ON DUPLICATE KEY`，并发创建同 code 依赖 `uk_lowcode_page_code` 唯一键兜底（会抛保存失败，属业务可读错误）。
-- 最近一次大任务结论：后端能力已编译通过并装入本地仓库，尚未部署；前端 `@pages/lowcode` 已接入 monitor 宿主路由与 `/v2` 代理。
+- 最近一次大任务结论：后端能力已编译通过并装入本地仓库，门户测试 10/10（`LowcodePageServiceTest`）；尚未部署。测试顺带修出一个真实缺陷：schema 根节点是数组/标量时 `Json.fromJson` 抛 `RuntimeException`，此前会让接口变 500，现统一转 `LowcodeException`（可读业务错误）。前端 `@pages/lowcode` 已接入 monitor 宿主路由与 `/v2` 代理。

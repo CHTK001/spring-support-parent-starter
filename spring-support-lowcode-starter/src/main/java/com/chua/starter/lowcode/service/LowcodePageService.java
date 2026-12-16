@@ -316,7 +316,13 @@ public class LowcodePageService {
         if (!Json.validate(text)) {
             throw new LowcodeException("页面 schema 不是合法 JSON");
         }
-        Object parsed = Json.fromJson(text);
+        Object parsed;
+        try {
+            parsed = Json.fromJson(text);
+        } catch (RuntimeException e) {
+            // 数组/标量根节点在反序列化到 Map 时抛运行时异常，按用户输入不合法处理。
+            throw new LowcodeException("页面 schema 根节点必须是 JSON 对象");
+        }
         if (!(parsed instanceof Map)) {
             throw new LowcodeException("页面 schema 根节点必须是 JSON 对象");
         }

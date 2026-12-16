@@ -141,7 +141,7 @@ class LowcodePageServiceTest {
         LowcodePage form = service.create(new LowcodePageRequest("form-one", "报名表", "FORM", null));
         service.publish(form.id());
 
-        assertEquals(3, service.list(new LowcodePageQuery("", "", "", 1, 20)).get("total"));
+        assertEquals(3L, service.list(new LowcodePageQuery("", "", "", 1, 20)).get("total"));
         assertEquals(2L, service.list(new LowcodePageQuery("活动页", "", "", 1, 20)).get("total"));
         assertEquals(1L, service.list(new LowcodePageQuery("", "FORM", "", 1, 20)).get("total"));
         assertEquals(1L, service.list(new LowcodePageQuery("", "", "PUBLISHED", 1, 20)).get("total"));

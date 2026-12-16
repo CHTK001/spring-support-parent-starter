@@ -128,7 +128,7 @@ job 的 `LOCAL` / `REMOTE`（`sys_job_dispatch_mode`）是**执行器命令通�
 
 ## 7. 验收探针
 
-- `temp/asynctask-context-probe/TaskDistributionContextProbe`：12/12（真 Spring 上下文、`dispatch` 执行、缺执行器、提交端点闸门）。
+- `temp/asynctask-context-probe/TaskDistributionContextProbe`：14/14（真 Spring 上下文、`dispatch` 执行、缺执行器、提交端点闸门；`/meta` 的 `nodeType` 与 `/node/list` 的节点 `nodeType`）。
 - `temp/asynctask-dispatch-probe/HttpDispatchProbe`：7/7（真 JDK HttpServer、令牌、轮询、路由）。
 - `temp/asynctask-dispatch-probe/ScatterSyncProbe`：7/7（真实 `DefaultScatterServiceDiscovery`，只同步 http 业务条目、跳过本机/组网条目、下线摘除）。
 - `temp/task-writeback-probe/WriteBackProbe`：11/11（在线即达、掉线保留并退避、跨重启保留、派发节点恢复后补写并删流水）。

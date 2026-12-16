@@ -215,6 +215,7 @@ public class TaskDistributionController {
         result.put("executorTypes", types);
         result.put("tokenConfigured", properties.getToken() != null && !properties.getToken().isBlank());
         result.put("localNodeId", properties.getNodeId());
+        result.put("nodeType", properties.getType() == null ? "BOTH" : properties.getType().name());
         return result;
     }
 
@@ -328,6 +329,7 @@ public class TaskDistributionController {
             item.put("nodeId", meta.getNodeId());
             item.put("tags", meta.getTags());
             item.put("weight", meta.getWeight());
+            item.put("nodeType", meta.getNodeType() == null ? "BOTH" : meta.getNodeType().name());
             item.put("host", meta.getHost());
             item.put("port", meta.getPort());
             item.put("online", meta.isOnline());
