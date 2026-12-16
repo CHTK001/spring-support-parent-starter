@@ -154,7 +154,7 @@ flowchart LR
     WB -->|"写回成功才删流水"| RE
 ```
 
-- **节点类型**：`DISPATCH` 不能被选为工作端（`NodeTable.matchByTags` 过滤 `canExecute()`），`EXECUTE` 不参与派发；缺省 `BOTH`，现有部署行为不变。
+- **节点类型**：`DISPATCH` 不能被选为工作端（`NodeTable.matchByTags` 过滤 `canExecute()`），`EXECUTE` 不参与派发；缺省 `BOTH`，现有部署行为不变。管理端点可读：`GET /v2/taskdistribution/meta` 返回本机 `nodeType`，`GET /v2/taskdistribution/node/list` 每行返回节点 `nodeType`。
 - **执行端持久化**：结果先落 `ResultJournal`（`file` 时跨重启），写回成功才删除；派发节点掉线时按指数退避重试，不丢结果。
 - **派发端持久化**：远端提交时在本地建**影子任务**（持 PENDING→RUNNING），状态与结果由 `TaskStore` 落盘；收到写回后 `TaskManager.handleResult` 收口为终态并 `store.removeTask`（完成即删在途持久化，重启恢复只针对 PENDING/RUNNING）。
 - **幂等**：同一 taskId 重复写回只更新终态，控制器返回 `applied` 表示派发侧是否有对应任务。
