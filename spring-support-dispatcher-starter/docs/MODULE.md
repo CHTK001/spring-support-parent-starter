@@ -12,7 +12,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.queue.enable`（类级主装配，无 matchIfMissing；socket 分发另带 matchIfMissing）、`plugin.queue.dead-letter.enable`（死信类级，无 matchIfMissing）、`plugin.queue.audit.enabled`（审计 Bean 级，无 matchIfMissing，详见模块 README 开关表） |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.queue.enable`（类级主装配，`matchIfMissing=true` 缺省开启；socket 分发同键亦带 matchIfMissing）、`plugin.queue.dead-letter.enable`（死信类级，缺省关闭）、`plugin.queue.audit.enabled`（审计 Bean 级，缺省关闭，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -23,6 +23,8 @@
 | 本模块无 SPI 提供与消费 | - | - | spring-support-dispatcher-starter | 未实测 | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
 
 ## 4. 任务：已完成
+
+- ~~README 开关口径纠错：`plugin.queue.enable` 缺省开（matchIfMissing=true + 属性默认 true），`type` 实现缺失回落内存分发器~~（2026-12-16，证据：`QueueAutoConfiguration` 类级注解 L58、`createTemplate` L133-147 回退链、`QueueProperties.enable=true`；README §5.1/§6/Q1/Q2 与根 README §5.4 同步；编码 BOM=0/FFFD=0）
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 

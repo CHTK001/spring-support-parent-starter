@@ -369,7 +369,7 @@ public class SshStatusDemo {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.ssh.server.enable` 与 `plugin.ssh.server.enabled`（`SshAutoConfiguration` 类级双键同真才装配，`havingValue="true"` + `matchIfMissing=true`，详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.ssh.server.enabled`（`SshAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`；属性 `enabled` 默认 `false`，所以「键不写」时 Bean 在、SSHD 不启动） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -377,6 +377,5 @@ public class SshStatusDemo {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.ssh.server.enable` | `@ConditionalOnProperty(prefix="plugin.ssh.server", name="enable", havingValue="true", matchIfMissing=true)`（`SshAutoConfiguration` 类级，与下一键同真才装配；字段拼写是单数 `enable`） | 开启（未配置此键视为真；字段初值 `false` 仅在绑为空时生效） |
-| `plugin.ssh.server.enabled` | `@ConditionalOnProperty(prefix="plugin.ssh.server", name="enabled", havingValue="true", matchIfMissing=true)`（同类级第二键，两键同真才装配 SSH 服务端） | 开启（未配置此键视为真） |
+| `plugin.ssh.server.enabled` | `@ConditionalOnProperty(prefix="plugin.ssh.server", name="enabled", havingValue="true", matchIfMissing=true)`（`SshAutoConfiguration` 类级唯一开关）；属性 `SshServerProperties.enabled` 默认 `false`，因此「键不写」= 自动配置通过、Bean 注册、SSHD 不监听；显式 `enabled=true` 才启动服务端；显式 `false` 时条件不匹配，整个自动配置跳过、Bean 不存在 |
 

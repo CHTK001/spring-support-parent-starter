@@ -24,6 +24,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 开关口径纠错：`SshAutoConfiguration` 只有 `plugin.ssh.server.enabled` 一个类级开关（不存在 `enable` 双键同真），`enabled` 属性默认 false 时 Bean 在、SSHD 不监听~~（2026-12-16，证据：`SshAutoConfiguration` L29 唯一注解、`SshServerProperties.enabled=false`；README 能力矩阵与开关表同步；编码 BOM=0/FFFD=0）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 
 ## 5. 任务：进行中

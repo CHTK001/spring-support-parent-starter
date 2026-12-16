@@ -171,7 +171,7 @@ void onCreated(Message message, DispatchAcknowledgment ack) { ... }
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.queue.enable` | `boolean` | `false` | 总开关；`@ConditionalOnProperty(havingValue="true")`，不配置不装配 |
+| `plugin.queue.enable` | `boolean` | `true` | 总开关；类级 `@ConditionalOnProperty(havingValue="true", matchIfMissing=true)`，不配置即装配；显式 `false` 才不装配任何队列 Bean |
 | `plugin.queue.type` | `String` | `chronicle-queue` | 队列类型：`local`/空 → 内存分发器；其它值按 utils `DispatcherProvider` 的 SPI 名查找（`event-bean` / `redis-bean` / `kafka` / …），未命中回落内存分发器并打 WARN |
 | `plugin.queue.default-destination` | `String` | 未设置（null） | 默认目标地址（属性已定义，当前代码未消费） |
 | `plugin.queue.local.delay-threads` | `int` | `2` | 本地延迟消息调度线程数（`LocalConfig.delayThreads`） |
@@ -224,7 +224,7 @@ void onCreated(Message message, DispatchAcknowledgment ack) { ... }
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
-| `plugin.queue.enable` | 队列自动装配总开关；`false`/未配置时不注册任何队列 Bean | `false` |
+| `plugin.queue.enable` | 队列自动装配总开关；缺省 `true`（`matchIfMissing=true`），显式 `false` 才不注册任何队列 Bean | `true` |
 | `plugin.queue.type` | 队列类型：`local`（内存分发器）或 `DispatcherProvider` 的 SPI 名（`event-bean` / `redis-bean` / `kafka` / `rabbitmq` / `mqtt` / `nats` / `chronicle` …）；未命中回落容器默认实现 | `chronicle-queue` |
 | `plugin.queue.default-destination` | 预留的默认目标地址（当前代码未消费） | 未设置（null） |
 
@@ -484,7 +484,7 @@ public class OrderListener {
 
 Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.created", headers = {"priority=high"})` 后，`applicationEventPublisher.publishEvent(...)` 会自动转发到队列；消费侧用 `@QueueEventListener(value = "payment.order.created", eventType = OrderCreatedEvent.class)` 接收。事务场景注入 `TransactionalMessageTemplate` 调 `sendAfterCommit(destination, payload)`：无事务立即发送，有事务注册 `TransactionSynchronization`，提交后再发。
 
-`@EnableMessageQueue` 只是 `@Import(QueueAutoConfiguration.class)` 的语法糖，**仍需** `plugin.queue.enable=true` 才会生效。
+`@EnableMessageQueue` 只是 `@Import(QueueAutoConfiguration.class)` 的语法糖；自动配置缺省即开（`plugin.queue.enable=true` 由 `matchIfMissing` 兜底），显式写 `enable=false` 时它也救不回来。
 
 ## 7. 使用场景
 
@@ -514,10 +514,10 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 ## 9. 常见问题
 
 **Q1：引入 starter 后为什么没有 `MessageQueueTemplate` Bean？**
-`plugin.queue.enable` 默认 `false`，且 `type` 默认 `chronicle-queue`（无内置实现）。必须同时满足 `plugin.queue.enable=true` 且 `plugin.queue.type=local`（或自行提供 `MessageQueueTemplate` Bean）。`@EnableMessageQueue` 不能替代 `enable=true`。
+先确认是不是显式写了 `plugin.queue.enable=false`——缺省是 `true`（`matchIfMissing=true`），只有显式关掉才不装配。缺省装配时 `type` 未配或对应 `DispatcherProvider` 未注册会回落内存分发器并打日志，`MessageQueueTemplate` 仍然存在。
 
-**Q2：`enable=true` 但没配 `type=local`，启动报错？**
-会。`@ComponentScan` 无条件装配 `TransactionalMessageTemplate`，其构造器强依赖 `MessageQueueTemplate`；容器没有该 Bean 时抛 `NoSuchBeanDefinitionException` 导致启动失败。解决：设 `type=local` 或自定义 `MessageQueueTemplate` Bean。
+**Q2：配了 `type` 但对应实现没装，启动会失败吗？**
+不会。`createTemplate` 先按 SPI 名找实现，找不到再取容器内 `DispatcherProvider`，仍没有则回落 `MemoryDispatcherProvider` 并打日志；`messageTemplate`（`@Primary`）因此总存在，`TransactionalMessageTemplate` 的构造器强依赖不会失败。要换真 broker 实现就装对应 starter 并把 `type` 写成它的 SPI 名。
 
 **Q3：`@QueueListener` / `@QueueEventListener` 方法没被调用？**
 `MessageListenerBeanPostProcessor` 按注解 `type`（缺省取 `plugin.queue.type`）解析模板：**优先实例名**（`plugin.queue.instances` 的键 / `queue.<name>` Bean），其次传输类型（`getType()`），最后回落默认实例。找不到会打印 `No MessageQueueTemplate found for instance/type` 并跳过注册。另外本地实现**忽略 `group`**（不支持消费组），`concurrency > 1` 通过 `Semaphore` + 虚拟线程包装实现。
@@ -546,7 +546,7 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.queue.enable`（`QueueAutoConfiguration` 类级，`havingValue="true"` 无 matchIfMissing；`SocketQueueAutoConfiguration` 另带 matchIfMissing 见下）、`plugin.queue.dead-letter.enable`（`DeadLetterAutoConfiguration` 类级，无 matchIfMissing）、`plugin.queue.audit.enabled`（`MessageAuditInterceptor` Bean 级，无 matchIfMissing，详见模块 README 开关表） |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.queue.enable`（`QueueAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`，缺省开启；`SocketQueueAutoConfiguration` 另带 matchIfMissing 见下）、`plugin.queue.dead-letter.enable`（`DeadLetterAutoConfiguration` 类级，缺省关闭）、`plugin.queue.audit.enabled`（`MessageAuditInterceptor` Bean 级，缺省关闭，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -554,7 +554,7 @@ Spring 事件互通：事件类标注 `@EventToQueue(value = "payment.order.crea
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.queue.enable` | `@ConditionalOnProperty(prefix="plugin.queue", name="enable", havingValue="true")`（`QueueAutoConfiguration` 类级，无 matchIfMissing；`SocketQueueAutoConfiguration` 同键但带 `matchIfMissing=true`，未配置时仅 socket 分发装配） | 关闭（队列主装配不生效） |
+| `plugin.queue.enable` | `@ConditionalOnProperty(prefix="plugin.queue", name="enable", havingValue="true", matchIfMissing=true)`（`QueueAutoConfiguration` 类级，缺省开启；`SocketQueueAutoConfiguration` 同键亦带 `matchIfMissing=true`） | 开启（不配置即装配队列主通道；显式 `false` 才关闭） |
 | `plugin.queue.dead-letter.enable` | `@ConditionalOnProperty(prefix="plugin.queue.dead-letter", name="enable", havingValue="true")`（`DeadLetterAutoConfiguration` 类级，无 matchIfMissing） | 关闭（不装死信） |
 | `plugin.queue.audit.enabled` | `@ConditionalOnProperty(prefix="plugin.queue.audit", name="enabled", havingValue="true")`（`MessageAuditInterceptor` Bean 级，无 matchIfMissing） | 关闭（不装审计拦截器） |
 

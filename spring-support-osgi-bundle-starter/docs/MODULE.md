@@ -24,6 +24,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 开关口径纠错：`plugin.bundle.enabled` 缺省开（matchIfMissing=true + `BundleProperties.enabled=true`），无 `OsgiLauncher` 时降级跳过~~（2026-12-16，证据：`BundleAutoConfiguration` 类级注解、`BundleProperties` 字段默认值；README §5.1① 与根 README §5.4 同步；编码 BOM=0/FFFD=0）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~依赖瘦身：configuration-processor optional→provided~~（2026-12-14，证据：仅构建期元数据生成，转 provided 不传递；`mvn -o -llr clean compile` EXIT=0）
 

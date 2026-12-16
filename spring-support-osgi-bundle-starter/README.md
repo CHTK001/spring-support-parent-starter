@@ -112,8 +112,8 @@ flowchart TB
 
 | 项 | 说明 |
 |---|---|
-| 含义 | Bundle 管理总开关，被 `BundleAutoConfiguration` 类上的 `@ConditionalOnProperty(prefix="plugin.bundle", name="enabled", havingValue="true")` 直接消费 |
-| 默认值 | `false`（禁用）。不显式置 `true` 时，`bundleManagerService` / `bundleStartupProcessor` / `bundleServiceInfoContributor` 三个 Bean 一并消失 |
+| 含义 | Bundle 管理总开关，被 `BundleAutoConfiguration` 类上的 `@ConditionalOnProperty(prefix="plugin.bundle", name="enabled", havingValue="true", matchIfMissing=true)` 直接消费 |
+| 默认值 | `true`（缺省开启）。显式置 `false` 时，`bundleManagerService` / `bundleStartupProcessor` / `bundleServiceInfoContributor` 三个 Bean 一并消失；容器里没有 `OsgiLauncher` 时降级跳过并 WARN |
 
 ```yaml
 plugin:
@@ -197,7 +197,7 @@ plugin:
     server:
       enabled: true
   bundle:
-    # 总开关：默认 false，必须显式开启，否则本模块自动配置整体不生效
+    # 总开关：缺省开启（显式 enabled: false 才停用），无 OsgiLauncher 时自动降级跳过
     enabled: true
     # 启动时先卸载（按符号名），再安装（按 Maven 坐标）；单项失败仅 warn、不阻断启动
     uninstall-at-startup:
@@ -231,7 +231,7 @@ public class BundleStartupGuard implements ApplicationRunner {
 ### 5.3 生产注意事项
 
 1. **必须提供 `OsgiLauncher` Bean**：所需的 `spring-support-osgi-starter` 已由本模块带入；需同时开启 `plugin.osgi.enabled` 与 `plugin.osgi.server.enabled`，或由宿主提供自己的启动器。框架开关关闭且没有替代 Bean 时，启用 bundle 管理仍会装配失败。
-2. **默认关闭**：`plugin.bundle.enabled` 默认 `false`，开启前确认宿主确实需要 OSGi 插件化能力。
+2. **缺省开启**：`plugin.bundle.enabled` 默认 `true`；容器里没有 `OsgiLauncher` 时（`plugin.osgi.server.enabled=false` 且宿主未提供替代 Bean）自动降级跳过并 WARN，不会阻断启动。确实不需要 OSGi 插件化能力时显式设 `enabled: false`。
 3. **启动期装卸不阻断启动**：`install-at-startup` / `uninstall-at-startup` 单项失败仅记录 warn；关键插件建议启动后用 `isInstalled` / `getStatus` 主动校验并接告警。
 4. **仓库无认证、无传递依赖**：`repository-url` 只参与 URL 拼接，不读 POM、不装依赖、不支持账号/令牌。私服需匿名可读或经网关代理；Bundle 建议打成自带依赖的 fat bundle，或提前安装其依赖 Bundle。
 5. **坐标务必钉死版本**：坐标中的 version 会原样进入下载 URL，不要使用 `LATEST`/`SNAPSHOT` 等无法定位具体构件的写法。
@@ -254,7 +254,7 @@ public class BundleStartupGuard implements ApplicationRunner {
 ```yaml
 plugin:
   bundle:
-    enabled: true                     # 默认 false，必须显式开启
+    enabled: true                     # 缺省开启，显式 false 才停用
     auto-upgrade: true
     repository-url: https://repo1.maven.org/maven2
     uninstall-at-startup:
@@ -329,7 +329,7 @@ public class BundleBootstrap {
 
 ## 9. 常见问题
 
-**1. 引入后没有任何 Bean / `BundleManagerService` 注入失败？** 按序排查：① `plugin.bundle.enabled` 是否为 `true`（默认 `false`，不开则 `BundleAutoConfiguration` 整体不生效）；② 类路径是否有本模块直接依赖的 `spring-support-osgi-starter` 及其传递提供的 `FelixOsgiLauncher` / `OsgiLauncher`；③ 容器里是否已有 `OsgiLauncher` Bean——本模块只消费不创建，Spring OSGi 的 `plugin.osgi.enabled` 缺省 true，但 `plugin.osgi.server.enabled` 缺省 false，使用默认启动器需显式开启后者；④ 三个 Bean 均无 `@ConditionalOnMissingBean`，宿主定义同类型 Bean 时同名替换需 `spring.main.allow-bean-definition-overriding=true`，不同名会二义性冲突，建议改为包装扩展。
+**1. 引入后没有任何 Bean / `BundleManagerService` 注入失败？** 按序排查：① `plugin.bundle.enabled` 是否被显式设为 `false`（缺省为 `true`，设了才整体不生效）；② 类路径是否有本模块直接依赖的 `spring-support-osgi-starter` 及其传递提供的 `FelixOsgiLauncher` / `OsgiLauncher`；③ 容器里是否已有 `OsgiLauncher` Bean——本模块只消费不创建，Spring OSGi 的 `plugin.osgi.enabled` 缺省 true，但 `plugin.osgi.server.enabled` 缺省 false，使用默认启动器需显式开启后者（未开启时本模块 WARN 降级跳过，`BundleManagerService` 为 null）；④ 三个 Bean 均无 `@ConditionalOnMissingBean`，宿主定义同类型 Bean 时同名替换需 `spring.main.allow-bean-definition-overriding=true`，不同名会二义性冲突，建议改为包装扩展。
 
 **2. 为什么 install 提示「已是最新」跳过安装？安装还有哪些行为细节？** 已装同 artifactId 的 Bundle 时，`auto-upgrade=false` 或请求版本不高于已装版本都会跳过安装，返回 `success` 的既有版本；版本比较只取前三段数字（`(\d+)\.(\d+)\.(\d+)`，取不到三段数字时视为相等）。其它细节：安装按 artifactId 查找已装 Bundle（`findExisting` 三级匹配：符号名精确相等 → 来源文件名含 `-{artifactId}-`/`-{artifactId}.` 或以 `{artifactId}-数字` 开头 → 符号名子串退化）；卸载与 `isInstalled` 按符号名；`getManagedBundles()` 对外返回 artifactId，内部 `managedBundles` 以符号名为键；回退重装等待旧 bundle 卸载最长 5000ms（每 50ms 轮询），超时仍会尝试安装新版；启动期装卸（`bundleStartupProcessor`）只在容器刷新后执行一次，单项失败仅 warn。
 
@@ -341,7 +341,7 @@ public class BundleBootstrap {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.bundle.enabled`（`BundleAutoConfiguration` 类级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.bundle.enabled`（`BundleAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true`，缺省开启；无 `OsgiLauncher` 时降级跳过，详见模块 README 开关表） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -349,5 +349,5 @@ public class BundleBootstrap {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.bundle.enabled` | `@ConditionalOnProperty(prefix="plugin.bundle", name="enabled", havingValue="true")`（`BundleAutoConfiguration` 类级，无 matchIfMissing） | 关闭（缺省 `false`，不装配 Bundle 管理；且仍需宿主提供 `OsgiLauncher`） |
+| `plugin.bundle.enabled` | `@ConditionalOnProperty(prefix="plugin.bundle", name="enabled", havingValue="true", matchIfMissing=true)`（`BundleAutoConfiguration` 类级） | 开启（缺省 `true`，不配置即装配；显式 `false` 才关闭；无 `OsgiLauncher` 时 WARN 降级跳过） |
 
