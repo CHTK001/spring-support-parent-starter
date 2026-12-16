@@ -24,6 +24,8 @@
 
 ## 4. 任务：已完成
 
+- ~~默认开改造：`plugin.mcp.enabled` 改为缺省开启（matchIfMissing=true + 属性默认 true），仍要求 Servlet Web；鉴权仍只认 auth-token（空则不校验）~~（2026-12-16，证据：`McpAutoConfiguration`/`McpProperties` 注解与默认值同步；`mvn -o -q -pl spring-support-mcp-starter compile` EXIT=0；README 4 处口径同步；编码 BOM=0/FFFD=0）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 
 ## 5. 任务：进行中

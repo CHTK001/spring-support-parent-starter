@@ -31,7 +31,7 @@ flowchart TB
     JOB --> CS
     JOB --> PERSIST
     JOB --> RE
-    JOB -.->|Servlet Web + manage.enable=true| WM
+    JOB -.->|Servlet Web + manage.enable!=false（缺省开）| WM
 ```
 
 依赖方向：宿主 → 调度核心 → common 层 / utils 层。MyBatis 与 Redis 实现已并入本模块，但运行时依赖为 `provided`：宿主持有 MyBatis 时默认启用数据库台账/日志/选主，缺少时回退内存实现；Redis 仅在宿主提供运行时并显式配置 `cluster.resolver=redis` 时启用。Servlet Web 与治理开关共同控制 HTTP 出口。
@@ -77,7 +77,7 @@ sequenceDiagram
 | 任务执行 | `JobExecutor`、`JobSpec`、`JobHandler` | `pool.virtual=true` 虚拟线程，否则平台线程池 |
 | 执行日志 | `JobLogSink`、`StdoutJobLogSink`、`MybatisJobLogSink`、`AsyncLogWriter`、`LocalJobLogBinder` | `log.*` 配置 |
 | 脚本任务（Glue） | `GlueSyncService`、`GlueSynthesizer`、`ScriptGlueHandlers` | 台账 `glueType` / `glueSource`，正文按版本号同步 |
-| 任务治理 | `JobOperator`、`DefaultJobOperator`、`JobGovernanceService`、`JobManageController` | 进程内注入 `JobOperator`（declare / updateSchedule / trigger / changeStatus / remove）；HTTP 出口需 `manage.enable=true` + Servlet Web + `/v2/job/**` |
+| 任务治理 | `JobOperator`、`DefaultJobOperator`、`JobGovernanceService`、`JobManageController` | 进程内注入 `JobOperator`（declare / updateSchedule / trigger / changeStatus / remove）；HTTP 出口需 Servlet Web + `manage.enable` 未显式关闭（缺省开） + `/v2/job/**` |
 | 失败告警 | `JobAlarmNotifier`、`CompositeJobAlarmNotifier` | 宿主注册通道 Bean，按台账 `alarmType` 路由 |
 | 扫描缓存 | `JobScanCache`、`ScanCache`、`NoopScanCache` | `cache.enabled` / `cache.ttl-ms` |
 
@@ -101,7 +101,7 @@ sequenceDiagram
 | `emptyJobLogRepository` / `mybatisJobLogRepository` | `JobLogRepository` | 同上 | 是 | 执行日志查询侧 |
 | `stdoutJobLogSink` / `mybatisJobLogSink` | `JobLogSink` | MyBatis 存在时默认注册；MyBatis 版按 `log.enabled`（默认 false）追加 `FileJobLogSink`；仅 DB 单 sink 时按 `log.async`（默认 true）决定是否包 `AsyncLogWriter`，DB+File 组合固定外包 `AsyncLogWriter` | 是 | 执行日志落地 |
 | `inMemoryLeaderElectionResolver` / `mysqlLeaderElectionResolver` / `redisLeaderElectionResolver` | `LeaderElectionResolver` | 默认 `mybatis`；Redis 显式选择后优先；保留原 SPI 尝试与数据库回退 | 是 | Leader 抢占/续约 |
-| `jobGovernanceService` / `jobManageController` | `JobGovernanceService` / `JobManageController` | `@ConditionalOnMissingBean` + SERVLET Web + `DispatcherServlet` + `manage.enable=true` | 是 | 治理公共实现与 `/v2/job/**` HTTP 出口 |
+| `jobGovernanceService` / `jobManageController` | `JobGovernanceService` / `JobManageController` | `@ConditionalOnMissingBean` + SERVLET Web + `DispatcherServlet` + `manage.enable`（`matchIfMissing=true`，显式 false 才跳过） | 是 | 治理公共实现与 `/v2/job/**` HTTP 出口 |
 | `jobSyncServer` | `SyncServer` | `role=SCHEDULER`；SPI 按协议候选（配置协议优先，兜底 tcp→websocket→udp→http→rsocket），`sync.in-memory=true` 抛 `UnsupportedOperationException` | 是 | 调度中心长链监听 |
 | `jobSchedulerSyncBinder` | `SchedulerSyncBinder` | `role=SCHEDULER` | 是 | CMD 粘性单播 + 日志落库 |
 | `jobGlueSyncService` | `GlueSyncService` | `role=SCHEDULER` | 是 | 脚本正文按版本推送 |
@@ -449,7 +449,7 @@ SPI 注册位于 `META-INF/extensions/<接口全限定名>`（内容格式 `alia
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 4 处 ConditionalOnProperty，job 另含 role/cluster.resolver 分流） | 支持 | `plugin.job.enable`（`JobAutoConfiguration` 类级，matchIfMissing）、`plugin.job.manage.enable`（治理端点 Bean 级，无 matchIfMissing + Servlet Web 双条件）、`plugin.job.role`（SCHEDULER/EXECUTOR/SINGLE 分流，SINGLE 缺省）、`plugin.job.cluster.resolver=redis`（Redis 选主实现，详见模块 README 开关表） |
+| 配置开关（共 4 处 ConditionalOnProperty，job 另含 role/cluster.resolver 分流） | 支持 | `plugin.job.enable`（`JobAutoConfiguration` 类级，matchIfMissing）、`plugin.job.manage.enable`（治理端点 Bean 级，matchIfMissing=true 缺省开启 + Servlet Web 双条件）、`plugin.job.role`（SCHEDULER/EXECUTOR/SINGLE 分流，SINGLE 缺省）、`plugin.job.cluster.resolver=redis`（Redis 选主实现，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/job |
 | SPI 提供（索引文件 cache×0、cluster×0、dispatch×0、glue×0、log×0、log×0) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -459,7 +459,7 @@ SPI 注册位于 `META-INF/extensions/<接口全限定名>`（内容格式 `alia
 | 开关 | 不配置时 |
 | --- | --- |
 | `plugin.job.enable` | `@ConditionalOnProperty(prefix="plugin.job", name="enable", havingValue="true", matchIfMissing=true)`（`JobAutoConfiguration` 类级总开关；Redis/Mybatis 扩展子配置同键重申） | 开启（不配置即装配） |
-| `plugin.job.manage.enable` | `@ConditionalOnProperty(prefix="plugin.job", name="manage.enable", havingValue="true")`（治理服务与控制器两 Bean，无 matchIfMissing，另需 Servlet Web + `DispatcherServlet` 类） | 关闭（无 `/v2/job/**` 治理端点，进程内 `JobOperator` 不受影响） |
+| `plugin.job.manage.enable` | `@ConditionalOnProperty(prefix="plugin.job", name="manage.enable", havingValue="true", matchIfMissing=true)`（治理服务与控制器两 Bean，缺省开启，另需 Servlet Web + `DispatcherServlet` 类） | 开启（装配 `/v2/job/**` 治理端点；显式 `false` 才关闭，进程内 `JobOperator` 不受影响） |
 | `plugin.job.role` | 按值分流：`SCHEDULER` / `EXECUTOR` 无 matchIfMissing，`SINGLE` 带 `matchIfMissing=true`（未配置此键即单机模式独占装配） | `SINGLE`（单机自调度+自执行装配） |
 | `plugin.job.cluster.resolver` | `@ConditionalOnProperty(prefix="plugin.job", name="cluster.resolver", havingValue="redis")`（`JobRedisAutoConfiguration` 选主实现 Bean，无 matchIfMissing，另需 Redis 类与 `StringRedisTemplate` 唯一） | 非 redis（走配置的 resolver 缺省实现，`redis` 仅显式选时装配） |
 

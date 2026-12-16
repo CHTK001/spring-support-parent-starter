@@ -593,10 +593,10 @@ public class AcmeProtocol extends AbstractProtocol {
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 单点登录客户端（令牌校验/白名单/权限/登录页） | 支持 | `plugin.oauth.enable` 默认开；`plugin.oauth.address` 支持 `discovery://` |
-| AK/SK 与 AppKey 凭据校验 | 支持 | `plugin.oauth.ak-sk.enabled`、`plugin.oauth.ai-app-key.enabled` |
+| AK/SK 与 AppKey 凭据校验 | 支持 | `plugin.oauth.ak-sk.enabled`（缺省开，凭据齐全才签名）、`plugin.oauth.ai-app-key.enabled` |
 | 临时令牌 | 支持（默认关） | `plugin.oauth.temp.open=false` |
 | 统一策略中心（oauth 适配） | 支持 | `OauthPolicyModule`：`dynamicWhitelist`/`useDefaultWhitelist` 热更，装配期项（enable/protocol/address/encryption）回 `requiresRestart` |
-| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.oauth.ai-app-key.enabled、plugin.oauth.ak-sk.enabled、plugin.oauth.enable、plugin.oauth.temp.open（详见模块 README 开关表） |
+| 配置开关（共 4 处 ConditionalOnProperty） | 支持 | plugin.oauth.ai-app-key.enabled、plugin.oauth.ak-sk.enabled（缺省开）、plugin.oauth.enable、plugin.oauth.temp.open（详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /oauth/whitelist,${plugin.oauth.login-page:/login},/v1/users,${plugin.oauth.login-form-action:/login/form} |
 | SPI 提供（Spi 注解） | 支持 | 注解名：default、static、web |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -606,7 +606,7 @@ public class AcmeProtocol extends AbstractProtocol {
 | 开关 | 不配置时 |
 | --- | --- |
 | `plugin.oauth.enable` | `@ConditionalOnProperty(prefix="plugin.oauth", name="enable", havingValue="true", matchIfMissing=true)`（`AuthClientConfiguration` 类级总开关，注意是单数 `enable`） | 开启（不配置即装配客户端） |
-| `plugin.oauth.ak-sk.enabled` | `@ConditionalOnProperty(prefix="plugin.oauth.ak-sk", name="enabled", havingValue="true")`（`AkSkClientAutoConfiguration` 类级，无 matchIfMissing，另需 `ClientHttpRequestInterceptor` 类存在） | 关闭（不装 AK/SK 签名客户端） |
+| `plugin.oauth.ak-sk.enabled` | `@ConditionalOnProperty(prefix="plugin.oauth.ak-sk", name="enabled", havingValue="true", matchIfMissing=true)`（`AkSkClientAutoConfiguration` 类级，缺省开启，另需 `ClientHttpRequestInterceptor` 类存在） | 开启（装配签名拦截器；`ak`/`sk` 缺省为空时 `available()=false`，拦截器透传不签名） |
 | `plugin.oauth.ai-app-key.enabled` | `@ConditionalOnProperty(prefix="plugin.oauth.ai-app-key", name="enabled", havingValue="true")`（`AuthClientConfiguration#aiAppKeySupport` Bean 级，无 matchIfMissing） | 关闭（不装 AppKey 支持） |
 | `plugin.oauth.temp.open` | `@ConditionalOnProperty(name="plugin.oauth.temp.open", havingValue="true", matchIfMissing=false)`（临时令牌 Provider Bean 级） | 关闭（缺省 `false`，临时令牌不开） |
 

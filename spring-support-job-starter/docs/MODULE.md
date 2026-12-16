@@ -25,6 +25,8 @@
 
 ## 4. 任务：已完成
 
+- ~~默认开改造：`plugin.job.manage.enable` 治理端点改为缺省开启（Bean 条件 matchIfMissing=true + 属性默认 true），仍限 Servlet Web + 管理员权限~~（2026-12-16，证据：`JobAutoConfiguration` 两处注解、`JobProperties.ManageConfig.enable=true`；`mvn -o -q -pl spring-support-job-starter compile` EXIT=0；README 6 处口径同步；编码 BOM=0/FFFD=0）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~P3C 逐文件深度审查分类 JobObjectContext 日志拼接命中~~（2026-12-14，证据：`JobObjectContext.log:215` 为动态 format 门面传参，第一占位符已参数化，非直拼日志，保持不改；见全仓 P3C 报告五次增量续查复扫）
 

@@ -31,6 +31,8 @@
 
 ## 4. 任务：已完成
 
+- ~~默认开改造：`plugin.oauth.ak-sk.enabled` 改为缺省开启（matchIfMissing=true + 属性默认 true）；无凭据时 `available()=false` 拦截器透传，配齐 ak/sk 才签名~~（2026-12-16，证据：`AkSkClientAutoConfiguration`/`AkSkClientProperties` 同步；`mvn -o -q -pl spring-support-oauth-starter compile` EXIT=0；README 4 处口径同步；编码 BOM=0/FFFD=0）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~codec 旧名切换（TokenCipher 的 `Sm4Cipher`→`Sm4SymmetricCipher`）~~（2026-12-14，证据：spring-support-oauth-starter mvn -o compile EXIT=0；SM4/ECB+Hex 线格式不变，令牌互通性不变）
 - ~~统一策略中心 OAuth 适配~~（2026-12-15，证据：`OauthPolicyModule` 已注册（动态白名单/`useDefaultWhitelist` 热更，装配期项回 `requiresRestart`）；与 common 策略中心集成由宿主装配（`/v2/policy-center/modules` 可见））

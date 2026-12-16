@@ -98,7 +98,7 @@ public McpToolContributor serverTools(ServerManageService serverManageService) {
 
 | 功能 | 状态 | 依据 |
 |---|---|---|
-| 配置开关（共 1 处 ConditionalOnProperty，双条件） | 支持 | `plugin.mcp.enabled`（`McpAutoConfiguration` 类级，`havingValue="true"` 无 matchIfMissing + Servlet Web，详见模块 README 开关表） |
+| 配置开关（共 1 处 ConditionalOnProperty，双条件） | 支持 | `plugin.mcp.enabled`（`McpAutoConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true` + Servlet Web，缺省开启，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | `${plugin.mcp.endpoint:/mcp}`（`McpAutoConfiguration#mcpServletRegistration`，`ServletRegistrationBean`） |
 | 工具贡献契约 | 支持 | `McpToolContributor`/`McpToolDefinition`/`McpSchemas` + `collectDefinitions` 重名响亮失败（见 §4） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 `@Spi` 注解（见 §3）；工具发现走 Spring `ObjectProvider<McpToolContributor>`，非 ServiceProvider 索引 |
