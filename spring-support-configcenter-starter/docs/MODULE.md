@@ -24,6 +24,8 @@
 
 ## 4. 任务：已完成
 
+- ~~模块级总开关缺省开启：`plugin.config-center.enable` 改 `matchIfMissing=true` + 属性默认 `true`，并给 `configCenter.start()` 加降级（远端不可达只 WARN 不阻断启动）~~（2026-12-16，证据：compile EXIT=0；两宿主未部署本模块，现网无影响）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`ConfigCenterProperties`/`ConfigValueAutoConfiguration` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 

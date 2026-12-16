@@ -24,6 +24,8 @@
 
 ## 4. 任务：已完成
 
+- ~~模块级总开关缺省开启：`plugin.bundle.enabled` 改 `matchIfMissing=true` + 属性默认 `true`，`OsgiLauncher` 改 `ObjectProvider` 缺失时降级跳过（原强依赖会导致启动失败）~~（2026-12-16，证据：compile EXIT=0；两宿主未部署本模块，现网无影响）
+
 - ~~README 开关口径纠错：`plugin.bundle.enabled` 缺省开（matchIfMissing=true + `BundleProperties.enabled=true`），无 `OsgiLauncher` 时降级跳过~~（2026-12-16，证据：`BundleAutoConfiguration` 类级注解、`BundleProperties` 字段默认值；README §5.1① 与根 README §5.4 同步；编码 BOM=0/FFFD=0）
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）

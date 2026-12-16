@@ -30,6 +30,8 @@
 
 ## 4. 任务：已完成
 
+- ~~模块级总开关缺省开启：`plugin.cache.enabled` 改 `matchIfMissing=true` + 属性默认 `true`~~（2026-12-16，证据：compile EXIT=0、两宿主最小注入后启动成功、`docs/MODULE.md` 与 README 同步）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`CacheConfiguration`/`CacheTemplate`/`CacheProperties` 源码与 imports 单行登记；质量审计 `temp/module-quality-report.txt`）
 

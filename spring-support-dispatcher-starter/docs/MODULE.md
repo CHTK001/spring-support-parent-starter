@@ -24,6 +24,8 @@
 
 ## 4. 任务：已完成
 
+- ~~模块级总开关缺省开启：`plugin.queue.enable` 改 `matchIfMissing=true` + 属性默认 `true`（死信 `dead-letter.enable` 与审计 `audit.enabled` 仍缺省关闭）~~（2026-12-16，证据：compile EXIT=0、两宿主日志 `[Queue] 实例 local/chronicle-queue` 正常装配）
+
 - ~~默认开改造：`DeadLetterAutoConfiguration` 与 `DeadLetterProperties.enable` 改为缺省开启（matchIfMissing=true + 属性默认 true），死信存储按 SPI 名解析失败回落内存~~（2026-12-16，证据：注解与属性同步改动；`mvn -o -q -pl spring-support-dispatcher-starter compile` EXIT=0；README/Q1/Q2/§5.2/能力矩阵与根 README §5.4 同步；编码 BOM=0/FFFD=0）
 
 - ~~README 开关口径纠错：`plugin.queue.enable` 缺省开（matchIfMissing=true + 属性默认 true），`type` 实现缺失回落内存分发器~~（2026-12-16，证据：`QueueAutoConfiguration` 类级注解 L58、`createTemplate` L133-147 回退链、`QueueProperties.enable=true`；README §5.1/§6/Q1/Q2 与根 README §5.4 同步；编码 BOM=0/FFFD=0）

@@ -38,6 +38,8 @@
 
 ## 4. 任务：已完成
 
+- ~~模块级总开关缺省开启：`plugin.filesystem.enable` 改 `matchIfMissing=true` + 属性默认 `true`~~（2026-12-16，证据：compile EXIT=0、8787 `/v2/file/dir` 回 405 证明路由已装配、18170 启动日志「文件服务器已挂载 /fs/*」）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~门户测试 `FileStorageServerFilterPortalTest`~~（2026-12-14，证据：`mvn -o test` Tests run: 6, Failures: 0, Errors: 0, Skipped: 0；覆盖 206 原生下推/skip 双路、416、If-Range 回退、200 直吐、zip 流式可解）
 
