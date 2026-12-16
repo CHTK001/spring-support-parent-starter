@@ -54,5 +54,12 @@
 
 ## 4. 当前状态
 
-- 批次 1 未开始（等确认开工）。
+- **批次 1 已完成（2026-12-16）**：`utils-support-pay-wallet-starter` 已落地并 `mvn -o install` 成功。交付物 = `WalletStore` / `WalletMerchantGate` / `WalletIdempotency` 三端口 + `WalletLedger` 动账内核（`change` / `freeze` / `unfreeze` / `confirmFrozen` / `refundAfterWithdrawFailed`）+ `InMemoryWalletStore` / `InMemoryWalletIdempotency` 参考实现 + 门户测试 `WalletLedgerTest` **15/15**（`Tests run: 15, Failures: 0, Errors: 0, Skipped: 0`）。本批**未接 spring 调用**，生产行为零变化。
+- 批次 2 未开始（等批次 1 复核通过）。
 - `spring-support-pay-starter` 已完成并 install 到本地仓（`4.0.0.51`）。
+
+### 批次 1 落地时确认的三条口径（批次 2/3 必须沿用）
+
+- **变更方法返回库内变更后快照**：`WalletStore#addAvailable / moveAvailableToFrozen / moveFrozenToAvailable / deductFrozen` 返回 `Optional<快照>`，条件不满足返回空；返回变更前值会让流水 `balanceBefore/After` 算反。
+- **幂等失败必须释放键**：`WalletIdempotency` 实现要包住「失败即释放」，否则一次余额不足会让同业务单号永久不可重试（`WalletLedgerTest#rejectedChangeCanBeRetried` 已锁定）。
+- **流水余额口径按 bizType 区分**：可用余额类流水记可用余额，`WITHDRAW_CONFIRM` 记冻结余额——沿用既有表结构与历史数据，批次 3 前不改 DDL，也不要在迁移中「顺手统一」。
