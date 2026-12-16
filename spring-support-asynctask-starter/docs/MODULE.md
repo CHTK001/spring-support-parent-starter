@@ -14,6 +14,9 @@
 | --- | --- | --- |
 | 配置开关（共 5 处 ConditionalOnProperty） | 支持 | `plugin.asynctask.enabled`（类级，matchIfMissing）、`plugin.asynctask.push.sse`（同款 matchIfMissing）、`plugin.asynctask.store-type`（mybatis 分流，matchIfMissing）、`plugin.taskdistribution.enabled`（类级，matchIfMissing）、`plugin.taskdistribution.store-type`（memory/file/db 分流，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/asynctask,/stream,/v2/taskdistribution |
+| 节点类型（DISPATCH / EXECUTE / BOTH） | 支持 | `plugin.taskdistribution.type` 与 `nodes[].type`；`NodeTable.matchByTags` 只选可执行节点；缺省 BOTH |
+| 执行结果写回（执行端 → 派发节点） | 支持 | `POST /v2/taskdistribution/task/result`（令牌/回环闸门，幂等）；`ResultJournal`+`ResultWriteBack` 退避重试；探针 11/11（写回链路）与 9/9（自派发端到端） |
+| 在途持久化（待接受 → 处理中 → 完成即清） | 支持 | 远端提交建影子任务 PENDING→RUNNING 落 `TaskStore`；写回收口后 `handleResult` 终态并 `store.removeTask`；`PersistRecoveryProbe` 8/8 仍过 |
 | 任务分发管理端端点 | 支持 | `GET /task/list`（`createdAt` 倒序）、`GET /task/{id}`、`POST /task/{id}/cancel|pause|resume`、`DELETE /task/{id}`、`GET /node/list`、`DELETE /node/{id}`、`GET /meta`（执行器类型 + 令牌标记 + 本机节点）、`POST /task/create`（路由客户端派发）；均 `@Permission(role={"SUPER_ADMIN","ADMIN"})`，浏览器轮 49/49 实测
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -36,6 +39,8 @@
 - ~~任务派发页增强配套：`POST /v2/taskdistribution/task/create` 与 `GET /v2/taskdistribution/meta` 落地，列表按 `createdAt` 倒序~~（2026-12-15，证据：提交 `ba0e5a3b4`；`mvn -o -pl spring-support-asynctask-starter compile` EXIT=0；浏览器轮 49/49 中 `api-create-ok`/`create-row-visible` 判定；报告「功能增强轮」节）
 - ~~`/task/create` 返回 `ResponseEntity` 绕过统一响应信封的修复~~（2026-12-15，证据：改为 `Map` 返回后响应体为 `{"code":"00000","data":{"success":true,"taskId":…}}`（`result.json` 的 `BODY /task/create`）；194 单类热补备份 `*.bak-taskcreate-20261215-232122`、条目 57→57、class SHA `640041E6…` 双端一致，拉起后 `8082 /ms/server/host` 200）
 
+- ~~节点类型 + 结果写回 + 在途持久化（执行端写回、派发端收口即清）~~（2026-12-16，证据：`temp/task-writeback-probe/WriteBackProbe` 11/11、`SelfDispatchProbe` 9/9；三条链路回归 job `JobE2eProbe` 6/6、派发 `TaskDistributionContextProbe` 12/12、直接 `ContextProbe` 8/8；持久化 `PersistRecoveryProbe` 8/8；utils 与 spring 均 `mvn -o compile` EXIT=0）
+
 ## 5. 任务：进行中
 
 - 无。
@@ -49,6 +54,11 @@
 - 关键类/入口：`AsyncTaskAutoConfiguration`（`enabled` 缺省 true）、`AsyncTaskSseController`（`push.sse`，imports 外的端点类）、`TaskDistributionAutoConfiguration`（`plugin.taskdistribution.enabled` 缺省 true，`store-type` file/db 二选一装配）、`AsyncTaskProperties`/`TaskDistributionProperties`（双配置绑定）。
 - 当前有效口径：两域开关独立，任一域关掉不影响另一域；`store-type=mybatis` 走 MyBatis 装配（`AsyncTaskMybatisConfiguration`），缺省按注解 `matchIfMissing` 口径（见各配置类）。
 - 易踩坑：imports 共 5 行，漏任何一行对应子域静默不装配（Boot 对 imports 缺类只过滤不报错）；分发域配置类在 `taskdistribution.support.configuration` 包，扫包时勿按 asynctask 包名漏检。
+- 口径（2026-12-16 定版）：**任务只有两种**——标准任务（本进程执行）与派发任务（提交到工作端执行）；`dispatch`、`script:<engine>`、job handler 都只是实现/用法，不是第三种任务类型。派发任务的 `taskType` 只是「选哪个执行器实现」的键。
+- 口径（2026-12-16 定版）：**结果写回主路径是执行端推送**，`GET /task/{id}` 轮询仅作兼容与人工查询。跨机写回必须配 `plugin.taskdistribution.source-url`（执行端据此回写），否则退回轮询。
+- 易踩坑（2026-12-16 实证）：**影子任务与执行任务同 id**——同机自派发时两者落在同一 `TaskManager`，`registerShadow` 已按「已存在则跳过」处理；跨进程时派发侧只有影子任务，靠 `/task/result` 收口。
+- 易踩坑（2026-12-16 实证）：**完成即清的只是「在途持久化」**——`TaskManager.handleResult` 终态 `store.removeTask`，重启恢复只针对 PENDING/RUNNING；任务列表（内存台账）仍保留到手动删除/重启。
+- 易踩坑（2026-12-16 实证）：`TaskDispatchRequest` 新增 `sourceNodeId/sourceUrl` 两个组件后，旧的 11/12 参构造器保留为兼容重载；新增调用点请用 `builder(...).sourceUrl(...)`，不要按参数位置硬填。
 - 口径（2026-12-16 定版）：**任务批量取消/删除不设后端批量端点**——前端逐条调用既有单任务端点并汇总成功/失败数（`pages/task` 的 `handleBatch`）。不要为此新增 `/batch` 接口；若将来需要事务性批量（全成全败或统一回滚），再按新契约单独评估。
 - 易踩坑（2026-12-15 实证）：**管理端控制器不要返回 `ResponseEntity`**——`ApiUniformResponseBodyAdvice` 对 `ResponseEntity` 原样透传，不套 `{code,data}` 信封，前端按信封读 `res.data` 会恒空；同控制器统一返回 `Map`/`List`，业务失败用 `success:false` + `message`。`submitTask` 例外（机器入口，需要真实 403/400 状态码）。
 - 最近一次大任务结论：2026-12-15 任务派发页功能增强配套（新建派发 + 元信息 + 列表倒序）已入库（`ba0e5a3b4`）并经浏览器 49/49 复验；`/task/create` 信封缺陷修复后已单类热补 194（备份 `*.bak-taskcreate-20261215-232122`）。

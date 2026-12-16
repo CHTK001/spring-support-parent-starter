@@ -14,7 +14,9 @@
 | `ScatterNodeSynchronizer` | spring asynctask（taskdistribution 子包） | 把 scatter 发现的 http 业务端点同步进 `NodeTable` |
 | `NodeTable` / `TaskManager` / `DispatcherProvider` | utils common `taskdistribution` | 节点表、任务状态、优先级派发 |
 | `TaskExecutorDispatcherListener` | utils asynctask `dispatch` 包 | 把派发器取出的任务交给 `TaskExecutor` |
-| `TaskDistributionController` | spring asynctask（taskdistribution 子包） | 工作端提交/查询/管理端点 |
+| `TaskDistributionController` | spring asynctask（taskdistribution 子包） | 工作端提交/查询/管理端点、结果写回入口 `/task/result` |
+| `NodeType` / `NodeMeta.nodeType` | utils common `taskdistribution.node` | 节点角色：`DISPATCH` / `EXECUTE` / `BOTH`（缺省），选节点时排除不可执行节点 |
+| `ResultJournal` / `ResultWriteBack` | utils common `taskdistribution.journal` | 执行端待写回结果流水（memory/file）+ 退避重试写回派发节点，成功即删 |
 
 ## 2. 拓扑
 
@@ -115,9 +117,44 @@ job 的 `LOCAL` / `REMOTE`（`sys_job_dispatch_mode`）是**执行器命令通�
 | `plugin.taskdistribution.scatter-service-path` | 空 | 空 = 用本机 scatter 的 servicePath |
 | `plugin.taskdistribution.scatter-refresh-millis` | 5000 | 发现全量对账周期（事件订阅为增量推送，订阅失败时只剩这一条） |
 | `plugin.taskdistribution.connect-timeout-ms` | 5000 | 远端连接/请求超时 |
+| `plugin.taskdistribution.type` | `BOTH` | 本机角色：`DISPATCH` / `EXECUTE` / `BOTH` |
+| `plugin.taskdistribution.nodes[].type` | `BOTH` | 静态节点角色；`DISPATCH` 节点不会被选为工作端 |
+| `plugin.taskdistribution.source-url` | 空 | 派发节点对外地址；非空时工作端执行完写回 `{source-url}/v2/taskdistribution/task/result` |
+| `plugin.taskdistribution.journal-store-type` | 空（复用 store-type） | 待写回流水：memory / file（db 按 file 处理） |
+| `plugin.taskdistribution.journal-path` | `{store-path}/results/` | 流水目录（file 时生效） |
+| `plugin.taskdistribution.write-back-interval-ms` | 2000 | 写回扫描周期 |
+| `plugin.taskdistribution.write-back-base-backoff-ms` | 5000 | 失败基础退避 |
+| `plugin.taskdistribution.write-back-max-backoff-ms` | 300000 | 失败最大退避 |
 
 ## 7. 验收探针
 
 - `temp/asynctask-context-probe/TaskDistributionContextProbe`：12/12（真 Spring 上下文、`dispatch` 执行、缺执行器、提交端点闸门）。
 - `temp/asynctask-dispatch-probe/HttpDispatchProbe`：7/7（真 JDK HttpServer、令牌、轮询、路由）。
 - `temp/asynctask-dispatch-probe/ScatterSyncProbe`：7/7（真实 `DefaultScatterServiceDiscovery`，只同步 http 业务条目、跳过本机/组网条目、下线摘除）。
+- `temp/task-writeback-probe/WriteBackProbe`：11/11（在线即达、掉线保留并退避、跨重启保留、派发节点恢复后补写并删流水）。
+- `temp/task-writeback-probe/SelfDispatchProbe`：9/9（同机自派发真实 HTTP：提交 → 执行 → 写回 `/task/result` → 派发侧收口 SUCCESS，`applied=true`，流水清空）。
+
+## 8. 结果写回与节点类型（2026-12-16 定版）
+
+**主路径是「执行端写回」**，轮询 `GET /task/{id}` 只作兼容与人工查询。
+
+```mermaid
+flowchart LR
+    subgraph A["派发节点（type=DISPATCH/BOTH）"]
+        S["submit"] --> SH["影子任务 PENDING→RUNNING"]
+        RE["POST /task/result"] --> SH2["收口 SUCCESS/FAILED 并清持久化"]
+    end
+    subgraph B["执行节点（type=EXECUTE/BOTH）"]
+        SUB["/task/submit"] --> EX["TaskExecutor 执行"]
+        EX --> J["ResultJournal 落流水"]
+        J --> WB["ResultWriteBack 退避重试"]
+    end
+    S -->|"HTTP + sourceNodeId/sourceUrl"| SUB
+    WB -->|"写回成功才删流水"| RE
+```
+
+- **节点类型**：`DISPATCH` 不能被选为工作端（`NodeTable.matchByTags` 过滤 `canExecute()`），`EXECUTE` 不参与派发；缺省 `BOTH`，现有部署行为不变。
+- **执行端持久化**：结果先落 `ResultJournal`（`file` 时跨重启），写回成功才删除；派发节点掉线时按指数退避重试，不丢结果。
+- **派发端持久化**：远端提交时在本地建**影子任务**（持 PENDING→RUNNING），状态与结果由 `TaskStore` 落盘；收到写回后 `TaskManager.handleResult` 收口为终态并 `store.removeTask`（完成即删在途持久化，重启恢复只针对 PENDING/RUNNING）。
+- **幂等**：同一 taskId 重复写回只更新终态，控制器返回 `applied` 表示派发侧是否有对应任务。
+- **前提**：跨机写回必须配置 `source-url`（执行端不知道派发节点地址就无法回写）；未配置时退回轮询方式。
