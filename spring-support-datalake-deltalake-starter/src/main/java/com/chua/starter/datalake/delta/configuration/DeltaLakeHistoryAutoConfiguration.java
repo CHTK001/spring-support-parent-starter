@@ -1,10 +1,10 @@
-package com.chua.starter.deltalake.configuration;
+package com.chua.starter.datalake.delta.configuration;
 
 import com.chua.common.support.lang.datasource.engine.ShardKey;
 import com.chua.datalake.support.history.JdbcDeltaHistoryStore;
 import com.chua.datalake.support.sink.HistorySink;
 import com.chua.datalake.support.spi.history.DeltaHistoryStore;
-import com.chua.starter.deltalake.controller.DeltaHistoryController;
+import com.chua.starter.datalake.delta.controller.DeltaHistoryController;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;

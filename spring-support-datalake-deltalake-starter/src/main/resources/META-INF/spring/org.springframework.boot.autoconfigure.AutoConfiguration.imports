@@ -1,1 +1,1 @@
-com.chua.starter.deltalake.configuration.DeltaLakeHistoryAutoConfiguration
+com.chua.starter.datalake.delta.configuration.DeltaLakeHistoryAutoConfiguration

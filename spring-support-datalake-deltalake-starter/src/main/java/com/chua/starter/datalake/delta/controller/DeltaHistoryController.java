@@ -1,4 +1,4 @@
-package com.chua.starter.deltalake.controller;
+package com.chua.starter.datalake.delta.controller;
 
 import com.chua.common.support.lang.json.Json;
 import com.chua.datalake.support.model.DeltaConfigVersion;
