@@ -34,6 +34,7 @@
 
 - ~~新增 bean-jdbc（自取宿主 DataSource 的 JDBC KvEngine）~~（2026-12-16，证据：`SpringJdbcKvEngine extends JdbcKvEngine` + `@Spi("bean-jdbc")` + 索引登记；`mvn -o compile` EXIT=0；探针 `KvSpiBeanProbe` 中 `getExtension("bean-jdbc")` 返回 SpringJdbcKvEngine；补 `utils-support-spring-starter` 依赖）
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~启动配置默认值收敛：Actuator 默认暴露由 `*` 收为 `health`、健康详情默认 `never`~~（2026-12-17，证据：`DatabaseSettingEnvironmentPostProcessor` 两个 `SettingDefinition` 默认值改动并写明「匿名可读会泄漏配置与口令」；`mvn -o -q compile -pl spring-support-common-starter,spring-support-datasource-starter` EXIT=0；**注意这是配置中心的播种默认值**，既有库中已存在的 `sys_setting` 行仍以库值为准，各宿主须在自身 yml 覆盖，见 `07-平台能力/Actuator端点暴露收敛`）
 - ~~§7 空槽随质量审计补齐~~（2026-12-15，证据：imports 16 行与 `DsRuntimeAutoConfiguration` 源码实测；`temp/module-quality-report.txt`）
 - ~~GraalVM Native AOT 适配：DynamicDataSource 运行时单候选自举回填 master，数据源未就绪时不拖垮应用（DlServiceStore 读路径同步降级）~~（2026-12-15，证据：datasource/datalake install EXIT=0；tenanted aot38 BUILD SUCCESS；datalake native 冒烟待重建完成复验）
 

@@ -30,11 +30,16 @@ plugin:
 | GET | `/shards` | 物理分片盘点 |
 | GET | `/plan` | 清理预览（只读） |
 | POST | `/clean?provider=` | 执行清理（空=全部） |
+| GET | `/captures` | 可用捕获实现（cdc / jdbc-diff）及运行状态 |
+| GET | `/captures/status` | 运行中实例的位点与启动时刻 |
+| POST | `/captures/{name}/start` | 启动捕获（body：jdbcUrl/username/password/tables/ttlMillis/options） |
+| POST | `/captures/{name}/stop` | 停止捕获（幂等） |
 
 时间参数一律毫秒时间戳；`ingestFrom/ingestTo` 是默认回溯轴（落库时间），`eventFrom/eventTo` 为源端时间，`saveFrom/saveTo` 为业务写入时间。
 
 ## 能力边界
 
-- 端点默认只读；**清理执行端点当前未加权限注解**，部署前必须由网关或后续补 `@Permission(admin)`。
-- `/v2/delta-history/**` 兼容端点尚未迁入本模块，前端历史页在迁移完成前仍依赖旧模块。
+- 端点默认只读；**清理执行与捕获启停端点当前未加权限注解**，部署前必须由网关鉴权或在下一批补 `@Permission(admin)`。
+- 捕获实现（`cdc` / `jdbc-diff`）在 `utils-support-travel-cdc-starter`，宿主必须显式引入该 jar，否则 `/captures` 列表为空、启动请求明确报「未找到捕获实现」。
+- `/v2/delta-history/**` 兼容端点读 travel 的 `datalake-event`；配置版本端点没有对应数据，未提供。
 - SQL 只有 `travel_seq`；事件分片表 `travel_event_yyyyMMdd` 由引擎首次写入时自动创建。

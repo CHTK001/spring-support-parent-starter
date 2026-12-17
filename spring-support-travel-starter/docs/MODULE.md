@@ -18,7 +18,7 @@
 | 总览/分页变更/单条/行版本/分片/清理预览/执行端点 | 支持 | `TravelController`（`/v2/travel/**`）；编译通过，**运行期未实测** |
 | SQL 初始化（两文件制） | 支持 | `db/init/V1.0__init_all_travel.sql`（`travel_seq`）+ `V1.0__initdata_travel.sql`（占位） |
 | `/v2/delta-history/**` 兼容读（旧前端） | 支持 | `DeltaCompatController` 读 travel 的 `datalake-event` 并按旧响应形状输出；编译通过，运行期未实测 |
-| 捕获启停端点 | 未实测 | 未实现（见 §6） |
+| 捕获启停端点 | 支持 | `TravelCaptureController`（`/v2/travel/captures/**`）+ `TravelCaptureService`；编译通过，运行期未实测 |
 | 权限/脱敏/审计 | 未实测 | 未实现（治理在业务侧，见 §6） |
 
 ## 3. SPI 支持矩阵
@@ -30,20 +30,22 @@
 | `com.chua.travel.spi.TimeRawEngine`（消费） | `jdbc` | `JdbcTimeRawEngine` | utils-support-travel-starter | 支持 | 本模块直接构造并 `withDataSource` 接线（有状态，不走 `getExtension` 单例） |
 | `com.chua.common.support.task.clean.CleanProvider`（注册） | `travel` | `TravelCleanProvider` | utils-support-travel-starter | 支持 | `#travelCleanFlow` 显式 `register`（不依赖 SPI 无参实例化） |
 | `com.chua.common.support.task.clean.CleanTrigger`（消费） | `scheduled` / `query` / `timewheel` / `threshold` / `on-write` / `manual` | common 实现 | utils-support-common-starter | 支持 | `CleanFlow.startTriggers` 按 `plugin.travel.clean.triggers` 启动多个 |
+| `com.chua.travel.spi.ChangeCapture`（消费） | `cdc` / `jdbc-diff` | `CdcChangeCapture` / `JdbcDiffCapture` | utils-support-travel-cdc-starter | 支持 | `TravelCaptureService` 按名 `getNewExtension` 启停，记录写入 `TimeRawEngine` |
 
 ## 4. 任务：已完成
 
 - ~~时间回溯 Spring 装配 + `/v2/travel/**` 端点 + SQL 初始化~~（2026-12-17，证据：`mvn -o -q compile -f spring-support-travel-starter/pom.xml` EXIT=0；模块已在 spring 根 POM 登记 `<module>` 与 DM）
 - ~~旧 `/v2/delta-history/**` 兼容端点迁入本模块，删除旧 deltaLake 两个模块并改接数据湖~~（2026-12-17，证据：`DeltaCompatController` + `Deltalake` 模块目录删除；`spring-support-datalake-starter` 与 `spring-support-travel-starter` `mvn -o -q compile -f` 均 EXIT=0）
 - ~~数据湖事件留痕与回溯 Sink 改接时间回溯引擎~~（2026-12-17，证据：`DlServiceRuntime#recordHistory` 写 `TimeRawRecord`；`DatalakeManageAutoConfiguration#datalakeTravelSinkWiring` 注入 `TravelHistorySink`；订阅重放改读 travel）
+- ~~捕获启停端点（列表/启动/停止/状态）~~（2026-12-17，证据：`TravelCaptureService` + `TravelCaptureController`；`mvn -o -q compile -f spring-support-travel-starter/pom.xml` EXIT=0）
 
 ## 5. 任务：进行中
 
-- 捕获启停端点（2026-12-17 开始）：`ChangeCapture` 的登记/启停/位点查询端点尚未提供。
+- 无。
 
 ## 6. 任务：未完成
 
-- 权限与治理：清理执行（`POST /v2/travel/clean`）与后续捕获启停端点需加 `@Permission`（admin）与审计，当前未加，部署前必须补齐或由宿主的网关鉴权兜底。
+- 权限与治理：清理执行（`POST /v2/travel/clean`）与捕获启停（`POST /v2/travel/captures/{name}/start|stop`）需加 `@Permission`（admin）与审计，当前未加，部署前必须补齐或由宿主的网关鉴权兜底。
 - 运行期验收：起宿主 + 真实库，断言「写入 → 回溯 → 行版本 → 清理」全链路（未实测）。
 - 兼容端点运行期验证：`pages/datalake` 的 `HistoryView` 仍走 `/v2/delta-history/**`，旧模块已删、端点由本模块提供，需起宿主复核一次真实页面。
 
