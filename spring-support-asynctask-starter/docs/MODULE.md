@@ -40,6 +40,7 @@
 - ~~`/task/create` 返回 `ResponseEntity` 绕过统一响应信封的修复~~（2026-12-15，证据：改为 `Map` 返回后响应体为 `{"code":"00000","data":{"success":true,"taskId":…}}`（`result.json` 的 `BODY /task/create`）；194 单类热补备份 `*.bak-taskcreate-20261215-232122`、条目 57→57、class SHA `640041E6…` 双端一致，拉起后 `8082 /ms/server/host` 200）
 
 - ~~节点类型 + 结果写回 + 在途持久化（执行端写回、派发端收口即清）~~（2026-12-16，证据：`temp/task-writeback-probe/WriteBackProbe` 11/11、`SelfDispatchProbe` 9/9、`TwoContextProbe` 15/15（双上下文跨节点写回 + 派发端掉线落流水 + 重开保留 + 恢复补写并删流水）；三条链路回归 job `JobE2eProbe` 6/6、派发 `TaskDistributionContextProbe` 12/12、直接 `ContextProbe` 8/8；持久化 `PersistRecoveryProbe` 8/8；utils 与 spring 均 `mvn -o compile` EXIT=0）
+- ~~两 JVM 跨进程验收 + 修复「结果早于任务登记」竞态~~（2026-12-17，证据：`temp/task-writeback-probe/TwoJvmProbe` 15/15（强杀派发端 JVM → 结果落文件流水 → 重启后补写并删流水）；`TaskManager` 早到结果缓冲（上限 1024，`addTask` 补投）；回归 `TaskDistributionContextProbe` 14/14、`ContextProbe` 8/8、`PersistRecoveryProbe` 8/8；提交 `ca6dacb0c`）
 
 ## 5. 任务：进行中
 

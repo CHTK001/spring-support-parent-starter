@@ -134,6 +134,7 @@ job 的 `LOCAL` / `REMOTE`（`sys_job_dispatch_mode`）是**执行器命令通�
 - `temp/task-writeback-probe/WriteBackProbe`：11/11（在线即达、掉线保留并退避、跨重启保留、派发节点恢复后补写并删流水）。
 - `temp/task-writeback-probe/SelfDispatchProbe`：9/9（同机自派发真实 HTTP：提交 → 执行 → 写回 `/task/result` → 派发侧收口 SUCCESS，`applied=true`，流水清空）。
 - `temp/task-writeback-probe/TwoContextProbe`：15/15（两个独立 Spring 上下文 + 两套端口 + 真实 HTTP：跨节点提交与写回收口；停派发端端口后写回失败落文件流水；重开流水仍保留；派发端恢复后补写成功并删流水）。
+- `temp/task-writeback-probe/TwoJvmProbe`：15/15（driver 拉起两个独立 JVM：跨进程提交/写回收口；强杀派发端 JVM 后落文件流水；重启派发端后补写并删流水）。该探针发现并修复「结果早于任务登记到达被丢弃」竞态。
 
 ## 8. 结果写回与节点类型（2026-12-16 定版）
 
@@ -158,4 +159,5 @@ flowchart LR
 - **执行端持久化**：结果先落 `ResultJournal`（`file` 时跨重启），写回成功才删除；派发节点掉线时按指数退避重试，不丢结果。
 - **派发端持久化**：远端提交时在本地建**影子任务**（持 PENDING→RUNNING），状态与结果由 `TaskStore` 落盘；收到写回后 `TaskManager.handleResult` 收口为终态并 `store.removeTask`（完成即删在途持久化，重启恢复只针对 PENDING/RUNNING）。
 - **幂等**：同一 taskId 重复写回只更新终态，控制器返回 `applied` 表示派发侧是否有对应任务。
+- **早到结果必须缓冲**：执行端可能快于派发端登记影子任务，`TaskManager.handleResult` 未命中时先入早到缓冲（上限 1024），`addTask` 登记后补投——否则派发侧任务会永远停在 RUNNING（`TwoJvmProbe` 实测复现并修复）。
 - **前提**：跨机写回必须配置 `source-url`（执行端不知道派发节点地址就无法回写）；未配置时退回轮询方式。
