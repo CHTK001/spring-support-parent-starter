@@ -648,3 +648,7 @@ CREATE TABLE IF NOT EXISTS `ms_sync_task_run_log` (
     KEY `idx_ms_sync_task_run_log_task_time` (`ms_sync_task_run_log_task_id`, `ms_sync_task_run_log_run_time`),
     KEY `idx_ms_sync_task_run_log_time` (`ms_sync_task_run_log_run_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据同步任务执行过程日志';
+
+-- 2026-12-17 补齐：实体 MsBackupHistory.available（产物是否可用）DDL 缺列
+ALTER TABLE ms_backup_history ADD COLUMN IF NOT EXISTS available TINYINT NOT NULL DEFAULT 1;
+

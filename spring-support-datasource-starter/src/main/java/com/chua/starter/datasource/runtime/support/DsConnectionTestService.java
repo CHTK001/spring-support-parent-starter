@@ -54,7 +54,7 @@ public class DsConnectionTestService {
         try {
             if (driverClassName != null && !driverClassName.isBlank()) {
                 try {
-                    Class.forName(driverClassName.trim());
+                    com.chua.common.support.reflection.ReflectUtils.loadClass(driverClassName.trim());
                 } catch (Exception e) {
                     log.warn("[ds-runtime] 指定驱动类加载失败（交由 DriverManager 按 URL 探测）: {}", e.getMessage());
                 }

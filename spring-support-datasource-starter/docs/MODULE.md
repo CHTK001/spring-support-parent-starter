@@ -30,6 +30,8 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 2 处改为 `ReflectUtils.loadClass(...)`（`DsConnectionTestService` 驱动预加载 / `MemberDataSourcePool#openDirect`），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~新增 bean-jdbc（自取宿主 DataSource 的 JDBC KvEngine）~~（2026-12-16，证据：`SpringJdbcKvEngine extends JdbcKvEngine` + `@Spi("bean-jdbc")` + 索引登记；`mvn -o compile` EXIT=0；探针 `KvSpiBeanProbe` 中 `getExtension("bean-jdbc")` 返回 SpringJdbcKvEngine；补 `utils-support-spring-starter` 依赖）
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-15，证据：imports 16 行与 `DsRuntimeAutoConfiguration` 源码实测；`temp/module-quality-report.txt`）

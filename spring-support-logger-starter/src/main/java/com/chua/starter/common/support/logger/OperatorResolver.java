@@ -172,7 +172,7 @@ public final class OperatorResolver {
      */
     private static boolean detectOauthClient() {
         try {
-            Class.forName("com.chua.starter.oauth.client.support.execute.AuthClientExecute");
+            com.chua.common.support.reflection.ReflectUtils.loadClass("com.chua.starter.oauth.client.support.execute.AuthClientExecute");
             return true;
         } catch (Throwable e) {
             return false;
@@ -187,7 +187,7 @@ public final class OperatorResolver {
      */
     private static Method findOauthMethod(String name) {
         try {
-            Class<?> clazz = Class.forName("com.chua.starter.oauth.client.support.execute.AuthClientExecute");
+            Class<?> clazz = com.chua.common.support.reflection.ReflectUtils.loadClass("com.chua.starter.oauth.client.support.execute.AuthClientExecute");
             return "getInstance".equals(name)
                     ? clazz.getMethod("getInstance")
                     : clazz.getMethod(name, String.class);

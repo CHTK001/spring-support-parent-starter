@@ -115,7 +115,7 @@ public final class JdbcDriverSupport {
         URLClassLoader loader =
                 new URLClassLoader("jdbc-driver:" + jarFile.getName(), new URL[]{url}, ClassLoader.getPlatformClassLoader());
         try {
-            Class<?> clazz = Class.forName(driverClassName.trim(), true, loader);
+            Class<?> clazz = ReflectUtils.loadClass(driverClassName.trim(), loader);
             Object instance = ReflectUtils.newInstance(clazz.getDeclaredConstructor());
             if (!(instance instanceof Driver driver)) {
                 throw new IllegalStateException(

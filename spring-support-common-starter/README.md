@@ -149,6 +149,7 @@ flowchart LR
 | defaultObjectMapper / objectMapperBuilder | JacksonConfiguration | `@ConditionalOnMissingBean` | 恒装配；`include-null` 决定 ALWAYS / NON_NULL |
 | captchaProvider | CaptchaConfiguration | `plugin.captcha.enable=true`（端点 `matchIfMissing=false`，需显式） | `/v1/captcha/**` 图形验证码 |
 | yesCaptchaParser / captchaRunParser | ExternalCaptchaConfiguration | `plugin.captcha.external.enable=true` 且 classpath 有 CaptchaParser | 外部打码客户端 |
+| thirdPartyCaptchaService | ThirdPartyCaptchaConfiguration | 恒定（凭据门控：`plugin.captcha.third-party.provider` 与对应密钥齐全才真正校验） | 第三方人机验证服务端校验（阿里云/极验/腾讯云/Turnstile），供登录/发信前置校验 |
 | parameterLogFilterRegistration | LogConfiguration | `plugin.log.enable=true`（需显式） | 出入参日志，order=MAX_VALUE-100 |
 | tracePortalAppender | TracePortalConfiguration | `plugin.log.portal.enabled=true` | 挂载 logback root 的链路汇聚 |
 | requestFingerprintFilter | RequestFingerprintAutoConfiguration | 恒定（运行时按 `enabled` 短路） | 指纹去重，order=MIN_VALUE+20 |
@@ -196,6 +197,13 @@ flowchart LR
 | `plugin.captcha.enable`* | `true` | 图形验证码：`GET /v1/captcha.jpg`（图片）、`GET /v1/captcha`（Base64）；前缀可用 `plugin.captcha.context-path` 改（缺省 `/v1/`）。字段默认 `true`，但端点装配为 `matchIfMissing=false`，需显式 `true` 才暴露 |
 | `plugin.captcha.type` / `ttl` / `length` / `width` | `SPEC` / `120` / `4` / `120` | 验证码形态 / 缓存秒数 / 长度 / 宽度 |
 | `plugin.captcha.external.enable` / `provider` / `api-token` | `false` / `yescaptcha` / 无 | 外部打码（`captcha-run` 可选；需 classpath 有 CaptchaParser） |
+| `plugin.captcha.third-party.provider` | 空 | 第三方人机验证服务商：`aliyun` / `geetest` / `tencent` / `turnstile`；留空=未接入（不拦截登录） |
+| `plugin.captcha.third-party.aliyun-access-key-id` / `aliyun-access-key-secret` / `aliyun-scene-id` / `aliyun-endpoint` | 无 | 阿里云验证码 2.0 服务端校验密钥（建议 RAM 子账号只授权验证码）；`aliyun-scene-id` 可选，服务端校验不强制 |
+| `plugin.captcha.third-party.geetest-key` / `geetest-endpoint` | 无 | 极验 4 代私钥（`sign_token` = HMAC-SHA256(lot_number, key)） |
+| `plugin.captcha.third-party.tencent-secret-id` / `tencent-secret-key` / `tencent-captcha-app-id` / `tencent-app-secret-key` / `tencent-region` / `tencent-endpoint` | 无 | 腾讯云验证码 DescribeCaptchaResult 凭据（`captcha-app-id` 必填且为数字） |
+| `plugin.captcha.third-party.turnstile-secret` / `turnstile-endpoint` | 无 | Cloudflare Turnstile siteverify 服务端密钥 |
+| `plugin.captcha.third-party.header-name` / `verify-login` / `verify-code-send` | `X-Captcha-Token` / `true` / `true` | 前端凭证请求头；登录与发信是否前置校验 |
+| `plugin.captcha.third-party.connect-timeout` / `read-timeout` / `proxy-host` / `proxy-port` | `5000` / `8000` / 空 / `0` | 出网超时与代理（境内访问 Turnstile 等境外服务时配置代理） |
 | `plugin.actuator.enable`* | `true` | Actuator 加固配置类总开关（字段默认 `false`，装配条件 `matchIfMissing=true`） |
 | `plugin.actuator.enable-auth` | `false` | `/actuator/*` Basic 认证 |
 | `plugin.actuator.username` / `password` | 空 / 空 | 认证凭据 |

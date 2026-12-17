@@ -484,7 +484,9 @@ public class DatabaseBackupController {
         java.util.List<String> tables = new java.util.ArrayList<>();
         if (body != null && body.get("tables") instanceof java.util.List<?> list) {
             for (Object v : list) {
-                if (v != null) tables.add(String.valueOf(v));
+                if (v != null) {
+                    tables.add(String.valueOf(v));
+                }
             }
         }
         return call("按表重试备份任务", () -> backupQueueService.retryTables(id, tables));

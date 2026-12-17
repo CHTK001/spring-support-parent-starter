@@ -122,7 +122,7 @@ public final class MiddlewareDriverSupport {
                 MiddlewareDriverSupport.class.getClassLoader());
         MiddlewareClientProvider created = null;
         try {
-            Class<?> clazz = Class.forName(className, true, loader);
+            Class<?> clazz = ReflectUtils.loadClass(className, loader);
             Object instance = ReflectUtils.newInstance(clazz.getDeclaredConstructor());
             if (!(instance instanceof MiddlewareClientProvider provider)) {
                 throw new IllegalStateException(className

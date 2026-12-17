@@ -182,7 +182,7 @@ public class MemberDataSourcePool {
     public static java.sql.Connection openDirect(String url, String username, String password,
                                                  String driverClassName) throws Exception {
         if (!isBlank(driverClassName)) {
-            Class.forName(driverClassName);
+            com.chua.common.support.reflection.ReflectUtils.loadClass(driverClassName);
         }
         if (isBlank(username)) {
             return JdbcUtils.getConnection(url);

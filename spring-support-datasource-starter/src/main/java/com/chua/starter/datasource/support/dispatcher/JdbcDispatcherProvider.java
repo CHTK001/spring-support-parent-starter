@@ -41,7 +41,7 @@ import java.util.concurrent.TimeUnit;
  * 多实例同时轮询也不会重复领取同一条消息。
  * </p>
  * <p>
- * 表结构由本模块 {@code db/init/V2.4__init_all_dispatcher.sql} 维护，业务不得直接读写。
+ * 表结构由本模块 {@code db/init/V1.0__init_all_datasource.sql} 维护（2026-12-17 由 V2.3 + V2.4 合并），业务不得直接读写。
  * </p>
  *
  * @author CH

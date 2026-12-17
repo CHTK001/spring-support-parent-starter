@@ -49,6 +49,19 @@ public class LoginData {
     */
     private String verifyCodeUlid;
     /**
+     * 图形验证码标识（服务端签发，用于从答案存储取正确答案）。
+     *
+     * <p>与 {@link #securityCode} 配套：客户端回传标识 + 用户输入，服务端据此校验；
+     * 旧字段 {@link #verifyCodeKey}（直接回传答案）仅作兼容。</p>
+     */
+    @Schema(description = "图形验证码标识, 由 /v1/captcha 或 /v2/captcha 下发")
+    private String codeKey;
+    /**
+     * 用户输入的图形验证码。
+     */
+    @Schema(description = "用户输入的图形验证码")
+    private String securityCode;
+    /**
      * 登录类型
      */
     @Schema(description = "登录类型, 网页：WEB, 微信:WX, 后管: SYSTEM, 小程序: WX_MINI_APP, WX_MINI_APP_VISITOR等")

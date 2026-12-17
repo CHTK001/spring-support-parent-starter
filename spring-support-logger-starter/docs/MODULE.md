@@ -25,6 +25,8 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 2 处改为 `ReflectUtils.loadClass(...)`（`OperatorResolver` 的 oauth 客户端探测与按名取方法），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~traceId + parentTraceId 三处埋点（线程池、HttpClient、RestTemplate）与 194 发版复测~~（2026-12-14，证据：mvn compile SUCCESS；本地探针 12/12；194 热补后 8082 providers/stats/traces 200）
 - ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 - ~~操作日志参数敏感字段脱敏（基类唯一落点）~~（2026-12-14，证据：`AbstractLoggerPointcutAdvisor.maskSensitiveParams`，提交 `ec593f372`；`mvn install` SUCCESS；反射探针 MASK_OK/NULL_OK；编码 BOM=False、FFFD=0）

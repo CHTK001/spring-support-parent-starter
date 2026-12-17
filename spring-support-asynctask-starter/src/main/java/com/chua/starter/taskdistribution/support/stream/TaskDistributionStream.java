@@ -12,8 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -70,7 +70,7 @@ public final class TaskDistributionStream implements AutoCloseable {
             }
         };
         taskManager.addStateListener(listener);
-        keepAlive = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        keepAlive = new ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "task-distribution-sse-keepalive");
             thread.setDaemon(true);
             return thread;
