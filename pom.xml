@@ -115,6 +115,7 @@
 <!-- 监控和日志模块 -->
         <module>spring-support-logger-starter</module>         <!-- 日志采集/检索（客户端+服务端一体） -->
         <module>spring-support-tencent-starter</module> <!-- 腾讯云服务集成 -->
+        <module>spring-support-inspur-starter</module>  <!-- 浪潮云 OpenAPI 客户端（AK/SK 签名） -->
         <module>spring-support-aliyun-starter</module>          <!-- 阿里云/支付宝生态集成 -->
         <!-- 容错和稳定性模块 -->
         <!-- 运维和管理模块 -->
@@ -719,6 +720,11 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-tencent-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-inspur-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
