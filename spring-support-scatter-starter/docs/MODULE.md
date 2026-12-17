@@ -28,6 +28,8 @@
 
 ## 4. 任务：已完成
 
+- ~~修复陈旧断言：`ScatterConfigurationPortalTest#propertiesPrefixAndDefaults` 仍按 `management.enabled=false` 断言，与 2026-12-16 起的缺省 `true` 冲突（HEAD 即红，非本次引入）~~（2026-12-17，证据：`mvn -o -f spring-support-scatter-starter/pom.xml test` → `Tests run: 11, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS）
+
 - ~~DNS 服务发现配置映射：新增 `plugin.scatter.dns-zone / dns-server-address / dns-resolver-name / dns-server-name / dns-publisher-name / dns-server-port / dns-ttl`，在 `scatter(...)` 中映射为 `builder.discovery("dns")` + `builder.option(...)`（scatter 核心只认发现提供者 SPI 与 `options`，DNS 实现归 utils-support-dns-starter）~~（2026-12-17，证据：`mvn -o -f spring-support-scatter-starter/pom.xml test -Dtest=ScatterConfigurationPortalTest#dnsPropertiesBindAndDefaults` Tests run: 1, Failures: 0；README 配置总表/逐项详解/发现模式示例与本文档同步）
 
 - ~~管理面总开关缺省开启：`plugin.scatter.management.enabled` 改 `matchIfMissing=true` + 属性默认 `true`（写端点 `write-enabled` 仍缺省关闭）~~（2026-12-16，证据：compile EXIT=0；两宿主未部署本模块，现网无影响）

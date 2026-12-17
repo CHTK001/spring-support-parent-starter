@@ -88,7 +88,8 @@ class ScatterConfigurationPortalTest {
         assertTrue(props.isEnabled());
         assertEquals("tcp", props.getProtocol());
         assertEquals(0, props.getPort());
-        assertFalse(props.getManagement().isEnabled());
+        // 2026-12-16 起 management.enabled 缺省 true（显式 false 才零装配）；写端点仍缺省关闭
+        assertTrue(props.getManagement().isEnabled());
         assertFalse(props.getManagement().isWriteEnabled());
         assertTrue(props.isForwardStreaming());
         assertFalse(props.getCluster().isEnabled());

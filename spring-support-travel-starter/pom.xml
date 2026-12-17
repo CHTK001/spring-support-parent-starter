@@ -10,6 +10,11 @@
     </parent>
     <artifactId>spring-support-travel-starter</artifactId>
     <description>时间回溯 Spring 装配：宿主 DataSource → TimeRawEngine、清理策略装配与 /v2/travel/** 端点</description>
+    <!-- 运行期测试随模块执行：真实 Spring 上下文 + H2 + MockMvc -->
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
     <dependencies>
         <!-- 时间回溯门户与 memory/jdbc 实现（SPI 索引在此模块的资源里） -->
         <dependency>
@@ -35,6 +40,34 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
             <scope>provided</scope>
+        </dependency>
+        <!-- 运行期测试：真实 Spring 上下文 + MockMvc -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 运行期测试：真实 H2 库与 H2 引擎 SPI 实现 -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-h2-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 运行期测试：真实 jdbc-diff 捕获实现 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-travel-cdc-starter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>
