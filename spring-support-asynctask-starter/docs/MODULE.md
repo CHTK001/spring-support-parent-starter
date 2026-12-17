@@ -30,6 +30,7 @@
 ## 4. 任务：已完成
 
 - ~~查询端点返回 `TaskSnapshot`（原返回 `Task`，非 getter 访问器导致 Jackson 序列化为空对象）~~（2026-12-17，证据：`AsyncTaskController` detail/trace/recent 改返回快照并补 `toSnapshot`；`mvn -o -q -pl spring-support-asynctask-starter compile` EXIT=0；README 端点表同步并删掉不存在的 `/stored` 行）
+- ~~控制器装配修复：`AsyncTaskController`/`AsyncTaskSseController` 是 `@RestController` 但不在宿主扫描包，模块内从未注册 → `/v2/asynctask/**` 全 404（194 实测 `S0503C0000`）~~（2026-12-17，证据：`AsyncTaskConfiguration` 补两个 `@Bean`（SSE 带 `push.sse` + Servlet Web + `SseEmitter` 门控）；`mvn -o -q -pl spring-support-asynctask-starter compile` EXIT=0）
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：imports 5 行与双域配置类源码实测；`temp/module-quality-report.txt`）
