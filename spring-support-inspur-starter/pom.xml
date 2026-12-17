@@ -13,6 +13,12 @@
     <description>浪潮云 OpenAPI 客户端：AK/SK 签名（x-time/x-random/x-sign）与请求封装</description>
 
     <dependencies>
+        <!-- 统一 HTTP 门面（HttpClientFactory/ClientResponse）；版本由根 POM DM 托管 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
         <!-- 签名/响应契约测试：JUnit 5，版本由 BOM 托管 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

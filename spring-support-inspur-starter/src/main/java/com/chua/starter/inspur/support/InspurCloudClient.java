@@ -1,26 +1,33 @@
 package com.chua.starter.inspur.support;
 
+import com.chua.common.support.network.client.ClientResponse;
+import com.chua.common.support.network.client.HttpClientBuilder;
+import com.chua.common.support.network.client.HttpClientFactory;
+import com.chua.common.support.network.http.HttpMethod;
+
 import java.io.IOException;
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * 浪潮云 OpenAPI 客户端（AK/SK 签名）。
+ * 浪潮云 OpenAPI 客户端。
  *
- * <p>只做「出站调用」：按 {@link InspurCloudSigner} 对每个请求签名并携带
- * {@code x-sign/x-secret-id/x-time/x-random/x-sign-algorithm} 调对方 OpenAPI；
- * 不涉及登录/会话。SK 只在服务端使用，禁止下发前端。</p>
+ * <p>只做「出站调用」：按 {@link InspurAuthProvider} 为每个请求补充认证信息后调用对方 OpenAPI；
+ * 不涉及登录/会话。HTTP 走项目统一门面 {@link HttpClientFactory}（可复用连接池、拦截器、代理与超时口径），
+ * 不再直接使用 {@code java.net.http}。</p>
  *
- * <p>用法：</p>
+ * <p>认证方式可插拔：</p>
+ * <ul>
+ *   <li>{@link AkSkAuthProvider}：浪潮云 AK/SK 签名（默认）；</li>
+ *   <li>{@link OAuth2ClientCredentialsProvider}：OAuth2 client_credentials（OIDC 同源）；</li>
+ *   <li>{@link BearerAuthProvider}：已换好的 JWT / CAS service token；</li>
+ *   <li>JWT assertion、SAML assertion 按 {@link InspurAuthProvider} 继续扩展。</li>
+ * </ul>
+ *
  * <pre>
  * InspurCloudClient client = new InspurCloudClient("https://iam.inspurcloudapi.com", ak, sk);
  * InspurCloudResponse resp = client.get("/auth/v1/policies/testPolicyId",
@@ -38,39 +45,41 @@ public class InspurCloudClient {
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
     private final String baseUrl;
-    private final String accessKey;
-    private final String secretKey;
-    private final String algorithm;
+    private final InspurAuthProvider authProvider;
     private final Duration timeout;
-    private final HttpClient httpClient;
 
     /**
-     * 以默认算法（MD5）与默认超时构造客户端。
+     * AK/SK 认证（默认算法 MD5）+ 默认超时。
      *
-     * @param baseUrl 服务地址，如 {@code https://iam.inspurcloudapi.com}
+     * @param baseUrl 服务地址
      * @param accessKey AK
      * @param secretKey SK
      */
     public InspurCloudClient(String baseUrl, String accessKey, String secretKey) {
-        this(baseUrl, accessKey, secretKey, InspurCloudSigner.ALGORITHM_MD5, DEFAULT_TIMEOUT);
+        this(baseUrl, new AkSkAuthProvider(accessKey, secretKey));
+    }
+
+    /**
+     * 自定义认证提供者 + 默认超时。
+     *
+     * @param baseUrl       服务地址
+     * @param authProvider  认证提供者
+     */
+    public InspurCloudClient(String baseUrl, InspurAuthProvider authProvider) {
+        this(baseUrl, authProvider, DEFAULT_TIMEOUT);
     }
 
     /**
      * 完整构造。
      *
-     * @param baseUrl   服务地址
-     * @param accessKey AK
-     * @param secretKey SK
-     * @param algorithm 签名算法（MD5/SHA1/SHA256）
-     * @param timeout   超时
+     * @param baseUrl      服务地址
+     * @param authProvider 认证提供者
+     * @param timeout      连接/读取超时
      */
-    public InspurCloudClient(String baseUrl, String accessKey, String secretKey, String algorithm, Duration timeout) {
+    public InspurCloudClient(String baseUrl, InspurAuthProvider authProvider, Duration timeout) {
         this.baseUrl = stripTrailingSlash(Objects.requireNonNull(baseUrl, "baseUrl"));
-        this.accessKey = Objects.requireNonNull(accessKey, "accessKey");
-        this.secretKey = Objects.requireNonNull(secretKey, "secretKey");
-        this.algorithm = algorithm;
+        this.authProvider = Objects.requireNonNull(authProvider, "authProvider");
         this.timeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
-        this.httpClient = HttpClient.newBuilder().connectTimeout(this.timeout).build();
     }
 
     /**
@@ -79,6 +88,8 @@ public class InspurCloudClient {
      * @param path  绝对路径
      * @param query 查询参数（可空）
      * @return 响应
+     * @throws IOException          IO 失败
+     * @throws InterruptedException 线程中断
      */
     public InspurCloudResponse get(String path, Map<String, ?> query) throws IOException, InterruptedException {
         return request("GET", path, query, null);
@@ -90,13 +101,15 @@ public class InspurCloudClient {
      * @param path 绝对路径
      * @param body 请求体（JSON 字符串，可空）
      * @return 响应
+     * @throws IOException          IO 失败
+     * @throws InterruptedException 线程中断
      */
     public InspurCloudResponse post(String path, String body) throws IOException, InterruptedException {
         return request("POST", path, null, body);
     }
 
     /**
-     * 通用请求：签名、发送、返回状态与正文。
+     * 通用请求：规范化 → 认证头 → 发送 → 封装响应。
      *
      * @param method HTTP 方法
      * @param path   绝对路径（不含 host 与 query）
@@ -108,27 +121,26 @@ public class InspurCloudClient {
      */
     public InspurCloudResponse request(String method, String path, Map<String, ?> query, String body)
             throws IOException, InterruptedException {
+        String upperMethod = method.toUpperCase(java.util.Locale.ROOT);
         Map<String, Object> encodedQuery = encodeQuery(query);
-        Map<String, String> signHeaders = InspurCloudSigner.sign(accessKey, secretKey, method, path,
-                encodedQuery, body, algorithm);
-        // 签名用的规范化串与真正发送的 URL 必须完全一致
-        String url = baseUrl + InspurCloudSigner.canonicalUri(path, encodedQuery);
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url)).timeout(timeout);
-        signHeaders.forEach(builder::header);
-        if (body == null) {
-            builder.method(method.toUpperCase(java.util.Locale.ROOT), HttpRequest.BodyPublishers.noBody());
-        } else {
-            builder.header("Content-Type", "application/json;charset=UTF-8");
-            builder.method(method.toUpperCase(java.util.Locale.ROOT),
-                    HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+        // 签名与发送共用同一个规范化串
+        String uriToSign = InspurCloudSigner.canonicalUri(path, encodedQuery);
+        Map<String, String> authHeaders = authProvider.headers(upperMethod, uriToSign, body);
+
+        HttpClientBuilder builder = HttpClientFactory.of(baseUrl + uriToSign)
+                .method(HttpMethod.valueOf(upperMethod))
+                .connectTimeout(timeout.toMillis())
+                .readTimeout(timeout.toMillis());
+        authHeaders.forEach(builder::header);
+        if (body != null) {
+            builder.json().body(body);
         }
-        HttpResponse<String> response = httpClient.send(builder.build(),
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        return new InspurCloudResponse(response.statusCode(), response.body(), response.headers().map());
+        ClientResponse response = builder.execute();
+        return new InspurCloudResponse(response.getStatusCode(), response.getBodyString(), response);
     }
 
     /**
-     * 查询参数编码：保持「先编码再排序」，签名与发送使用同一份。
+     * 查询参数编码：先编码，再交给规范化器排序。
      *
      * @param query 原始参数
      * @return 编码后的参数
@@ -159,11 +171,11 @@ public class InspurCloudClient {
     /**
      * 浪潮云 OpenAPI 响应。
      *
-     * @param status  HTTP 状态码
-     * @param body    响应正文
-     * @param headers 响应头
+     * @param status HTTP 状态码
+     * @param body   响应正文
+     * @param raw    统一门面的原始响应（用于取响应头）
      */
-    public record InspurCloudResponse(int status, String body, Map<String, List<String>> headers) {
+    public record InspurCloudResponse(int status, String body, ClientResponse raw) {
 
         /**
          * 是否 2xx。
@@ -175,22 +187,13 @@ public class InspurCloudClient {
         }
 
         /**
-         * 取首个响应头。
+         * 取响应头。
          *
          * @param name 头名（大小写不敏感）
          * @return 头值，缺失返回 null
          */
         public String header(String name) {
-            if (headers == null || name == null) {
-                return null;
-            }
-            for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
-                if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)
-                        && entry.getValue() != null && !entry.getValue().isEmpty()) {
-                    return entry.getValue().get(0);
-                }
-            }
-            return null;
+            return raw == null ? null : raw.getHeader(name);
         }
     }
 }

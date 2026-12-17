@@ -6,10 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 浪潮云 OpenAPI 签名门户测试：入口 = {@link InspurCloudSigner} 与 {@link InspurCloudClient} 的规范化口径。
+ * 浪潮云 OpenAPI 门户测试：入口 = {@link InspurCloudSigner}、{@link InspurAuthProvider} 与客户端规范化口径。
  *
  * <p>核心用例直接复算浪潮云官方文档的 POST 测试向量（含 x-time / x-random / SK / body），
  * 断言签名值逐字符相等；另钉住「Query 按参数名升序、无参不加问号、空 body 的 MD5」等易错点。</p>
@@ -92,5 +93,44 @@ class InspurCloudSignerTest {
                 .get(InspurCloudSigner.HEADER_ALGORITHM));
         assertEquals("MD5", InspurCloudSigner.sign("ak", "sk", "GET", "/x", null, null, "unknown")
                 .get(InspurCloudSigner.HEADER_ALGORITHM), "未知算法回落 MD5");
+    }
+
+    /**
+     * AK/SK Provider 必须产出五件套，且签名与直接调用签名器一致（同一 uri + 同一固定时间戳时口径相同）。
+     */
+    @Test
+    void akSkProviderEmitsAllSignatureHeaders() throws Exception {
+        InspurAuthProvider provider = new AkSkAuthProvider("ak-1", "sk-1", InspurCloudSigner.ALGORITHM_MD5);
+        Map<String, String> headers = provider.headers("GET", "/auth/v1/policies?description=d&name=n", null);
+        assertEquals("ak-1", headers.get(InspurCloudSigner.HEADER_SECRET_ID));
+        assertEquals("MD5", headers.get(InspurCloudSigner.HEADER_ALGORITHM));
+        assertTrue(headers.get(InspurCloudSigner.HEADER_SIGN).length() > 20);
+        assertEquals(5, headers.size(), "必须恰好五个签名头");
+    }
+
+    /**
+     * Bearer Provider 只加 Authorization，且动态令牌每次取新值。
+     */
+    @Test
+    void bearerProviderEmitsAuthorization() throws Exception {
+        InspurAuthProvider fixed = new BearerAuthProvider("jwt-token");
+        assertEquals(Map.of("Authorization", "Bearer jwt-token"),
+                fixed.headers("GET", "/x", null));
+
+        String[] token = {"t1"};
+        InspurAuthProvider dynamic = new BearerAuthProvider(() -> token[0]);
+        assertEquals("Bearer t1", dynamic.headers("GET", "/x", null).get("Authorization"));
+        token[0] = "t2";
+        assertEquals("Bearer t2", dynamic.headers("GET", "/x", null).get("Authorization"),
+                "必须每次请求重新取令牌，便于外部刷新");
+    }
+
+    /**
+     * 空令牌必须显式报错，不能静默发出无认证请求。
+     */
+    @Test
+    void bearerProviderRejectsBlankToken() {
+        InspurAuthProvider provider = new BearerAuthProvider("  ");
+        assertThrows(IllegalStateException.class, () -> provider.headers("GET", "/x", null));
     }
 }

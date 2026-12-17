@@ -21,17 +21,19 @@
 ## 用法
 
 ```java
-InspurCloudClient client = new InspurCloudClient(
-        "https://iam.inspurcloudapi.com", ak, sk);            // 默认 MD5 + 30s 超时
+// AK/SK（浪潮云默认）
+InspurCloudClient c = new InspurCloudClient("https://iam.inspurcloudapi.com", ak, sk);
 
-// GET（Query 会与签名使用同一份规范化串）
-InspurCloudClient.InspurCloudResponse resp =
-        client.get("/auth/v1/policies/testPolicyId",
-                   Map.of("name", "policy1", "description", "策略1"));
-if (!resp.success()) { /* 4xx/5xx：resp.status() + resp.body() */ }
+// 或显式指定认证方式
+InspurCloudClient c2 = new InspurCloudClient("https://iam.inspurcloudapi.com",
+        new AkSkAuthProvider(ak, sk, InspurCloudSigner.ALGORITHM_SHA256));
+
+var r = c.get("/auth/v1/policies/testPolicyId",
+              Map.of("name", "policy1", "description", "策略1"));
+if (!r.success()) { /* r.status() / r.body() */ }
 
 // POST JSON
-client.post("/auth/v1/has-permissions", "[{\"action\":\"CreateEip\", ... }]");
+c.post("/auth/v1/has-permissions", "[{\"action\":\"CreateEip\", ... }]");
 ```
 
 也可以只用签名器（自己发请求）：
@@ -40,6 +42,22 @@ client.post("/auth/v1/has-permissions", "[{\"action\":\"CreateEip\", ... }]");
 Map<String, String> headers = InspurCloudSigner.sign(ak, sk, "GET", "/auth/v1/policies",
         Map.of("name", "policy1"), null, InspurCloudSigner.ALGORITHM_SHA256);
 ```
+
+## 认证方式（可插拔）
+
+实现 `InspurAuthProvider` 即为一种认证，客户端不感知具体协议：
+
+| Provider | 适用 | 说明 |
+|---|---|---|
+| `AkSkAuthProvider` | 浪潮云 AK/SK | 每请求签名（`x-sign` 等 5 个头） |
+| `OAuth2ClientCredentialsProvider` | OAuth2 / OIDC 机器对机器 | 先取 `access_token` 再带 `Authorization: Bearer`，带缓存与到期前刷新 |
+| `BearerAuthProvider` | 已换好的 JWT / CAS service token / OIDC access token | 固定值或 `Supplier` 动态提供 |
+
+后续协议按同一契约扩展：**JWT assertion**（RS256 自签，`client_assertion` 换 token）、**CAS**（ticket 换 service token）、
+**SAML**（IdP 换 assertion 再换 token）——都只需新增 Provider，业务侧零改动。
+
+> HTTP 走项目统一门面 `HttpClientFactory`（连接池/拦截器/代理/超时与全站一致），不使用 `java.net.http`。
+
 
 ## 凭据与安全
 

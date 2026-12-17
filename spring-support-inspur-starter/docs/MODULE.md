@@ -17,11 +17,18 @@
 | Query 规范化（参数名升序、无参不加问号） | 支持 | `InspurCloudSigner.canonicalUri` + 官方 GET 向量断言 |
 | 空 body 按空串 MD5 | 支持 | `InspurCloudSigner.md5Hex("")` 断言 `d41d8cd9…427e` |
 | GET/POST 出站调用与响应封装 | 支持 | `InspurCloudClient.get/post/request`、`InspurCloudResponse` |
+| HTTP 走项目统一门面 | 支持 | 使用 `HttpClientFactory.of(...).method/header/body/execute`；不再用 `java.net.http` |
+| AK/SK 认证 Provider | 支持 | `AkSkAuthProvider`（5 个签名头） |
+| OAuth2 client_credentials（OIDC 同源） | 支持 | `OAuth2ClientCredentialsProvider`（令牌缓存 + 到期前 60s 刷新） |
+| 固定/动态 Bearer 令牌（JWT/CAS service token） | 支持 | `BearerAuthProvider`（固定值或 `Supplier`，空令牌显式报错） |
 | 查询参数 URL 编码（签名与发送同一份） | 支持 | `InspurCloudClient.encodeQuery` |
-| 超时/连接参数 | 支持 | 构造参数 `Duration timeout`（默认 30s） |
+| 超时/连接参数 | 支持 | 构造参数 `Duration timeout`（默认 30s），下推到 `connectTimeout/readTimeout` |
+| OIDC discovery（`.well-known`）自动发现端点 | 不支持 | 需按 IdP 元数据实现；当前手工填 token 端点 |
+| JWT assertion（RS256 自签换 token） | 不支持 | 需私钥与 claim 约定；按 `InspurAuthProvider` 扩展 |
+| CAS（ticket 换 service token） | 不支持 | 需 CAS 服务地址与 service 参数；按同一契约扩展 |
+| SAML（Assertion 换 token） | 不支持 | 依赖 IdP 元数据与证书；按同一契约扩展 |
 | 重试、熔断、限流、代理 | 不支持 | 无实现；需要时由调用方或网关层处理 |
-| Token（用户名密码换 access_token）流程 | 不支持 | 官方另有 `POST /auth/v1/token`；本期未实现（AK/SK 已够用） |
-| 凭据存储与轮换 | 不支持 | 属 account/配置中心职责，本模块只接收 AK/SK |
+| 凭据存储与轮换 | 不支持 | 属 account/配置中心职责，本模块只接收凭据 |
 
 ## 3. SPI 支持矩阵
 
@@ -30,6 +37,8 @@
 ## 4. 任务：已完成
 
 - ~~浪潮云 OpenAPI 客户端与 AK/SK 签名~~（2026-12-17，证据：`InspurCloudSigner` + `InspurCloudClient`；官方文档 POST 测试向量签名逐字符相等 `YzdhMWI4NjBmNzRlNjI1NjAzOGE3Yzg4NTM0MzYxMTM=`、GET 向量 Query 升序 `?description=策略1&name=policy1`；`InspurCloudSignerTest` 6/6，`mvn -o test -pl spring-support-inspur-starter` BUILD SUCCESS）
+
+- ~~HTTP 改用项目统一门面 + 认证可插拔~~（2026-12-17，证据：`InspurCloudClient` 去掉 `java.net.http`，改用 `HttpClientFactory.of(...).method/header/body/connectTimeout/readTimeout/execute` 与 `ClientResponse`；新增 `InspurAuthProvider` 契约与 `AkSkAuthProvider`/`OAuth2ClientCredentialsProvider`/`BearerAuthProvider` 三实现；`InspurCloudSignerTest` 9/9（新增 Provider 断言），`mvn -o test -pl spring-support-inspur-starter` BUILD SUCCESS）
 
 ## 5. 任务：进行中
 
@@ -48,4 +57,6 @@
 - **算法头是大写**（`MD5`/`SHA1`/`SHA256`），算法名归一接受 `sha-1`/`sha256` 等写法。
 - **凭据口径**：AK 走 `x-secret-id`，SK 只参与本地 HMAC/摘要，绝不出现在请求里；`InspurCloudClient` 不打日志输出凭据。
 - **域名**：IAM 是 `https://iam.inspurcloudapi.com`；其它云产品各有域名，`baseUrl` 由调用方按目标服务配置。
+- **HTTP 走统一门面**：`HttpClientFactory.of(url)` → `.method(HttpMethod)` / `.header` / `.json().body` / `.execute()`，响应 `ClientResponse`（`getStatusCode/getBodyString/getHeader`）。不要再引入 `java.net.http`，否则超时/代理/拦截器与全站不一致。
+- **认证按 `InspurAuthProvider` 扩展**：AK/SK 每请求签名；OAuth2 client_credentials 取 token 后带 Bearer（缓存到期前 60s 刷新，无 `expires_in` 按 300s）；固定/动态 Bearer 用于已换好的 JWT/CAS token。新增 OIDC discovery、JWT assertion、CAS、SAML 只需加实现，客户端与业务零改动。
 - 已知限制：未做重试/限流/代理；大批量调用请由调用方控制并发并做退避。
