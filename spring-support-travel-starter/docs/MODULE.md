@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 引擎 Bean（唯一 DataSource → `JdbcTimeRawEngine`） | 支持 | `TravelAutoConfiguration#travelTimeRawEngine`；`mvn -o -q compile -f ...` EXIT=0 |
 | 清理编排（策略 + 多触发器） | 支持 | `#travelCleanFlow`：`plugin.travel.clean.retention-days/max-count/triggers/interval-ms/limit`，销毁时 `stop()` |
-| 总览/分页变更/单条/行版本/分片/清理预览/执行端点 | 支持 | `TravelController`（`/v2/travel/**`）；运行期测试 2/2（真实上下文 + H2） |
+| 总览/分页变更/单条/行版本/分片/清理预览/执行端点 | 支持 | `TravelController`（`/v2/travel/**`）；运行期测试 4/4（真实上下文 + H2 + jdbc-diff 捕获） |
 | SQL 初始化（两文件制） | 支持 | `db/init/V1.0__init_all_travel.sql`（`travel_seq`）+ `V1.0__initdata_travel.sql`（占位） |
 | `/v2/delta-history/**` 兼容读（旧前端） | 支持 | `DeltaCompatController` 读 travel 的 `datalake-event` 并按旧响应形状输出；编译通过，运行期未实测 |
 | 捕获启停端点 | 支持 | `TravelCaptureController`（`/v2/travel/captures/**`）+ `TravelCaptureService`；运行期测试覆盖真实启动/停止 |
@@ -38,7 +38,7 @@
 - ~~旧 `/v2/delta-history/**` 兼容端点迁入本模块，删除旧 deltaLake 两个模块并改接数据湖~~（2026-12-17，证据：`DeltaCompatController` + `Deltalake` 模块目录删除；`spring-support-datalake-starter` 与 `spring-support-travel-starter` `mvn -o -q compile -f` 均 EXIT=0）
 - ~~数据湖事件留痕与回溯 Sink 改接时间回溯引擎~~（2026-12-17，证据：`DlServiceRuntime#recordHistory` 写 `TimeRawRecord`；`DatalakeManageAutoConfiguration#datalakeTravelSinkWiring` 注入 `TravelHistorySink`；订阅重放改读 travel）
 - ~~捕获启停端点（列表/启动/停止/状态）~~（2026-12-17，证据：`TravelCaptureService` + `TravelCaptureController`；`mvn -o -q compile -f spring-support-travel-starter/pom.xml` EXIT=0）
-- ~~运行期装配与端点验证（真实 Spring 上下文 + H2 + jdbc-diff 捕获）~~（2026-12-17，证据：`TravelAutoConfigurationTest` → `Tests run: 2, Failures: 0, Errors: 0, Skipped: 0`）
+- ~~运行期装配与端点验证（真实 Spring 上下文 + H2 + jdbc-diff 捕获 + 兼容映射 + 捕获边界）~~（2026-12-17，证据：`TravelAutoConfigurationTest` → `Tests run: 4, Failures: 0, Errors: 0, Skipped: 0`，连续两轮稳定）
 
 ## 5. 任务：进行中
 

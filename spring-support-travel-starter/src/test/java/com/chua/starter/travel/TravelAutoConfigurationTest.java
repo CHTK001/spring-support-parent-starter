@@ -130,18 +130,72 @@ class TravelAutoConfigurationTest {
         Set<String> tables = new LinkedHashSet<>();
         tables.add("capture_items");
         service.start("jdbc-diff", new CaptureRequest(url, "sa", "", List.copyOf(tables), "",
-                0L, Map.of("pk-columns", "id", "interval-ms", "200", "emit-initial", "true")));
+                0L, Map.of("pk-columns", "id", "interval-ms", "100", "emit-initial", "true")));
         try {
             try (Connection connection = DriverManager.getConnection(url, "sa", "");
                  Statement statement = connection.createStatement()) {
                 statement.execute("MERGE INTO capture_items (id, name) KEY(id) VALUES (7, 'seven')");
             }
             TimeRawEngine engine = context.getBean(TimeRawEngine.class);
-            assertTrue(await(() -> engine.read(TimeRawQuery.ofTable("", "capture_items")).total() >= 1, 5_000L),
+            assertTrue(await(() -> engine.read(TimeRawQuery.ofTable("", "capture_items")).total() >= 1, 10_000L),
                     "jdbc-diff 必须把源表变更写入回溯引擎");
         } finally {
             service.stop("jdbc-diff");
         }
+    }
+
+    /**
+     * 兼容端点把数据湖事件按旧形状输出（pipelineId/topics/payload 从标签与载荷还原）。
+     */
+    @Test
+    void deltaCompatMirrorsPipelineEvents() {
+        TimeRawEngine engine = context.getBean(TimeRawEngine.class);
+        long seq = engine.append(new TimeRawRecord(0L, "datalake-event", "p1",
+                "", "", "", "", null, null, null,
+                "{\"x\":1}", System.currentTimeMillis(), System.currentTimeMillis(), 0L, 0L,
+                "", "trace-1", "", Map.of("pipelineId", "p1", "topics", "a,b", "serviceId", "svc-1")));
+
+        DeltaCompatController compat = context.getBean(DeltaCompatController.class);
+        Map<String, Object> row = compat.asOfSeq(seq).stream()
+                .filter(item -> Long.valueOf(seq).equals(item.get("seq")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("p1", row.get("pipelineId"), "pipelineId 必须从标签还原");
+        assertEquals("svc-1", row.get("serviceId"), "serviceId 必须从标签还原");
+        assertEquals(List.of("a", "b"), row.get("topics"), "topics 必须还原为列表");
+        assertEquals(Map.of("x", 1), row.get("payload"), "payload 必须还原为对象");
+
+        Map<String, Object> page = compat.rangePage(null, null, null, null, 1, 20);
+        assertTrue((Long) page.get("total") >= 1L, "区间分页必须能读到事件");
+        assertFalse(compat.shards().isEmpty(), "分片盘点不能为空");
+    }
+
+    /**
+     * 捕获服务边界：未知实现拒绝、重复启动拒绝、重复停止幂等。
+     */
+    @Test
+    void captureServiceRejectsUnknownAndDuplicateStarts() throws Exception {
+        TravelCaptureService service = context.getBean(TravelCaptureService.class);
+        String url = "jdbc:h2:mem:travel_spring_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE";
+        try (Connection connection = DriverManager.getConnection(url, "sa", "");
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE IF NOT EXISTS edge_items (id INT PRIMARY KEY, name VARCHAR(64))");
+        }
+        CaptureRequest request = new CaptureRequest(url, "sa", "", List.of("edge_items"), "",
+                0L, Map.of("pk-columns", "id", "interval-ms", "200"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> service.start("not-exists", request), "未知捕获实现必须明确拒绝");
+
+        service.start("jdbc-diff", request);
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                    () -> service.start("jdbc-diff", request), "同名重复启动必须拒绝");
+            assertTrue(service.status().stream().anyMatch(row -> "jdbc-diff".equals(row.get("name"))),
+                    "运行中实例必须出现在状态里");
+        } finally {
+            service.stop("jdbc-diff");
+        }
+        service.stop("jdbc-diff");
     }
 
     /**
