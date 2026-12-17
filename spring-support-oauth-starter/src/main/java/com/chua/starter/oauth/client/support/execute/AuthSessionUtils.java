@@ -255,14 +255,20 @@ public final class AuthSessionUtils {
      */
     public static UserResume currentUserInfo() {
         UserResume userInfo = getUserInfo(UserResume.class);
-        if (userInfo != null) {
-            return userInfo;
+        if (userInfo == null) {
+            String token = bearerToken();
+            if (token == null || token.isBlank()) {
+                return null;
+            }
+            userInfo = AuthClientExecute.INSTANCE.getUserResult(token);
         }
-        String token = bearerToken();
-        if (token == null || token.isBlank()) {
-            return null;
+        if (userInfo != null && getRequest() != null) {
+            // 会话/令牌鉴权通过即本系统登录用户：写请求级身份域，供 @Permission(scope) 判定
+            com.chua.starter.common.support.auth.PrincipalContext.set(
+                    com.chua.starter.common.support.auth.PrincipalScope.USER,
+                    userInfo.getUserId(), null);
         }
-        return AuthClientExecute.INSTANCE.getUserResult(token);
+        return userInfo;
     }
 
     /**

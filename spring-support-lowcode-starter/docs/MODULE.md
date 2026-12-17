@@ -51,9 +51,11 @@
 - ~~发布历史与回滚（`sys_lowcode_page_version`、`GET /pages/{id}/versions`、`POST /pages/{id}/versions/{n}/rollback`，回滚只改草稿）~~（2026-12-17，证据：`Tests run: 11` 全绿，新增用例 `publishRecordsVersionAndRollbackRestoresDraft`；`mvn -o -q install` 后 jar 内含 `LowcodePageVersion.class`）
 - ~~快照保留策略（每页保留条数 + 保留天数可配，发布后自动裁剪，当前发布版本永不删除）~~（2026-12-17，证据：`LowcodeRetention` + `pruneVersions`；`Tests run: 14, Failures: 0, Errors: 0, Skipped: 0`，新增 `retentionKeepsOnlyNewestVersions` / `retentionPrunesSnapshotsOlderThanAge` / `retentionNeverDeletesCurrentPublishedVersion`；`GET /v2/lowcode/retention`）
 
+- ~~部署到 194 monitor 宿主（jar 进 `D:\monitor\upgrade-20261202\lib`，不重建 fat jar）~~（2026-12-17，证据：jar SHA256 `94AE81A5…7EB47` 双端一致；boot.log 中 PID 40856 / 30804 / 49444 均出现 `[lowcode] 装配页面存储`、`快照保留策略`、`已装配管理端点 /v2/lowcode/**`；`/actuator/mappings` 含 `LowcodePageController#rollback` 等全部映射；真实登录 `POST /v2/user/login` 返回 `00000`（admin/ADMIN））
+
 ## 5. 任务：进行中
 
-- 部署与真实链路验收（开始 2026-12-16）：需重建 194 monitor 宿主 jar 并实跑 `POST /pages` → `PUT /pages/{id}` → `publish` → `GET /render/{code}`；当前只有编译证据，未在运行态验证。
+- 页面级真实链路验收（开始 2026-12-17）：两项前置未满足，均在 194 侧而非本模块——① 共享 8848 仍是旧生产构建（根 HTML 引 `/assets/*.js`），没有 `/grp-lowcode` 路由；② 194 登录 `POST /v2/user/login` 虽回 `00000`，但 `data` 只有 `tokenType/userInfo/expires`、**没有 `accessToken`**，而前端 `ReLoginForm` 要求 `result.accessToken`，因此浏览器登录无法进入后台。待属主重建 8848 且登录恢复出 token 后，用 `temp/lowcode-accept/` 下的探针补页面级验收。
 
 ## 6. 任务：未完成
 
@@ -66,4 +68,4 @@
 - 关键类：`LowcodePageStore`（JDBC，裸 `DataSource`，不依赖 MyBatis，构造即建表）、`LowcodePageRepository`（仓储契约，业务只依赖它，测试可用内存实现替换）、`LowcodePageService`（全部业务规则）、`LowcodePageController`（`/v2/lowcode`）、`LowcodeAutoConfiguration`。
 - 当前有效口径：渲染只读 `publishedSchema`；`publishedVersion = 0` 表示从未发布，渲染返回业务错误而不是空页面；保存后 `status` 一律回落 `DRAFT`（有未发布改动）。快照保留策略 `plugin.lowcode.retention.max-versions-per-page`（默认 20）/ `max-age-days`（默认 180），`0` 不限制；裁剪在发布后执行，且永远跳过当前 `publishedVersion`（哪怕它超龄）。
 - 易踩坑：`ensureTable` 的失败只 WARN（数据源未就绪不拖垮启动），此时页面「能进不能存」；`save` 用「先查后插/更」而非 `ON DUPLICATE KEY`，并发创建同 code 依赖 `uk_lowcode_page_code` 唯一键兜底（会抛保存失败，属业务可读错误）；`pruneVersions` 失败只 WARN、不阻断发布（快照多留几条优于发布失败），代价是磁盘需要人工关注。
-- 最近一次大任务结论：后端能力已编译通过并装入本地仓库，门户测试 14/14（`LowcodePageServiceTest`）；尚未部署。测试顺带修出一个真实缺陷：schema 根节点是数组/标量时 `Json.fromJson` 抛 `RuntimeException`，此前会让接口变 500，现统一转 `LowcodeException`（可读业务错误）。发布历史与回滚、保留策略均已实现；前端 `@pages/lowcode` 已接入 monitor 宿主路由与 `/v2` 代理，设计器历史弹窗展示当前保留策略。
+- 最近一次大任务结论：模块已部署到 194（jar 在 `D:\monitor\upgrade-20261202\lib`，030804/49444 等新进程都加载了它），`/actuator/mappings` 与真实登录均验证通过；页面级逐控件验收仍待共享 8848 重建（当前是旧生产构建）。门户测试 14/14（`LowcodePageServiceTest`）。测试顺带修出一个真实缺陷：schema 根节点是数组/标量时 `Json.fromJson` 抛 `RuntimeException`，此前会让接口变 500，现统一转 `LowcodeException`（可读业务错误）。发布历史、回滚、保留策略均已实现；前端 `@pages/lowcode` 已接入 monitor 宿主路由与 `/v2` 代理，设计器历史弹窗展示当前保留策略。

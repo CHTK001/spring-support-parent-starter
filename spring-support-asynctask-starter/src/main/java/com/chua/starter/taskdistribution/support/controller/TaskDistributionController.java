@@ -238,6 +238,7 @@ public class TaskDistributionController {
         result.put("task", task);
         result.put("status", status != null ? status.name() : null);
         result.put("result", taskResult);
+        result.put("history", taskManager.getHistory(taskId));
         return result;
     }
 

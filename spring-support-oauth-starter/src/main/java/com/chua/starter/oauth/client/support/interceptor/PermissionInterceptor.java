@@ -3,6 +3,8 @@ package com.chua.starter.oauth.client.support.interceptor;
 import com.chua.common.support.utils.ArrayUtils;
 import com.chua.common.support.utils.CollectionUtils;
 import com.chua.starter.common.support.annotations.Permission;
+import com.chua.starter.common.support.auth.PrincipalContext;
+import com.chua.starter.common.support.auth.PrincipalScope;
 import com.chua.spring.support.utils.RequestUtils;
 import com.chua.starter.oauth.client.support.constants.AuthConstant;
 import com.chua.starter.oauth.client.support.exception.OauthException;
@@ -91,6 +93,30 @@ public class PermissionInterceptor extends StaticMethodMatcherPointcutAdvisor im
                 log.debug("[权限拦截器]检查方法: {}", methodName);
                 
                 Permission permission = getAnnotation(invocation);
+                // 身份域判定（与角色/权限正交）：NONE 不限；USER 仅本系统登录用户；TEAM 仅纯凭据接入方。
+                // 必须放在「无用户上下文」分支之前，否则 team 请求会先被当成未登录拒掉。
+                PrincipalScope requiredScope = permission.scope();
+                if (requiredScope != PrincipalScope.NONE) {
+                    PrincipalScope actualScope = PrincipalContext.current().scope();
+                    if (actualScope == PrincipalScope.NONE
+                            && com.chua.starter.oauth.client.support.execute.AuthSessionUtils.currentUserInfo() != null) {
+                        actualScope = PrincipalScope.USER;
+                    }
+                    if (!requiredScope.allows(actualScope)) {
+                        log.warn("[权限拦截器]身份域不匹配 - 要求: {}, 实际: {}, 方法: {}", requiredScope, actualScope, methodName);
+                        throw new OauthException(actualScope == PrincipalScope.NONE
+                                ? "请先登录"
+                                : (requiredScope == PrincipalScope.TEAM
+                                ? "该接口仅允许接入方凭据访问"
+                                : "该接口仅允许本系统登录用户访问"),
+                                actualScope == PrincipalScope.NONE ? 401 : 403);
+                    }
+                    if (actualScope == PrincipalScope.TEAM) {
+                        // 接入方凭据没有本地用户身份，不参与本地角色/权限判定；可访问范围由凭据白名单与限额约束
+                        log.info("[权限拦截器]接入方凭据放行 - 方法: {}", methodName);
+                        return invocation.proceed();
+                    }
+                }
                 log.debug("[权限拦截器]权限注解 - 要求角色: {}, 要求权限: {}", 
                          Arrays.toString(permission.role()), 
                          Arrays.toString(permission.value()));
