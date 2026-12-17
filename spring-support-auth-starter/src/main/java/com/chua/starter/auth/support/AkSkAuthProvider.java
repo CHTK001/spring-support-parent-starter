@@ -1,17 +1,17 @@
-package com.chua.starter.inspur.support;
+package com.chua.starter.auth.support;
 
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * 浪潮云 AK/SK 签名认证（{@code x-sign/x-secret-id/x-time/x-random/x-sign-algorithm}）。
+ * AK/SK 请求签名认证（{@code x-sign/x-secret-id/x-time/x-random/x-sign-algorithm}）。
  *
- * <p>签名口径见 {@link InspurCloudSigner}；SK 只在本地参与摘要，不出现在请求里。</p>
+ * <p>签名口径见 {@link AkSkSigner}；SK 只在本地参与摘要，不出现在请求里。</p>
  *
  * @author CH
  * @since 4.0.0.61
  */
-public class AkSkAuthProvider implements InspurAuthProvider {
+public class AkSkAuthProvider implements RequestAuthProvider {
 
     private final String accessKey;
     private final String secretKey;
@@ -24,7 +24,7 @@ public class AkSkAuthProvider implements InspurAuthProvider {
      * @param secretKey SK
      */
     public AkSkAuthProvider(String accessKey, String secretKey) {
-        this(accessKey, secretKey, InspurCloudSigner.ALGORITHM_MD5);
+        this(accessKey, secretKey, AkSkSigner.ALGORITHM_MD5);
     }
 
     /**
@@ -42,11 +42,10 @@ public class AkSkAuthProvider implements InspurAuthProvider {
 
     @Override
     public Map<String, String> headers(String method, String uriToSign, String body) {
-        // uriToSign 已含排序后的 query；签名器内部会再按同一规则规范化，结果一致
-        int idx = uriToSign.indexOf('?');
+        int idx = uriToSign == null ? -1 : uriToSign.indexOf('?');
         String uri = idx < 0 ? uriToSign : uriToSign.substring(0, idx);
         Map<String, Object> query = idx < 0 ? Map.of() : parseQuery(uriToSign.substring(idx + 1));
-        return InspurCloudSigner.sign(accessKey, secretKey, method, uri, query, body, algorithm);
+        return AkSkSigner.sign(accessKey, secretKey, method, uri, query, body, algorithm);
     }
 
     private Map<String, Object> parseQuery(String queryString) {

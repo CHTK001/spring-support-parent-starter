@@ -1,10 +1,11 @@
 # spring-support-inspur-starter
 
 浪潮云 OpenAPI **出站客户端**：用浪潮云颁发的 AK/SK 对请求签名（`x-time` / `x-random` / `x-sign`），
-再调用对方的 OpenAPI。纯 Java（JDK `HttpClient` + `MessageDigest`），**不依赖 Spring**，不做登录/会话。
+再调用对方的 OpenAPI。纯 Java，**不依赖 Spring**，不做登录/会话。
 
 > 适用：我们作为调用方访问浪潮云（如 IAM、各云产品 OpenAPI）。
 > 「谁调我们」的入站鉴权是另一件事（见 `AccountApiCredentialFilter` + `@Permission(scope = TEAM)`）。
+> 签名与出站认证的唯一实现在 `spring-support-auth-starter`（`AkSkSigner` / `RequestAuthProvider`），本模块只做委托与浪潮业务外壳。
 
 ## 签名规范（浪潮云官方）
 
@@ -24,9 +25,9 @@
 // AK/SK（浪潮云默认）
 InspurCloudClient c = new InspurCloudClient("https://iam.inspurcloudapi.com", ak, sk);
 
-// 或显式指定认证方式
+// 或显式指定认证方式（提供者来自 spring-support-auth-starter）
 InspurCloudClient c2 = new InspurCloudClient("https://iam.inspurcloudapi.com",
-        new AkSkAuthProvider(ak, sk, InspurCloudSigner.ALGORITHM_SHA256));
+        new com.chua.starter.auth.support.AkSkAuthProvider(ak, sk, InspurCloudSigner.ALGORITHM_SHA256));
 
 var r = c.get("/auth/v1/policies/testPolicyId",
               Map.of("name", "policy1", "description", "策略1"));
@@ -43,18 +44,18 @@ Map<String, String> headers = InspurCloudSigner.sign(ak, sk, "GET", "/auth/v1/po
         Map.of("name", "policy1"), null, InspurCloudSigner.ALGORITHM_SHA256);
 ```
 
-## 认证方式（可插拔）
+## 认证方式（来自 `spring-support-auth-starter`）
 
-实现 `InspurAuthProvider` 即为一种认证，客户端不感知具体协议：
+实现 `RequestAuthProvider` 即为一种认证，客户端不感知具体协议：
 
 | Provider | 适用 | 说明 |
 |---|---|---|
 | `AkSkAuthProvider` | 浪潮云 AK/SK | 每请求签名（`x-sign` 等 5 个头） |
 | `OAuth2ClientCredentialsProvider` | OAuth2 / OIDC 机器对机器 | 先取 `access_token` 再带 `Authorization: Bearer`，带缓存与到期前刷新 |
+| `JwtAssertionClientCredentialsProvider` | 不发 client_secret 的 IdP | 私钥/密钥自签 `client_assertion`（RFC 7523） |
 | `BearerAuthProvider` | 已换好的 JWT / CAS service token / OIDC access token | 固定值或 `Supplier` 动态提供 |
 
-后续协议按同一契约扩展：**JWT assertion**（RS256 自签，`client_assertion` 换 token）、**CAS**（ticket 换 service token）、
-**SAML**（IdP 换 assertion 再换 token）——都只需新增 Provider，业务侧零改动。
+CAS / SAML / OIDC 的登录退出与令牌校验也在 `spring-support-auth-starter`（`CasClient` / `SamlClient` / `OAuth2Client` / `JwtVerifier`）。
 
 > HTTP 走项目统一门面 `HttpClientFactory`（连接池/拦截器/代理/超时与全站一致），不使用 `java.net.http`。
 

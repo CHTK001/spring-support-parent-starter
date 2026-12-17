@@ -1,23 +1,19 @@
-package com.chua.starter.inspur.support;
+package com.chua.starter.auth.support;
 
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * Bearer 令牌认证：适用于已经换好的 OIDC / JWT / CAS service token 等。
+ * Bearer 令牌认证：适用于已换好的 OIDC / JWT / CAS service token / SAML 换得的令牌。
  *
- * <p>令牌可以是固定值，也可以由外部 {@link Supplier} 动态提供（例如从令牌服务取），
- * 每次请求都会调用一次 Supplier，便于调用方自行做刷新策略。</p>
+ * <p>令牌可以固定，也可以由 {@link Supplier} 动态提供（每次请求调用一次，便于外部刷新）。</p>
  *
  * @author CH
  * @since 4.0.0.61
  */
-public class BearerAuthProvider implements InspurAuthProvider {
+public class BearerAuthProvider implements RequestAuthProvider {
 
-    /**
-     * 令牌来源。
-     */
     private final Supplier<String> tokenSupplier;
 
     /**
@@ -32,7 +28,7 @@ public class BearerAuthProvider implements InspurAuthProvider {
     /**
      * 动态令牌。
      *
-     * @param tokenSupplier 令牌提供者（每次请求调用）
+     * @param tokenSupplier 令牌提供者
      */
     public BearerAuthProvider(Supplier<String> tokenSupplier) {
         this.tokenSupplier = Objects.requireNonNull(tokenSupplier, "tokenSupplier");
