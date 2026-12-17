@@ -1,6 +1,7 @@
 package com.chua.starter.lowcode.service;
 
 import com.chua.starter.lowcode.entity.LowcodePage;
+import com.chua.starter.lowcode.entity.LowcodePageVersion;
 import com.chua.starter.lowcode.model.LowcodePageQuery;
 import com.chua.starter.lowcode.model.LowcodePageRequest;
 import com.chua.starter.lowcode.store.LowcodePageRepository;
@@ -158,6 +159,30 @@ class LowcodePageServiceTest {
         assertTrue(error.getMessage().contains("页面不存在"));
     }
 
+    @Test
+    void publishRecordsVersionAndRollbackRestoresDraft() {
+        LowcodePage created = service.create(new LowcodePageRequest("ver-page", "初版", "PAGE", "{\"type\":\"page\",\"items\":[{\"id\":\"a\",\"type\":\"text\"}]}"));
+        service.publish(created.id());
+        LowcodePage second = service.update(created.id(),
+                new LowcodePageRequest(null, "改版", null, "{\"type\":\"page\",\"items\":[{\"id\":\"b\",\"type\":\"button\"}]}"));
+        service.publish(second.id());
+
+        List<LowcodePageVersion> versions = service.versions(created.id());
+        assertEquals(2, versions.size(), "两次发布各留一条快照");
+        assertEquals(2, versions.get(0).versionNo(), "按版本号倒序");
+        assertEquals(1, versions.get(1).versionNo());
+
+        LowcodePage rolled = service.rollback(created.id(), 1);
+        assertEquals("DRAFT", rolled.status(), "回滚只改草稿");
+        assertEquals(3, rolled.version(), "草稿修订号继续自增");
+        assertEquals(2, rolled.publishedVersion(), "线上发布版本不变");
+        assertTrue(rolled.schema().contains("\"type\":\"text\""), "草稿恢复为 v1 内容");
+        assertTrue(rolled.schema().contains("\"a\""));
+
+        LowcodeException error = assertThrows(LowcodeException.class, () -> service.rollback(created.id(), 9));
+        assertTrue(error.getMessage().contains("发布版本不存在"));
+    }
+
     /**
      * 内存仓储：只实现契约，不复制业务规则。
      */
@@ -201,6 +226,30 @@ class LowcodePageServiceTest {
         @Override
         public boolean delete(String id) {
             return rows.remove(id) != null;
+        }
+
+        /**
+         * 发布快照，按 pageId#versionNo 存。
+         */
+        private final Map<String, LowcodePageVersion> versions = new LinkedHashMap<>();
+
+        @Override
+        public void saveVersion(LowcodePageVersion version) {
+            versions.put(version.pageId() + "#" + version.versionNo(), version);
+        }
+
+        @Override
+        public List<LowcodePageVersion> listVersions(String pageId, int limit) {
+            return versions.values().stream()
+                    .filter(item -> item.pageId().equals(pageId))
+                    .sorted(Comparator.comparingInt(LowcodePageVersion::versionNo).reversed())
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public Optional<LowcodePageVersion> getVersion(String pageId, int versionNo) {
+            return Optional.ofNullable(versions.get(pageId + "#" + versionNo));
         }
 
         /**

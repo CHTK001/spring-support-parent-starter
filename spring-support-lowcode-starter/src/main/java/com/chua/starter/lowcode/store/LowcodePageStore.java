@@ -383,4 +383,108 @@ public class LowcodePageStore implements LowcodePageRepository {
             return LowcodePageStatus.DRAFT.name();
         }
     }
+
+    /**
+     * 写入发布快照：同页面同版本已存在时覆盖内容。
+     *
+     * @param version 快照
+     */
+    @Override
+    public void saveVersion(LowcodePageVersion version) {
+        String deleteSql = "DELETE FROM " + VERSION_TABLE + " WHERE page_id = ? AND version_no = ?";
+        String insertSql = "INSERT INTO " + VERSION_TABLE
+                + " (id, page_id, version_no, page_name, page_type, schema_json, gmt_create)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (Connection connection = dataSource.getConnection()) {
+            try (PreparedStatement delete = connection.prepareStatement(deleteSql)) {
+                delete.setString(1, version.pageId());
+                delete.setInt(2, version.versionNo());
+                delete.executeUpdate();
+            }
+            try (PreparedStatement insert = connection.prepareStatement(insertSql)) {
+                insert.setString(1, version.id());
+                insert.setString(2, version.pageId());
+                insert.setInt(3, version.versionNo());
+                insert.setString(4, version.name());
+                insert.setString(5, version.type());
+                insert.setString(6, version.schema());
+                insert.setLong(7, version.gmtCreate());
+                insert.executeUpdate();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("发布快照写入失败: " + version.pageId() + "#" + version.versionNo()
+                    + " - " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 列出页面的发布快照。
+     *
+     * @param pageId 页面主键
+     * @param limit  条数上限
+     * @return 快照列表，按版本号倒序
+     */
+    @Override
+    public List<LowcodePageVersion> listVersions(String pageId, int limit) {
+        String sql = "SELECT id, page_id, version_no, page_name, page_type, schema_json, gmt_create FROM "
+                + VERSION_TABLE + " WHERE page_id = ? ORDER BY version_no DESC LIMIT ?";
+        List<LowcodePageVersion> result = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, pageId);
+            statement.setInt(2, limit);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    result.add(readVersion(rs));
+                }
+            }
+        } catch (SQLException | RuntimeException e) {
+            log.warn("[lowcode] 查询发布快照失败: pageId={}, {}", pageId, e.getMessage());
+        }
+        return result;
+    }
+
+    /**
+     * 读取指定版本快照。
+     *
+     * @param pageId    页面主键
+     * @param versionNo 版本号
+     * @return 快照
+     */
+    @Override
+    public Optional<LowcodePageVersion> getVersion(String pageId, int versionNo) {
+        String sql = "SELECT id, page_id, version_no, page_name, page_type, schema_json, gmt_create FROM "
+                + VERSION_TABLE + " WHERE page_id = ? AND version_no = ?";
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, pageId);
+            statement.setInt(2, versionNo);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(readVersion(rs));
+                }
+            }
+        } catch (SQLException | RuntimeException e) {
+            log.warn("[lowcode] 读取发布快照失败: pageId={}, versionNo={}, {}", pageId, versionNo, e.getMessage());
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 把结果行读成发布快照。
+     *
+     * @param rs 结果集
+     * @return 快照
+     * @throws SQLException 读取失败
+     */
+    private LowcodePageVersion readVersion(ResultSet rs) throws SQLException {
+        return new LowcodePageVersion(
+                rs.getString("id"),
+                rs.getString("page_id"),
+                rs.getInt("version_no"),
+                rs.getString("page_name") == null ? "" : rs.getString("page_name"),
+                normalType(rs.getString("page_type")),
+                rs.getString("schema_json"),
+                rs.getLong("gmt_create"));
+    }
 }

@@ -3,6 +3,7 @@ package com.chua.starter.lowcode.controller;
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.starter.common.support.annotations.Permission;
 import com.chua.starter.lowcode.entity.LowcodePage;
+import com.chua.starter.lowcode.entity.LowcodePageVersion;
 import com.chua.starter.lowcode.model.LowcodePageQuery;
 import com.chua.starter.lowcode.model.LowcodePageRequest;
 import com.chua.starter.lowcode.service.LowcodeException;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -153,6 +155,41 @@ public class LowcodePageController {
     public ReturnResult<LowcodePage> unpublish(@PathVariable String id) {
         try {
             return ReturnResult.ok(pageService.unpublish(id));
+        } catch (LowcodeException e) {
+            return ReturnResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * 发布历史。
+     *
+     * @param id 主键
+     * @return 按版本号倒序的快照
+     */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
+    @Operation(summary = "发布历史")
+    @GetMapping("/pages/{id}/versions")
+    public ReturnResult<List<LowcodePageVersion>> versions(@PathVariable String id) {
+        try {
+            return ReturnResult.ok(pageService.versions(id));
+        } catch (LowcodeException e) {
+            return ReturnResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * 回滚到指定发布版本（只改草稿，需再发布生效）。
+     *
+     * @param id        主键
+     * @param versionNo 版本号
+     * @return 回滚后的页面
+     */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
+    @Operation(summary = "回滚到发布版本")
+    @PostMapping("/pages/{id}/versions/{versionNo}/rollback")
+    public ReturnResult<LowcodePage> rollback(@PathVariable String id, @PathVariable int versionNo) {
+        try {
+            return ReturnResult.ok(pageService.rollback(id, versionNo));
         } catch (LowcodeException e) {
             return ReturnResult.error(e.getMessage());
         }

@@ -4,6 +4,7 @@ import com.chua.common.support.lang.json.Json;
 import com.chua.starter.lowcode.entity.LowcodePage;
 import com.chua.starter.lowcode.entity.LowcodePageStatus;
 import com.chua.starter.lowcode.entity.LowcodePageType;
+import com.chua.starter.lowcode.entity.LowcodePageVersion;
 import com.chua.starter.lowcode.model.LowcodePageQuery;
 import com.chua.starter.lowcode.model.LowcodePageRequest;
 import com.chua.starter.lowcode.store.LowcodePageRepository;
@@ -156,6 +157,7 @@ public class LowcodePageService {
      */
     public LowcodePage publish(String id) {
         LowcodePage current = get(id);
+        long now = System.currentTimeMillis();
         LowcodePage published = new LowcodePage(
                 current.id(),
                 current.code(),
@@ -167,10 +169,57 @@ public class LowcodePageService {
                 current.version(),
                 current.schema(),
                 current.gmtCreate(),
-                System.currentTimeMillis());
+                now);
         store.save(published);
+        store.saveVersion(new LowcodePageVersion(
+                UUID.randomUUID().toString().replace("-", ""),
+                published.id(),
+                published.version(),
+                published.name(),
+                published.type(),
+                published.schema(),
+                now));
         log.info("[lowcode] 发布页面 code={} version={}", published.code(), published.version());
         return published;
+    }
+
+    /**
+     * 列出页面的发布历史（按版本号倒序）。
+     *
+     * @param id 主键
+     * @return 快照列表
+     */
+    public List<LowcodePageVersion> versions(String id) {
+        LowcodePage page = get(id);
+        return store.listVersions(page.id(), 50);
+    }
+
+    /**
+     * 回滚：把指定发布快照写回草稿，线上内容不变，需再发布才生效。
+     *
+     * @param id        主键
+     * @param versionNo 版本号
+     * @return 回滚后的页面
+     */
+    public LowcodePage rollback(String id, int versionNo) {
+        LowcodePage current = get(id);
+        LowcodePageVersion snapshot = store.getVersion(current.id(), versionNo)
+                .orElseThrow(() -> new LowcodeException("发布版本不存在: v" + versionNo));
+        LowcodePage rolled = new LowcodePage(
+                current.id(),
+                current.code(),
+                snapshot.name(),
+                snapshot.type(),
+                snapshot.schema(),
+                LowcodePageStatus.DRAFT.name(),
+                current.version() + 1,
+                current.publishedVersion(),
+                current.publishedSchema(),
+                current.gmtCreate(),
+                System.currentTimeMillis());
+        store.save(rolled);
+        log.info("[lowcode] 回滚页面 code={} 到 v{}（草稿 v{}）", rolled.code(), versionNo, rolled.version());
+        return rolled;
     }
 
     /**
