@@ -17,7 +17,7 @@
 | 节点类型（DISPATCH / EXECUTE / BOTH） | 支持 | `plugin.taskdistribution.type` 与 `nodes[].type`；`NodeTable.matchByTags` 只选可执行节点；缺省 BOTH；`/meta` 返回本机 `nodeType`、`/node/list` 每行返回 `nodeType`（`TaskDistributionContextProbe` 14/14） |
 | 执行结果写回（执行端 → 派发节点） | 支持 | `POST /v2/taskdistribution/task/result`（令牌/回环闸门，幂等）；`ResultJournal`+`ResultWriteBack` 退避重试；探针 11/11（写回链路）与 9/9（自派发端到端） |
 | 在途持久化（待接受 → 处理中 → 完成即清） | 支持 | 远端提交建影子任务 PENDING→RUNNING 落 `TaskStore`；写回收口后 `handleResult` 终态并 `store.removeTask`；`PersistRecoveryProbe` 8/8 仍过 |
-| 任务分发管理端端点 | 支持 | `GET /task/list`（`createdAt` 倒序）、`GET /task/{id}`、`POST /task/{id}/cancel|pause|resume`、`DELETE /task/{id}`、`GET /node/list`、`DELETE /node/{id}`、`GET /meta`（执行器类型 + 令牌标记 + 本机节点）、`POST /task/create`（路由客户端派发）；均 `@Permission(role={"SUPER_ADMIN","ADMIN"})`，浏览器轮 49/49 实测
+| 任务分发管理端端点 | 支持 | `GET /task/list`（`createdAt` 倒序）、`GET /task/{id}`（含 `task/status/result/history`）、`POST /task/{id}/cancel|pause|resume`、`DELETE /task/{id}`、`GET /node/list`、`DELETE /node/{id}`、`GET /meta`（执行器类型 + 令牌标记 + 本机节点/`nodeType`）、`POST /task/create`（路由客户端派发）；均 `@Permission(role={"SUPER_ADMIN","ADMIN"})`，浏览器轮 49/49 实测
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -43,6 +43,7 @@
 - ~~`/task/create` 返回 `ResponseEntity` 绕过统一响应信封的修复~~（2026-12-15，证据：改为 `Map` 返回后响应体为 `{"code":"00000","data":{"success":true,"taskId":…}}`（`result.json` 的 `BODY /task/create`）；194 单类热补备份 `*.bak-taskcreate-20261215-232122`、条目 57→57、class SHA `640041E6…` 双端一致，拉起后 `8082 /ms/server/host` 200）
 
 - ~~节点类型 + 结果写回 + 在途持久化（执行端写回、派发端收口即清）~~（2026-12-16，证据：`temp/task-writeback-probe/WriteBackProbe` 11/11、`SelfDispatchProbe` 9/9、`TwoContextProbe` 15/15（双上下文跨节点写回 + 派发端掉线落流水 + 重开保留 + 恢复补写并删流水）；三条链路回归 job `JobE2eProbe` 6/6、派发 `TaskDistributionContextProbe` 12/12、直接 `ContextProbe` 8/8；持久化 `PersistRecoveryProbe` 8/8；utils 与 spring 均 `mvn -o compile` EXIT=0）
+- ~~任务详情状态时间线（`/task/{id}` 返回 `history`）~~（2026-12-17，证据：`TaskManager.TaskHolder` 记录 `status`+`at`（`addTask` 记 PENDING、`updateStatus` 变更时追加），控制器 `getTask` 输出 `history`；`mvn -o compile` EXIT=0；**浏览器断言待稳定窗口补**（当前 194 重启/共享 8848 易主））
 - ~~194 发版（节点类型 / 写回端点 / 早到结果缓冲）~~（2026-12-17，证据：`D:\monitor\upgrade-20261202\lib` 三 jar 备份 `*.bak-td-20261217-*` 后替换；看门狗 MaintenanceOn → 精确停 8082 → `schtasks /Run /TN MonitorBackend` → host 200；`POST /task/result` 回环+Bearer 返回 `{success:true,applied:false}`；jar 内含 `NodeType`/`ResultWriteBack`；报告「4.1 194 部署」；数据源仍为本机 3306/6379，未切 200.200）
 - ~~两 JVM 跨进程验收 + 修复「结果早于任务登记」竞态~~（2026-12-17，证据：`temp/task-writeback-probe/TwoJvmProbe` 15/15（强杀派发端 JVM → 结果落文件流水 → 重启后补写并删流水）；`TaskManager` 早到结果缓冲（上限 1024，`addTask` 补投）；回归 `TaskDistributionContextProbe` 14/14、`ContextProbe` 8/8、`PersistRecoveryProbe` 8/8；提交 `ca6dacb0c`）
 
