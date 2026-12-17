@@ -340,7 +340,7 @@ plugin:
 - **日志清理是手动入口**：`log.cleanup-*` 仅是声明配置，本模块未装配定时清理任务；生产上请自建定时任务或周期调用 `POST /v2/job/log/cleanup?retentionDays=30`（需 `manage.enable=true`）。
 - **节点标识稳定性**：`node-id` 留空时每次重启都会生成新随机后缀；若需要跨重启稳定的节点身份（日志追溯、执行器台账），请显式配置固定值并保证集群内唯一。
 - **不要配置 `sync.in-memory: true`**：该兼容字段会直接抛 `UnsupportedOperationException` 拒绝启动，集群同步必须使用真实 `SyncServer` / `SyncClient` 协议实现。
-- **数据表自建**：合并后的 `db/init/V2.0__init_all_job.sql` 提供原三张表的初始化资源；MyBatis 缺失时不会装配持久化，也没有内存之外的表结构。
+- **数据表自建**：合并后的 `db/init/V1.0__init_all_job.sql` 提供原三张表的初始化资源；MyBatis 缺失时不会装配持久化，也没有内存之外的表结构。
 
 ## 6. 使用方式
 

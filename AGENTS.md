@@ -99,7 +99,7 @@
 - **`task` 后端下「跳过」不能记失败**：底座抛 `TaskRejectedException`（互斥/幂等/配额/队列满）时，`JobExecutor.invoke` 必须发 `JobLogEvent.skipped` 并跳过异常回调与告警，与 legacy 的 `concurrentPolicy=SKIP` 保持同一语义；否则上一次成功、下一次被跳过会把失败率打脏。
 - **过滤器链的调用语义**：引擎必须调 `filter.doFilter(ctx, chain)`，由过滤器自己决定是否 `chain.doFilter`；只调 `before` 再递归会让**所有过滤器静默失效**（实测踩到，探针 p5 才暴露）。
 - **进度帧不落库**：台账只存实例快照（`sys_async_task`），进度与日志在内存事件流里，重启后只能拿终态。
-- **台账 DDL 用内联 `KEY`，不要写 `CREATE INDEX IF NOT EXISTS`**：后者在 MySQL 8 上不是通用语法（`common-service` 用过但未跨版本验证），内联 `KEY` 与 job 的 `V2.0__init_all_job.sql` 同口径；H2 MySQL 模式实测可执行（探针 `temp/asynctask-store-probe` 9/9）。
+- **台账 DDL 用内联 `KEY`，不要写 `CREATE INDEX IF NOT EXISTS`**：后者在 MySQL 8 上不是通用语法（`common-service` 用过但未跨版本验证），内联 `KEY` 与 job 的 `V1.0__init_all_job.sql` 同口径；H2 MySQL 模式实测可执行（探针 `temp/asynctask-store-probe` 9/9）。
 - **注解扫描与 `ObjectProvider<TaskHandler>` 会拿到同一批 Bean**：装配时必须按 **Bean 实例身份**去重（`IdentityHashMap`），否则每个处理器被注册两次、启动必失败（本轮真实上下文探针抓到的装配缺陷）。
 - **`@AsyncTaskHandler` 的类必须实现 `TaskHandler`**：标注在不相关类型上直接启动失败，不做静默跳过。
 - **脚本任务走公共 SPI，引擎名是大写**：`ScriptTaskHandler.engines()` 返回 `GROOVY`/`JAVA`/`PYTHON` 等（`ServiceProvider#getExtensions` 的约定），`resolve` 大小写不敏感；宿主要装引擎 starter 才有该引擎。**脚本正文不落台账**（只存 `script:groovy`），所以脚本任务不可重启恢复。
@@ -110,7 +110,7 @@
 
 ## 任务分发并入 asynctask（2026-12-11 用户定版）
 
-- **归属与坐标**：`spring-support-taskdistribution-starter` 已并入 `spring-support-asynctask-starter`，父 POM 不再登记旧坐标、本地仓旧 jar 已删除。Java 包名 `com.chua.starter.taskdistribution.support.*`、配置前缀 `plugin.taskdistribution`、端点 `/v2/taskdistribution/**` 与表 `sys_task_store` 全部保持不变；DDL 并入 asynctask 的 `V2.0__init_all_asynctask.sql`（旧文件已删，`CREATE TABLE IF NOT EXISTS` 幂等，存量库因文件名变更会重跑）。
+- **归属与坐标**：`spring-support-taskdistribution-starter` 已并入 `spring-support-asynctask-starter`，父 POM 不再登记旧坐标、本地仓旧 jar 已删除。Java 包名 `com.chua.starter.taskdistribution.support.*`、配置前缀 `plugin.taskdistribution`、端点 `/v2/taskdistribution/**` 与表 `sys_task_store` 全部保持不变；DDL 并入 asynctask 的 `V1.0__init_all_asynctask.sql`（旧文件已删，`CREATE TABLE IF NOT EXISTS` 幂等，存量库因文件名变更会重跑）。
 - **`dispatch` 任务类型**：utils asynctask 新增 `com.chua.asynctask.dispatch`（纯 Java）——`TaskDispatchRequest` / `TaskDispatchResult` / `TaskDispatchClient` / `LocalTaskDispatchClient` / `HttpTaskDispatchClient` / `RoutingTaskDispatchClient` / `TaskExecutorDispatcherListener` / `DispatchTaskHandler`。`DispatchTaskHandler` 名为 `dispatch`，参数是请求 JSON；Spring 装配时作为 `TaskHandler` Bean 自动注册（`plugin.taskdistribution.enabled=false` 时不注册）。
 - **执行器桥不可省**：`DispatcherProvider` 必须挂 `TaskExecutorDispatcherListener`，否则 `receive(task)` 只出队不执行、任务永远停在 PENDING（旧模块就缺这条接线，本次已补）。缺 `TaskExecutor` 时任务立即失败并回传「未找到任务执行器」。
 - **派发语义（重要）**：`remote=false`（默认）且没有 `targetNodeId`/`tags` 时**只走本机**；只有显式目标、标签或 `remote=true` 才按 `NodeTable` 策略选远端。远端不可用**不静默回落本机**，直接失败并给出可读原因。工作端节点除 `plugin.taskdistribution.nodes[]` 静态登记外，scatter 可用时自动同步（见下条），静态节点另有 20s 保活重登记（NodeTable 心跳超时 60s）。

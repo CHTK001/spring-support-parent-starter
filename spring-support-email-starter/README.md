@@ -16,6 +16,7 @@
 - **凭据契约（本模块定义、宿主实现）**：`MailboxCredentialResolver`（`find/list/resolveDefault/secret` 及可选 `create/delete/secretRef*`）+ `MailboxAccountView`（账号视图）+ `MailboxException`（业务码）+ `MailboxResult`（`{success,data,msg}` 信封）+ `MailboxAccountSelection`（账号选择）+ `MailboxSendLogSink`（发送日志落库回 sink，落库归 message）。宿主未提供解析器时相关端点走明确失败语义，不伪造收件。
 - **SPI 提供**：`AccountInboxProvider` 的 5 个邮件实现（`EmailInboxProvider` IMAP、`EmailPop3InboxProvider` POP3、`TempMailInboxProvider`、`GuerrillaMailInboxProvider`、`TempMailIoInboxProvider`）经本模块 `META-INF/extensions` 索引登记；注意索引文件名必须等于接口当前 FQN，跨包实现漏登记即静默无端点。
 - **不归属本模块**：账号台账与启停（account）、真实 SMTP 发送器（`spring-support-mail-starter` 的 `MailService` 默认实现）、模板/站内信发送编排（message）。本模块的发送走 `MailService` 契约，落库经 `MailboxSendLogSink` 回调。
+- **短信两种发送方式**：`POST /send` 的 `MailboxSendRequest.mode` = `template`（模板 ID）或 `content`（自有内容），留空自动判断；两者都支持 `${var}` / `{{var}}` 占位符，正文渲染与模板参数渲染由 `sms` 通道统一处理（口径见 `utils-support-sms-starter`）。
 
 ```mermaid
 flowchart LR

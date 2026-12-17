@@ -4,7 +4,7 @@
 
 - 一句话定位：异步任务装配与任务分发端点：asynctask 主装配 + taskdistribution 分发配置（双域同模块，见 §2 端点行）。
 - 依赖方向：上游以本模块四组自动配置为准（见装配入口）；下游：宿主按开关装配后获得 `/v2/asynctask` 与 `/v2/taskdistribution` 端点组。
-- 边界：归属本模块的是任务执行装配与分发端点；存储 DDL 在本模块 `db/init/V2.0__init_all_asynctask.sql`，不归属业务规则本身（见 R1/R2）。
+- 边界：归属本模块的是任务执行装配与分发端点；存储 DDL 在本模块 `db/init/V1.0__init_all_asynctask.sql`，不归属业务规则本身（见 R1/R2）。
 - 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 5 类（实测）：`AsyncTaskAutoConfiguration`、`AsyncTaskBridgeConfiguration`、`AsyncTaskConfiguration`、`AsyncTaskMybatisConfiguration`、`TaskDistributionAutoConfiguration`。
 - 协作契约（与相邻模块）：分发域独立开关 `plugin.taskdistribution.enabled`（缺省 true）与存储类型 `store-type`（file/db 分支）；asynctask 域开关经 `AsyncTaskProperties.PRE`（enabled/push.sse/store-type）。
 

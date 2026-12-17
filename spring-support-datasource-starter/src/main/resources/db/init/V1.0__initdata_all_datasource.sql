@@ -1,0 +1,20 @@
+-- =====================================================================
+-- V1.0__initdata_all_datasource.sql
+-- 模块 datasource｜两文件制：init=表结构 / initdata=种子数据（2026-12-17 合并）
+-- 合并来源（版本升序）：V2.0__initdata_all_datasource.sql
+-- 幂等要求：CREATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / information_schema 守卫 / INSERT IGNORE
+-- =====================================================================
+-- ---- 以下内容来自 V2.0__initdata_all_datasource.sql ----
+-- =====================================================================
+-- V2.0__initdata_all_datasource.sql - spring-support-datasource-starter
+--
+-- 本模块无初始化种子数据。
+--
+-- 职责边界：并发限流/熔断/分布式锁三张表（concurrent_rate_limiter /
+--   concurrent_circuit_breaker / concurrent_distributed_lock）都是运行时状态表，
+--   记录由业务代码写入，不存在需要预置的字典或默认配置行。
+--
+-- 保留本文件是为了与全仓其它模块保持一致的「一个 init + 一个 initdata」结构。
+--   后续若要补默认配置（如限流器默认阈值），写在本文件里。
+-- =====================================================================
+
