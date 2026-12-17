@@ -29,6 +29,8 @@
 
 ## 4. 任务：已完成
 
+- ~~查询端点返回 `TaskSnapshot`（原返回 `Task`，非 getter 访问器导致 Jackson 序列化为空对象）~~（2026-12-17，证据：`AsyncTaskController` detail/trace/recent 改返回快照并补 `toSnapshot`；`mvn -o -q -pl spring-support-asynctask-starter compile` EXIT=0；README 端点表同步并删掉不存在的 `/stored` 行）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：imports 5 行与双域配置类源码实测；`temp/module-quality-report.txt`）
 - ~~任务派发页同进程复跑收口（29/31，业务全过）~~（2026-12-14，证据：`D:\ch\验收报告\02-监控\任务派发页生产级验收\任务派发页生产级验收.md` 同进程复跑收口节 + 同目录 `04-detail-drawer.png`/`10-deleted.png`/`result.json`，种子 `monitor-1797251844665-2`）

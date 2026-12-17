@@ -6,6 +6,8 @@ import com.chua.asynctask.runtime.OnConflict;
 import com.chua.asynctask.runtime.Task;
 import com.chua.asynctask.runtime.TaskSpec;
 import com.chua.asynctask.runtime.TaskState;
+import com.chua.asynctask.spi.TaskResult;
+import com.chua.asynctask.store.TaskSnapshot;
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.starter.common.support.annotations.Permission;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,14 +46,17 @@ public class AsyncTaskController {
     /**
      * 任务快照。
      *
+     * <p>返回 {@link TaskSnapshot} 而不是 {@link Task}：{@code Task} 的访问器是
+     * {@code taskId()} 这类非 getter 方法，Jackson 默认序列化会得到空对象。</p>
+     *
      * @param taskId 任务标识
      * @return 任务
      */
     @Operation(summary = "任务快照")
     @GetMapping("/{taskId}")
-    public ReturnResult<Task> detail(@PathVariable String taskId) {
+    public ReturnResult<TaskSnapshot> detail(@PathVariable String taskId) {
         return taskEngine.find(taskId)
-                .map(ReturnResult::ok)
+                .map(task -> ReturnResult.ok(toSnapshot(task)))
                 .orElseGet(() -> ReturnResult.illegal("任务不存在: " + taskId));
     }
 
@@ -63,8 +68,8 @@ public class AsyncTaskController {
      */
     @Operation(summary = "按链路查询任务")
     @GetMapping("/trace/{taskTraceId}")
-    public ReturnResult<List<Task>> trace(@PathVariable String taskTraceId) {
-        return ReturnResult.ok(taskEngine.list(taskTraceId));
+    public ReturnResult<List<TaskSnapshot>> trace(@PathVariable String taskTraceId) {
+        return ReturnResult.ok(taskEngine.list(taskTraceId).stream().map(AsyncTaskController::toSnapshot).toList());
     }
 
     /**
@@ -75,8 +80,8 @@ public class AsyncTaskController {
      */
     @Operation(summary = "最近任务")
     @GetMapping("/recent")
-    public ReturnResult<List<Task>> recent(@RequestParam(defaultValue = "20") int limit) {
-        return ReturnResult.ok(taskEngine.recent(limit));
+    public ReturnResult<List<TaskSnapshot>> recent(@RequestParam(defaultValue = "20") int limit) {
+        return ReturnResult.ok(taskEngine.recent(limit).stream().map(AsyncTaskController::toSnapshot).toList());
     }
 
     /**
@@ -194,5 +199,37 @@ public class AsyncTaskController {
     @GetMapping("/metrics")
     public ReturnResult<List<HandlerSnapshot>> metrics() {
         return ReturnResult.ok(taskEngine.metrics().all());
+    }
+
+    /**
+     * 任务 → 台账快照（JSON 友好）。
+     *
+     * <p>节点与提交人由台账持久化层回填，运行态任务没有这两项信息，留空。</p>
+     *
+     * @param task 任务
+     * @return 快照
+     */
+    private static TaskSnapshot toSnapshot(Task task) {
+        TaskResult result = task.result();
+        return new TaskSnapshot(
+                task.taskId(),
+                task.taskTraceId(),
+                task.parentTaskId(),
+                task.spec().handlerName(),
+                task.spec().param(),
+                task.state(),
+                task.attempt(),
+                task.spec().replay(),
+                task.depth(),
+                task.planAt(),
+                task.createdAt(),
+                task.startAt(),
+                task.finishAt(),
+                task.costMs(),
+                task.error(),
+                result == null ? null : result.payload(),
+                null,
+                null,
+                task.spec().tags());
     }
 }

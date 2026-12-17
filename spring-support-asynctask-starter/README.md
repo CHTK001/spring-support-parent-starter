@@ -68,14 +68,13 @@ plugin:
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v2/asynctask/{taskId}` | 任务快照 |
+| GET | `/v2/asynctask/{taskId}` | 任务快照（`TaskSnapshot`：handler/state/attempt/costMs/error/result 等 JSON 友好字段） |
 | GET | `/v2/asynctask/{taskId}/state` | 仅状态 |
-| GET | `/v2/asynctask/trace/{taskTraceId}` | 按链路列出（含 next 派生任务） |
-| GET | `/v2/asynctask/recent?limit=20` | 最近记录 |
+| GET | `/v2/asynctask/trace/{taskTraceId}` | 按链路列出（含 next 派生任务，返回 `TaskSnapshot[]`） |
+| GET | `/v2/asynctask/recent?limit=20` | 最近记录（`TaskSnapshot[]`，按创建时间倒序） |
 | GET | `/v2/asynctask/handlers` | 已注册处理器 |
 | GET | `/v2/asynctask/metrics` | 按处理器的耗时直方图与成功率 |
 | GET | `/v2/asynctask/stats` | 引擎统计（受理/成功/失败/超时/取消/跳过/拒收/在跑/排队） |
-| GET | `/v2/asynctask/{taskId}/stored` | 台账历史快照（内存里没有的记录） |
 | POST | `/v2/asynctask/submit` | 通用提交（`@Permission("admin")`）；`handler` 与 `scriptType`+`scriptSource` 二选一 |
 | POST | `/v2/asynctask/{taskId}/cancel` | 请求取消 |
 | GET | `/v2/asynctask/stream?taskId=&lastEventId=` | SSE：`snapshot` → 补发 `lastEventId` 之后 → 实时 `start/execute/progress/log` → `complete`，15s 一次 `ping` |
