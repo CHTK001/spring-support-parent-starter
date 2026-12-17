@@ -318,6 +318,31 @@ public class OsgiProperties {
          * 不影响全局 multipart 配置。&le;0 表示不限制。</p>
          */
         private long maxUploadBytes = 100L * 1024 * 1024;
+
+        /**
+         * 管理端点的访问令牌（默认空）。
+         *
+         * <p>本模块不依赖鉴权框架（避免把 common 的一整套自动配置带进宿主，见规则 R5），
+         * 因此自带一层最小门禁：</p>
+         * <ul>
+         *   <li>{@code access-token} 非空时：任何来源都必须带
+         *       {@code X-OSGi-Token: <token>} 或 {@code Authorization: Bearer <token>}，常量时间比较；</li>
+         *   <li>{@code access-token} 为空时：只允许回环与 RFC1918 私有地址（见
+         *       {@link #allowPrivateNetwork}），公网来源一律 403。</li>
+         * </ul>
+         *
+         * <p><b>为什么默认不是「仅回环」</b>：本仓的部署形态是前端在内网其它机器、后端在 194，
+         * 前端经 {@code http://172.16.9.194:8082} 直连，来源不是回环；若只放行回环会把现网打断。</p>
+         */
+        private String accessToken = "";
+
+        /**
+         * 未配置 {@link #accessToken} 时，是否放行 RFC1918 私有地址（默认 {@code true}）。
+         *
+         * <p>置 {@code false} 表示未配令牌时只放行回环——适用于「后端与前端同机」或
+         * 「前面挂了网关鉴权」的部署；此时跨机访问必须显式配置 {@link #accessToken}。</p>
+         */
+        private boolean allowPrivateNetwork = true;
     }
 
     /**

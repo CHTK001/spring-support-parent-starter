@@ -10,7 +10,9 @@ import com.chua.starter.osgi.support.realtime.OsgiLogPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -34,6 +36,7 @@ import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -73,6 +76,56 @@ class OsgiMonitorControllerTest {
         properties = new OsgiProperties();
         publisher = new RecordingPublisher();
         controller = new OsgiMonitorController(launcher, null, properties, publisher, null);
+    }
+
+    // ------------------------------------------------------------------
+    // 管理端点访问门禁（@ModelAttribute 调用的静态判定本体）
+    // ------------------------------------------------------------------
+
+    @Test
+    void endpointAccessAllowsLoopbackWhenNoToken() {
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "127.0.0.1"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess(null, true, null, null, "::1"));
+    }
+
+    @Test
+    void endpointAccessAllowsPrivateNetworkWhenNoToken() {
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "172.16.9.194"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "192.168.50.101"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "10.1.2.3"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "fd00::1"));
+    }
+
+    @Test
+    void endpointAccessRejectsPublicAddressWhenNoToken() {
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "8.8.8.8"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+    }
+
+    @Test
+    void endpointAccessRejectsPrivateNetworkWhenNotAllowed() {
+        assertThrows(ResponseStatusException.class,
+                () -> OsgiMonitorController.checkEndpointAccess("", false, null, null, "172.16.9.194"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", false, null, null, "127.0.0.1"));
+    }
+
+    @Test
+    void endpointAccessRequiresTokenFromAnyOriginOnceConfigured() {
+        assertThrows(ResponseStatusException.class,
+                () -> OsgiMonitorController.checkEndpointAccess("s3cret", true, null, null, "127.0.0.1"));
+        assertThrows(ResponseStatusException.class,
+                () -> OsgiMonitorController.checkEndpointAccess("s3cret", true, "wrong", null, "127.0.0.1"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess(" s3cret ", true, "s3cret", null, "8.8.8.8"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("s3cret", true, null, "Bearer s3cret", "8.8.8.8"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("s3cret", true, null, "bearer   s3cret ", "8.8.8.8"));
+    }
+
+    @Test
+    void endpointAccessRejectsNonLiteralRemoteAddress() {
+        // 非 IP 字面量不做 DNS 解析，按拒绝处理（fail-closed），也不阻塞请求线程
+        assertThrows(ResponseStatusException.class,
+                () -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "example.com"));
     }
 
     // ------------------------------------------------------------------

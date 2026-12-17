@@ -34,6 +34,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -42,12 +43,15 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.security.MessageDigest;import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
@@ -173,6 +177,164 @@ public class OsgiMonitorController {
         this.properties = properties;
         this.logPublisher = logPublisher;
         this.statsCollector = statsCollector;
+    }
+
+    /**
+     * 管理端点访问门禁（{@code @ModelAttribute} 会在本控制器每个映射方法之前执行，一处覆盖全部端点）。
+     *
+     * <p>为什么自带门禁而不是复用平台鉴权：本模块刻意不依赖
+     * {@code spring-support-common-starter}——那会把 common 的整套自动配置带进宿主（规则 R5），
+     * 而 OSGi 管理面又被独立宿主、内置宿主两种形态共用。因此这里只做最小必要校验。</p>
+     *
+     * <p><b>为什么只读端点也拦</b>：{@code /osgi/stats}、{@code /osgi/context} 会泄漏内部服务类型
+     * 全集，{@code /osgi/jars/{name}/download} 能直接取走插件 jar；把它们当作「只读所以安全」
+     * 不成立。变更端点（安装/启动/停止/卸载）更是等价于代码执行，必须同等对待。</p>
+     *
+     * <p><b>判定顺序</b>：</p>
+     * <ol>
+     *   <li>{@code plugin.osgi.endpoint.access-token} 非空：任何来源都必须带
+     *       {@code X-OSGi-Token: <token>} 或 {@code Authorization: Bearer <token>}，常量时间比较；</li>
+     *   <li>令牌为空：回环地址直接放行；{@code allow-private-network=true} 时再放行 RFC1918
+     *       私有地址（本仓部署是前端在内网其它机器、后端在 194，前端经
+     *       {@code http://172.16.9.194:8082} 直连，来源不是回环）；</li>
+     *   <li>其余一律 403。</li>
+     * </ol>
+     *
+     * <p><b>不读 {@code X-Forwarded-For}</b>：该头可被客户端任意伪造，只有在明确知道前面挂了
+     * 可信代理时才可采信。需要跨网访问时请配置令牌，或把 {@code allow-private-network} 关掉
+     * 并让前置网关做鉴权。</p>
+     *
+     * @param request 当前请求
+     */
+    @ModelAttribute("osgiEndpointAccess")
+    public void requireEndpointAccess(HttpServletRequest request) {
+        checkEndpointAccess(properties.getEndpoint().getAccessToken(),
+                properties.getEndpoint().isAllowPrivateNetwork(),
+                request.getHeader("X-OSGi-Token"),
+                request.getHeader("Authorization"),
+                request.getRemoteAddr());
+    }
+
+    /**
+     * 门禁判定本体（与 Servlet 解耦，便于直接断言业务结论）。
+     *
+     * @param accessToken        配置的访问令牌，空表示未配置
+     * @param allowPrivateNetwork 未配令牌时是否放行内网地址
+     * @param osgiTokenHeader    {@code X-OSGi-Token} 头的值
+     * @param authorizationHeader {@code Authorization} 头的值
+     * @param remoteAddr         远端地址字面量
+     * @throws ResponseStatusException 判定不通过时抛 403
+     */
+    static void checkEndpointAccess(String accessToken, boolean allowPrivateNetwork,
+                                    String osgiTokenHeader, String authorizationHeader, String remoteAddr) {
+        String expected = accessToken == null ? "" : accessToken.trim();
+        if (!expected.isEmpty()) {
+            if (!matchesAccessToken(expected, osgiTokenHeader, authorizationHeader)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "OSGi 管理端点需要访问令牌（X-OSGi-Token 或 Authorization: Bearer）");
+            }
+            return;
+        }
+        if (isLoopback(remoteAddr)) {
+            return;
+        }
+        if (allowPrivateNetwork && isPrivateAddress(remoteAddr)) {
+            return;
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "OSGi 管理端点未配置访问令牌，且请求来源不在受信内网；"
+                        + "请配置 plugin.osgi.endpoint.access-token，或由前置网关鉴权");
+    }
+
+    /**
+     * 请求是否携带了正确的访问令牌。
+     *
+     * @param expected            期望令牌（已 trim、非空）
+     * @param osgiTokenHeader     {@code X-OSGi-Token} 头的值
+     * @param authorizationHeader {@code Authorization} 头的值
+     * @return 命中任一令牌载体即 {@code true}
+     */
+    private static boolean matchesAccessToken(String expected, String osgiTokenHeader, String authorizationHeader) {
+        if (tokenEquals(osgiTokenHeader, expected)) {
+            return true;
+        }
+        if (authorizationHeader != null && authorizationHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return tokenEquals(authorizationHeader.substring(7).trim(), expected);
+        }
+        return false;
+    }
+
+    /**
+     * 常量时间比较令牌，避免逐字符比较泄漏前缀。
+     *
+     * @param actual   请求携带的令牌，可为 {@code null}
+     * @param expected 配置的令牌
+     * @return 是否一致
+     */
+    private static boolean tokenEquals(String actual, String expected) {
+        if (actual == null || actual.isEmpty()) {
+            return false;
+        }
+        return MessageDigest.isEqual(actual.getBytes(StandardCharsets.UTF_8),
+                expected.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 是否回环地址。
+     *
+     * @param address 远端地址字面量
+     * @return 回环即 {@code true}
+     */
+    private static boolean isLoopback(String address) {
+        InetAddress inet = toAddress(address);
+        return inet != null && inet.isLoopbackAddress();
+    }
+
+    /**
+     * 是否内网地址（RFC1918 / 链路本地 / IPv6 唯一本地地址）。
+     *
+     * @param address 远端地址字面量
+     * @return 内网即 {@code true}
+     */
+    private static boolean isPrivateAddress(String address) {
+        InetAddress inet = toAddress(address);
+        if (inet == null) {
+            return false;
+        }
+        if (inet.isLoopbackAddress() || inet.isSiteLocalAddress() || inet.isLinkLocalAddress()) {
+            return true;
+        }
+        byte[] raw = inet.getAddress();
+        return raw.length == 16 && (raw[0] & 0xFE) == 0xFC;
+    }
+
+    /**
+     * 地址字面量转 {@link InetAddress}，非法或解析失败返回 {@code null}。
+     *
+     * @param address 地址字面量
+     * @return 地址对象或 {@code null}
+     */
+    private static InetAddress toAddress(String address) {
+        if (address == null) {
+            return null;
+        }
+        String literal = address.trim();
+        if (literal.isEmpty()) {
+            return null;
+        }
+        // 只接受 IP 字面量：getByName 对主机名会发起 DNS 查询，可能阻塞请求线程
+        int scopeAt = literal.indexOf('%');
+        String head = scopeAt < 0 ? literal : literal.substring(0, scopeAt);
+        if (head.isEmpty() || !head.chars().allMatch(ch ->
+                (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')
+                        || ch == '.' || ch == ':' || ch == '[' || ch == ']')) {
+            return null;
+        }
+        try {
+            return InetAddress.getByName(literal);
+        } catch (IOException ex) {
+            return null;
+        }
     }
 
     /**

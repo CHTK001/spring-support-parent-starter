@@ -78,6 +78,8 @@ flowchart TD
 
 `/osgi/**` 端点（`OsgiMonitorController`，整体开关 `plugin.osgi.endpoint.enabled`，默认关闭）：
 
+> **访问门禁（模块内建，不依赖鉴权框架）**：`plugin.osgi.endpoint.access-token` 非空时，全部端点——包括只读的 `/osgi/stats`、`/osgi/context` 与 `/osgi/jars/{fileName}/download`——都必须带 `X-OSGi-Token: <token>` 或 `Authorization: Bearer <token>`；令牌为空时只放行回环与 RFC1918 内网地址（可用 `plugin.osgi.endpoint.allow-private-network=false` 收敛到仅回环）。判定失败统一 403。**生产部署请配令牌或由前置网关鉴权**：上传/安装 jar 等价于代码执行，不能只靠 CSRF 双提交把门。
+
 | 方法 | 路径 | 说明 | 额外开关 |
 |:-----|:-----|:-----|:---------|
 | GET | `/osgi/stats` | 框架统计与已注册服务类型 | — |
@@ -150,6 +152,8 @@ flowchart TD
 | `plugin.osgi.endpoint.manage-enabled` | `boolean` | `true` | 变更类操作开关 |
 | `plugin.osgi.endpoint.lifecycle-timeout-seconds` | `int` | `60` | 单个 start/stop 生命周期动作的等待上限（秒），≤0 不限时；超时以 504 返回，bundle 状态可能不确定 |
 | `plugin.osgi.endpoint.max-upload-bytes` | `long` | `104857600`（100MB） | 上传安装/升级的 jar 大小上限（字节），≤0 不限制；超限以 400 拒绝 |
+| `plugin.osgi.endpoint.access-token` | `String` | 空串 | 管理端点访问令牌。非空时所有 `/osgi/**` 请求（含只读与 jar 下载）必须带 `X-OSGi-Token: <token>` 或 `Authorization: Bearer <token>`，否则 403 |
+| `plugin.osgi.endpoint.allow-private-network` | `boolean` | `true` | 未配令牌时是否放行 RFC1918 内网地址；`false` 表示只放行回环，跨机访问必须显式配令牌 |
 | `plugin.osgi.shell.enabled` | `boolean` | `false` | 远程管理开关 |
 | `plugin.osgi.shell.protocol` | `String` | `ssh` | `ssh` / `telnet` 二选一 |
 | `plugin.osgi.shell.port` | `int` | `0` | 0 时按协议取默认：SSH 8122、Telnet 6666 |

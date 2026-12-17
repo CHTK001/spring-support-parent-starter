@@ -1,4 +1,4 @@
-模块：spring-support-osgi-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-osgi-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：spring-support-osgi-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-osgi-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 配置开关（共 5 处 ConditionalOnProperty） | 支持 | `plugin.osgi.deploy.enabled`（无 matchIfMissing）、`plugin.osgi.endpoint.enabled`（无 matchIfMissing）、`plugin.osgi.shell.enabled`（无 matchIfMissing）、`plugin.osgi.server.enabled`（无 matchIfMissing，注意是单键 `plugin.osgi.server.enabled`）、`plugin.osgi.source.enabled`（matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /osgi |
+| 管理端点访问门禁 | 支持 | `OsgiMonitorController#requireEndpointAccess`（`@ModelAttribute`，覆盖全部 25 端点）+ `OsgiProperties.Endpoint#accessToken/allowPrivateNetwork`；单测 27/27（含门禁 6 项）、194 真实链路 403/200；见 §4 与报告 `07-平台能力/OSGi管理端点鉴权加固` |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -21,12 +22,13 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 本模块无 SPI 提供与消费 | - | - | spring-support-osgi-starter | 未实测 | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
+| 本模块无 SPI 提供与消费 | - | - | spring-support-osgi-starter | 支持（无 SPI） | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
 
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~依赖瘦身：configuration-processor optional→provided~~（2026-12-14，证据：仅构建期元数据生成，转 provided 不传递；`mvn -o -llr clean compile` EXIT=0）
+- ~~`/osgi/**` 管理端点访问门禁（漏洞修复）~~（2026-12-17，证据：单测 27/27（含新增 6 项门禁用例）+ `compile` EXIT=0 + 194:8082 真实链路双阶段实测，报告 `D:\ch\验收报告\07-平台能力\OSGi管理端点鉴权加固\OSGi管理端点鉴权加固.md`）。结论：`OsgiMonitorController` 增 `@ModelAttribute` 门禁一处覆盖全部 25 个端点；`OsgiProperties.Endpoint` 新增 `access-token` / `allow-private-network`；判定体抽为包内静态 `checkEndpointAccess(...)` 便于直接断言；令牌走 `MessageDigest.isEqual` 常量时间比较，未配令牌时只放行回环 + RFC1918（默认），其余 403。真实链路：配令牌后无令牌/错令牌（含只读、jar 下载、带 CSRF 的写请求）一律 403，正确令牌 200 且写端点照常进业务（400「bundle 不存在」）；撤掉令牌后内网来源恢复 200（前端不受影响）。
 
 ## 5. 任务：进行中
 
@@ -42,6 +44,6 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：
-- 当前有效口径：所有装配门控（server/shell/endpoint/deploy/source）**缺省关闭**，属特权面例外。`/osgi/**` 目前**没有** `@Permission` / `@TokenForIgnore`（`OsgiMonitorController` 类级无鉴权注解，且本模块未依赖 `spring-support-common-starter`），**定版（2026-12-16）为「保持 endpoint 缺省关闭 + 由宿主限定回环地址或前置网关鉴权」**；不引入 common-starter 依赖，避免把 common 的一整套自动配置带进宿主（R5 副作用）。若将来确实需要 admin 鉴权端点，再单独评估该依赖与端点权限模型。
+- 当前有效口径：所有装配门控（server/shell/endpoint/deploy/source）**缺省关闭**，属特权面例外。`/osgi/**` 目前**没有** `@Permission` / `@TokenForIgnore`（`OsgiMonitorController` 类级无鉴权注解，且本模块未依赖 `spring-support-common-starter`），但自 **2026-12-17** 起模块内建一层最小门禁（`@ModelAttribute` 调 `checkEndpointAccess(...)`，覆盖全部端点含只读与 jar 下载）：`plugin.osgi.endpoint.access-token` 非空 → 任何来源必须带 `X-OSGi-Token` 或 `Authorization: Bearer`（`MessageDigest.isEqual` 常量时间比较）；令牌为空 → 只放行回环与 RFC1918（`allow-private-network` 默认 true，置 false 收敛到仅回环）；其余 403（`ResponseStatusException`）。仍然**不引入** common-starter 依赖（避免把 common 的整套自动配置带进宿主，R5）；生产部署仍建议配令牌或由前置网关鉴权——也可在宿主把 `spring.autoconfigure.exclude`/profile 里把 endpoint 保持关闭。
 - 易踩坑：`plugin.osgi.id`（2026-12-15 新增，缺省 `default`）只是当前单实例装配的认领键，改非默认 id 后 `ServiceProvider` 动态视图（只集成 `default`）不会跟随——非默认实例不接管 shell/部署监听/桥接/观测端点，宿主需显式处理；发布门面按唯一 Felix 实例注入，框架未装配时恒 no-op（与服务器门控关闭等价），不要误判为配置未生效。**194 部署判活**：整机内存耗尽时 `/ms/server/host` 与 `/osgi/stats` 会 30s 超时（`000`），此时用 `D:\monitor\boot.log` 判成败（内置发布器启用 / 复用内置 / framework started id=default），别当部署失败重复重启；**该机 `COMMIT≈19.9G/耗时 20h` 就会耗尽内存（`FreeMB<100`），重启 194 可一次性恢复（实测 `FreeMB 78→3315`、`COMMIT 18570→5156`），重启前确认 sshd/Redis 为 Automatic（2026-12-16 实测两者自启成功）**。
-- 最近一次大任务结论：2026-12-16 194 部署复验闭环（三 jar SHA256 双端一致 → 内存耗尽超时 → 用户授权重启 → `/ms/server/host` 200/34ms、`/osgi/stats` 200 且 `"id":"default"`、bundle 全 ACTIVE），此前 2026-12-15 OSGi 按 id 装配与发布链下沉（证据：compile EXIT=0；契约与持有层见 utils common/osgi §4）
+- 最近一次大任务结论：2026-12-17 `/osgi/**` 管理端点访问门禁（此前零鉴权：只读端点泄漏内部服务类型、jar 可被匿名下载、写端点仅靠 CSRF 双提交即可执行 → 已加 `access-token` / 回环+内网判定，403 收口；单测 27/27 + 194 双阶段真实链路，详见 §4 与安全报告）；2026-12-16 194 部署复验闭环（三 jar SHA256 双端一致 → 内存耗尽超时 → 用户授权重启 → `/ms/server/host` 200/34ms、`/osgi/stats` 200 且 `"id":"default"`、bundle 全 ACTIVE），2026-12-15 OSGi 按 id 装配与发布链下沉（证据：compile EXIT=0；契约与持有层见 utils common/osgi §4）
