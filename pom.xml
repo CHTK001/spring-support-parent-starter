@@ -1050,6 +1050,12 @@
                 <artifactId>utils-support-captcha-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
+            <!-- 第三方人机验证服务端校验 SPI/门户（阿里云验证码、极验、腾讯云、Turnstile） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-captcha-verify-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-datasearch-starter</artifactId>

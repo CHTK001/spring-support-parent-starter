@@ -127,6 +127,13 @@
             <artifactId>utils-support-captcha-starter</artifactId>
         </dependency>
 
+        <!-- 第三方人机验证服务端校验（门户 CaptchaVerifiers + SPI）：
+             登录/发信前置校验用它把前端验证码凭证换成服务商结论，凭据齐全才生效 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-captcha-verify-starter</artifactId>
+        </dependency>
+
         <!-- Caffeine缓存 - 高性能的本地缓存库 -->
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>
