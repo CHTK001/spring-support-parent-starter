@@ -83,9 +83,10 @@ public class ActuatorConfiguration  {
     @Bean
     @ConditionalOnMissingBean(name = "actuatorAuthenticationFilterRegistration")
     @ConditionalOnProperty(name = "plugin.actuator.enable-auth", havingValue = "true")
-    public FilterRegistrationBean<ActuatorAuthenticationFilter> actuatorAuthenticationFilterRegistration() {
+    public FilterRegistrationBean<ActuatorAuthenticationFilter> actuatorAuthenticationFilterRegistration(
+            org.springframework.beans.factory.ObjectProvider<com.chua.starter.common.support.oauth.AuthService> authServiceProvider) {
         FilterRegistrationBean<ActuatorAuthenticationFilter> registration = new FilterRegistrationBean<>();
-        registration.setFilter(new ActuatorAuthenticationFilter(actuatorProperties));
+        registration.setFilter(new ActuatorAuthenticationFilter(actuatorProperties, authServiceProvider));
         registration.addUrlPatterns("/actuator/*");
         registration.setName("actuatorAuthenticationFilter");
         registration.setOrder(Integer.MIN_VALUE + 10);

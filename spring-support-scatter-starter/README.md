@@ -137,6 +137,13 @@ sequenceDiagram
 | `plugin.scatter.context-path` | `String` | 无 → `server.servlet.context-path` | 业务上下文路径，登记进业务端点 metadata，便于对端拼转发地址 |
 | `plugin.scatter.seeds` | `List<String>` | `[]` | 种子地址列表（`host:port`，指向**组网端口**）；seed 模式下用于首次入网 |
 | `plugin.scatter.subnet` | `String` | 无 → 本机同网段（如 `192.168.1.0/24`） | 子网过滤（CIDR），仅 tcp 自动发现使用；网段推断失败时告警并跳过扫描 |
+| `plugin.scatter.dns-zone` | `String` | 无 | DNS 发现模式的 zone（如 `scatter.local`）；非空即启用，优先级高于 udp/tcp 自动发现 |
+| `plugin.scatter.dns-server-address` | `String` | 无 → 系统解析链路 | 解析器定向查询的 DNS 服务器（`host` 或 `host:port`）；按名自建内嵌服务端时自动指向它 |
+| `plugin.scatter.dns-resolver-name` | `String` | `jndi` | 解析器 SPI 名：`jndi`（零依赖）/ `dnsjava`（需引入 `utils-support-dns-starter`） |
+| `plugin.scatter.dns-server-name` | `String` | 无 | 内嵌 DNS 服务端 SPI 名：`simple`（UDP）/ `dnsjava`（UDP+TCP+EDNS）；留空不创建 |
+| `plugin.scatter.dns-publisher-name` | `String` | 无 | 云 DNS 记录管理器 SPI 名（如 `cloudflare`）；与 `dns-server-name` 二选一，内嵌优先 |
+| `plugin.scatter.dns-server-port` | `int` | `53` | 按名创建内嵌服务端时的监听端口；`0` = 系统分配（测试），非特权环境用 `5353` 等 |
+| `plugin.scatter.dns-ttl` | `int` | `30` | DNS 发现模式下自身记录的 TTL（秒） |
 | `plugin.scatter.auto-discovery` | `boolean` | `true` | 自动发现（组播 / gossip）开关 |
 | `plugin.scatter.auto-discovery-interval` | `long` | `0` | 自动发现周期（毫秒）；≤0 用 utils 层缺省值 |
 | `plugin.scatter.heartbeat-interval` | `long` | `0` | 心跳周期（毫秒）；≤0 用 utils 层缺省值 |
@@ -280,6 +287,30 @@ plugin:
     subnet: 192.168.50.0/24
 ```
 
+#### DNS 服务发现
+
+**`plugin.scatter.dns-zone`**（String，缺省无）——非空即启用 DNS 发现模式（优先于 udp/tcp 自动发现）。节点登记为 SRV（`_scatter-<group>._tcp.<zone>`）+ A + TXT，每轮按 SRV 解析同组节点。**scatter 核心只认发现提供者 SPI**（`ScatterDiscoveryProvider`）：`dns-zone` 非空时选 SPI `dns`（实现随 `utils-support-dns-starter` 引入），本 starter 把 7 项配置映射成 `discovery("dns")` + `options`；DNS 实现内部再按 SPI 名取三种提供商（解析器 / 内嵌服务端 / 云记录管理器）：
+
+| 配置路径 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `plugin.scatter.dns-server-address` | `String` | 无 → 系统解析链路 | 解析器定向查询的 DNS 服务器（`host` 或 `host:port`）；按名自建内嵌服务端时自动指向它 |
+| `plugin.scatter.dns-resolver-name` | `String` | `jndi` | 解析器实现：`jndi`（零依赖）/ `dnsjava`（EDNS(0)，需 `utils-support-dns-starter`） |
+| `plugin.scatter.dns-server-name` | `String` | 无 | 内嵌 DNS 服务端实现：`simple`（UDP）/ `dnsjava`（UDP+TCP+EDNS）；留空不创建 |
+| `plugin.scatter.dns-publisher-name` | `String` | 无 | 云 DNS 记录管理器实现名（如 `cloudflare`）；与内嵌二选一，内嵌优先 |
+| `plugin.scatter.dns-server-port` | `int` | `53` | 内嵌服务端监听端口；`0` = 系统分配（测试），非特权环境用 `5353` |
+| `plugin.scatter.dns-ttl` | `int` | `30` | 自身记录 TTL（秒） |
+
+```yaml
+plugin:
+  scatter:
+    dns-zone: scatter.local
+    dns-resolver-name: dnsjava
+    dns-server-name: dnsjava
+    dns-server-port: 5353
+```
+
+`dnsjava` 实现需引入 `utils-support-dns-starter`；用 `simple` + `jndi` 时零第三方依赖（仅 UDP）。云 DNS 需宿主引入对应实现（如 `utils-support-cloudflare-starter`）。按名自建的内嵌服务端在应用关闭（`close()`）时停止。
+
 #### 周期与容错
 
 | 配置路径 | 类型 | ≤0 时 utils 缺省 | 说明 |
@@ -330,7 +361,7 @@ plugin:
     filter-order: -100
 ```
 
-### 5.3 三种发现模式完整示例
+### 5.3 发现模式完整示例
 
 **模式一：seed 引导（跨网段 / 跨机房首选）**——各节点端口一致，非引导节点配 `seeds`：
 
@@ -379,7 +410,23 @@ plugin:
     # 多播组固定 239.255.0.1（utils 缺省，本 starter 未暴露修改项）
 ```
 
-> 三种模式下，业务端点（`server.port`）都会登记进服务池；self-balance 转发永远走 HTTP 业务端口，不会打到组网端口。
+**模式四：DNS 服务发现（跨网段 / 跨机房，走共享 DNS 或内嵌服务端）**——`dns-zone` 非空即启用，优先级高于 udp/tcp 自动发现：
+
+```yaml
+plugin:
+  scatter:
+    enabled: true
+    port: 9700
+    dns-zone: scatter.local
+    dns-resolver-name: dnsjava        # 或 jndi
+    dns-server-name: dnsjava          # 内嵌服务端；已有共享 DNS 时留空并配 dns-server-address
+    dns-server-port: 5353             # 53 需管理员权限
+    # dns-publisher-name: cloudflare  # 或改用云 DNS 记录管理器（与 dns-server-name 二选一）
+```
+
+节点登记为 SRV（`_scatter-<group>._tcp.<zone>`）+ A + TXT（`serverId=` 与元数据），每轮按 SRV 解析同组节点。**scatter 核心经 `ScatterDiscoveryProvider` SPI 选中 `dns` 实现（不依赖 DNS 类型）**；DNS 实现内部再按 SPI 名取三种提供商（`DnsResolverProvider` / `DnsServerProvider` / `DnsProvider`）。本 starter 只做配置映射：`dns-zone` 非空 → `discovery("dns")` + `options`（`dns.zone` / `dns.resolver` / `dns.server` / `dns.publisher` / `dns.server-port` / `dns.server-address` / `dns.ttl`）；按名自建的内嵌服务端在 `close()` 时停止，解析器自动指向它。`dnsjava` 实现位于 `utils-support-dns-starter`（UDP+TCP+EDNS），`simple`/`jndi` 在 utils common（零依赖）。
+
+> 各模式下，业务端点（`server.port`）都会登记进服务池；self-balance 转发永远走 HTTP 业务端口，不会打到组网端口。
 
 ### 5.4 生产配置建议
 

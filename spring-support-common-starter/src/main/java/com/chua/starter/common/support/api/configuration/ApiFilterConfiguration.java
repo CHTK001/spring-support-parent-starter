@@ -187,6 +187,11 @@ public class ApiFilterConfiguration  {
                 chain.doFilter(request, response);
                 return;
             }
+            // 配置控制台自身豁免：否则前端打开 ApiSignOpen 后连关闭它的请求也会被 403 挡住（自锁）
+            if (NonceUtils.isSignExemptPath(req.getRequestURI())) {
+                chain.doFilter(request, response);
+                return;
+            }
             if (!NonceUtils.hasSignHeaders(req)) {
                 if (isApiSignOpen()) {
                     log.warn("[Nonce][XHR] ApiSignOpen 已开启，请求缺少签名头 uri={}", req.getRequestURI());

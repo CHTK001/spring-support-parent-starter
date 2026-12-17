@@ -346,10 +346,24 @@ public class NonceUtils {
     }
 
     /**
-     * 判断请求是否携带完整签名头（有则后端尝试验证）
+     * 强制签名豁免路径（配置控制台自身）。
+     *
+     * <p>{@code ApiSignOpen} 的读写走 {@code /v2/setting/**}；若这些端点也被强制签名挡住，
+     * 前端在没有签名实现时一旦打开开关就再也无法关闭，形成自锁。因此仅对该前缀豁免，
+     * 业务接口仍然照常校验签名。</p>
+     *
+     * @param uri 请求 URI（可能包含上下文路径）
+     * @return true 表示该路径豁免强制签名
+     */
+    public static boolean isSignExemptPath(String uri) {
+        return null != uri && uri.contains("/v2/setting/");
+    }
+
+    /**
+     * 判断请求是否携带完整签名头（x-nonce / x-sign / x-timestamp / x-req-fingerprint）。
      *
      * @param request 请求
-     * @return 是否包含 x-nonce、x-标志、x-时间戳、x-req-fingerprint
+     * @return true 表示四个签名头都已携带
      */
     public static boolean hasSignHeaders(HttpServletRequest request) {
         return StringUtils.hasText(request.getHeader("x-nonce"))

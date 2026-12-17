@@ -19,8 +19,22 @@
 
 ## 3. SPI 支持矩阵
 
+> 状态按「已注册且实现可解析」判定；端到端验收见 §2 与 §4。
+
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
+| JobScanCache | none / noop / off | com.chua.starter.job.mybatis.cache.NoopScanCache | spring-support-job-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.starter.job.mybatis.cache.JobScanCache |
+| JobScanCache | memory / ttl | com.chua.starter.job.mybatis.cache.ScanCache | spring-support-job-starter | 支持（已注册） | 同上索引 |
+| LeaderElectionResolver | in-memory | com.chua.starter.job.support.cluster.InMemoryLeaderElectionResolver | spring-support-job-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.starter.job.support.cluster.LeaderElectionResolver |
+| LeaderElectionResolver | mysql / mybatis | com.chua.starter.job.mybatis.store.MysqlLeaderElectionResolver | spring-support-job-starter | 支持（已注册） | 同上索引 |
+| LeaderElectionResolver | redis | com.chua.starter.job.redis.RedisLeaderElectionResolver | spring-support-job-starter | 支持（已注册） | 同上索引 |
+| JobRepository | in-memory / memory | com.chua.starter.job.support.dispatch.InMemoryJobRepository | spring-support-job-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.starter.job.support.dispatch.JobRepository |
+| GlueSynthesizer | java | com.chua.starter.job.support.glue.JavaGlueSynthesizer | spring-support-job-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.starter.job.support.glue.GlueSynthesizer |
+| GlueSynthesizer | default / plain / passthrough | com.chua.starter.job.support.glue.PassThroughGlueSynthesizer | spring-support-job-starter | 支持（已注册） | 同上索引 |
+| JobLogRepository | none / noop | com.chua.starter.job.support.log.NoopJobLogRepository | spring-support-job-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.starter.job.support.log.JobLogRepository |
+| JobLogSink | stdout / console | com.chua.starter.job.support.log.StdoutJobLogSink | spring-support-job-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.starter.job.support.log.JobLogSink |
+| JobLogSink | file | com.chua.starter.job.support.log.FileJobLogSink | spring-support-job-starter | 支持（已注册） | 同上索引 |
+
 
 
 ## 4. 任务：已完成

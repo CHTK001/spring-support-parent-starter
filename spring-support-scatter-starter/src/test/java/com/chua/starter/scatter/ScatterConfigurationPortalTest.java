@@ -20,6 +20,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -107,6 +108,35 @@ class ScatterConfigurationPortalTest {
         assertFalse(props.isEnabled());
         assertEquals("udp", props.getProtocol());
         assertEquals(9700, props.getPort());
+    }
+
+    @Test
+    void dnsPropertiesBindAndDefaults() {
+        ScatterProperties defaults = new ScatterProperties();
+        assertEquals("jndi", defaults.getDnsResolverName());
+        assertEquals(53, defaults.getDnsServerPort());
+        assertEquals(30, defaults.getDnsTtl());
+        assertNull(defaults.getDnsZone());
+
+        StandardEnvironment env = new StandardEnvironment();
+        env.getPropertySources().addFirst(new MapPropertySource("dns", Map.of(
+                "plugin.scatter.dns-zone", "scatter.local",
+                "plugin.scatter.dns-server-address", "10.0.0.10:5353",
+                "plugin.scatter.dns-resolver-name", "dnsjava",
+                "plugin.scatter.dns-server-name", "dnsjava",
+                "plugin.scatter.dns-publisher-name", "cloudflare",
+                "plugin.scatter.dns-server-port", "5353",
+                "plugin.scatter.dns-ttl", "60")));
+        BindResult<ScatterProperties> result = Binder.get(env).bind(ScatterProperties.PREFIX, ScatterProperties.class);
+        assertTrue(result.isBound());
+        ScatterProperties props = result.get();
+        assertEquals("scatter.local", props.getDnsZone());
+        assertEquals("10.0.0.10:5353", props.getDnsServerAddress());
+        assertEquals("dnsjava", props.getDnsResolverName());
+        assertEquals("dnsjava", props.getDnsServerName());
+        assertEquals("cloudflare", props.getDnsPublisherName());
+        assertEquals(5353, props.getDnsServerPort());
+        assertEquals(60, props.getDnsTtl());
     }
 
     @Test

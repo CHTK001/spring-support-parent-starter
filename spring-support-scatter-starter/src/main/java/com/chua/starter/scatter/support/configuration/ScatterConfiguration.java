@@ -163,6 +163,30 @@ public class ScatterConfiguration {
         if (notBlank(properties.getPersistenceFile())) {
             builder.persistenceFile(properties.getPersistenceFile());
         }
+        // DNS 服务发现：zone 非空即启用；scatter 核心只认发现提供者 SPI 名与参数，
+        // 具体实现（DnsScatterDiscovery）由 utils-support-dns-starter 提供。
+        if (notBlank(properties.getDnsZone())) {
+            builder.discovery("dns");
+            builder.option("dns.zone", properties.getDnsZone().trim());
+            if (notBlank(properties.getDnsServerAddress())) {
+                builder.option("dns.server-address", properties.getDnsServerAddress().trim());
+            }
+            if (notBlank(properties.getDnsResolverName())) {
+                builder.option("dns.resolver", properties.getDnsResolverName().trim());
+            }
+            if (notBlank(properties.getDnsServerName())) {
+                builder.option("dns.server", properties.getDnsServerName().trim());
+            }
+            if (notBlank(properties.getDnsPublisherName())) {
+                builder.option("dns.publisher", properties.getDnsPublisherName().trim());
+            }
+            if (properties.getDnsServerPort() >= 0) {
+                builder.option("dns.server-port", properties.getDnsServerPort());
+            }
+            if (properties.getDnsTtl() > 0) {
+                builder.option("dns.ttl", properties.getDnsTtl());
+            }
+        }
 
         Scatter delegate = builder.build();
         delegate.start();

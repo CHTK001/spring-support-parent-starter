@@ -1,11 +1,12 @@
 package com.chua.starter.datalake.service;
 
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
-import com.chua.datalake.support.model.DeltaEvent;
 import com.chua.datalake.support.spi.collection.ActiveCollector;
 import com.chua.datalake.support.spi.collection.PassiveCollector;
-import com.chua.datalake.support.spi.history.DeltaHistoryStore;
+import com.chua.travel.model.TimeRawRecord;
+import com.chua.travel.spi.TimeRawEngine;
 import com.chua.datalake.support.spi.pipeline.PipelineEngine;
 import com.chua.starter.datalake.collector.HttpInboundCollector;
 import lombok.extern.slf4j.Slf4j;
@@ -38,9 +39,9 @@ public class DlServiceRuntime {
     private final PipelineEngine engine;
 
     /**
-     * 历史存储（可选；装配层注入，未注入时历史功能整体关闭，不影响投递）
+     * 时间回溯引擎（可选；装配层注入，未注入时历史留痕整体关闭，不影响投递）
      */
-    private volatile DeltaHistoryStore historyStore;
+    private volatile TimeRawEngine timeRawEngine;
 
     /**
      * 运行中的服务实例
@@ -57,17 +58,17 @@ public class DlServiceRuntime {
     }
 
     /**
-     * 注入历史存储（装配层调用；可选，未注入时历史留痕关闭）。
+     * 注入时间回溯引擎（装配层调用；可选，未注入时历史留痕关闭）。
      *
-     * @param historyStore 历史存储，可为 null 表示关闭
+     * @param timeRawEngine 时间回溯引擎，可为 null 表示关闭
      */
-    public void setHistoryStore(DeltaHistoryStore historyStore) {
-        this.historyStore = historyStore;
+    public void setTimeRawEngine(TimeRawEngine timeRawEngine) {
+        this.timeRawEngine = timeRawEngine;
     }
 
-    /** 历史存储（未注入返回 null）。 */
-    public DeltaHistoryStore historyStore() {
-        return historyStore;
+    /** 时间回溯引擎（未注入返回 null）。 */
+    public TimeRawEngine timeRawEngine() {
+        return timeRawEngine;
     }
 
     /**
@@ -143,27 +144,29 @@ public class DlServiceRuntime {
      * 历史未装配或写入失败只告警，不阻断正常投递。
      */
     private void recordHistory(ServiceInstance instance, String pipelineId, DataEnvelope envelope) {
-        DeltaHistoryStore store = historyStore;
+        TimeRawEngine store = timeRawEngine;
         if (store == null) {
             return;
         }
         try {
-            long ingestMillis = envelope.getTimestamp() > 0
-                    ? envelope.getTimestamp() : System.currentTimeMillis();
-            java.time.LocalDateTime ingest = java.time.LocalDateTime.ofInstant(
-                    java.time.Instant.ofEpochMilli(ingestMillis), java.time.ZoneId.systemDefault());
-            DeltaEvent event = DeltaEvent.builder()
-                    .traceId(envelope.getTraceId())
-                    .pipelineId(pipelineId)
-                    .serviceId(instance.definition == null ? null : instance.definition.id())
-                    .topics(envelope.getTopics())
-                    .eventTime(ingest)
-                    .ingestTime(ingest)
-                    .payload(envelope.getParsed() == null ? Map.of() : new LinkedHashMap<>(envelope.getParsed()))
-                    .build();
-            long seq = store.append(event);
+            long ingestMillis = System.currentTimeMillis();
+            Map<String, String> tags = new LinkedHashMap<>();
+            tags.put("pipelineId", pipelineId);
+            if (instance.definition != null && instance.definition.id() != null) {
+                tags.put("serviceId", instance.definition.id());
+            }
+            if (envelope.getTopics() != null && !envelope.getTopics().isEmpty()) {
+                tags.put("topics", String.join(",", envelope.getTopics()));
+            }
+            TimeRawRecord record = new TimeRawRecord(0L, "datalake-event", pipelineId,
+                    "", "", "", "", null, null, null,
+                    Json.toJson(envelope.getParsed() == null ? Map.of() : envelope.getParsed()),
+                    envelope.getTimestamp() > 0 ? envelope.getTimestamp() : ingestMillis,
+                    ingestMillis, 0L, 0L,
+                    "", envelope.getTraceId(), "", tags);
+            long seq = store.append(record);
             envelope.setSeq(seq);
-            envelope.addTrace("delta-history seq=" + seq);
+            envelope.addTrace("travel seq=" + seq);
         } catch (Exception e) {
             log.warn("[datalake-service] 历史留痕失败（不阻断投递）: traceId={}, cause={}",
                     envelope.getTraceId(), e.getMessage(), e);

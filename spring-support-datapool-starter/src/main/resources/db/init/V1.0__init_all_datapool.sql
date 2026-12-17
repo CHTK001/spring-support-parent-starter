@@ -1,5 +1,5 @@
 -- =====================================================================
--- V1.0__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
+-- V3.8__init_all_datapool.sql - spring-support-datapool-starter 全量表结构
 -- 2026-12-01 合并: 原 V3.1__init_all_datapool.sql（建表基线）与
 --   V3.2__init_backup_and_sync.sql（备份历史 / 同步任务 / 运行日志）
 --   按原顺序并入本文件并删除原文件；换新文件名以便存量库补跑新增内容。
@@ -650,5 +650,5 @@ CREATE TABLE IF NOT EXISTS `ms_sync_task_run_log` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据同步任务执行过程日志';
 
 -- 2026-12-17 补齐：实体 MsBackupHistory.available（产物是否可用）DDL 缺列
+-- 只用可移植写法：ADD COLUMN IF NOT EXISTS（MySQL 由转换器展开为判存动态 SQL，H2 原生支持）
 ALTER TABLE ms_backup_history ADD COLUMN IF NOT EXISTS available TINYINT NOT NULL DEFAULT 1;
-

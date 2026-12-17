@@ -101,6 +101,12 @@ public class ApiRequestDecodeBodyAdvice implements RequestBodyAdvice  {
             return inputMessage;
         }
 
+        // 配置控制台自身豁免：ApiSignOpen 的读写不能被它自己挡住（否则无法关闭）
+        if (NonceUtils.isSignExemptPath(requestPath)) {
+            log.debug("[RequestSign] 配置控制台路径 {} 豁免强制签名，跳过校验", requestPath);
+            return inputMessage;
+        }
+
         HttpServletRequest request = getRequest();
         if (request == null) {
             return inputMessage;

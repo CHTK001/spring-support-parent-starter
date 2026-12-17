@@ -267,20 +267,28 @@ public class KvLoggerEventStore implements LoggerEventStore {
         // 流式分批扫描：凑满 limit+1 条匹配即可判定还有下一页并收口，
         // 避免全量物化大前缀数据把堆打爆
         List<Object[]> matched = new ArrayList<>();
+        int scanned = 0;
         // 首屏若带时间窗，把起始键跳到窗口起点（键内 D16 时间戳与字典序同序）。
         if (afterKey.isEmpty() && start != null && start > 0L) {
             afterKey = prefix + String.format("%016d", Math.max(0L, start - 1L));
         }
-        while (matched.size() < limit + 1) {
+        while (matched.size() < limit + 1 && scanned < TRACE_SCAN_MAX) {
             Map<String, String> batch = kv.findAllByPrefix(prefix, afterKey, SCAN_BATCH);
             if (batch.isEmpty()) {
                 break;
             }
+            boolean windowEnded = false;
             for (Map.Entry<String, String> en : batch.entrySet()) {
                 afterKey = en.getKey();
+                scanned++;
                 long[] order = keyOrder(en.getKey());
                 if (order == null) {
                     continue;
+                }
+                // 升序扫描到窗口终点即收口（键内时间戳与字典序同序）
+                if (end != null && end > 0L && order[0] > end) {
+                    windowEnded = true;
+                    break;
                 }
                 if (!fullKeyCursor && (order[0] < cTs || (order[0] == cTs && order[1] <= cSeq))) {
                     continue;
@@ -295,6 +303,9 @@ public class KvLoggerEventStore implements LoggerEventStore {
                         break;
                     }
                 }
+            }
+            if (windowEnded) {
+                break;
             }
         }
         boolean hasMore = matched.size() > limit;
@@ -332,13 +343,24 @@ public class KvLoggerEventStore implements LoggerEventStore {
                                   String traceId, String loggerName, Boolean hasTrace, Long start, Long end, int limit) {
         List<LoggerEvent> collected = new ArrayList<>();
         String beforeKey = "";
-        while (collected.size() < limit) {
+        boolean reachedWindowStart = false;
+        int scanned = 0;
+        // 两个收口条件缺一不可：① 键内时间戳早于窗口起点（倒序扫描后只会更早）；
+        // ② 扫描条数预算。缺了它们按 traceId 查一条旧链路会把整张事件表扫穿——
+        // 界面表现就是链路详情一直转圈、永远等不到结果。
+        while (collected.size() < limit && scanned < TRACE_SCAN_MAX && !reachedWindowStart) {
             Map<String, String> batch = kv.findAllByPrefixDesc(prefix, beforeKey, SCAN_BATCH);
             if (batch.isEmpty()) {
                 break;
             }
             for (Map.Entry<String, String> en : batch.entrySet()) {
                 beforeKey = en.getKey();
+                scanned++;
+                long[] order = keyOrder(en.getKey());
+                if (order != null && start != null && start > 0L && order[0] < start) {
+                    reachedWindowStart = true;
+                    break;
+                }
                 LoggerEvent event = parseEvent(en.getValue());
                 if (event == null) {
                     continue;

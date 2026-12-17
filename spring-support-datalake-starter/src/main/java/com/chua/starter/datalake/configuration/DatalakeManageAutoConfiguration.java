@@ -5,7 +5,8 @@ import com.chua.datalake.support.lookup.ServiceLookup;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.server.DatalakeServerBuilder;
 import com.chua.datalake.support.sink.JdbcSink;
-import com.chua.datalake.support.spi.history.DeltaHistoryStore;
+import com.chua.travel.sink.TravelHistorySink;
+import com.chua.travel.spi.TimeRawEngine;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
 import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.starter.datalake.collector.HttpInboundCollector;
@@ -217,14 +218,50 @@ public class DatalakeManageAutoConfiguration {
     @ConditionalOnMissingBean(DlServiceRuntime.class)
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
     public DlServiceRuntime dlServiceRuntime(DatalakeServer server,
-                                             ObjectProvider<DeltaHistoryStore> historyStoreProvider) {
+                                             ObjectProvider<TimeRawEngine> timeRawEngineProvider) {
         DlServiceRuntime runtime = new DlServiceRuntime(server.getPipelineEngine());
-        DeltaHistoryStore historyStore = historyStoreProvider.getIfAvailable();
-        if (historyStore != null) {
-            runtime.setHistoryStore(historyStore);
-            log.info("[datalake-manage] 已为服务运行时注入历史存储（事件留痕开启）");
+        TimeRawEngine engine = timeRawEngineProvider.getIfAvailable();
+        if (engine != null) {
+            runtime.setTimeRawEngine(engine);
+            log.info("[datalake-manage] 已为服务运行时注入时间回溯引擎（事件留痕开启）");
         }
         return runtime;
+    }
+
+    /**
+     * 回溯 Sink 接线：数据湖服务端构建后，把时间回溯引擎注入所有已注册的 {@code TravelHistorySink}。
+     *
+     * <p>Sink 由 SPI 创建、服务端构建后登记，故用 Bean 工厂方法在服务端就绪时统一接线；
+     * 未装配时间回溯引擎时不接线，Sink 写入会以明确告警失败而不是伪造成功。</p>
+     *
+     * @param server         数据湖服务端
+     * @param engineProvider 时间回溯引擎（可选）
+     * @return 接线占位
+     */
+    @Bean
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public TravelSinkWiring datalakeTravelSinkWiring(DatalakeServer server,
+                                                     ObjectProvider<TimeRawEngine> engineProvider) {
+        TimeRawEngine engine = engineProvider.getIfAvailable();
+        if (engine != null) {
+            int wired = 0;
+            for (var sink : server.getSinkManager().allSinks()) {
+                if (sink instanceof TravelHistorySink historySink) {
+                    historySink.withEngine(engine);
+                    wired++;
+                }
+            }
+            if (wired > 0) {
+                log.info("[datalake-manage] 已为 {} 个回溯 Sink 注入时间回溯引擎", wired);
+            }
+        }
+        return new TravelSinkWiring();
+    }
+
+    /**
+     * 接线占位类型（动作已在工厂方法内完成，避免零 Bean 警告）。
+     */
+    public static final class TravelSinkWiring {
     }
 
     /**
@@ -265,17 +302,10 @@ public class DatalakeManageAutoConfiguration {
     public DatalakeManageController datalakeManageController(DatalakeServer server,
                                                              ObjectProvider<HttpInboundCollector> inboundCollector,
                                                              org.springframework.core.env.Environment environment,
-                                                             ObjectProvider<DlServiceRuntime> serviceRuntime,
-                                                             ObjectProvider<DeltaHistoryStore> historyStoreProvider) {
+                                                             ObjectProvider<DlServiceRuntime> serviceRuntime) {
         String token = environment.getProperty("datalake.inbound.token", "");
-        DatalakeManageController controller = new DatalakeManageController(server, inboundCollector.getIfAvailable(), token,
+        return new DatalakeManageController(server, inboundCollector.getIfAvailable(), token,
                 serviceRuntime.getIfAvailable());
-        DeltaHistoryStore historyStore = historyStoreProvider.getIfAvailable();
-        if (historyStore != null) {
-            controller.setHistoryStore(historyStore);
-            log.info("[datalake-manage] 已为管理端点注入历史存储（管线保存写配置版本）");
-        }
-        return controller;
     }
 
     /**

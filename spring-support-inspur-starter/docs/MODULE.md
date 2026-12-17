@@ -32,7 +32,9 @@
 
 ## 3. SPI 支持矩阵
 
-本模块无 SPI 提供与消费：`rg -n "@Spi|META-INF/extensions" spring-support-inspur-starter` 无命中；能力以静态方法/普通类暴露。
+| SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
+| --- | --- | --- | --- | --- | --- |
+| 本模块无 SPI 提供与消费 | — | — | spring-support-inspur-starter | 支持（无 SPI） | `rg -n "@Spi|META-INF/extensions" spring-support-inspur-starter` 零命中；能力以静态方法/普通类暴露 |
 
 ## 4. 任务：已完成
 

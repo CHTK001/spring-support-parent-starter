@@ -6,6 +6,7 @@ import com.chua.captcha.verify.VerificationConfig;
 import com.chua.captcha.verify.VerificationRequest;
 import com.chua.captcha.verify.Verifications;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.util.Map;
 
@@ -21,11 +22,14 @@ import java.util.Map;
  */
 public class LoginVerificationService {
 
-    private final CaptchaCodeStore store;
+    private final ObjectProvider<CaptchaCodeStore> stores;
     private final ThirdPartyCaptchaService thirdParty;
 
-    public LoginVerificationService(CaptchaCodeStore store, ThirdPartyCaptchaService thirdParty) {
-        this.store = store;
+    /** 运行期解析出的答案存储（宿主的 @Primary 实现优先） */
+    private volatile CaptchaCodeStore resolvedStore;
+
+    public LoginVerificationService(ObjectProvider<CaptchaCodeStore> stores, ThirdPartyCaptchaService thirdParty) {
+        this.stores = stores;
         this.thirdParty = thirdParty;
     }
 
@@ -49,7 +53,7 @@ public class LoginVerificationService {
      */
     public CaptchaVerifyResult verifyTotp(String secret, String code) {
         return Verifications.verify("totp", VerificationRequest.totp(secret, code),
-                VerificationConfig.of(Map.of(), store));
+                VerificationConfig.of(Map.of(), store()));
     }
 
     /**
@@ -66,15 +70,20 @@ public class LoginVerificationService {
     }
 
     /**
-     * 当前生效的答案存储（签发端点保存答案时用）。
+     * 当前生效的答案存储（签发端点保存答案时用）：宿主的 {@code @Primary} 实现优先。
      *
-     * @return 存储
+     * @return 存储；宿主没有任何捕获时返回 null
      */
     public CaptchaCodeStore store() {
-        return store;
+        CaptchaCodeStore current = resolvedStore;
+        if (current == null) {
+            current = stores == null ? null : stores.getIfAvailable();
+            resolvedStore = current;
+        }
+        return current;
     }
 
     private VerificationConfig config() {
-        return VerificationConfig.of(Map.of(), store);
+        return VerificationConfig.of(Map.of(), store());
     }
 }

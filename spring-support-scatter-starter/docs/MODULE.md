@@ -1,4 +1,4 @@
-模块：spring-support-scatter-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-scatter-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：spring-support-scatter-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-scatter-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -18,6 +18,7 @@
 | 健康结构化检查 | 支持 | `ScatterManagementController.health` 的 `checks[]`（scheduler/lastRound/members），老字段不变 |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
+| DNS 发现模式配置映射（`plugin.scatter.dns-*`） | 支持 | `ScatterProperties` 新增 7 项 + `ScatterConfiguration.scatter(...)` 映射为 `discovery("dns")` + `options`（`dns.zone`/`dns.resolver`/…）；`ScatterConfigurationPortalTest#dnsPropertiesBindAndDefaults` 绑定断言 |
 
 ## 3. SPI 支持矩阵
 
@@ -26,6 +27,8 @@
 | 本模块无 SPI 提供与消费 | - | - | spring-support-scatter-starter | 未实测 | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
 
 ## 4. 任务：已完成
+
+- ~~DNS 服务发现配置映射：新增 `plugin.scatter.dns-zone / dns-server-address / dns-resolver-name / dns-server-name / dns-publisher-name / dns-server-port / dns-ttl`，在 `scatter(...)` 中映射为 `builder.discovery("dns")` + `builder.option(...)`（scatter 核心只认发现提供者 SPI 与 `options`，DNS 实现归 utils-support-dns-starter）~~（2026-12-17，证据：`mvn -o -f spring-support-scatter-starter/pom.xml test -Dtest=ScatterConfigurationPortalTest#dnsPropertiesBindAndDefaults` Tests run: 1, Failures: 0；README 配置总表/逐项详解/发现模式示例与本文档同步）
 
 - ~~管理面总开关缺省开启：`plugin.scatter.management.enabled` 改 `matchIfMissing=true` + 属性默认 `true`（写端点 `write-enabled` 仍缺省关闭）~~（2026-12-16，证据：compile EXIT=0；两宿主未部署本模块，现网无影响）
 
@@ -40,10 +43,12 @@
 ## 6. 任务：未完成
 
 - 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
+- **既有测试与缺省值不符（非本次引入）**：`ScatterConfigurationPortalTest#propertiesPrefixAndDefaults` 仍断言 `management.enabled=false`，而 `ScatterProperties.Management.enabled` 自 2026-12-16 起缺省 `true`；该用例在本次改动前的 HEAD 即为红。未在本次修改（属他人口径变更后的陈旧断言，待其归属会话或后续任务统一）
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`ScatterManagementController`（只读管理面与聚合）、`ScatterAdminController`（写端点）、`ScatterForwardEngine`/`SelfBalanceFilter`（转发与熔断）、`ScatterMetrics`（转发统计与分钟时序）。
 - 当前有效口径：成员排序在服务端过滤后、分页前执行（`sort/order`）；健康端点除老字段外还有 `checks[]` 三项结构化结论；写端点走宿主既有鉴权与审计。
 - 易踩坑：`getWeight()` 是原始 `double`（不可判 null）；发现间隔方法是 `getAutoDiscoveryInterval()`；成员排序方向缺省数值型降序、`serverId` 升序。
-- 最近一次大任务结论：组网管理面增强已落地（成员服务端排序、健康结构化检查），门户测试 10/10 通过；浏览器逐控件生产级验收仍未打通，不以登录通过冒充面板通过。
+- 最近一次大任务结论：DNS 发现模式已可从 Spring 配置启用（`plugin.scatter.dns-*` 7 项 → `discovery("dns")` + `options`，zone 非空才生效），DNS 实现与三门户归 `utils-support-dns-starter`（scatter 核心零 DNS 类型依赖）；既有 `propertiesPrefixAndDefaults` 断言陈旧（见 §6），不得据此判本次改动回归。此前管理面增强（成员排序、健康结构化检查）已落地，但**浏览器逐控件生产级验收仍未打通**，不以登录通过冒充面板通过。
+- DNS 配置口径：`dns-server-port` 缺省 53（需管理员权限），非特权环境用 5353/0（0=系统分配）；`dns-resolver-name` 缺省 `jndi`，`dnsjava` 需宿主引入 `utils-support-dns-starter`；`dns-publisher-name` 与 `dns-server-name` 二选一（内嵌优先），云 DNS 需另引实现。**未引入 dns-starter 时 `discovery=dns` 会告警并回落 route（tcp 网段 gossip）**，不静默当 DNS 用。

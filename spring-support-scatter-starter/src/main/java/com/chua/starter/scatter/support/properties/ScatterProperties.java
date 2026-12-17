@@ -41,8 +41,9 @@ import java.util.Map;
  * <ol>
  *   <li>{@code seeds} 非空 → <b>seed 引导模式</b>：只与 seed 同步成员表、seed 扩散、最小
  *       nodeId 选举，不扫网段（跨网段 / 跨机房首选）；</li>
- *   <li>配置了 DNS zone → DNS 服务发现（本 starter 未暴露 DNS 配置项，需要时直接用 utils
- *       {@code ScatterBuilder} API）；</li>
+ *   <li>配置了 {@code dns-zone} → <b>DNS 服务发现</b>：以 SRV/A/TXT 记录承载节点表，
+ *       三种提供商（解析器 / 内嵌服务端 / 云记录管理器）按 {@code dns-resolver-name}、
+ *       {@code dns-server-name}、{@code dns-publisher-name} 从 DNS 门户取用；</li>
  *   <li>{@code auto-discovery=true} 且 {@code protocol=udp} → <b>多播 + 广播宣告</b>：每轮向
  *       255.255.255.255 与多播组 239.255.0.1 宣告成员表，不逐台探测；</li>
  *   <li>{@code auto-discovery=true} 且 {@code protocol=tcp}（默认）→ <b>网段 gossip 扫描</b>：
@@ -190,6 +191,74 @@ public class ScatterProperties {
      * <p>示例：{@code plugin.scatter.subnet=192.168.50.0/24}</p>
      */
     private String subnet;
+
+    /**
+     * DNS 服务发现的 zone 域名（如 {@code scatter.local}）；非空即进入 DNS 发现模式，
+     * 优先级高于 udp/tcp 自动发现。
+     *
+     * <p>节点把自身登记为 SRV（{@code _scatter-<group>._tcp.<zone>}）+ A + TXT，
+     * 再按 SRV 解析同组节点。至少需要一条发布通道（{@code dns-server-name} 内嵌服务端
+     * 或 {@code dns-publisher-name} 云 DNS）；都没有时本节点只读不写（观察者模式）。</p>
+     *
+     * <p>示例：{@code plugin.scatter.dns-zone=scatter.local}</p>
+     */
+    private String dnsZone;
+
+    /**
+     * DNS 解析器定向查询的服务器地址（{@code host} 或 {@code host:port}，
+     * 如 {@code 127.0.0.1:5353}）；留空走宿主系统解析链路。
+     *
+     * <p>按名自建内嵌服务端（{@code dns-server-name}）时会自动指向该服务端，无需填写。</p>
+     *
+     * <p>示例：{@code plugin.scatter.dns-server-address=10.0.0.10:53}</p>
+     */
+    private String dnsServerAddress;
+
+    /**
+     * DNS 解析器 SPI 名：{@code jndi}（缺省，零依赖）或 {@code dnsjava}
+     * （引入 {@code utils-support-dns-starter} 后可用；EDNS(0) 与大 TXT 更稳）。
+     *
+     * <p>示例：{@code plugin.scatter.dns-resolver-name=dnsjava}</p>
+     */
+    private String dnsResolverName = "jndi";
+
+    /**
+     * 内嵌 DNS 服务端 SPI 名：{@code simple}（零依赖，UDP）或 {@code dnsjava}
+     * （UDP+TCP+EDNS）；留空则不创建（由宿主注入实例或改用云 DNS）。
+     *
+     * <p>本 starter 只创建并启动该服务端，绑定端口见 {@code dns-server-port}。</p>
+     *
+     * <p>示例：{@code plugin.scatter.dns-server-name=dnsjava}</p>
+     */
+    private String dnsServerName;
+
+    /**
+     * 云 DNS 记录管理器 SPI 名（如 {@code cloudflare}）；留空则不创建。
+     *
+     * <p>与 {@code dns-server-name} 二选一：内嵌服务端优先。云 DNS 需要宿主另外引入对应实现。</p>
+     *
+     * <p>示例：{@code plugin.scatter.dns-publisher-name=cloudflare}</p>
+     */
+    private String dnsPublisherName;
+
+    /**
+     * 按名创建内嵌 DNS 服务端时的监听端口，缺省 {@code 53}。
+     *
+     * <p>标准 DNS 端口需要管理员权限；测试或非特权环境改为 {@code 5353} 等高位端口，
+     * 并让各节点 {@code dns-server-address} 指向它。</p>
+     *
+     * <p>示例：{@code plugin.scatter.dns-server-port=5353}</p>
+     */
+    private int dnsServerPort = 53;
+
+    /**
+     * DNS 发现模式下自身记录的 TTL（秒），缺省 {@code 30}。
+     *
+     * <p>内嵌服务端场景每轮发现都会刷新自身记录；TTL 只影响对端缓存时间。</p>
+     *
+     * <p>示例：{@code plugin.scatter.dns-ttl=60}</p>
+     */
+    private int dnsTtl = 30;
 
     /**
      * 是否开启自动发现，缺省 {@code true}。与 {@code seeds} 二选一，{@code seeds} 非空时优先

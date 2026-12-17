@@ -63,8 +63,8 @@ public class LoginVerificationConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    public LoginVerificationService loginVerificationService(CaptchaCodeStore store,
+    public LoginVerificationService loginVerificationService(ObjectProvider<CaptchaCodeStore> stores,
                                                              ObjectProvider<ThirdPartyCaptchaService> thirdParty) {
-        return new LoginVerificationService(store, thirdParty.getIfAvailable());
+        return new LoginVerificationService(stores, thirdParty.getIfAvailable());
     }
 }

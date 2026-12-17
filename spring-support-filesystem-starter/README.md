@@ -405,7 +405,7 @@ plugin:
 | 依赖 | 作用 | 缺失影响 |
 |:-----|:-----|:---------|
 | `utils-support-filestorage-starter`（4.0.0.51） | 文件服务器过滤器、预览 provider、`FileStorageFileSetting` / `FileStorageFilterSetting` SPI（`FileStorage` SPI 接口本身在 `utils-support-common-starter`） | 必需，模块无法工作 |
-| `utils-support-minio-starter` / `utils-support-alibaba-starter` / `utils-support-hunyuan-starter` / `utils-support-amazon-starter` / `utils-support-huawei-starter` | MinIO / OSS / COS / S3 / OBS 的 `FileStorage` 实现 | 对应 `providers.<name>.type` 创建失败（日志「创建 Provider 失败」），仅 `local` 可用 |
+| `utils-support-minio-starter` / `utils-support-alibaba-starter` / `utils-support-huawei-starter` | MinIO / OSS / OBS 的 `FileStorage` 实现 | 对应 `providers.<name>.type` 创建失败（日志「创建 Provider 失败」），仅 `local` 可用 |
 | `utils-support-resource-filestorage`（4.0.0.43） | 文件预览前端资源（file-viewer） | 预览页资源缺失 |
 | `utils-support-ssh-starter` / `utils-support-cad-starter`（4.0.0.51） | SFTP 远程读取 / CAD 图纸预览 | 对应预览能力不可用 |
 | `commons-compress`（1.28.0） | 压缩包预览与解压 | 压缩包功能不可用 |

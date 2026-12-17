@@ -1,20 +1,22 @@
 package com.chua.starter.datalake.service;
 
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.script.ScriptProvider;
 import com.chua.datalake.support.engine.DefaultPipelineEngine;
 import com.chua.datalake.support.model.DataEnvelope;
-import com.chua.datalake.support.model.DeltaEvent;
-import com.chua.datalake.support.model.DeltaTimeRange;
 import com.chua.datalake.support.server.DatalakeServer;
 import com.chua.datalake.support.spi.collection.ActiveCollector;
 import com.chua.datalake.support.spi.collection.PassiveCollector;
-import com.chua.datalake.support.spi.history.DeltaHistoryStore;
 import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.datalake.support.sink.StatisticSink;
 import com.chua.datalake.support.subscriber.AbstractDatalakeSubscriber;
 import com.chua.datalake.support.subscriber.PushPayload;
 import com.chua.datalake.support.subscriber.Subscriber;
+import com.chua.travel.model.TimeRawPage;
+import com.chua.travel.model.TimeRawQuery;
+import com.chua.travel.model.TimeRawRecord;
+import com.chua.travel.spi.TimeRawEngine;
 import com.chua.socket.support.session.SocketSessionTemplate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
@@ -419,9 +421,9 @@ public class DlServiceController implements DisposableBean {
         if (subscriber == null) {
             throw new IllegalArgumentException("订阅器不存在: " + id);
         }
-        DeltaHistoryStore history = runtime.historyStore();
+        TimeRawEngine history = runtime.timeRawEngine();
         if (history == null) {
-            throw new IllegalArgumentException("历史回放未启用：宿主未装配 deltaLake 历史存储（需引入 spring-support-delta-lake-starter 且配置数据源）");
+            throw new IllegalArgumentException("历史回放未启用：宿主未装配时间回溯存储（需引入 spring-support-travel-starter 且配置数据源）");
         }
         long from = 0L;
         Long to = toParam;
@@ -436,10 +438,10 @@ public class DlServiceController implements DisposableBean {
         if (from < 0) {
             from = 0L;
         }
-        List<DeltaEvent> events = history.readRange(DeltaTimeRange.ofSeq(from, to));
+        List<TimeRawRecord> events = readHistory(history, from, to);
         int delivered = 0;
         String error = null;
-        for (DeltaEvent event : events) {
+        for (TimeRawRecord event : events) {
             if (!accepts(subscriber, event)) {
                 continue;
             }
@@ -449,7 +451,7 @@ public class DlServiceController implements DisposableBean {
                 // 按事件 seq 显式置位（订阅器内部 advance() 是 +1 计数，不能对齐全局 seq）；
                 // 已被订阅器自身 advance 的老实现，后续 advanceTo 只会在 seq 更大时前进，不冲突。
                 if (subscriber instanceof AbstractDatalakeSubscriber abstractSubscriber) {
-                    abstractSubscriber.advanceTo(event.getSeq());
+                    abstractSubscriber.advanceTo(event.seq());
                 }
                 delivered++;
             } catch (Exception e) {
@@ -472,32 +474,92 @@ public class DlServiceController implements DisposableBean {
     }
 
     /** 回放筛选：订阅器声明的主题为空表示全收；事件主题与之无交集时跳过（不投递、不推进）。 */
-    private boolean accepts(Subscriber subscriber, DeltaEvent event) {
+    private boolean accepts(Subscriber subscriber, TimeRawRecord event) {
         java.util.Set<String> wanted = subscriber.topics();
         if (wanted == null || wanted.isEmpty()) {
             return true;
         }
-        java.util.Set<String> actual = event.getTopics();
+        java.util.Set<String> actual = topicsOf(event);
         if (actual == null || actual.isEmpty()) {
             return false;
         }
         return !java.util.Collections.disjoint(wanted, actual);
     }
 
-    /** 历史事件还原为信封（回放投递用；payload 作业务数据，seq 作位点）。 */
-    private DataEnvelope toEnvelope(DeltaEvent event) {
-        DataEnvelope envelope = new DataEnvelope();
-        envelope.setSeq(event.getSeq());
-        envelope.setTraceId(event.getTraceId());
-        envelope.setPipelineId(event.getPipelineId());
-        envelope.setTopics(event.getTopics());
-        envelope.setParsed(event.getPayload() == null ? Map.of() : new LinkedHashMap<>(event.getPayload()));
-        java.time.LocalDateTime ingest = event.getIngestTime() != null ? event.getIngestTime() : event.getEventTime();
-        if (ingest != null) {
-            envelope.setTimestamp(ingest.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+    /**
+     * 读回放事件：按 seq 窗分页读取数据湖事件（kind=datalake-event），页大小 1000。
+     *
+     * @param store 时间回溯引擎
+     * @param from  起始 seq（含）
+     * @param to    结束 seq（不含，null 表示到最新）
+     * @return 事件列表（按 seq 升序）
+     */
+    private List<TimeRawRecord> readHistory(TimeRawEngine store, long from, Long to) {
+        List<TimeRawRecord> out = new ArrayList<>();
+        int pageNum = 1;
+        while (pageNum <= 10_000) {
+            TimeRawPage page = store.read(new TimeRawQuery("datalake-event", null, null, null, null,
+                    null, null, null, null, from, to, null, null, null, pageNum, 1_000));
+            out.addAll(page.rows());
+            if (!page.hasNext()) {
+                break;
+            }
+            pageNum++;
         }
-        envelope.addTrace("delta-history replay seq=" + event.getSeq());
+        return out;
+    }
+
+    /**
+     * 记录标签里的主题集合。
+     *
+     * @param event 记录
+     * @return 主题集合
+     */
+    private java.util.Set<String> topicsOf(TimeRawRecord event) {
+        String raw = event.tags().get("topics");
+        if (raw == null || raw.isBlank()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<String> topics = new java.util.LinkedHashSet<>();
+        for (String part : raw.split(",")) {
+            if (!part.isBlank()) {
+                topics.add(part.trim());
+            }
+        }
+        return topics;
+    }
+
+    /** 历史记录还原为信封（回放投递用；payload 作业务数据，seq 作位点）。 */
+    private DataEnvelope toEnvelope(TimeRawRecord event) {
+        DataEnvelope envelope = new DataEnvelope();
+        envelope.setSeq(event.seq());
+        envelope.setTraceId(event.traceId());
+        envelope.setPipelineId(event.tags().get("pipelineId"));
+        envelope.setTopics(topicsOf(event));
+        envelope.setParsed(payloadOf(event.payload()));
+        if (event.ingestTime() > 0) {
+            envelope.setTimestamp(event.ingestTime());
+        }
+        envelope.addTrace("travel replay seq=" + event.seq());
         return envelope;
+    }
+
+    /**
+     * 解析载荷 JSON。
+     *
+     * @param payload JSON 串
+     * @return Map；空或非法返回空 map
+     */
+    private Map<String, Object> payloadOf(String payload) {
+        if (payload == null || payload.isBlank()) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> parsed = Json.fromJson(payload);
+            return parsed == null ? Map.of() : parsed;
+        } catch (Exception e) {
+            return Map.of();
+        }
     }
 
     /**

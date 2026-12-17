@@ -66,9 +66,11 @@ public class ActuatorProperties {
 
     /**
      * 排除的路径，这些路径不参与加固。
-     * <p>YAML：{@code plugin.actuator.exclude-paths}，默认空集合。</p>
+     * <p>YAML：{@code plugin.actuator.exclude-paths}；默认放行健康端点——
+     * 看门狗、容器探针与网关探活都打 {@code /actuator/health}，开启基础认证后
+     * 它们不会带凭据，若不默认排除会把「服务健康」探成 401。</p>
      */
-    private Set<String> excludePaths = new LinkedHashSet<>();
+    private Set<String> excludePaths = new LinkedHashSet<>(java.util.Set.of("/actuator/health", "/actuator/health/**"));
 
     /**
      * 获取 enable

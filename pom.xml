@@ -100,8 +100,8 @@
          <module>spring-support-osgi-bundle-starter</module>
          <!-- 数据中台管理：/v2/datalake/** 管理端点 + 管线配置落库（宿主 datalake.enabled=true 时生效） -->
          <module>spring-support-datalake-starter</module>
-         <!-- deltaLake Spring 装配：历史版本/时间旅行存储 Bean 与端点（随 datalake.enabled=true 生效） -->
-         <module>spring-support-datalake-deltalake-starter</module>
+         <!-- 时间回溯 Spring 装配：DataSource → TimeRawEngine、清理编排与 /v2/travel/** 端点 -->
+         <module>spring-support-travel-starter</module>
         <module>spring-support-discovery-starter</module>       <!-- 服务发现 -->
         <module>spring-support-docker-starter</module>          <!-- Docker 管理（用户指定迁回 parent） -->
         <!-- 支付 SPI 的 Spring 封装层：只装配 utils 支付门面，不含渠道协议与订单业务 -->
@@ -864,10 +864,10 @@
                 <artifactId>utils-support-datalake-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
-            <!-- deltaLake 历史版本与时间旅行（门户 + JDBC 存储）：版本随 utils 体系 -->
+            <!-- 时间回溯门户与 memory/jdbc 实现（版本由 utils 仓单源管理） -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-datalake-deltalake-starter</artifactId>
+                <artifactId>utils-support-travel-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>
@@ -1054,12 +1054,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-captcha-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <!-- 第三方人机验证服务端校验 SPI/门户（阿里云验证码、极验、腾讯云、Turnstile） -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-captcha-verify-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>
@@ -1385,11 +1379,6 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-duckduckgo-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
                 <artifactId>utils-support-feishu-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
@@ -1436,11 +1425,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-metrics-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-mosi-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>
@@ -1550,21 +1534,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-ueba-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-whatsapp-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-zai-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-zhipu-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
 

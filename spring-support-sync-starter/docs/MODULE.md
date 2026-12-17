@@ -18,8 +18,15 @@
 
 ## 3. SPI 支持矩阵
 
+> 状态按「已注册且实现可解析」判定；端到端验收见 §2 与 §4。
+
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
+| SyncServer | http | com.chua.common.support.network.sync.impl.HttpSyncServer | spring-support-sync-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.common.support.network.server.SyncServer |
+| SyncServer | websocket | com.chua.common.support.network.sync.impl.WebSocketSyncServer | spring-support-sync-starter | 支持（已注册） | 同上索引 |
+| SyncClient | http | com.chua.common.support.network.sync.impl.HttpSyncClient | spring-support-sync-starter | 支持（已注册） | 索引 META-INF/extensions/com.chua.common.support.network.sync.SyncClient |
+| SyncClient | websocket | com.chua.common.support.network.sync.impl.WebSocketSyncClient | spring-support-sync-starter | 支持（已注册） | 同上索引 |
+
 
 
 ## 4. 任务：已完成

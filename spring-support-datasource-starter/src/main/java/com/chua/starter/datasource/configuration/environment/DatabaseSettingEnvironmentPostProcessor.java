@@ -107,10 +107,13 @@ public class DatabaseSettingEnvironmentPostProcessor implements EnvironmentPostP
                 "TEXT", "startup-api", 80, "ops-default/application-api.yml", "图像处理 SPI 默认实现"),
             new SettingDefinition("spring.threads.virtual.enabled", "true", "BOOL", "startup-api", 90, "ops-default/application-api.yml", "默认启用虚拟线程"),
 
-            new SettingDefinition("management.endpoints.web.exposure.include", "*",
-                "TEXT", "startup-actuator", 10, "ops-default/application-actuator.yml", "Actuator 默认暴露全部端点"),
-            new SettingDefinition("management.endpoint.health.show-details", "always",
-                "TEXT", "startup-actuator", 20, "ops-default/application-actuator.yml", "默认显示健康详情"),
+            new SettingDefinition("management.endpoints.web.exposure.include", "health",
+                "TEXT", "startup-actuator", 10, "ops-default/application-actuator.yml",
+                "Actuator 默认只暴露健康端点（env/beans/configprops/loggers 匿名可读会泄漏配置与口令，"
+                        + "需要观测台时由宿主显式扩大范围并同时开启 plugin.actuator.enable-auth）"),
+            new SettingDefinition("management.endpoint.health.show-details", "never",
+                "TEXT", "startup-actuator", 20, "ops-default/application-actuator.yml",
+                "默认不显示健康详情（详情含数据源、磁盘、Redis 等内部组件名与错误信息）"),
 
             new SettingDefinition("plugin.ip.enable", "true", "BOOL", "startup-ip", 10, "ops-default/application-ip.yml", "启用 IP 插件"),
 
