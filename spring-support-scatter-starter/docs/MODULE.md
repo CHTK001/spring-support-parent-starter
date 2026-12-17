@@ -45,12 +45,11 @@
 ## 6. 任务：未完成
 
 - 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
-- **既有测试与缺省值不符（非本次引入）**：`ScatterConfigurationPortalTest#propertiesPrefixAndDefaults` 仍断言 `management.enabled=false`，而 `ScatterProperties.Management.enabled` 自 2026-12-16 起缺省 `true`；该用例在本次改动前的 HEAD 即为红。未在本次修改（属他人口径变更后的陈旧断言，待其归属会话或后续任务统一）
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`ScatterManagementController`（只读管理面与聚合）、`ScatterAdminController`（写端点）、`ScatterForwardEngine`/`SelfBalanceFilter`（转发与熔断）、`ScatterMetrics`（转发统计与分钟时序）。
 - 当前有效口径：成员排序在服务端过滤后、分页前执行（`sort/order`）；健康端点除老字段外还有 `checks[]` 三项结构化结论；写端点走宿主既有鉴权与审计。
 - 易踩坑：`getWeight()` 是原始 `double`（不可判 null）；发现间隔方法是 `getAutoDiscoveryInterval()`；成员排序方向缺省数值型降序、`serverId` 升序。
-- 最近一次大任务结论：DNS 发现模式已可从 Spring 配置启用（`plugin.scatter.dns-*` 7 项 → `discovery("dns")` + `options`，zone 非空才生效），DNS 实现与三门户归 `utils-support-dns-starter`（scatter 核心零 DNS 类型依赖）；既有 `propertiesPrefixAndDefaults` 断言陈旧（见 §6），不得据此判本次改动回归。此前管理面增强（成员排序、健康结构化检查）已落地，但**浏览器逐控件生产级验收仍未打通**，不以登录通过冒充面板通过。
+- 最近一次大任务结论：DNS 发现模式已可从 Spring 配置启用（`plugin.scatter.dns-*` 7 项 → `discovery("dns")` + `options`，zone 非空才生效），DNS 实现与三门户归 `utils-support-dns-starter`（scatter 核心零 DNS 类型依赖）；`propertiesPrefixAndDefaults` 的陈旧断言已修，整类 **11/11** 绿。此前管理面增强（成员排序、健康结构化检查）已落地，但**浏览器逐控件生产级验收仍未打通**，不以登录通过冒充面板通过。
 - DNS 配置口径：`dns-server-port` 缺省 53（需管理员权限），非特权环境用 5353/0（0=系统分配）；`dns-resolver-name` 缺省 `jndi`，`dnsjava` 需宿主引入 `utils-support-dns-starter`；`dns-publisher-name` 与 `dns-server-name` 二选一（内嵌优先），云 DNS 需另引实现。**未引入 dns-starter 时 `discovery=dns` 会告警并回落 route（tcp 网段 gossip）**，不静默当 DNS 用。

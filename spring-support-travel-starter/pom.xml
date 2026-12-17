@@ -41,10 +41,10 @@
             <artifactId>spring-boot-configuration-processor</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- 运行期测试：真实 Spring 上下文 + MockMvc -->
+        <!-- 运行期测试：JUnit + 真实 Spring 上下文（AnnotationConfigApplicationContext） -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- 运行期测试：真实 H2 库与 H2 引擎 SPI 实现 -->
