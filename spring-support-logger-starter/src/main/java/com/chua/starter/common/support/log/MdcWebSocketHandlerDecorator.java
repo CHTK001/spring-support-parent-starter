@@ -1,5 +1,6 @@
 package com.chua.starter.common.support.log;
 
+import com.chua.common.support.trace.TraceFlow;
 import com.chua.starter.logger.constant.MdcConstant;
 import org.slf4j.MDC;
 import org.springframework.web.socket.CloseStatus;
@@ -9,7 +10,6 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * WebSocket MDC 链路装饰器：为每条 WS 消息注入独立的 traceId。
@@ -80,7 +80,7 @@ public class MdcWebSocketHandlerDecorator extends WebSocketHandlerDecorator {
     private void withNewTrace(ThrowingRunnable task) throws Exception {
         Map<String, String> backup = MDC.getCopyOfContextMap();
         try {
-            MDC.put(MdcConstant.TRACE_ID, UUID.randomUUID().toString().replace("-", ""));
+            MDC.put(MdcConstant.TRACE_ID, TraceFlow.generator(null).newTraceId());
             task.run();
         } finally {
             if (backup == null) {

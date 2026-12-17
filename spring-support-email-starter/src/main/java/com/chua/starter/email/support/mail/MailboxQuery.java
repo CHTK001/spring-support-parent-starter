@@ -36,6 +36,15 @@ public class MailboxQuery implements Serializable {
     private Boolean unreadOnly = Boolean.FALSE;
 
     /**
+     * 只看已读。
+     *
+     * <p>与 {@link #unreadOnly} 互斥：两者同时为真时以「已读」为准（筛选项是单选，
+     * 前端不会同时发，这里只是兜底，避免出现恒空结果）。走过滤后分页，先取标记
+     * 再套 offset / limit，不会出现「先取一页再过滤」漏信。</p>
+     */
+    private Boolean readOnly = Boolean.FALSE;
+
+    /**
      * 只看已标星邮件。
      *
      * <p>IMAP 用服务端 {@code SEARCH FLAGGED}；无标星概念的来源（POP3 / 临时邮箱）

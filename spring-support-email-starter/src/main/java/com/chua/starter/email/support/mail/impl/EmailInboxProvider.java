@@ -245,6 +245,11 @@ public class EmailInboxProvider implements AccountInboxProvider {
         int offset = effective.getOffset() == null ? 0 : Math.max(0, effective.getOffset());
         String keyword = StringUtils.trimToNull(effective.getKeyword());
         boolean unreadOnly = Boolean.TRUE.equals(effective.getUnreadOnly());
+        // 已读 / 未读互斥：readOnly 优先（筛选项是单选，同传时兜底避免恒空）
+        boolean readOnly = Boolean.TRUE.equals(effective.getReadOnly());
+        if (readOnly) {
+            unreadOnly = false;
+        }
         boolean flaggedOnly = Boolean.TRUE.equals(effective.getFlaggedOnly());
         boolean attachmentOnly = Boolean.TRUE.equals(effective.getAttachmentOnly());
         boolean oldestFirst = Boolean.TRUE.equals(effective.getOldestFirst());
@@ -265,13 +270,13 @@ public class EmailInboxProvider implements AccountInboxProvider {
             // oldestFirst 从最旧一封起分页（offset 是 asc 方向上的位移），不能把最新页倒序冒充最旧页。
             // unreadOnly+oldestFirst 同理走 filteredPage 升序分页；preferUnread 时仍走现状首屏口径，互斥不叠加。
             List<MailboxMessage> result;
-            if (oldestFirst && since == null && !flaggedOnly && !unreadOnly && keyword == null && !attachmentOnly) {
+            if (oldestFirst && since == null && !flaggedOnly && !unreadOnly && !readOnly && keyword == null && !attachmentOnly) {
                 result = new ArrayList<>();
                 for (Message message : oldestPage(folder, offset, limit)) {
                     result.add(toView(message, folder, false));
                 }
-            } else if (flaggedOnly || attachmentOnly || keyword != null || (oldestFirst && !preferUnread)) {
-                result = filteredPage(folder, folderName, offset, limit, unreadOnly,
+            } else if (flaggedOnly || attachmentOnly || keyword != null || readOnly || (oldestFirst && !preferUnread)) {
+                result = filteredPage(folder, folderName, offset, limit, unreadOnly, readOnly,
                         flaggedOnly, attachmentOnly, keyword, since, oldestFirst);
             } else {
                 List<Message> picked;
@@ -447,6 +452,7 @@ public class EmailInboxProvider implements AccountInboxProvider {
      * @param offset         跳过多少封匹配邮件
      * @param limit          取多少封匹配邮件
      * @param unreadOnly     只看未读
+     * @param readOnly       只看已读
      * @param flaggedOnly    只看已标星
      * @param attachmentOnly 只看带附件
      * @param keyword        主题 / 发件人模糊词（可空）
@@ -457,7 +463,7 @@ public class EmailInboxProvider implements AccountInboxProvider {
      * @throws IOException        读取正文异常
      */
     private List<MailboxMessage> filteredPage(Folder folder, String folderName, int offset, int limit,
-                                              boolean unreadOnly, boolean flaggedOnly,
+                                              boolean unreadOnly, boolean readOnly, boolean flaggedOnly,
                                               boolean attachmentOnly, String keyword, Long since,
                                               boolean oldestFirst) throws MessagingException, IOException {
         List<Message> candidates;
@@ -489,6 +495,9 @@ public class EmailInboxProvider implements AccountInboxProvider {
                 }
             }
             if (unreadOnly && message.isSet(Flags.Flag.SEEN)) {
+                continue;
+            }
+            if (readOnly && !message.isSet(Flags.Flag.SEEN)) {
                 continue;
             }
             MailboxMessage view = toView(message, folder, false);

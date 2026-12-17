@@ -1,5 +1,6 @@
 package com.chua.starter.logger.server;
 
+import com.chua.common.support.trace.TraceFlow;
 import com.chua.starter.logger.LoggerAutoConfiguration;
 import com.chua.starter.logger.event.LoggerEvent;
 import com.chua.starter.logger.properties.LoggerProperties;
@@ -11,7 +12,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.Objects;
 
 /**
@@ -52,7 +52,7 @@ public class LoggerTraceRegistry {
                 return new RegisterResult(null, blockedUntil);
             }
             tx.saveRate(new LoggerTraceStateStore.RateState(userId, app, "trace", windowStart, count + 1, 0L, now));
-            String traceId = UUID.randomUUID().toString().replace("-", "");
+            String traceId = TraceFlow.generator(null).newTraceId();
             tx.createTrace(new LoggerTraceStateStore.TraceState(traceId, userId, app, now, now + TRACE_TTL_MS, 0));
             return new RegisterResult(Map.of("traceId", traceId, "expiresInMs", TRACE_TTL_MS), 0L);
         });

@@ -402,6 +402,7 @@ public class MailboxService {
         copy.setLimit(source.getLimit());
         copy.setOffset(source.getOffset());
         copy.setUnreadOnly(source.getUnreadOnly());
+        copy.setReadOnly(source.getReadOnly());
         copy.setFlaggedOnly(source.getFlaggedOnly());
         copy.setAttachmentOnly(source.getAttachmentOnly());
         copy.setOldestFirst(source.getOldestFirst());

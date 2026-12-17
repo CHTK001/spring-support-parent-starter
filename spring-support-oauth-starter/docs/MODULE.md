@@ -38,6 +38,8 @@
 - ~~统一策略中心 OAuth 适配~~（2026-12-15，证据：`OauthPolicyModule` 已注册（动态白名单/`useDefaultWhitelist` 热更，装配期项回 `requiresRestart`）；与 common 策略中心集成由宿主装配（`/v2/policy-center/modules` 可见））
 - ~~在线会话登录类型续刷~~（2026-12-15，证据：`StaticSessionRegistry.record` 已有会话分支补「非空即更新 `loginType`」；`mvn -o compile` EXIT=0、`git diff --check` 0；随宿主整包部署后复验在线多类型分组，单类/浏览器复验待 194 恢复可达）
 
+- ~~`@Permission(scope)` 拦截器判定与 USER 身份域写入~~（2026-12-17，证据：`PermissionInterceptor` 在「无用户上下文」分支之前判身份域——TEAM 凭据直接放行且不参与本地角色/权限判定，USER 要求下 team 凭据 403、无任何身份 401；`AuthSessionUtils.currentUserInfo()` 在会话/令牌解析成功后写 `PrincipalContext(USER)`（仅请求上下文内写，异步线程不污染）；`mvn -o -q compile -pl spring-support-oauth-starter` EXIT=0；194 注入 oauth jar（176→176 条目、SHA_BAD=0、备份 `.bak-scope-20261217-101402`））
+
 ## 5. 任务：进行中
 
 - 暂无

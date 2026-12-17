@@ -36,6 +36,7 @@ public class MailboxUnifiedController {
      * @param limit          取多少封（默认 20）
      * @param offset         跳过多少封（全局位移）
      * @param unreadOnly     只看未读
+     * @param readOnly       只看已读
      * @param flaggedOnly    只看已标星
      * @param attachmentOnly 只看带附件
      * @param oldestFirst    最旧在前（默认最新在前）
@@ -48,6 +49,7 @@ public class MailboxUnifiedController {
             @RequestParam(value = "limit", required = false) Integer limit,
             @RequestParam(value = "offset", required = false) Integer offset,
             @RequestParam(value = "unreadOnly", required = false) Boolean unreadOnly,
+            @RequestParam(value = "readOnly", required = false) Boolean readOnly,
             @RequestParam(value = "flaggedOnly", required = false) Boolean flaggedOnly,
             @RequestParam(value = "attachmentOnly", required = false) Boolean attachmentOnly,
             @RequestParam(value = "oldestFirst", required = false) Boolean oldestFirst,
@@ -59,6 +61,7 @@ public class MailboxUnifiedController {
         query.setLimit(limit);
         query.setOffset(offset);
         query.setUnreadOnly(unreadOnly);
+        query.setReadOnly(readOnly);
         query.setFlaggedOnly(flaggedOnly);
         query.setAttachmentOnly(attachmentOnly);
         query.setOldestFirst(oldestFirst);

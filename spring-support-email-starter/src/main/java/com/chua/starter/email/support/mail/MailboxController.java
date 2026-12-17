@@ -80,6 +80,7 @@ public class MailboxController {
             @RequestParam(value = "limit", required = false) Integer limit,
             @RequestParam(value = "offset", required = false) Integer offset,
             @RequestParam(value = "unreadOnly", required = false) Boolean unreadOnly,
+            @RequestParam(value = "readOnly", required = false) Boolean readOnly,
             @RequestParam(value = "flaggedOnly", required = false) Boolean flaggedOnly,
             @RequestParam(value = "attachmentOnly", required = false) Boolean attachmentOnly,
             @RequestParam(value = "oldestFirst", required = false) Boolean oldestFirst,
@@ -92,6 +93,7 @@ public class MailboxController {
         query.setLimit(limit);
         query.setOffset(offset);
         query.setUnreadOnly(unreadOnly);
+        query.setReadOnly(readOnly);
         query.setFlaggedOnly(flaggedOnly);
         query.setAttachmentOnly(attachmentOnly);
         query.setOldestFirst(oldestFirst);

@@ -75,6 +75,9 @@
 - ~~默认 RestTemplate/HttpClient 统一挂 trace 拦截器并发版 194~~（2026-12-14，证据：mvn compile SUCCESS；194 8082 providers/stats/traces 200；本地探针 12/12）
 - ~~重新发版升级到 194 并重跑真实链路~~（2026-12-14，证据：精确停 PID 27268 后替换 logger/common 双端 SHA256 一致；utils-common 热补后 8082 providers 200；本地探针 12/12；备份 D:\ops\logger-trace-redeploy-20261214-095943）
 
+- ~~权限作用域（scope）契约与三值判定~~（2026-12-17，证据：新增 `PrincipalScope{NONE,USER,TEAM}`（`parse` 大小写不敏感、未知回落 NONE、`allows` 三值矩阵）与请求级 `PrincipalContext`（优先请求属性、无上下文退化线程变量）；`@Permission` 增 `scope() default NONE`（存量端点零行为变化）；门户测试 `PermissionScopePortalTest` 6/6（含「注解默认值必须是 NONE」的防回退断言），`mvn -o test` BUILD SUCCESS；194 单批注入 common jar（451→454 条目、SHA_BAD=0、备份 `.bak-scope-20261217-101402`））
+- ~~纯凭据接入方身份域写入（account 侧）~~（见 account 模块 §4：`AccountApiCredentialFilter` 验签后写 `PrincipalContext(TEAM)`）
+
 ## 5. 任务：进行中
 
 - 策略中心页签浏览器验收（2026-12-15；**本地真链路已闭环**：最小宿主 `temp/policy-enh-accept/probe-host` 起 18966 实测 modules 含 codec/path/aggregate/gray、`/validate` 拒 rot13 收 aes、`/save` 非法值 `applied=false`+traceId、合法值 `applied=true` 且 `/audit` 落一条同 traceId（`SAVE_TRACE_OK=true AUDIT_HAS_RECORD=true`，证据 `temp/policy-enh-accept/probe-server7.log`）；页面结构 9/10 在 8096 已验（`results.json`）；剩余：194 的 8082/18170 新后端部署后于真实宿主复验同一组断言）

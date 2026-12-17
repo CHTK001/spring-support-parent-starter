@@ -33,6 +33,7 @@
 
 - ~~Trace 上下文读取切到追踪门户（`TraceContexts` 不再按名取 `TraceContextProvider`，改为 `TraceFlow.fromSource(name).current()`；`skywalking`/`opentelemetry` 两条 MDC 键与 `LoggerEvent` 聚合口径不变）~~（2026-12-16，证据：`mvn -o -q compile -f spring-support-logger-starter/pom.xml` EXIT=0；门户侧 `TraceFlowPortalTest` 9/9）
 - ~~请求边界改由门户开立链路（`MdcHandlerFilter` 不再自己造 UUID：上游 `x-trace-id` 用 `TraceFlow.start(id)` 接续，否则 `start()` 生成；`attach` 经 `trace-mdc` 来源写 `traceId`/`spanId`，收尾 `TraceLogPortal.flushCurrent` + `detach` + `MDC.clear()`）~~（2026-12-17，证据：新增 `MdcHandlerFilterTest` 2/2；logger 模块全量 `mvn -o test` 16 run / 0 fail / 0 error / 0 skipped）
+- ~~残留自造链路标识收敛到门户：`MdcTaskDecorator`（线程池任务）、`MdcWebSocketHandlerDecorator`（WS 消息）、`LoggerTraceRegistry`（SDK trace 登记）三处 `UUID.randomUUID()` 改 `TraceFlow.generator(null).newTraceId()`~~（2026-12-17，证据：`mvn -o -q -pl spring-support-logger-starter compile` EXIT=0；`mvn -o test … -Dtest=MdcHandlerFilterTest,LoggerTraceAggregationTest,LoggerIdentityProviderTest` 11 run / 0 fail / 0 error / 0 skipped；扫描 trace/runtime/logger 六个模块，`UUID.randomUUID` 命中带 trace/span/segment 的实现数 = 0，`TraceFlow.*` 调用点 21 处）
 
 ## 5. 任务：进行中
 

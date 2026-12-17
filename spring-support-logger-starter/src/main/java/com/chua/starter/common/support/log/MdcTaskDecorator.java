@@ -1,12 +1,12 @@
 package com.chua.starter.common.support.log;
 
+import com.chua.common.support.trace.TraceFlow;
 import com.chua.starter.logger.constant.MdcConstant;
 import org.slf4j.MDC;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.lang.NonNull;
 
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * MDC 任务装饰器
@@ -42,7 +42,7 @@ public class MdcTaskDecorator implements TaskDecorator {
                     String parentTraceId = contextMap.get(MdcConstant.TRACE_ID);
                     if (parentTraceId != null && !parentTraceId.isBlank()) {
                         MDC.put(MdcConstant.PARENT_TRACE_ID, parentTraceId);
-                        MDC.put(MdcConstant.TRACE_ID, UUID.randomUUID().toString().replace("-", ""));
+                        MDC.put(MdcConstant.TRACE_ID, TraceFlow.generator(null).newTraceId());
                     }
                 }
                 runnable.run();
