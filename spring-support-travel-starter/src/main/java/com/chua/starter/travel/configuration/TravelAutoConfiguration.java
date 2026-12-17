@@ -4,7 +4,9 @@ import com.chua.common.support.lang.datasource.engine.ShardKey;
 import com.chua.common.support.task.clean.CleanFlow;
 import com.chua.common.support.task.clean.CleanPolicy;
 import com.chua.starter.travel.controller.DeltaCompatController;
+import com.chua.starter.travel.controller.TravelCaptureController;
 import com.chua.starter.travel.controller.TravelController;
+import com.chua.starter.travel.service.TravelCaptureService;
 import com.chua.travel.clean.TravelCleanProvider;
 import com.chua.travel.engine.JdbcTimeRawEngine;
 import com.chua.travel.spi.TimeRawEngine;
@@ -124,5 +126,29 @@ public class TravelAutoConfiguration {
     @ConditionalOnMissingBean(DeltaCompatController.class)
     public DeltaCompatController deltaCompatController(TimeRawEngine engine) {
         return new DeltaCompatController(engine);
+    }
+
+    /**
+     * 捕获编排：启动/停止变更捕获，记录写入同一引擎。
+     *
+     * @param engine 时间回溯引擎
+     * @return 编排服务（销毁时停止全部捕获）
+     */
+    @Bean(destroyMethod = "stopAll")
+    @ConditionalOnMissingBean(TravelCaptureService.class)
+    public TravelCaptureService travelCaptureService(TimeRawEngine engine) {
+        return new TravelCaptureService(engine);
+    }
+
+    /**
+     * 捕获端点。
+     *
+     * @param service 捕获编排
+     * @return 控制器
+     */
+    @Bean
+    @ConditionalOnMissingBean(TravelCaptureController.class)
+    public TravelCaptureController travelCaptureController(TravelCaptureService service) {
+        return new TravelCaptureController(service);
     }
 }

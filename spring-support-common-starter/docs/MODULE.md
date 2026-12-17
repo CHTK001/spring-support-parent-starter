@@ -80,7 +80,7 @@
 
 - ~~权限作用域（scope）契约与三值判定~~（2026-12-17，证据：新增 `PrincipalScope{NONE,USER,TEAM}`（`parse` 大小写不敏感、未知回落 NONE、`allows` 三值矩阵）与请求级 `PrincipalContext`（优先请求属性、无上下文退化线程变量）；`@Permission` 增 `scope() default NONE`（存量端点零行为变化）；门户测试 `PermissionScopePortalTest` 6/6（含「注解默认值必须是 NONE」的防回退断言），`mvn -o test` BUILD SUCCESS；194 单批注入 common jar（451→454 条目、SHA_BAD=0、备份 `.bak-scope-20261217-101402`））
 - ~~纯凭据接入方身份域写入（account 侧）~~（见 account 模块 §4：`AccountApiCredentialFilter` 验签后写 `PrincipalContext(TEAM)`）
-- ~~能力门户端点（`EngineCatalogController`）~~（2026-12-17，证据：`GET /v2/engine/catalog` 返回 Kv/Search/Idempotent 三门户实现与能力位（CAS/TTL、`type=`、`token-fencing`）；`POST /v2/engine/idempotent/verify` 真实跑一次幂等流并回 `status/processed/actionRuns/elapsedMillis`，验证键结束即释放；`spring-support-common-starter` `mvn -o -q compile` EXIT=0；前端 `@pages/engine` 定向 vue-tsc 本包 0 错误；**浏览器验收未实测**（8848 与 194:8082 均 DOWN），待环境恢复后按 `07-平台能力/引擎门户能力矩阵` §12.3 清单执行）
+- ~~能力门户端点（`EngineCatalogController` + `EngineCatalogConfiguration`）~~（2026-12-17，证据：`GET /v2/engine/catalog` 返回 Kv/Search/Idempotent 三门户实现与能力位（CAS/TTL、`type=`、`token-fencing`）；`POST /v2/engine/idempotent/verify` 真实跑一次幂等流并回 `status/processed/actionRuns/elapsedMillis`，验证键结束即释放。**控制器必须经自动配置显式 `@Import` 并登记 `AutoConfiguration.imports`**——common-starter 只扫 `...support.service`，漏登记时端点静默 404（已实测修复）。`spring-support-common-starter` `mvn -o -q compile`/`package` EXIT=0；前端 `@pages/engine` 定向 vue-tsc 本包 0 错误；已随 `utils-support-common-starter` 同批发到 194 `upgrade-20261202/lib`（备份 `.bak-20261217-engine*`），实测 catalog 200（3 门户 / 12 实现 / 4 个 token-fencing）；**浏览器逐控件验收部分完成**（登录/挂载/目录接口 PASS），其余因 194 内存 flapping 与 8848 属主轮换未执行，见 `07-平台能力/引擎门户能力矩阵` §12.3）
 
 ## 5. 任务：进行中
 
