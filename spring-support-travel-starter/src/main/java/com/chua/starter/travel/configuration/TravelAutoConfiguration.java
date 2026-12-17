@@ -1,6 +1,7 @@
 package com.chua.starter.travel.configuration;
 
 import com.chua.common.support.lang.datasource.engine.ShardKey;
+import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.clean.CleanFlow;
 import com.chua.common.support.task.clean.CleanPolicy;
 import com.chua.starter.travel.controller.DeltaCompatController;
@@ -8,15 +9,18 @@ import com.chua.starter.travel.controller.TravelCaptureController;
 import com.chua.starter.travel.controller.TravelController;
 import com.chua.starter.travel.service.TravelCaptureService;
 import com.chua.travel.clean.TravelCleanProvider;
+import com.chua.travel.engine.FileTimeRawEngine;
 import com.chua.travel.engine.JdbcTimeRawEngine;
+import com.chua.travel.engine.MemoryTimeRawEngine;
 import com.chua.travel.spi.TimeRawEngine;
+import com.chua.travel.spi.UrlConfigurableEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 
@@ -25,11 +29,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 时间回溯装配：宿主有唯一数据源且 {@code plugin.travel.enabled=true}（缺省开启）时生效。
+ * 时间回溯装配：{@code plugin.travel.enabled=true}（缺省开启）时生效。
  *
- * <p>只做三件事：把宿主 {@link DataSource} 注入 {@link JdbcTimeRawEngine}；按配置组装
- * {@link CleanFlow}（策略与备份保留口径一致，触发器可配多个）；注册 {@code /v2/travel/**}
- * 控制器。无数据源时整体不装配，端点返回 404，不伪造数据。</p>
+ * <p>按 {@code plugin.travel.engine}（默认 jdbc）装配引擎：JDBC 由宿主 DataSource 注入，
+ * memory/file 无数据源也可用，其它实现按 SPI 名取用并经 {@code plugin.travel.url} 接线；
+ * 再按配置组装 {@link CleanFlow}（策略与备份保留口径一致，触发器可配多个），
+ * 注册 {@code /v2/travel/**}、{@code /v2/delta-history/**} 兼容端点与捕获端点。
+ * 显式配置 jdbc 但宿主没有 DataSource 时启动失败并给出可读原因，不静默降级。</p>
  *
  * @author CH
  * @since 4.0.0.53
@@ -49,22 +55,56 @@ public class TravelAutoConfiguration {
     private static final Logger log = LoggerFactory.getLogger(TravelAutoConfiguration.class);
 
     /**
-     * 时间回溯引擎：分片粒度读 {@code plugin.travel.shard-key}（默认 DAY）与
-     * {@code plugin.travel.shard-size}（数值分片每片上限，默认 100000）。
+     * 时间回溯引擎：按 {@code plugin.travel.engine} 选择实现。
      *
-     * @param dataSource  宿主数据源
-     * @param environment 环境
+     * <ul>
+     *   <li>{@code jdbc}（默认）：注入唯一 {@link DataSource}，分片表由引擎自建；</li>
+     *   <li>{@code memory}：进程内存储，重启即丢（测试/本地）；</li>
+     *   <li>{@code file}：落盘到 {@code plugin.travel.file-dir}（默认 {@code ${user.home}/travel-events}）；</li>
+     *   <li>其它名称：按 SPI 名取实现，需连接的实现由 {@code plugin.travel.url} 注入。</li>
+     * </ul>
+     *
+     * @param dataSourceProvider 宿主数据源（jdbc 模式必需）
+     * @param environment        环境
      * @return 引擎
      */
     @Bean
     @ConditionalOnMissingBean(TimeRawEngine.class)
-    @ConditionalOnSingleCandidate(DataSource.class)
-    public TimeRawEngine travelTimeRawEngine(DataSource dataSource, Environment environment) {
+    public TimeRawEngine travelTimeRawEngine(ObjectProvider<DataSource> dataSourceProvider, Environment environment) {
+        String name = environment.getProperty("plugin.travel.engine", "jdbc").trim().toLowerCase(java.util.Locale.ROOT);
         String keyName = environment.getProperty("plugin.travel.shard-key", "DAY");
         long shardSize = environment.getProperty("plugin.travel.shard-size", Long.class, 100_000L);
-        JdbcTimeRawEngine engine = new JdbcTimeRawEngine().withDataSource(dataSource);
-        engine.withShardKey(ShardKey.of(keyName), shardSize);
-        log.info("[travel] 已装配时间回溯引擎（分片={}，数值每片={}）", engine.shardKey(), shardSize);
+        TimeRawEngine engine;
+        switch (name) {
+            case "memory" -> engine = new MemoryTimeRawEngine().withShardKey(ShardKey.of(keyName));
+            case "file" -> engine = new FileTimeRawEngine()
+                    .withDirectory(environment.getProperty("plugin.travel.file-dir",
+                            System.getProperty("user.home") + java.io.File.separator + "travel-events"))
+                    .withShardKey(ShardKey.of(keyName));
+            case "jdbc" -> {
+                DataSource dataSource = dataSourceProvider.getIfAvailable();
+                if (dataSource == null) {
+                    throw new IllegalStateException("plugin.travel.engine=jdbc 需要宿主提供唯一 DataSource；"
+                            + "无数据源时请改用 memory / file，或装配对应存储实现");
+                }
+                JdbcTimeRawEngine jdbc = new JdbcTimeRawEngine().withDataSource(dataSource);
+                jdbc.withShardKey(ShardKey.of(keyName), shardSize);
+                engine = jdbc;
+            }
+            default -> {
+                TimeRawEngine found = ServiceProvider.of(TimeRawEngine.class).getNewExtension(name);
+                if (found == null) {
+                    throw new IllegalStateException("未找到时间回溯引擎实现: " + name
+                            + "（可用 jdbc/memory/file，或装配对应存储模块）");
+                }
+                String url = environment.getProperty("plugin.travel.url", "");
+                if (found instanceof UrlConfigurableEngine configurable && !url.isBlank()) {
+                    configurable.withUrl(url);
+                }
+                engine = found;
+            }
+        }
+        log.info("[travel] 已装配时间回溯引擎（engine={}，分片={}）", engine.engine(), engine.shardKey());
         return engine;
     }
 

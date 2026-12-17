@@ -13,7 +13,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 引擎 Bean（唯一 DataSource → `JdbcTimeRawEngine`） | 支持 | `TravelAutoConfiguration#travelTimeRawEngine`；`mvn -o -q compile -f ...` EXIT=0 |
+| 引擎 Bean（`plugin.travel.engine=jdbc/memory/file` 或 SPI 名） | 支持 | `TravelAutoConfiguration#travelTimeRawEngine`；jdbc 注入 DataSource、file 落盘、其它经 `plugin.travel.url` 接线 |
 | 清理编排（策略 + 多触发器） | 支持 | `#travelCleanFlow`：`plugin.travel.clean.retention-days/max-count/triggers/interval-ms/limit`，销毁时 `stop()` |
 | 总览/分页变更/单条/行版本/分片/清理预览/执行端点 | 支持 | `TravelController`（`/v2/travel/**`）；运行期测试 4/4（真实上下文 + H2 + jdbc-diff 捕获） |
 | SQL 初始化（两文件制） | 支持 | `db/init/V1.0__init_all_travel.sql`（`travel_seq`）+ `V1.0__initdata_travel.sql`（占位） |
@@ -38,7 +38,7 @@
 - ~~旧 `/v2/delta-history/**` 兼容端点迁入本模块，删除旧 deltaLake 两个模块并改接数据湖~~（2026-12-17，证据：`DeltaCompatController` + `Deltalake` 模块目录删除；`spring-support-datalake-starter` 与 `spring-support-travel-starter` `mvn -o -q compile -f` 均 EXIT=0）
 - ~~数据湖事件留痕与回溯 Sink 改接时间回溯引擎~~（2026-12-17，证据：`DlServiceRuntime#recordHistory` 写 `TimeRawRecord`；`DatalakeManageAutoConfiguration#datalakeTravelSinkWiring` 注入 `TravelHistorySink`；订阅重放改读 travel）
 - ~~捕获启停端点（列表/启动/停止/状态）~~（2026-12-17，证据：`TravelCaptureService` + `TravelCaptureController`；`mvn -o -q compile -f spring-support-travel-starter/pom.xml` EXIT=0）
-- ~~运行期装配与端点验证（真实 Spring 上下文 + H2 + jdbc-diff 捕获 + 兼容映射 + 捕获边界）~~（2026-12-17，证据：`TravelAutoConfigurationTest` → `Tests run: 4, Failures: 0, Errors: 0, Skipped: 0`，连续两轮稳定）
+- ~~运行期装配与端点验证（真实 Spring 上下文 + H2 + jdbc-diff 捕获 + 兼容映射 + 捕获边界 + memory 选择）~~（2026-12-17，证据：`TravelAutoConfigurationTest` → `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0`；连续多轮稳定）
 
 ## 5. 任务：进行中
 
@@ -52,7 +52,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 配置键：`plugin.travel.enabled`（缺省 true）、`plugin.travel.shard-key`（DAY/MONTH/HOUR/NUMBER）、`plugin.travel.shard-size`、`plugin.travel.clean.{retention-days,max-count,triggers,interval-ms,limit}`。
+- 配置键：`plugin.travel.enabled`（缺省 true）、`plugin.travel.engine`（jdbc/memory/file/SPI 名）、`plugin.travel.url`（需连接实现）、`plugin.travel.file-dir`（engine=file）、`plugin.travel.shard-key`（DAY/MONTH/HOUR/NUMBER）、`plugin.travel.shard-size`、`plugin.travel.clean.{retention-days,max-count,triggers,interval-ms,limit}`。
 - 触发器的 `interval-ms` 只被 scheduled/timewheel/threshold 读取；`query` 读 `min-interval-ms`，`on-write` 读 `every-n`，均可用配置串覆盖。
 - 端点只读为主，唯一写端点是清理；SQL 只有计数表，事件分片表由引擎运行期建（`CREATE TABLE IF NOT EXISTS`）。
 - 全局规则 §10：SPI 只指 `ServiceProvider`；本模块不登记 SPI 索引。

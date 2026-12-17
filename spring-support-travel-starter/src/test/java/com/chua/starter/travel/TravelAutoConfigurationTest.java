@@ -199,6 +199,25 @@ class TravelAutoConfigurationTest {
     }
 
     /**
+     * 按 {@code plugin.travel.engine=memory} 选择内存实现（无数据源也可用）。
+     */
+    @Test
+    void selectsMemoryEngineByProperty() {
+        AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext();
+        ctx.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                "travel-test", Map.of("plugin.travel.engine", "memory")));
+        ctx.register(TravelAutoConfiguration.class);
+        ctx.refresh();
+        try {
+            TimeRawEngine mem = ctx.getBean(TimeRawEngine.class);
+            assertEquals("memory", mem.engine(), "配置为 memory 时必须装配内存实现");
+            assertTrue(mem.supportsSharding(), "内存实现与 JDBC 保持同一能力形状");
+        } finally {
+            ctx.close();
+        }
+    }
+
+    /**
      * 轮询等待。
      *
      * @param condition 条件

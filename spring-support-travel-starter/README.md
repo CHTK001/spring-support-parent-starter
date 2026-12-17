@@ -9,8 +9,11 @@
 ```yaml
 plugin:
   travel:
+    engine: jdbc            # jdbc（默认）/ memory / file，或任意已装配的 SPI 名
     shard-key: DAY          # DAY / MONTH / HOUR / NUMBER
     shard-size: 100000      # 仅 NUMBER 分片使用
+    file-dir: ${user.home}/travel-events   # engine=file 时的落盘目录
+    url: redis://127.0.0.1:6379            # engine=redis 等需连接实现时注入
     clean:
       retention-days: 30    # 与备份保留策略同口径
       max-count: 100000
