@@ -963,17 +963,23 @@ public class MailboxService {
         if (push == null) {
             throw new MailboxException("UPSTREAM_ERROR", "当前部署未安装短信通道：" + SMS_PROVIDER);
         }
-        // 运营商模板码：请求显式指定优先，其次取账号配置的默认模板
-        String templateCode = StringUtils.trimToNull(request.getTemplateCode());
-        if (templateCode == null) {
+        // 两种发送方式：模板 ID（运营商模板）与自有内容；未指定模式时按「有模板用模板、否则用内容」
+        String mode = StringUtils.trimToNull(request.getMode());
+        boolean contentMode = "content".equalsIgnoreCase(mode);
+        // 运营商模板码：内容模式不取模板；模板模式请求显式指定优先，其次取账号配置的默认模板
+        String templateCode = contentMode ? null : StringUtils.trimToNull(request.getTemplateCode());
+        if (!contentMode && templateCode == null) {
             templateCode = configString(account, "templateCode");
         }
+        Map<String, Object> extra = new LinkedHashMap<>(2);
+        extra.put("sms.mode", contentMode ? "content" : "template");
         MessageRequest message = MessageRequest.builder()
                 .to(request.getTo().trim())
                 .subject(StringUtils.defaultString(request.getSubject(), ""))
                 .content(StringUtils.defaultString(request.getContent(), ""))
                 .templateId(templateCode)
                 .templateParams(request.getTemplateParams())
+                .extra(extra)
                 .build();
         try {
             // 短信实现统一读 MessageRequest 的 templateId + templateParams（sendTemplate 需要

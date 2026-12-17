@@ -47,6 +47,12 @@ public class MailboxSendRequest implements Serializable {
     private String contentType;
 
     /**
+     * 发送方式（仅短信）：{@code template} = 模板 ID 发送，{@code content} = 自有内容发送；
+     * 留空按「有模板用模板、否则用内容」自动判断。
+     */
+    private String mode;
+
+    /**
      * 决策模板编码（短信 / 邮件模板）
      */
     private String templateCode;
