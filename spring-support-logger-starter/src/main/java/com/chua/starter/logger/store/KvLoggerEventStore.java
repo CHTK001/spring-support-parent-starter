@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -256,12 +257,17 @@ public class KvLoggerEventStore implements LoggerEventStore {
         }
 
         String prefix = "logger:" + (app == null || app.isBlank() ? "" : app.trim() + ":");
+        String afterKey = fullKeyCursor ? cursorKey : "";
+        // 默认页（无游标）改为从最新键倒序取，再翻成时间升序返回：
+        // ① 带时间窗走窗口内最新 limit 条；② 不带时间窗走全局最新 limit 条；
+        // ③ 应用为空时同一路径（bare `logger:` 前缀的升序扫描在大表上拿不到批次）。
+        if (afterKey.isEmpty() && (start == null || app == null || app.isBlank())) {
+            return newestPage(prefix, app, instance, levels, kw, traceId, loggerName, hasTrace, start, end, limit);
+        }
         // 流式分批扫描：凑满 limit+1 条匹配即可判定还有下一页并收口，
         // 避免全量物化大前缀数据把堆打爆
         List<Object[]> matched = new ArrayList<>();
-        String afterKey = fullKeyCursor ? cursorKey : "";
-        // 首页若带时间窗，直接把起始键跳到窗口起点（键内 D16 时间戳与字典序同序）。
-        // 否则从最旧键升序扫描，在大表上扫描预算耗尽会返回空页——界面表现为「日志检索恒空」。
+        // 首屏若带时间窗，把起始键跳到窗口起点（键内 D16 时间戳与字典序同序）。
         if (afterKey.isEmpty() && start != null && start > 0L) {
             afterKey = prefix + String.format("%016d", Math.max(0L, start - 1L));
         }
@@ -301,6 +307,52 @@ public class KvLoggerEventStore implements LoggerEventStore {
             nextCursor = (String) row[0];
         }
         return new LoggerPage(items, hasMore ? nextCursor : "");
+    }
+
+    /**
+     * 首屏默认页：从最新键倒序扫描，取够 {@code limit} 条匹配后翻成时间升序返回。
+     *
+     * <p>无时间窗的首屏若按升序从最旧键起扫，大表上扫描预算耗尽会返回空页（界面表现为
+     * 「日志检索恒空」）。游标留空表示本页即结果，不提供继续翻页。</p>
+     *
+     * @param prefix     键前缀（{@code logger:} 或 {@code logger:<app>:}）
+     * @param app        应用名过滤，可为 null
+     * @param instance   实例过滤，可为 null
+     * @param levels     级别集合（空集表示不限）
+     * @param kw         关键字（已转小写，可为空串）
+     * @param traceId    链路标识过滤，可为 null
+     * @param loggerName logger 名过滤，可为 null
+     * @param hasTrace   是否需要带链路标识，可为 null
+     * @param start      起始时间（毫秒），可为 null
+     * @param end        结束时间（毫秒），可为 null
+     * @param limit      条数上限
+     * @return 时间升序的一页事件
+     */
+    private LoggerPage newestPage(String prefix, String app, String instance, Set<String> levels, String kw,
+                                  String traceId, String loggerName, Boolean hasTrace, Long start, Long end, int limit) {
+        List<LoggerEvent> collected = new ArrayList<>();
+        String beforeKey = "";
+        while (collected.size() < limit) {
+            Map<String, String> batch = kv.findAllByPrefixDesc(prefix, beforeKey, SCAN_BATCH);
+            if (batch.isEmpty()) {
+                break;
+            }
+            for (Map.Entry<String, String> en : batch.entrySet()) {
+                beforeKey = en.getKey();
+                LoggerEvent event = parseEvent(en.getValue());
+                if (event == null) {
+                    continue;
+                }
+                if (MemoryLoggerEventStore.match(event, app, instance, levels, kw, traceId, loggerName, hasTrace, start, end)) {
+                    collected.add(event);
+                    if (collected.size() >= limit) {
+                        break;
+                    }
+                }
+            }
+        }
+        Collections.reverse(collected);
+        return new LoggerPage(collected, "");
     }
 
     @Override

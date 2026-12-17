@@ -952,6 +952,9 @@ public class SyncTaskServiceImpl implements SyncTaskService {
                     + FAILURE_GROUP_SCAN_MAX + " 条以内记录，请改用关键词筛选");
         }
         List<MsSyncTaskRunLog> matched = scanned.stream()
+                // 归类只对失败记录有意义：成功日志同样会打「字段映射」等正文，
+                // 不排除非失败行会把成功记录误算进某个失败归类（实测 5 条被放大到 14 条）
+                .filter(r -> "FAILED".equals(r.getRunLogStatus()))
                 .filter(r -> label.equals(classifyFailure(r.getRunLogLines())))
                 .toList();
         int from = (int) Math.min((page - 1) * size, matched.size());

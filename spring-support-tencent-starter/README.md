@@ -82,7 +82,7 @@ sequenceDiagram
 | 支付分 | `TencentWechatPayScoreRequest`、`TencentWechatPayScoreResponse`、`TencentWechatPayScoreNotifyPayload` | 创建/查询/完结/撤销/通知解析（`HttpClient` 直连 `/v3/payscore/serviceorder*`） |
 | 通知解析 | `TencentWechatNotifyRequest`、`TencentWechatPayNotifyPayload` | `parsePayNotify` / `parseRefundNotify`，签名类型缺省 `WECHATPAY2-SHA256-RSA2048` |
 | 小程序登录 | `WechatMiniUserInfoService`（`@Spi("WECHAT_MINI")`） | `META-INF/extensions/com.chua.starter.oauth.client.support.user.UserInfoService` |
-| 开放平台占位 | `WechatOpenPlatformService`、`OpenIdConvertService` 及默认实现 | `open-platform.enable=true` 时装配，接口当前无方法 |
+| 开放平台占位 | `WechatOpenPlatformService`、`OpenIdConvertService` 及默认实现 | 配了 `open-platform.component-app-id` 时装配（2026-12-16 起凭据门控），接口当前无方法 |
 | 服务信息 | `tencentServiceInfoContributor` | 启动时向 `ServiceInfoRegistry` 注册 `tencent` 标志位 |
 
 网关 24 方法分组：JSAPI / H5 / Native / APP / 小程序各 3 个（下单 / 查单 / 关单，小程序内部委托 JSAPI 通道），退款 2 个，通知解析 2 个，支付分 5 个。所有方法第一参数均为 `TencentWechatPayProperties`，网关无状态。金额单位一律为**分（Long）**；通知地址规则：下单只用请求级 `request.notifyUrl()`，退款与支付分按 `firstNonBlank(request.notifyUrl(), properties.getNotifyUrl())`。
@@ -93,7 +93,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | `tencentWechatPayClientFactory` | `TencentWechatPayClientFactory` | 无条件；`@ConditionalOnMissingBean` | 可覆盖 | 注入后自行构建 SDK `Config` / Service；注意网关内部自建工厂，替换该 Bean 不影响网关 |
 | `wechatOpenPlatformService` | `WechatOpenPlatformService`（默认 `DefaultWechatOpenPlatformService`） | `@ConditionalOnProperty(prefix="plugin.tencent.open-platform", name="enable", havingValue="true")` + `@ConditionalOnMissingBean` | 可覆盖 | 占位接口无方法；宿主可提供真实实现让其让位 |
-| `openIdConvertService` | `OpenIdConvertService`（默认 `WechatOpenIdConvertService`） | 同上（`open-platform.enable=true` 才装配） | 可覆盖 | 占位接口无方法 |
+| `openIdConvertService` | `OpenIdConvertService`（默认 `WechatOpenIdConvertService`） | 同上（配了 `component-app-id` 才装配） | 可覆盖 | 占位接口无方法 |
 | `tencentServiceInfoContributor` | `ServiceInfoContributor`（lambda） | 无条件；无 `@ConditionalOnMissingBean` | 可并存：收集型回调，多 contributor 互不冲突 | 向 `ServiceInfoRegistry` 注册 `tencent` 服务标志 |
 
 另由 `@EnableConfigurationProperties` 注册 3 个配置 Bean：`TencentWechatPayProperties`、`TencentWechatOpenPlatformProperties`、`TencentMiniAppProperties`，可直接构造器注入；`TencentWechatPayProperties` 同时是网关每个方法的入参。**支付网关不是 Bean**，只能经 SPI 获取。
@@ -121,7 +121,7 @@ sequenceDiagram
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.tencent.open-platform.enable` | boolean | false | `true` 才装配两个开放平台占位 Bean |
+| `plugin.tencent.open-platform.component-app-id` | String | 无 | **装配门控**：配置后装配两个开放平台占位 Bean（2026-12-16 起取代 `enable`） |
 | `plugin.tencent.open-platform.component-app-id` | String | 空 | 第三方平台 AppID（当前仅启动日志） |
 | `plugin.tencent.open-platform.component-app-secret` | String | 空 | 第三方平台 AppSecret（当前仅启动日志） |
 | `plugin.tencent.open-platform.default-mini-app-id` | String | 空 | 默认小程序 AppID（当前仅启动日志） |
@@ -345,7 +345,7 @@ public class AcmeTencentWechatPayGateway implements TencentWechatPayGateway {
 `enable` / `enabled` 是死开关：自动装配没有按支付配置做条件装配，网关也不读取。支付能力只要类在 classpath 就可用，真正必需的是 `app-id`、`merchant-id`、`private-key`、`merchant-serial-number`、`api-v3-key`。
 
 **Q3：`sandbox`、`sandbox-sign-key`、`mini-app.*` 配置为什么不起作用？**
-沙箱字段无代码读取，`SandboxWechatHttpClient` 虽提供 URL 重写但未接线；`mini-app` 配置无消费方（小程序登录走 `WECHAT_MINI` SPI）。`open-platform.enable=true` 只装配两个空占位 Bean，真实开放平台能力需自行实现接口并覆盖。
+沙箱字段无代码读取，`SandboxWechatHttpClient` 虽提供 URL 重写但未接线；`mini-app` 配置无消费方（小程序登录走 `WECHAT_MINI` SPI）。配了 `open-platform.component-app-id` 才装配两个空占位 Bean（2026-12-16 起凭据门控，`enable` 不再参与），真实开放平台能力需自行实现接口并覆盖。
 
 **Q4：Spring Boot 4 下自动装配失效或通知验签失败？**
 本模块只提供 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（Boot 2.7+ 标准机制，Boot 4 继续支持），无 `spring.factories` 条目，不受 Boot 4 移除该机制影响；排查时确认 imports 文件在 classpath、组件扫描未排除 `com.chua.starter.tencent.support`。通知验签失败另需确认：`api-v3-key` 正确、`Wechatpay-Serial/Timestamp/Nonce/Signature` 请求头与**原始报文 body** 完整传入 `TencentWechatNotifyRequest`、平台证书可自动下载、回调地址外网可达。
@@ -354,7 +354,7 @@ public class AcmeTencentWechatPayGateway implements TencentWechatPayGateway {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.tencent.open-platform.enable`（`TencentConfiguration` 两 Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表；`wechat-pay.enable/enabled`、`mini-app.enable/enabled` 为字段缺省、不参与本门控） |
+| 装配门控（凭据，共 1 处 ConditionalOnProperty） | 支持 | `plugin.tencent.open-platform.component-app-id`（`TencentConfiguration` 两 Bean 级，键存在即装配；2026-12-16 起取代 `enable`；`wechat-pay`、`mini-app` 字段开关不参与本门控） |
 | SPI 提供（索引文件 user×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -362,5 +362,5 @@ public class AcmeTencentWechatPayGateway implements TencentWechatPayGateway {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.tencent.open-platform.enable` | `@ConditionalOnProperty(prefix="plugin.tencent.open-platform", name="enable", havingValue="true")`（`TencentConfiguration` 两 Bean 级，无 matchIfMissing） | 关闭（缺省 `false`，不装配开放平台占位 Bean；支付/小程序字段开关不读此门控） |
+| `plugin.tencent.open-platform.component-app-id` | `@ConditionalOnProperty(prefix="plugin.tencent.open-platform", name="component-app-id")`（`TencentConfiguration` 两 Bean 级，键存在即装配） | 不装配（未配 app-id 时不创建开放平台占位 Bean） |
 

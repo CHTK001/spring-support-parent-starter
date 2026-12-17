@@ -31,6 +31,12 @@
             <artifactId>utils-support-trace-starter</artifactId>
         </dependency>
 
+        <!-- utils 追踪来源 mdc：TraceFlow.attach 时把 traceId/spanId 写入 SLF4J MDC（过滤器不再自造 traceId） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-mdc-starter</artifactId>
+        </dependency>
+
         <!-- 配置元数据处理器：仅构建期使用 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

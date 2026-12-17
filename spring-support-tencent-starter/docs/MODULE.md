@@ -12,7 +12,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enable（详见模块 README 开关表） |
+| 装配门控（凭据） | 支持 | 配了 `plugin.tencent.open-platform.component-app-id` 才装配两个占位 Bean（2026-12-16 起取代 `enable`） |
 | SPI 提供（索引文件 user×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -25,6 +25,7 @@
 ## 4. 任务：已完成
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
+- ~~开放平台 Bean 改凭据门控~~（2026-12-16，证据：`TencentConfiguration` 两 Bean 条件改为 `component-app-id` 存在即装配，`enable` 退化为兼容字段；README 三处与属性 javadoc 同步）
 
 ## 5. 任务：进行中
 
@@ -36,7 +37,6 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：`TencentConfiguration`（开放平台两 Bean + 支付工厂）、`TencentWechatOpenPlatformProperties`（`component-app-id`/`component-app-secret`/`storage-path`）。
+- 当前有效口径：开放平台占位 Bean 由凭据门控（配 `component-app-id` 才装配），`enable` 不再参与；支付与小程序字段开关不参与该门控。
+- 易踩坑：接口当前无方法，装配出来也只是占位；真实能力需自行实现并覆盖 Bean（`@ConditionalOnMissingBean`）。

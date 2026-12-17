@@ -56,11 +56,10 @@ public class AliyunAlipayProperties {
     private boolean enable = false;
 
     /**
-     * 是否启用支付宝客户端自动装配：为 {@code true} 时才注册 {@code AlipayClient} Bean
-     * （{@code @ConditionalOnProperty} 门控）；{@code AliyunAlipayGateway} SPI 调用不受此开关限制。
+     * 历史兼容字段，配置不生效。
      *
-     * <p>默认值：{@code false}。
-     * <p>YAML：{@code plugin.aliyun.alipay.enabled: true}
+     * <p>2026-12-16 起 `AlipayClient` 装配改由凭据门控（配了 `app-id` 才装配），
+     * 本字段不再参与任何条件判断；保留仅为兼容旧 yaml（{@code ignoreInvalidFields=true} 也可忽略它）。</p>
      */
     private boolean enabled = false;
 

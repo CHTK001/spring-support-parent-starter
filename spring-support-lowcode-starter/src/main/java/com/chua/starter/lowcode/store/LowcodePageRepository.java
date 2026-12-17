@@ -1,6 +1,7 @@
 package com.chua.starter.lowcode.store;
 
 import com.chua.starter.lowcode.entity.LowcodePage;
+import com.chua.starter.lowcode.entity.LowcodePageVersion;
 
 import java.util.List;
 import java.util.Optional;
@@ -68,4 +69,29 @@ public interface LowcodePageRepository {
      * @return 是否删除成功
      */
     boolean delete(String id);
+
+    /**
+     * 写入发布快照（同页面同版本重复发布时覆盖）。
+     *
+     * @param version 快照
+     */
+    void saveVersion(LowcodePageVersion version);
+
+    /**
+     * 列出页面的发布快照，按版本号倒序。
+     *
+     * @param pageId 页面主键
+     * @param limit  条数上限
+     * @return 快照列表
+     */
+    List<LowcodePageVersion> listVersions(String pageId, int limit);
+
+    /**
+     * 读取指定版本快照。
+     *
+     * @param pageId    页面主键
+     * @param versionNo 版本号
+     * @return 快照
+     */
+    Optional<LowcodePageVersion> getVersion(String pageId, int versionNo);
 }

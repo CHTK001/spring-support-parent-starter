@@ -43,8 +43,7 @@ public class AliyunConfiguration {
      * @return 支付宝客户端
      */
     @Bean
-    @ConditionalOnProperty(prefix = "plugin.aliyun.alipay", name = "enabled", havingValue = "true", matchIfMissing = true)
-    @ConditionalOnExpression("'${plugin.aliyun.alipay.private-key:}' != ''")
+    @ConditionalOnProperty(prefix = "plugin.aliyun.alipay", name = "app-id")
     public AlipayClient alipayClient(AliyunAlipayProperties properties,
                                      AliyunAlipayClientFactory factory) {
         log.info("[阿里云配置][支付宝] 加载配置");

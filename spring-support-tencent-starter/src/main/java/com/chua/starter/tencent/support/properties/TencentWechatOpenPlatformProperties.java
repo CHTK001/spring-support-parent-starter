@@ -35,16 +35,9 @@ public class TencentWechatOpenPlatformProperties {
     public static final String PREFIX = "plugin.tencent.open-platform";
 
     /**
-     * 是否启用。
-     * <p>含义：开放平台占位 Bean 的装配开关；{@code true} 时 {@code TencentConfiguration} 才会装配
-     * {@code wechatOpenPlatformService} 与 {@code openIdConvertService}。</p>
-     * <p>默认值：{@code false}（不装配）。</p>
-     * <pre>{@code
-     * plugin:
-     *   tencent:
-     *     open-platform:
-     *       enable: false
-     * }</pre>
+     * 历史兼容字段，配置不生效。
+     * <p>2026-12-16 起两个开放平台 Bean 改由凭据门控（配了 {@code component-app-id} 才装配），
+     * 本字段不再参与条件判断，保留仅为兼容旧 yaml。</p>
      */
     private boolean enable = false;
 

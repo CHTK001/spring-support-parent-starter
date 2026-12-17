@@ -5,7 +5,7 @@
 - Maven 坐标：`com.chua:spring-support-aliyun-starter:4.0.0.51`
 - 配置前缀：`plugin.aliyun.alipay`（配置类 `AliyunAlipayProperties`）
 - 自动装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `AliyunConfiguration`（**本模块无 `spring.factories`**）
-- 总开关：`plugin.aliyun.alipay.enabled`，默认 `false`，仅控制 `AlipayClient` Bean；网关 SPI 不受它限制
+- 装配门控：`AlipayClient` Bean 由**凭据存在**决定——配了 `plugin.aliyun.alipay.app-id` 才装配（2026-12-16 起取消 `enabled` 开关）；网关 SPI 不受门控限制
 
 ## 1. 架构图
 
@@ -115,7 +115,8 @@ flowchart TD
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.aliyun.alipay.enabled` | `boolean` | `false` | **唯一生效的总开关**：为 `true` 才注册 `alipayClient` Bean；网关 SPI 不受它限制 |
+| `plugin.aliyun.alipay.app-id` | `String` | 无 | **装配门控**：配置后才注册 `alipayClient` Bean（2026-12-16 起替代 `enabled`）；网关 SPI 不受它限制 |
+| `plugin.aliyun.alipay.enabled` | `boolean` | 不读取 | 已由凭据门控取代，写了也无效果（保留字段仅为兼容旧 yaml） |
 | `plugin.aliyun.alipay.enable` | `boolean` | `false` | 历史兼容字段，**无任何代码读取，配置不生效** |
 | `plugin.aliyun.alipay.sandbox` | `boolean` | `false` | `true` 且未配 `server-url` 时用沙箱网关 `https://openapi-sandbox.dl.alipaydev.com/gateway.do` |
 | `plugin.aliyun.alipay.server-url` | `String` | 空 | 显式网关地址，优先级高于 `sandbox`；为空时按 `sandbox` 取生产 `https://openapi.alipay.com/gateway.do` 或沙箱地址（`resolveServerUrl()`） |
@@ -389,7 +390,7 @@ public class CustomAliyunAlipayGateway implements AliyunAlipayGateway {
 ## 9. 常见问题
 
 **Q1：引入依赖后没有 `AlipayClient` Bean（装配不生效）？**
-`plugin.aliyun.alipay.enabled` 默认 `false`，必须显式设为 `true`；注意 `enable`（不带 d）是死配置，写了也不会装配任何东西。本模块走 `AutoConfiguration.imports` 机制（**无 `spring.factories`**），Boot 4 已不读取后者，若自行降级引导需确认 imports 文件在 classpath。另外网关 SPI（`getExtension("alipay")`）**不受 `enabled` 控制**，`enabled=false` 时照样能发请求，只是容器里没有 `AlipayClient` 可注入。
+2026-12-16 起改由**凭据门控**：必须配 `plugin.aliyun.alipay.app-id` 才注册 `alipayClient`；`enabled` / `enable` 均已不参与门控（保留字段仅为兼容旧 yaml）。本模块走 `AutoConfiguration.imports` 机制（**无 `spring.factories`**），Boot 4 已不读取后者，若自行降级引导需确认 imports 文件在 classpath。另外网关 SPI（`getExtension("alipay")`）**不受门控限制**，没配 `app-id` 时照样能发请求，只是容器里没有 `AlipayClient` 可注入。
 
 **Q2：`AliyunAlipayGateway` 能 `@Autowired` 吗？**
 不能。它由 `ServiceProvider` SPI 注册表管理，不是 Spring Bean。要么自己包一层 `@Bean`，要么构造时取一次复用（网关无状态）。`AlipayUserInfoService` 同理，由 oauth-client 侧按 SPI 发现。
@@ -404,7 +405,7 @@ public class CustomAliyunAlipayGateway implements AliyunAlipayGateway {
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.aliyun.alipay.enabled`（`AliyunConfiguration#alipayClient` Bean 级，`havingValue="true"` 无 matchIfMissing，详见模块 README 开关表）；字段 `enable` 为兼容别名，不参与门控 |
+| 装配门控（凭据，共 1 处 ConditionalOnProperty） | 支持 | `plugin.aliyun.alipay.app-id`（`AliyunConfiguration#alipayClient` Bean 级，键存在即装配；2026-12-16 起取代 `enabled` 开关） |
 | SPI 提供（索引文件 user×1) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -412,5 +413,5 @@ public class CustomAliyunAlipayGateway implements AliyunAlipayGateway {
 
 | 开关 | 不配置时 |
 | --- | --- |
-| `plugin.aliyun.alipay.enabled` | `@ConditionalOnProperty(prefix="plugin.aliyun.alipay", name="enabled", havingValue="true")`（`AliyunConfiguration#alipayClient`，无 matchIfMissing） | 关闭（不建 `AlipayClient` Bean；网关 SPI 不受此开关限制） |
+| `plugin.aliyun.alipay.app-id` | `@ConditionalOnProperty(prefix="plugin.aliyun.alipay", name="app-id")`（`AliyunConfiguration#alipayClient`，键存在即装配） | 不装配（不建 `AlipayClient` Bean；网关 SPI 不受门控限制） |
 

@@ -43,7 +43,7 @@ public class TencentConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = TencentWechatOpenPlatformProperties.PREFIX, name = "enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = TencentWechatOpenPlatformProperties.PREFIX, name = "component-app-id")
       /**
        * Wechat打开platform服务
        *
@@ -61,7 +61,7 @@ public class TencentConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = TencentWechatOpenPlatformProperties.PREFIX, name = "enable", havingValue = "true")
+    @ConditionalOnProperty(prefix = TencentWechatOpenPlatformProperties.PREFIX, name = "component-app-id")
       /**
        * 打开标识转换服务
        *

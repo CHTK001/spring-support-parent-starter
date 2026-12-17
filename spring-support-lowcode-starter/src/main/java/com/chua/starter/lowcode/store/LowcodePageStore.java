@@ -3,6 +3,7 @@ package com.chua.starter.lowcode.store;
 import com.chua.starter.lowcode.entity.LowcodePage;
 import com.chua.starter.lowcode.entity.LowcodePageStatus;
 import com.chua.starter.lowcode.entity.LowcodePageType;
+import com.chua.starter.lowcode.entity.LowcodePageVersion;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.sql.DataSource;
@@ -33,6 +34,11 @@ public class LowcodePageStore implements LowcodePageRepository {
     private static final String TABLE = "sys_lowcode_page";
 
     /**
+     * 发布快照表名。
+     */
+    private static final String VERSION_TABLE = "sys_lowcode_page_version";
+
+    /**
      * 查询列清单，保证读取顺序与 {@link #read(ResultSet)} 一致。
      */
     private static final String COLUMNS = "id, page_code, page_name, page_type, schema_json, status,"
@@ -54,10 +60,10 @@ public class LowcodePageStore implements LowcodePageRepository {
     }
 
     /**
-     * 建表（幂等）。
+     * 建表（幂等）：页面表 + 发布快照表。
      */
     private void ensureTable() {
-        String sql = "CREATE TABLE IF NOT EXISTS " + TABLE + " ("
+        String pageSql = "CREATE TABLE IF NOT EXISTS " + TABLE + " ("
                 + "id VARCHAR(64) NOT NULL PRIMARY KEY,"
                 + "page_code VARCHAR(128) NOT NULL,"
                 + "page_name VARCHAR(255) NULL,"
@@ -71,8 +77,19 @@ public class LowcodePageStore implements LowcodePageRepository {
                 + "gmt_modified BIGINT NULL,"
                 + "UNIQUE KEY uk_lowcode_page_code (page_code)"
                 + ")";
+        String versionSql = "CREATE TABLE IF NOT EXISTS " + VERSION_TABLE + " ("
+                + "id VARCHAR(64) NOT NULL PRIMARY KEY,"
+                + "page_id VARCHAR(64) NOT NULL,"
+                + "version_no INT NOT NULL,"
+                + "page_name VARCHAR(255) NULL,"
+                + "page_type VARCHAR(32) NOT NULL DEFAULT 'PAGE',"
+                + "schema_json LONGTEXT NULL,"
+                + "gmt_create BIGINT NULL,"
+                + "UNIQUE KEY uk_lowcode_page_version (page_id, version_no)"
+                + ")";
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+            statement.execute(pageSql);
+            statement.execute(versionSql);
         } catch (SQLException | RuntimeException e) {
             // 数据源不可用时只降级为不可持久化，不拖垮应用启动。
             log.warn("[lowcode] 建表失败（页面将不可持久化）: {}", e.getMessage());

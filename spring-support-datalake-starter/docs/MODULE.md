@@ -44,6 +44,6 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`DatalakeManageAutoConfiguration`（imports 单行；8 处 `@ConditionalOnProperty(datalake.enabled=true)` 同条件）、`DatalakeManageController`（`/v2/datalake/**`）、`DlServiceController`/`DlServiceRuntime`（服务实例运行时，§4/§5 已有区间回放与计数结论）。
-- 当前有效口径：未开 `datalake.enabled` 时管理面与服务端整体不装配；宿主已有自定义 `PipelineManager` 时不补默认 JDBC 管理器（`@ConditionalOnMissingBean`）。**本模块不监听任何端口**——`DatalakeServer` 是进程内管线/采集器/订阅器容器，HTTP 服务端在独立部署壳 `spring-api-support-datalake-starter`（194:18196）；开关缺省关闭的真实影响是「不启动后台管线与订阅位点写入」，不是端口暴露。
+- 当前有效口径：未开 `datalake.enabled` 时管理面与服务端整体不装配；宿主已有自定义 `PipelineManager` 时不补默认 JDBC 管理器（`@ConditionalOnMissingBean`）。**本模块不监听任何端口**——`DatalakeServer` 是进程内管线/采集器/订阅器容器，HTTP 服务端在独立部署壳 `spring-api-support-datalake-starter`（194:18196）。**开关缺省关闭的真实副作用**：① `DatalakeServer.start()` 启动采集器/订阅器与位点写入；② `DlServiceController` 构造期注册 `scheduleAtFixedRate(broadcast, 2, 2, SECONDS)`（L125）的 2 秒 SSE 广播。因此宿主必须显式确认再开，不是纯粹「少写一行配置」的问题。
 - 易踩坑：类注释已定案——控制器条件不得改回 `@ConditionalOnBean(DatalakeServer)`，Boot4 下跨自动配置类按已登记 Bean 判定恒假，端点整组 404 且无报错；新控制器必须跟同一属性条件。
 - 最近一次大任务结论：2026-12-15 socket 双通道（SSE `/stream` 与 Socket `POST /sse/connect` 同快照双投，信封 `{module:"datalake",event:"services",data,timestamp}`）与数据源迁往 192.168.200.200 MariaDB 11 已落地并部署 194:18196；部署壳必须带 `utils-support-mysql-starter`（Engine SPI），历史引擎对 MariaDB 产品名走 mysql 兜底。
