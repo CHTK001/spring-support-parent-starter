@@ -17,7 +17,7 @@
 | 短信两种发送方式 | 支持 | `MailboxService.sendSms` 按 `MailboxSendRequest.mode`（template/content）组装 `MessageRequest`；`${var}`/`{{var}}` 占位符由 sms 通道统一渲染 |
 | SPI 提供（索引文件 mail×5) | 支持 | META-INF/extensions 索引登记，按名/默认取用 |
 | 已读 / 未读筛选 | 支持（代码） | `MailboxQuery.readOnly`（与 `unreadOnly` 互斥）→ `EmailInboxProvider.filteredPage` 过滤后分页；`MailboxController` / `MailboxUnifiedController` 暴露 `readOnly` 参数；`mvn -o compile` EXIT=0，待 194 部署后浏览器复验 |
-| 阅读回执（追踪像素） | 未实测（待部署） | `tracking` 包：`MailTrackingController`（`GET /mail-open/{id}.gif` 匿名像素、`GET /api/accounts/{id}/mailbox/tracking`）、`MailTrackingService`、`FileMailTrackingStore`、`MailTrackingProperties`（`plugin.email.tracking.*`，enabled 缺省 true）；发信在 HTML 正文尾部注入像素，返回 `tracked/trackingId/trackingUrl`。代码编译通过，**尚未部署 194，未做真实打开实测** |
+| 阅读回执（追踪像素） | 支持 | `tracking` 包：`GET /mail-open/{id}.gif`（匿名、`@TokenForIgnore`、不缓存）、`GET /api/accounts/{id}/mailbox/tracking`；`plugin.email.tracking.*`（enabled 缺省 true）；发信在 HTML 尾部注入像素并返回 `tracked/trackingId/trackingUrl`。已部署 194（SHA256 `945E7768…37575`），真实链路 `receipt-api.mjs` 全 PASS（发信→0 次→像素 200→1 次）；前端回读待复验 |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
 ## 3. SPI 支持矩阵
@@ -34,11 +34,12 @@
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~P3C 逐文件深度审查修复 MailboxService 裸构造器实例化~~（2026-12-14，证据：短信推送环境构造改为 `ReflectUtils.newInstance`，受检异常回退原样保留；编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
-- ~~已读筛选（服务端）~~（2026-12-17，证据：`MailboxQuery.readOnly` + `EmailInboxProvider.filteredPage` 过滤后分页、两控制器透出参数、`MailboxService.copyQuery` 透传统一聚合；`mvn -o compile -pl spring-support-email-starter` EXIT=0；**部署与浏览器复验待 194 恢复**）
+- ~~已读筛选（服务端）~~（2026-12-17，证据：`MailboxQuery.readOnly` + `EmailInboxProvider.filteredPage` 过滤后分页、两控制器透出参数、`MailboxService.copyQuery` 透传统一聚合；`mvn -o compile -pl spring-support-email-starter` EXIT=0；直连 194 实测 `?readOnly=true` 返回 20 行且 `unread=0`）
+- ~~阅读回执（追踪像素）后端~~（2026-12-17，证据：`tracking` 包 + 自动配置 Bean + 发信注入 + `MailboxSendRequest.tracking`；已部署 194（jar SHA256 `945E7768…37575`，备份 `.bak-tracking-20261217-1200`）；真实链路 `temp/mailbox-accept/receipt-api.mjs` 全 PASS——真实 SMTP 发信 `tracked=true/trackingId/trackingUrl`、回执查询 `openCount=0`、像素 `200 image/gif`、再查 `openCount=1` 并记录 firstOpenAt/ip/UA）
 
 ## 5. 任务：进行中
 
-- 阅读回执（追踪像素）**待 194 部署**（2026-12-17 开始）：代码已完成并编译通过（`tracking` 包 5 个类 + 自动配置 Bean + 发信注入 + `MailboxSendRequest.tracking`），像素端点 `/mail-open/{id}.gif` 刻意不带 `/api` 前缀以避开嗅探挑战与鉴权链；记录落 `data/email-tracking/mail-tracking.tsv`（Base64 字段、原子替换、上限 2000）。阻塞：194 monitor `8082=000`（utils/system jar 混合态回滚后待成套重建），不能在这个窗口换 jar。
+- 阅读回执的**前端回读**待复验（2026-12-17）：写信页「正文格式/阅读回执」与列表工具栏「阅读回执」面板已在源码实现，但 8848 当时由他会话的 dist 产物伺服（11:59 构建，早于最后前端改动），产物里没有这两项，浏览器断言未完成。
 - README 按源码完善（2026-12-15 开始）：补齐无总开关的装配口径、邮箱/临时邮箱端点全集、凭据契约与 SPI 提供说明，与 `EmailAutoConfiguration` 及两控制器源码对齐；下一步：改 README 后回写 §4。
 - ~~IMAP 未读最旧升序修复~~（2026-12-16，证据：`EmailInboxProvider` 的 `unreadOnly+oldestFirst` 改走 `filteredPage` 升序分页；前端单账号筛选改服务端同步取数；浏览器验收 `ENHANCE2 13/14`，单账号 `attachmentOnly/flaggedOnly/unreadOnly/oldestFirst` 真实发出且 200，截图 `64-二期增强-05-筛选带附件.png`/`66-二期增强-07-排序最旧在前.png`；仅剩无真实行时详情/快速动作未验）
 - ~~统一收件箱并行聚合与超时收口~~（2026-12-16，证据：`MailboxService.unifiedMessages` 改有界并行（并发 6、单账号 15s 超时）并已部署 194（新 jar SHA256 `4E1B8739…`，备份 `.bak-unified-timeout-20261216-010905`）；直连统一端点由 27.6s 压到约 6–10s，浏览器统一同步真实 200 且进度条/骨架出现、工具栏不消失，截图 `62-二期增强-03-统一同步进度.png`/`63-二期增强-04-统一同步后.png`）
