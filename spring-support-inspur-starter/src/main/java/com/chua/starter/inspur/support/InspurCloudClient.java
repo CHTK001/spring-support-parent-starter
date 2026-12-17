@@ -4,8 +4,6 @@ import com.chua.common.support.network.client.ClientResponse;
 import com.chua.common.support.network.client.HttpClientBuilder;
 import com.chua.common.support.network.client.HttpClientFactory;
 import com.chua.common.support.network.http.HttpMethod;
-import com.chua.starter.auth.support.AkSkAuthProvider;
-import com.chua.starter.auth.support.RequestAuthProvider;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -18,16 +16,16 @@ import java.util.Objects;
 /**
  * 浪潮云 OpenAPI 客户端。
  *
- * <p>只做「出站调用」：按 {@link RequestAuthProvider} 为每个请求补充认证信息后调用对方 OpenAPI；
+ * <p>只做「出站调用」：按 {@link InspurAuthProvider} 为每个请求补充认证信息后调用对方 OpenAPI；
  * 不涉及登录/会话。HTTP 走项目统一门面 {@link HttpClientFactory}（可复用连接池、拦截器、代理与超时口径），
  * 不再直接使用 {@code java.net.http}。</p>
  *
- * <p>认证方式统一由 {@code spring-support-auth-starter} 提供（本模块不重复实现）：</p>
+ * <p>认证方式可插拔：</p>
  * <ul>
  *   <li>{@link AkSkAuthProvider}：浪潮云 AK/SK 签名（默认）；</li>
- *   <li>{@code OAuth2ClientCredentialsProvider}：OAuth2 client_credentials（OIDC 同源）；</li>
- *   <li>{@code JwtAssertionClientCredentialsProvider}：JWT assertion 换令牌；</li>
- *   <li>{@code BearerAuthProvider}：已换好的 JWT / CAS service token。</li>
+ *   <li>{@link OAuth2ClientCredentialsProvider}：OAuth2 client_credentials（OIDC 同源）；</li>
+ *   <li>{@link BearerAuthProvider}：已换好的 JWT / CAS service token；</li>
+ *   <li>JWT assertion、SAML assertion 按 {@link InspurAuthProvider} 继续扩展。</li>
  * </ul>
  *
  * <pre>
@@ -47,7 +45,7 @@ public class InspurCloudClient {
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
     private final String baseUrl;
-    private final RequestAuthProvider authProvider;
+    private final InspurAuthProvider authProvider;
     private final Duration timeout;
 
     /**
@@ -67,7 +65,7 @@ public class InspurCloudClient {
      * @param baseUrl       服务地址
      * @param authProvider  认证提供者
      */
-    public InspurCloudClient(String baseUrl, RequestAuthProvider authProvider) {
+    public InspurCloudClient(String baseUrl, InspurAuthProvider authProvider) {
         this(baseUrl, authProvider, DEFAULT_TIMEOUT);
     }
 
@@ -78,7 +76,7 @@ public class InspurCloudClient {
      * @param authProvider 认证提供者
      * @param timeout      连接/读取超时
      */
-    public InspurCloudClient(String baseUrl, RequestAuthProvider authProvider, Duration timeout) {
+    public InspurCloudClient(String baseUrl, InspurAuthProvider authProvider, Duration timeout) {
         this.baseUrl = stripTrailingSlash(Objects.requireNonNull(baseUrl, "baseUrl"));
         this.authProvider = Objects.requireNonNull(authProvider, "authProvider");
         this.timeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
@@ -127,14 +125,7 @@ public class InspurCloudClient {
         Map<String, Object> encodedQuery = encodeQuery(query);
         // 签名与发送共用同一个规范化串
         String uriToSign = InspurCloudSigner.canonicalUri(path, encodedQuery);
-        Map<String, String> authHeaders;
-        try {
-            authHeaders = authProvider.headers(upperMethod, uriToSign, body);
-        } catch (IOException | InterruptedException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException("认证头生成失败: " + e.getMessage(), e);
-        }
+        Map<String, String> authHeaders = authProvider.headers(upperMethod, uriToSign, body);
 
         HttpClientBuilder builder = HttpClientFactory.of(baseUrl + uriToSign)
                 .method(HttpMethod.valueOf(upperMethod))
