@@ -1,10 +1,10 @@
 -- =====================================================================
 -- V2.5__init_all_datasource.sql
--- 妯″潡 datasource锛氫袱鏂囦欢鍒讹紙init=缁撴瀯 / initdata=绉嶅瓙锛夛紝2026-12-17 鍚堝苟
--- 鍚堝苟鏉ユ簮锛堢増鏈崌搴忥級锛?(System.Collections.Hashtable.files -join '銆?)
--- 骞傜瓑瑕佹眰锛欳REATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / information_schema 瀹堝崼 / INSERT IGNORE
+-- 模块 datasource｜两文件制：init=表结构 / initdata=种子数据（2026-12-17 合并）
+-- 合并来源（版本升序）：V2.3__init_all_datasource.sql, V2.4__init_all_dispatcher.sql
+-- 幂等要求：CREATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / information_schema 守卫 / INSERT IGNORE
 -- =====================================================================
--- ---- 浠ヤ笅鍐呭鏉ヨ嚜 V2.3__init_all_datasource.sql ----
+-- ---- 以下内容来自 V2.3__init_all_datasource.sql ----
 -- =====================================================================
 -- V2.3__init_all_datasource.sql - spring-support-datasource-starter 全量表结构（Flyway 收敛版）
 -- 2026-12-01 合并: 原 V2.2__init_all_datasource.sql（建表基线）与
@@ -147,7 +147,7 @@ ALTER TABLE ds_calcite_federation
 ALTER TABLE ds_sharding_rule
     ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号(更新成功时自增)';
 
--- ---- 浠ヤ笅鍐呭鏉ヨ嚜 V2.4__init_all_dispatcher.sql ----
+-- ---- 以下内容来自 V2.4__init_all_dispatcher.sql ----
 -- 消息分发的 JDBC 传输（datasource-bean）所用 outbox 表。
 -- 归属：该表由 spring-support-datasource-starter 的 JdbcDispatcherProvider 独占读写；
 --       业务只经 DispatcherProvider 契约使用，不直接访问此表。

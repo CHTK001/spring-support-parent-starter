@@ -67,4 +67,12 @@ public class MailboxSendRequest implements Serializable {
      * 仅用于发送日志归因，不参与发送本身。
      */
     private String source;
+
+    /**
+     * 是否请求阅读回执（仅 HTML 邮件生效）。
+     *
+     * <p>后端开关 {@code plugin.email.tracking.enabled} 关闭、正文不是 HTML、
+     * 或推不出收件人可达的外部地址时，本字段不产生任何效果，正文原样发出。</p>
+     */
+    private boolean tracking;
 }

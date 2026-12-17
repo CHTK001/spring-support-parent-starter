@@ -22,6 +22,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
@@ -94,6 +96,11 @@ public class TaskDistributionController {
     private final TaskExecutorRegistry executorRegistry;
 
     /**
+     * 实时推送（SSE），可为 null（未装配时 /stream 返回 503）
+     */
+    private final com.chua.starter.taskdistribution.support.stream.TaskDistributionStream stream;
+
+    /**
      * 构造。
      *
      * @param taskManager             任务管理器
@@ -133,6 +140,32 @@ public class TaskDistributionController {
                                       TaskDistributionProperties properties,
                                       TaskDispatchClient routingDispatchClient,
                                       TaskExecutorRegistry executorRegistry) {
+        this(taskManager, nodeTable, dispatcherProvider, resultBuffer, localTaskDispatchClient, properties,
+                routingDispatchClient, executorRegistry, null);
+    }
+
+    /**
+     * 构造（含实时推送）。
+     *
+     * @param taskManager             任务管理器
+     * @param nodeTable               节点注册表
+     * @param dispatcherProvider      派发提供者
+     * @param resultBuffer            结果缓冲器
+     * @param localTaskDispatchClient 本机派发客户端
+     * @param properties              配置
+     * @param routingDispatchClient   路由派发客户端（可空）
+     * @param executorRegistry        执行器注册中心（可空）
+     * @param stream                  实时推送（可空）
+     */
+    public TaskDistributionController(TaskManager taskManager,
+                                      NodeTable nodeTable,
+                                      DispatcherProvider dispatcherProvider,
+                                      ResultBuffer resultBuffer,
+                                      LocalTaskDispatchClient localTaskDispatchClient,
+                                      TaskDistributionProperties properties,
+                                      TaskDispatchClient routingDispatchClient,
+                                      TaskExecutorRegistry executorRegistry,
+                                      com.chua.starter.taskdistribution.support.stream.TaskDistributionStream stream) {
         this.taskManager = taskManager;
         this.nodeTable = nodeTable;
         this.dispatcherProvider = dispatcherProvider;
@@ -141,6 +174,23 @@ public class TaskDistributionController {
         this.properties = properties;
         this.routingDispatchClient = routingDispatchClient;
         this.executorRegistry = executorRegistry;
+        this.stream = stream;
+    }
+
+    /**
+     * 任务实时推送（SSE）：连接即推一帧触发首屏刷新，之后状态变化推 task-changed/task-completed。
+     *
+     * @return SSE 连接
+     */
+    @RequestMapping(value = "/stream", method = {RequestMethod.GET, RequestMethod.POST},
+            produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @Operation(summary = "任务实时推送")
+    @Permission(role = {"SUPER_ADMIN", "ADMIN"})
+    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter stream() {
+        if (stream == null) {
+            throw new IllegalStateException("任务实时推送未装配");
+        }
+        return stream.open();
     }
 
     /**

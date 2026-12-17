@@ -13,6 +13,7 @@ import com.chua.starter.common.support.oauth.CurrentUser;
 import com.chua.starter.email.support.mail.impl.EmailInboxProvider;
 import com.chua.starter.email.support.mail.impl.EmailPop3InboxProvider;
 import com.chua.starter.email.support.mail.temp.TempMailService;
+import com.chua.starter.email.support.mail.tracking.MailTrackingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -138,6 +139,11 @@ public class MailboxService {
      * 当前用户解析（可选）：宿主未装配鉴权时统一收件箱只聚合部署级（owner 为空）账号。
      */
     private final ObjectProvider<AuthService> authService;
+
+    /**
+     * 阅读回执（追踪像素）：发信时按需注入 1×1 像素并记录打开情况
+     */
+    private final MailTrackingService trackingService;
 
     /**
      * 信箱概览：能否收信 / 发信、可用文件夹。
@@ -762,10 +768,18 @@ public class MailboxService {
         }
         // 通道级完整日志：成功与失败都异步落一条（sys_account_send_log），不阻塞发送主流程
         long start = System.currentTimeMillis();
+        // 阅读回执：只在「HTML 邮件 + 开关开启 + 能推出外部地址」时有值，否则保持原正文
+        MailTrackingService.Prepared tracking = email ? trackingService.prepare(account, request) : null;
         try {
             Map<String, Object> result = email
-                    ? sendMail(account, resolver.secret(accountId), request)
+                    ? sendMail(account, resolver.secret(accountId), request,
+                    tracking == null ? null : tracking.content())
                     : sendSms(account, resolver.secret(accountId), request);
+            if (tracking != null) {
+                result.put("tracked", true);
+                result.put("trackingId", tracking.record().id());
+                result.put("trackingUrl", tracking.pixelUrl());
+            }
             recordSendLog(sendLog(account, request, start, result, null));
             return result;
         } catch (RuntimeException e) {
@@ -885,15 +899,17 @@ public class MailboxService {
      * @param account 账号
      * @param secret  明文凭据
      * @param request 发信内容
+     * @param content 实际发送正文（注入回执像素后的 HTML；{@code null} 用请求原文）
      * @return 发送结果
      */
-    private Map<String, Object> sendMail(MailboxAccountView account, String secret, MailboxSendRequest request) {
+    private Map<String, Object> sendMail(MailboxAccountView account, String secret, MailboxSendRequest request,
+                                         String content) {
         MessagePush push = emailPush(account, secret);
         MessageRequest message = MessageRequest.builder()
                 .to(request.getTo().trim())
                 .cc(request.getCc())
                 .subject(StringUtils.defaultString(request.getSubject(), ""))
-                .content(StringUtils.defaultString(request.getContent(), ""))
+                .content(content == null ? StringUtils.defaultString(request.getContent(), "") : content)
                 .contentType("html".equalsIgnoreCase(request.getContentType()) ? "html" : "text")
                 .build();
         try {
