@@ -14,6 +14,8 @@ plugin:
     shard-size: 100000      # 仅 NUMBER 分片使用
     file-dir: ${user.home}/travel-events   # engine=file 时的落盘目录
     url: redis://127.0.0.1:6379            # engine=redis 等需连接实现时注入
+    access-token: ""         # 写端点令牌；空=只放行回环/私网
+    allow-private-network: true            # 未配令牌时是否放行私网来源
     clean:
       retention-days: 30    # 与备份保留策略同口径
       max-count: 100000
@@ -42,7 +44,7 @@ plugin:
 
 ## 能力边界
 
-- 端点默认只读；**清理执行与捕获启停端点当前未加权限注解**，部署前必须由网关鉴权或在下一批补 `@Permission(admin)`。
+- 写端点（`POST /clean`、`/captures/**`）有准入闸门：`plugin.travel.access-token` 非空时须带 `X-Travel-Token` 或 `Authorization: Bearer`；为空时只放行回环与私网（`allow-private-network=false` 则仅回环）。**用户级角色鉴权与审计未实现**，仍由宿主网关负责。
 - 捕获实现（`cdc` / `jdbc-diff`）在 `utils-support-travel-cdc-starter`，宿主必须显式引入该 jar，否则 `/captures` 列表为空、启动请求明确报「未找到捕获实现」。
 - `/v2/delta-history/**` 兼容端点读 travel 的 `datalake-event`；配置版本端点没有对应数据，未提供。
 - SQL 只有 `travel_seq`；事件分片表 `travel_event_yyyyMMdd` 由引擎首次写入时自动创建。

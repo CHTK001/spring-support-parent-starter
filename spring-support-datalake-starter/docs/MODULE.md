@@ -25,6 +25,8 @@
 
 ## 4. 任务：已完成
 
+- ~~历史层改接时间回溯（删除 DeltaHistoryStore 接线，事件留痕/订阅回放读 travel，`/v2/delta-history/**` 兼容端点迁到 `spring-support-travel-starter`）~~（2026-12-17，证据：`DlServiceRuntime#recordHistory` 写 `TimeRawRecord`；`DlServiceController#replaySubscriber` 读 travel；`spring-support-datalake-starter` 与 `spring-support-travel-starter` `mvn -o -q compile` 均 EXIT=0；datalake 回归测试 5/5）
+
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：`DatalakeManageAutoConfiguration` 源码与 imports 单行实测；`temp/module-quality-report.txt`）
 - ~~订阅区间回放与主动计数口径核对（后端 `replay(from,to)` 已具备参数；服务层已聚合 `received/delivered/eventTotal`）~~（2026-12-14，证据：`DlServiceController#replaySubscriber`、`DlServiceRuntime#snapshot`；前端区间弹窗已接）
@@ -42,6 +44,8 @@
 - 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
 
 ## 7. 上下文说明（大任务后必更新）
+
+- 历史/时间旅行已归 `spring-support-travel-starter`：本模块不再装配 `DeltaHistoryStore`；`history` Sink 由 travel 的 `TravelHistorySink` 实现并在服务端构建后注入引擎；`/v2/delta-history/**` 由 travel 模块提供兼容读（读 `kind=datalake-event` 记录）。
 
 - 关键类/入口：`DatalakeManageAutoConfiguration`（imports 单行；8 处 `@ConditionalOnProperty(datalake.enabled=true)` 同条件）、`DatalakeManageController`（`/v2/datalake/**`）、`DlServiceController`/`DlServiceRuntime`（服务实例运行时，§4/§5 已有区间回放与计数结论）。
 - 当前有效口径：未开 `datalake.enabled` 时管理面与服务端整体不装配；宿主已有自定义 `PipelineManager` 时不补默认 JDBC 管理器（`@ConditionalOnMissingBean`）。**本模块不监听任何端口**——`DatalakeServer` 是进程内管线/采集器/订阅器容器，HTTP 服务端在独立部署壳 `spring-api-support-datalake-starter`（194:18196）。**开关缺省关闭的真实副作用**：① `DatalakeServer.start()` 启动采集器/订阅器与位点写入；② `DlServiceController` 构造期注册 `scheduleAtFixedRate(broadcast, 2, 2, SECONDS)`（L125）的 2 秒 SSE 广播。因此宿主必须显式确认再开，不是纯粹「少写一行配置」的问题。

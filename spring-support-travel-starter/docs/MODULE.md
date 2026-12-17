@@ -19,7 +19,8 @@
 | SQL 初始化（两文件制） | 支持 | `db/init/V1.0__init_all_travel.sql`（`travel_seq`）+ `V1.0__initdata_travel.sql`（占位） |
 | `/v2/delta-history/**` 兼容读（旧前端） | 支持 | `DeltaCompatController` 读 travel 的 `datalake-event` 并按旧响应形状输出；编译通过，运行期未实测 |
 | 捕获启停端点 | 支持 | `TravelCaptureController`（`/v2/travel/captures/**`）+ `TravelCaptureService`；运行期测试覆盖真实启动/停止 |
-| 权限/脱敏/审计 | 未实测 | 未实现（治理在业务侧，见 §6） |
+| 写端点准入（令牌 / 回环 / 私网） | 支持 | `TravelAccessGuard` + `TravelAccessInterceptor`（只拦 `POST /clean`、`/captures/**`）；`TravelAccessGuardTest` 4/4 |
+| 权限/脱敏/审计 | 未实测 | 用户级角色鉴权与操作审计未实现（治理在业务侧，见 §6） |
 
 ## 3. SPI 支持矩阵
 
@@ -39,6 +40,7 @@
 - ~~数据湖事件留痕与回溯 Sink 改接时间回溯引擎~~（2026-12-17，证据：`DlServiceRuntime#recordHistory` 写 `TimeRawRecord`；`DatalakeManageAutoConfiguration#datalakeTravelSinkWiring` 注入 `TravelHistorySink`；订阅重放改读 travel）
 - ~~捕获启停端点（列表/启动/停止/状态）~~（2026-12-17，证据：`TravelCaptureService` + `TravelCaptureController`；`mvn -o -q compile -f spring-support-travel-starter/pom.xml` EXIT=0）
 - ~~运行期装配与端点验证（真实 Spring 上下文 + H2 + jdbc-diff 捕获 + 兼容映射 + 捕获边界 + memory 选择）~~（2026-12-17，证据：`TravelAutoConfigurationTest` → `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0`；连续多轮稳定）
+- ~~写端点准入（令牌/回环/私网）~~（2026-12-18，证据：`TravelAccessGuardTest` 4/4；`TravelAccessInterceptor` 只拦非 GET/HEAD/OPTIONS，覆盖 `POST /clean` 与 `/captures/**`）
 
 ## 5. 任务：进行中
 
@@ -46,13 +48,13 @@
 
 ## 6. 任务：未完成
 
-- 权限与治理：清理执行（`POST /v2/travel/clean`）与捕获启停（`POST /v2/travel/captures/{name}/start|stop`）需加 `@Permission`（admin）与审计，当前未加，部署前必须补齐或由宿主的网关鉴权兜底。
+- 权限与治理：写端点已有「令牌/回环/私网」准入（见 §2），但**用户级角色鉴权与操作审计**未实现；部署时仍需宿主网关或后续补 `@Permission(admin)`。
 - 外部真实链路验收：MySQL/PG 源库与 Redis 实例下的完整链路（H2 运行期测试已覆盖装配、端点与 jdbc-diff 捕获）。
 - 兼容端点运行期验证：`pages/datalake` 的 `HistoryView` 仍走 `/v2/delta-history/**`，旧模块已删、端点由本模块提供，需起宿主复核一次真实页面。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 配置键：`plugin.travel.enabled`（缺省 true）、`plugin.travel.engine`（jdbc/memory/file/SPI 名）、`plugin.travel.url`（需连接实现）、`plugin.travel.file-dir`（engine=file）、`plugin.travel.shard-key`（DAY/MONTH/HOUR/NUMBER）、`plugin.travel.shard-size`、`plugin.travel.clean.{retention-days,max-count,triggers,interval-ms,limit}`。
+- 配置键：`plugin.travel.enabled`（缺省 true）、`plugin.travel.engine`（jdbc/memory/file/SPI 名）、`plugin.travel.url`（需连接实现）、`plugin.travel.file-dir`（engine=file）、`plugin.travel.shard-key`（DAY/MONTH/HOUR/NUMBER）、`plugin.travel.shard-size`、`plugin.travel.access-token`（写端点令牌）、`plugin.travel.allow-private-network`（未配令牌时是否放行私网，默认 true）、`plugin.travel.clean.{retention-days,max-count,triggers,interval-ms,limit}`。
 - 触发器的 `interval-ms` 只被 scheduled/timewheel/threshold 读取；`query` 读 `min-interval-ms`，`on-write` 读 `every-n`，均可用配置串覆盖。
 - 端点只读为主，唯一写端点是清理；SQL 只有计数表，事件分片表由引擎运行期建（`CREATE TABLE IF NOT EXISTS`）。
 - 全局规则 §10：SPI 只指 `ServiceProvider`；本模块不登记 SPI 索引。

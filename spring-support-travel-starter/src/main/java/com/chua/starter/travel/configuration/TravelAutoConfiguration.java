@@ -7,6 +7,7 @@ import com.chua.common.support.task.clean.CleanPolicy;
 import com.chua.starter.travel.controller.DeltaCompatController;
 import com.chua.starter.travel.controller.TravelCaptureController;
 import com.chua.starter.travel.controller.TravelController;
+import com.chua.starter.travel.guard.TravelAccessGuard;
 import com.chua.starter.travel.service.TravelCaptureService;
 import com.chua.travel.clean.TravelCleanProvider;
 import com.chua.travel.engine.FileTimeRawEngine;
@@ -190,5 +191,28 @@ public class TravelAutoConfiguration {
     @ConditionalOnMissingBean(TravelCaptureController.class)
     public TravelCaptureController travelCaptureController(TravelCaptureService service) {
         return new TravelCaptureController(service);
+    }
+
+    /**
+     * 写端点准入：清理与捕获启停要求令牌或本机/私网来源（只拦非 GET/HEAD/OPTIONS）。
+     *
+     * @param environment 环境（读令牌与私网开关）
+     * @return MVC 配置
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "travelAccessWebMvcConfigurer")
+    public org.springframework.web.servlet.config.annotation.WebMvcConfigurer travelAccessWebMvcConfigurer(
+            Environment environment) {
+        String token = environment.getProperty("plugin.travel.access-token", "");
+        boolean allowPrivate = environment.getProperty("plugin.travel.allow-private-network", Boolean.class, true);
+        TravelAccessGuard guard = new TravelAccessGuard(token, allowPrivate);
+        return new org.springframework.web.servlet.config.annotation.WebMvcConfigurer() {
+            @Override
+            public void addInterceptors(
+                    org.springframework.web.servlet.config.annotation.InterceptorRegistry registry) {
+                registry.addInterceptor(new com.chua.starter.travel.guard.TravelAccessInterceptor(guard))
+                        .addPathPatterns("/v2/travel/clean", "/v2/travel/captures/**");
+            }
+        };
     }
 }
