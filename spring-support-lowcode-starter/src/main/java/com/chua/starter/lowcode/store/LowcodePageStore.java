@@ -487,4 +487,61 @@ public class LowcodePageStore implements LowcodePageRepository {
                 rs.getString("schema_json"),
                 rs.getLong("gmt_create"));
     }
+
+    /**
+     * 按保留策略裁剪快照：当前发布版本永不删除。
+     *
+     * @param pageId             页面主键
+     * @param keep               保留条数，0 不按条数裁剪
+     * @param beforeMillis       超龄截止时间，0 不按时间裁剪
+     * @param protectedVersionNo 必须保留的版本号，0 表示无保护版本
+     * @return 实际删除条数
+     */
+    @Override
+    public int pruneVersions(String pageId, int keep, long beforeMillis, int protectedVersionNo) {
+        if (keep <= 0 && beforeMillis <= 0) {
+            return 0;
+        }
+        String selectSql = "SELECT id, version_no, gmt_create FROM " + VERSION_TABLE
+                + " WHERE page_id = ? ORDER BY version_no DESC";
+        List<String> doomed = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(selectSql)) {
+            statement.setString(1, pageId);
+            try (ResultSet rs = statement.executeQuery()) {
+                int index = 0;
+                while (rs.next()) {
+                    int versionNo = rs.getInt("version_no");
+                    long created = rs.getLong("gmt_create");
+                    boolean overCount = keep > 0 && index >= keep;
+                    boolean overAge = beforeMillis > 0 && created > 0 && created < beforeMillis;
+                    if ((overCount || overAge) && versionNo != protectedVersionNo) {
+                        doomed.add(rs.getString("id"));
+                    }
+                    index++;
+                }
+            }
+        } catch (SQLException | RuntimeException e) {
+            log.warn("[lowcode] 解析待清理快照失败: pageId={}, {}", pageId, e.getMessage());
+            return 0;
+        }
+        if (doomed.isEmpty()) {
+            return 0;
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(doomed.size(), "?"));
+        String deleteSql = "DELETE FROM " + VERSION_TABLE + " WHERE id IN (" + placeholders + ")";
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(deleteSql)) {
+            for (int i = 0; i < doomed.size(); i++) {
+                statement.setString(i + 1, doomed.get(i));
+            }
+            int removed = statement.executeUpdate();
+            log.info("[lowcode] 快照裁剪 pageId={} 删除 {} 条（保留 {} 条，保护 v{}）",
+                    pageId, removed, keep, protectedVersionNo);
+            return removed;
+        } catch (SQLException | RuntimeException e) {
+            log.warn("[lowcode] 快照裁剪失败: pageId={}, {}", pageId, e.getMessage());
+            return 0;
+        }
+    }
 }

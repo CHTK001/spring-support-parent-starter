@@ -94,4 +94,18 @@ public interface LowcodePageRepository {
      * @return 快照
      */
     Optional<LowcodePageVersion> getVersion(String pageId, int versionNo);
+
+    /**
+     * 按保留策略裁剪快照。
+     *
+     * <p>删除「超出最近 {@code keep} 条」或「早于 {@code beforeMillis}」的快照，
+     * 但永远保留 {@code protectedVersionNo}（当前发布版本）。</p>
+     *
+     * @param pageId             页面主键
+     * @param keep               保留条数，0 不按条数裁剪
+     * @param beforeMillis       超龄截止时间，0 不按时间裁剪
+     * @param protectedVersionNo 必须保留的版本号，0 表示无保护版本
+     * @return 实际删除条数
+     */
+    int pruneVersions(String pageId, int keep, long beforeMillis, int protectedVersionNo);
 }

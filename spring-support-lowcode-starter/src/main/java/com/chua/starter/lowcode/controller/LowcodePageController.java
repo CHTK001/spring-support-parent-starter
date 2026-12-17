@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -193,6 +194,21 @@ public class LowcodePageController {
         } catch (LowcodeException e) {
             return ReturnResult.error(e.getMessage());
         }
+    }
+
+    /**
+     * 当前快照保留策略。
+     *
+     * @return 保留条数与天数
+     */
+    @Permission(role = {"ADMIN", "SUPER_ADMIN"})
+    @Operation(summary = "快照保留策略")
+    @GetMapping("/retention")
+    public ReturnResult<Map<String, Object>> retention() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("maxVersionsPerPage", pageService.retention().maxVersionsPerPage());
+        result.put("maxAgeDays", pageService.retention().maxAgeDays());
+        return ReturnResult.ok(result);
     }
 
     /**

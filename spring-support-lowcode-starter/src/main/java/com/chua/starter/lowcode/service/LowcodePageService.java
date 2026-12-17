@@ -7,6 +7,7 @@ import com.chua.starter.lowcode.entity.LowcodePageType;
 import com.chua.starter.lowcode.entity.LowcodePageVersion;
 import com.chua.starter.lowcode.model.LowcodePageQuery;
 import com.chua.starter.lowcode.model.LowcodePageRequest;
+import com.chua.starter.lowcode.model.LowcodeRetention;
 import com.chua.starter.lowcode.store.LowcodePageRepository;
 import lombok.extern.slf4j.Slf4j;
 
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
 /**
@@ -50,12 +52,54 @@ public class LowcodePageService {
     private final LowcodePageRepository store;
 
     /**
-     * 构造业务。
+     * 快照保留策略。
+     */
+    private final LowcodeRetention retention;
+
+    /**
+     * 时钟（测试可推进时间验证超龄裁剪）。
+     */
+    private final LongSupplier clock;
+
+    /**
+     * 构造业务（默认策略）。
      *
      * @param store 页面存储
      */
     public LowcodePageService(LowcodePageRepository store) {
+        this(store, LowcodeRetention.DEFAULT, System::currentTimeMillis);
+    }
+
+    /**
+     * 构造业务（自定义保留策略）。
+     *
+     * @param store     页面存储
+     * @param retention 保留策略
+     */
+    public LowcodePageService(LowcodePageRepository store, LowcodeRetention retention) {
+        this(store, retention, System::currentTimeMillis);
+    }
+
+    /**
+     * 构造业务（完整依赖注入）。
+     *
+     * @param store     页面存储
+     * @param retention 保留策略
+     * @param clock     时钟
+     */
+    public LowcodePageService(LowcodePageRepository store, LowcodeRetention retention, LongSupplier clock) {
         this.store = store;
+        this.retention = retention;
+        this.clock = clock;
+    }
+
+    /**
+     * 当前生效的保留策略。
+     *
+     * @return 策略
+     */
+    public LowcodeRetention retention() {
+        return retention;
     }
 
     /**
@@ -157,7 +201,7 @@ public class LowcodePageService {
      */
     public LowcodePage publish(String id) {
         LowcodePage current = get(id);
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         LowcodePage published = new LowcodePage(
                 current.id(),
                 current.code(),
@@ -179,6 +223,12 @@ public class LowcodePageService {
                 published.type(),
                 published.schema(),
                 now));
+        int pruned = store.pruneVersions(published.id(), retention.maxVersionsPerPage(),
+                retention.cutoffMillis(now), published.version());
+        if (pruned > 0) {
+            log.info("[lowcode] 发布后裁剪旧快照 code={} removed={} retention={}",
+                    published.code(), pruned, retention);
+        }
         log.info("[lowcode] 发布页面 code={} version={}", published.code(), published.version());
         return published;
     }

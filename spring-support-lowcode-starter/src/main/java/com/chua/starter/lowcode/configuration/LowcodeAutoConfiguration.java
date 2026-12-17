@@ -1,6 +1,7 @@
 package com.chua.starter.lowcode.configuration;
 
 import com.chua.starter.lowcode.controller.LowcodePageController;
+import com.chua.starter.lowcode.model.LowcodeRetention;
 import com.chua.starter.lowcode.service.LowcodePageService;
 import com.chua.starter.lowcode.store.LowcodePageStore;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 
 import javax.sql.DataSource;
 
@@ -50,14 +52,19 @@ public class LowcodeAutoConfiguration {
     /**
      * 页面业务。
      *
-     * @param store 页面存储
+     * @param store       页面存储
+     * @param environment 环境（读取快照保留策略）
      * @return 业务
      */
     @Bean
     @ConditionalOnMissingBean(LowcodePageService.class)
     @ConditionalOnSingleCandidate(DataSource.class)
-    public LowcodePageService lowcodePageService(LowcodePageStore store) {
-        return new LowcodePageService(store);
+    public LowcodePageService lowcodePageService(LowcodePageStore store, Environment environment) {
+        LowcodeRetention retention = new LowcodeRetention(
+                environment.getProperty("plugin.lowcode.retention.max-versions-per-page", Integer.class, 20),
+                environment.getProperty("plugin.lowcode.retention.max-age-days", Integer.class, 180));
+        log.info("[lowcode] 快照保留策略: 每页 {} 个版本 / {} 天", retention.maxVersionsPerPage(), retention.maxAgeDays());
+        return new LowcodePageService(store, retention);
     }
 
     /**

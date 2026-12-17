@@ -23,12 +23,16 @@
 | 发布快照 | 支持 | `POST /pages/{id}/publish`，冻结 `publishedSchema` / `publishedVersion` |
 | 下线（清快照、保留草稿） | 支持 | `POST /pages/{id}/unpublish` |
 | 渲染取数（只读已发布快照） | 支持 | `GET /pages/{id}/render`、`GET /render/{code}` |
+| 发布历史（每次发布留快照，按版本倒序） | 支持 | `sys_lowcode_page_version`；`GET /pages/{id}/versions` |
+| 回滚到历史版本（写回草稿，需再发布生效） | 支持 | `POST /pages/{id}/versions/{versionNo}/rollback` |
+| 快照保留策略（每页条数 / 天数可配，当前发布版本永不删除） | 支持 | `LowcodeRetention` + `Store#pruneVersions`；`plugin.lowcode.retention.max-versions-per-page`（默认 20）、`max-age-days`（默认 180），`0` 不限制；发布后自动裁剪 |
+| 查询当前保留策略 | 支持 | `GET /v2/lowcode/retention` |
 | 编码唯一且不可修改 | 支持 | `LowcodePageService#create` 校验 `CODE_PATTERN` + `getByCode`；`update` 忽略请求里的 code |
 | schema 合法性校验（JSON 对象根节点） | 支持 | `LowcodePageService#normalSchema`（`Json.validate` + `Json.fromJson`，数组/标量根节点转业务错误，不抛运行时异常） |
 | 无 DataSource 时降级 | 支持（不装配） | 自动配置 `@ConditionalOnSingleCandidate(DataSource.class)`，跳过并告警，不伪造内存存储 |
 | 真实链路（HTTP → 库 → 渲染） | 未实测 | 尚未部署到宿主实跑；编译证据见 §4 |
-| 鉴权 | 支持（管理员） | 9 个端点均 `@Permission(role = {"ADMIN", "SUPER_ADMIN"})`（`LowcodePageController`），依赖 `spring-support-common-starter` 契约；宿主未接鉴权时由注解实现按宿主口径决定 |
-| schema 版本历史（可回滚到任意历史版本） | 不支持 | 只保留草稿与最近一次发布快照，无版本表 |
+| 鉴权 | 支持（管理员） | 12 个端点均 `@Permission(role = {"ADMIN", "SUPER_ADMIN"})`（`LowcodePageController`），依赖 `spring-support-common-starter` 契约；宿主未接鉴权时由注解实现按宿主口径决定 |
+| schema 版本历史（可回滚到任意历史版本） | 支持（发布快照） | 只记录发布过的版本，草稿的每次保存不建历史 |
 
 ## 3. SPI 支持矩阵
 
@@ -44,6 +48,8 @@
 - ~~父 POM 登记模块与 `dependencyManagement`；monitor 部署壳与 api 根 POM 声明依赖~~（2026-12-16，证据：`spring-support-parent-starter/pom.xml`、`spring-support-api-starter/pom.xml`、`spring-api-support-monitor-starter/pom.xml` 三处改动）
 - ~~管理端点鉴权收敛为管理员（ADMIN / SUPER_ADMIN）~~（2026-12-16，证据：`LowcodePageController` 9 个方法 `@Permission`；加 `spring-support-common-starter` 依赖后 `mvn -o -q compile -pl spring-support-lowcode-starter` EXIT=0）
 - ~~门户测试 `LowcodePageServiceTest`（10 项：默认值/编码校验/重复编码/schema 校验/修订与草稿回落/发布快照/未发布渲染拒绝/下线清快照/过滤分页/删除不存在）~~（2026-12-16，证据：`mvn -o test -pl spring-support-lowcode-starter` → `Tests run: 10, Failures: 0, Errors: 0, Skipped: 0`，BUILD SUCCESS）
+- ~~发布历史与回滚（`sys_lowcode_page_version`、`GET /pages/{id}/versions`、`POST /pages/{id}/versions/{n}/rollback`，回滚只改草稿）~~（2026-12-17，证据：`Tests run: 11` 全绿，新增用例 `publishRecordsVersionAndRollbackRestoresDraft`；`mvn -o -q install` 后 jar 内含 `LowcodePageVersion.class`）
+- ~~快照保留策略（每页保留条数 + 保留天数可配，发布后自动裁剪，当前发布版本永不删除）~~（2026-12-17，证据：`LowcodeRetention` + `pruneVersions`；`Tests run: 14, Failures: 0, Errors: 0, Skipped: 0`，新增 `retentionKeepsOnlyNewestVersions` / `retentionPrunesSnapshotsOlderThanAge` / `retentionNeverDeletesCurrentPublishedVersion`；`GET /v2/lowcode/retention`）
 
 ## 5. 任务：进行中
 
@@ -52,13 +58,12 @@
 ## 6. 任务：未完成
 
 - 表单数据收集（FORM 类型的提交/回收）：需要单独的提交接口、数据表与权限口径，尚未设计。
-- 历史版本与回滚：当前只有草稿 + 最近一次发布快照。
 - 物料清单服务端化：物料清单目前在前端 `pages/lowcode/src/materials.ts` 静态声明；如需按租户/权限裁剪物料，需要服务端下发。
 - 公开渲染壳：`/v2/lowcode/render/{code}` 目前同样要求管理员；对外发布页若要匿名访问，必须另定鉴权口径（`@TokenForIgnore` + 访问令牌/回环限制），不得直接放开。
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类：`LowcodePageStore`（JDBC，裸 `DataSource`，不依赖 MyBatis，构造即建表）、`LowcodePageRepository`（仓储契约，业务只依赖它，测试可用内存实现替换）、`LowcodePageService`（全部业务规则）、`LowcodePageController`（`/v2/lowcode`）、`LowcodeAutoConfiguration`。
-- 当前有效口径：渲染只读 `publishedSchema`；`publishedVersion = 0` 表示从未发布，渲染返回业务错误而不是空页面；保存后 `status` 一律回落 `DRAFT`（有未发布改动）。
-- 易踩坑：`ensureTable` 的失败只 WARN（数据源未就绪不拖垮启动），此时页面「能进不能存」；`save` 用「先查后插/更」而非 `ON DUPLICATE KEY`，并发创建同 code 依赖 `uk_lowcode_page_code` 唯一键兜底（会抛保存失败，属业务可读错误）。
-- 最近一次大任务结论：后端能力已编译通过并装入本地仓库，门户测试 10/10（`LowcodePageServiceTest`）；尚未部署。测试顺带修出一个真实缺陷：schema 根节点是数组/标量时 `Json.fromJson` 抛 `RuntimeException`，此前会让接口变 500，现统一转 `LowcodeException`（可读业务错误）。前端 `@pages/lowcode` 已接入 monitor 宿主路由与 `/v2` 代理。
+- 当前有效口径：渲染只读 `publishedSchema`；`publishedVersion = 0` 表示从未发布，渲染返回业务错误而不是空页面；保存后 `status` 一律回落 `DRAFT`（有未发布改动）。快照保留策略 `plugin.lowcode.retention.max-versions-per-page`（默认 20）/ `max-age-days`（默认 180），`0` 不限制；裁剪在发布后执行，且永远跳过当前 `publishedVersion`（哪怕它超龄）。
+- 易踩坑：`ensureTable` 的失败只 WARN（数据源未就绪不拖垮启动），此时页面「能进不能存」；`save` 用「先查后插/更」而非 `ON DUPLICATE KEY`，并发创建同 code 依赖 `uk_lowcode_page_code` 唯一键兜底（会抛保存失败，属业务可读错误）；`pruneVersions` 失败只 WARN、不阻断发布（快照多留几条优于发布失败），代价是磁盘需要人工关注。
+- 最近一次大任务结论：后端能力已编译通过并装入本地仓库，门户测试 14/14（`LowcodePageServiceTest`）；尚未部署。测试顺带修出一个真实缺陷：schema 根节点是数组/标量时 `Json.fromJson` 抛 `RuntimeException`，此前会让接口变 500，现统一转 `LowcodeException`（可读业务错误）。发布历史与回滚、保留策略均已实现；前端 `@pages/lowcode` 已接入 monitor 宿主路由与 `/v2` 代理，设计器历史弹窗展示当前保留策略。

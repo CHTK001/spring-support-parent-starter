@@ -3,6 +3,10 @@ package com.chua.starter.asynctask.support;
 import com.chua.asynctask.spi.TaskHandler;
 import com.chua.asynctask.spi.TaskListener;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,6 +29,43 @@ public class AsyncTaskConfiguration {
      * @param engine    任务引擎
      * @param listeners 监听器提供者
      * @return 桥接器（无实际职责，仅保序）
+     */
+    /**
+     * 异步任务查询控制器（任务快照 / 统计 / 处理器指标 / 取消）。
+     *
+     * <p>控制器是 {@code @RestController}，不在宿主扫描包内，必须在此显式注册，
+     * 否则 {@code /v2/asynctask/**} 整体 404。</p>
+     *
+     * @param engine 任务引擎
+     * @return 查询控制器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AsyncTaskController asyncTaskController(TaskEngine engine) {
+        return new AsyncTaskController(engine);
+    }
+
+    /**
+     * 异步任务 SSE 端点（受 {@code plugin.asynctask.push.sse} 门控）。
+     *
+     * @param engine 任务引擎
+     * @return SSE 控制器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnClass(name = "org.springframework.web.servlet.mvc.method.annotation.SseEmitter")
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    @ConditionalOnProperty(prefix = AsyncTaskProperties.PRE, name = "push.sse", havingValue = "true", matchIfMissing = true)
+    public AsyncTaskSseController asyncTaskSseController(TaskEngine engine) {
+        return new AsyncTaskSseController(engine);
+    }
+
+    /**
+     * 收集并注册 {@link TaskListener} 监听器到引擎。
+     *
+     * @param engine   引擎
+     * @param listeners 监听器提供方
+     * @return 门面绑定器（持有即完成注册）
      */
     @Bean
     public AsyncTaskListenerBinder asyncTaskListenerBinder(TaskEngine engine,

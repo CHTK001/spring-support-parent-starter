@@ -26,6 +26,18 @@
             <artifactId>utils-support-common-starter</artifactId>
             <version>${utils.version}</version>
         </dependency>
+        <!-- 链路门户：traceId 生成/绑定/父链路读取统一走 TraceFlow，本模块不再自造 ID（与 Logger/OTel 同口径）。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+            <version>${utils.version}</version>
+        </dependency>
+        <!-- Arthas 链路来源：诊断期间写入 arthas.traceId/arthas.spanId，供 TraceFlow.fromSource("arthas") 读取。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-arthas-starter</artifactId>
+            <version>${utils.version}</version>
+        </dependency>
         <!-- Arthas 4 attach API（ArthasAgent.attach()）：版本由父 POM arthas.version 单源托管（4.3.5）。
              显式写版本（同 logger-opentelemetry 桥）：flattenMode 不展开 dependencyManagement 托管版本，
              省略会让已安装 POM 对跨仓消费者报 version missing。

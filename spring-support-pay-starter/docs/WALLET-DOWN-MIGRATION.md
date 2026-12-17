@@ -55,7 +55,10 @@
 ## 4. 当前状态
 
 - **批次 1 已完成（2026-12-16）**：`utils-support-pay-wallet-starter` 已落地并 `mvn -o install` 成功。交付物 = `WalletStore` / `WalletMerchantGate` / `WalletIdempotency` 三端口 + `WalletLedger` 动账内核（`change` / `freeze` / `unfreeze` / `confirmFrozen` / `refundAfterWithdrawFailed`）+ `InMemoryWalletStore` / `InMemoryWalletIdempotency` 参考实现 + 门户测试 `WalletLedgerTest` **15/15**（`Tests run: 15, Failures: 0, Errors: 0, Skipped: 0`）。本批**未接 spring 调用**，生产行为零变化。
-- 批次 2 未开始（等批次 1 复核通过）。
+- **批次 2 已完成（2026-12-17，代码与存储层验证）**：`WalletMybatisStore` / `MerchantWalletGate` / `PaymentWalletIdempotency` 三实现与 `WalletLedger` 四 Bean 已在 payment 模块落地（`@ConditionalOnMissingBean`），`WalletAccountServiceImpl.getAccount` 已切到内核，写路径未动。`mvn -o compile` BUILD SUCCESS；门户测试 `WalletMybatisStoreTest`（真实 MyBatis-Plus + 真实 H2 MySQL 模式）**10/10**，覆盖条件更新、冻结/解冻/扣冻结、流水命中、事务提交双落库与回滚双撤销、并发开户只留一行。
+- **19127 运行回归挂起**：194 已按用户决定收敛为只跑 monitor（payment/8787/system/datalake 全停、system+datalake 计划任务禁用），当前没有 payment 宿主可验证，未擅自拉起。恢复宿主后再补：余额查询 / 流水查询 / 扫码支付 / 钱包支付退款演练。
+- 批次 2 未验证项（真实 MySQL）：`DECIMAL` 精度往返、`setSql` 拼接在 MySQL 的执行计划、唯一键错误码→`DataIntegrityViolationException` 的翻译（H2 用 23505、MySQL 用 1062，Spring 两者都能翻成 `DuplicateKeyException`）。
+- 批次 3 未开始（前置：宿主恢复 + 批次 2 真实链路回归）。
 - `spring-support-pay-starter` 已完成并 install 到本地仓（`4.0.0.51`）。
 
 ### 批次 1 落地时确认的三条口径（批次 2/3 必须沿用）

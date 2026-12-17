@@ -32,6 +32,7 @@
 - ~~8787 单类注入脱敏并双轮落库复验~~（2026-12-14，证据：旧包单轮注入 `AbstractLoggerPointcutAdvisor`+`OperatorResolver` 两类、条目 155→156、类哈希逐条一致，备份 `.bak-20261214-logmask-inject2`；同步端口固化 19392；连续两轮真实登录最新行均为 `password:"***"`，报告同上 8787 复核节）
 
 - ~~Trace 上下文读取切到追踪门户（`TraceContexts` 不再按名取 `TraceContextProvider`，改为 `TraceFlow.fromSource(name).current()`；`skywalking`/`opentelemetry` 两条 MDC 键与 `LoggerEvent` 聚合口径不变）~~（2026-12-16，证据：`mvn -o -q compile -f spring-support-logger-starter/pom.xml` EXIT=0；门户侧 `TraceFlowPortalTest` 9/9）
+- ~~请求边界改由门户开立链路（`MdcHandlerFilter` 不再自己造 UUID：上游 `x-trace-id` 用 `TraceFlow.start(id)` 接续，否则 `start()` 生成；`attach` 经 `trace-mdc` 来源写 `traceId`/`spanId`，收尾 `TraceLogPortal.flushCurrent` + `detach` + `MDC.clear()`）~~（2026-12-17，证据：新增 `MdcHandlerFilterTest` 2/2；logger 模块全量 `mvn -o test` 16 run / 0 fail / 0 error / 0 skipped）
 
 ## 5. 任务：进行中
 

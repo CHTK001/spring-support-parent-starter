@@ -1,5 +1,8 @@
 package com.chua.starter.logger.arthas;
 
+import com.chua.common.support.trace.TraceContext;
+import com.chua.common.support.trace.TraceFlow;
+import com.chua.common.support.trace.arthas.ArthasTraceSource;
 import com.chua.starter.logger.event.LoggerEvent;
 import com.taobao.arthas.agent.attach.ArthasAgent;
 import lombok.extern.slf4j.Slf4j;
@@ -129,10 +132,25 @@ public final class LoggerArthasClient {
     public LoggerArthasDiagnostic diagnose(String className, String methodName, int maxSamples,
                                            int timeoutSeconds, int telnetPort) {
         long capturedAt = System.currentTimeMillis();
-        String traceId = newTraceId();
-        String parentTraceId = currentParentTraceId(traceId);
-        // 参数校验在 telnet 客户端内完成：不合法直接抛可读异常，不落诊断、不发集成日志
-        ArthasTelnetClient.TelnetResult result = telnet.trace(className, methodName, maxSamples, timeoutSeconds, telnetPort);
+        // 链路标识统一由门户生成：有父上下文就派生 child（父 traceId 挂靠），否则新建。
+        // 门户上下文缺失时回落 MDC（第三方库只写 MDC 的场景），仍不自己造 ID。
+        TraceContext parentCtx = TraceFlow.current();
+        TraceContext ctx = parentCtx == null ? TraceFlow.start() : TraceFlow.child(parentCtx);
+        String traceId = ctx.traceId();
+        String parentTraceId = parentCtx != null ? parentCtx.traceId() : mdcParentTraceId(traceId);
+        // 参数校验在 telnet 客户端内完成：不合法直接抛可读异常，不落诊断、不发集成日志。
+        // 诊断期间把标识写给 arthas 来源（TraceFlow.fromSource("arthas") 读系统属性回退），结束后还原。
+        String prevTrace = System.getProperty(ArthasTraceSource.PROP_TRACE_ID);
+        String prevSpan = System.getProperty(ArthasTraceSource.PROP_SPAN_ID);
+        ArthasTelnetClient.TelnetResult result;
+        try {
+            System.setProperty(ArthasTraceSource.PROP_TRACE_ID, traceId);
+            System.setProperty(ArthasTraceSource.PROP_SPAN_ID, ctx.spanId());
+            result = TraceFlow.supply(ctx, () -> telnet.trace(className, methodName, maxSamples, timeoutSeconds, telnetPort));
+        } finally {
+            restoreProperty(ArthasTraceSource.PROP_TRACE_ID, prevTrace);
+            restoreProperty(ArthasTraceSource.PROP_SPAN_ID, prevSpan);
+        }
         List<LoggerArthasDiagnostic.Span> spans = ArthasTraceParser.parse(
                 result.output(), className, methodName, capturedAt);
         String cleaned = result.output() == null ? "" : result.output().replace(result.marker(), "[诊断状态]");
@@ -204,27 +222,31 @@ public final class LoggerArthasClient {
     }
 
     /**
-     * 生成 32 位 hex 链路标识（与 OTel/Logger MDC 口径一致，非 UUID 格式）。
-     *
-     * @return traceId
-     */
-    static String newTraceId() {
-        java.util.UUID uuid = java.util.UUID.randomUUID();
-        return String.format("%016x%016x", uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
-    }
-
-    /**
-     * 发起线程的父链路：优先 MDC parentTraceId，其次 traceId（与谁的链路挂靠一致）。
+     * 发起线程的父链路回落：门户上下文缺失时读 MDC（第三方库只写 MDC 的场景）。
      *
      * @param ownTraceId 本次诊断链路（避免误把自己当父）
      * @return 父链路标识，无则 null
      */
-    static String currentParentTraceId(String ownTraceId) {
+    static String mdcParentTraceId(String ownTraceId) {
         String parent = MDC.get(PARENT_TRACE_ID_KEY);
         if (parent == null || parent.isBlank() || parent.equals(ownTraceId)) {
             parent = MDC.get(TRACE_ID_KEY);
         }
         return parent == null || parent.isBlank() || parent.equals(ownTraceId) ? null : parent;
+    }
+
+    /**
+     * 还原系统属性：原值为 null 时清掉，避免把本次诊断的标识留在进程上。
+     *
+     * @param key  属性名
+     * @param prev 原值
+     */
+    static void restoreProperty(String key, String prev) {
+        if (prev == null) {
+            System.clearProperty(key);
+        } else {
+            System.setProperty(key, prev);
+        }
     }
 
     private void offer(LoggerArthasDiagnostic diagnostic) {

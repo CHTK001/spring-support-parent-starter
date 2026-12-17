@@ -4,6 +4,7 @@ import com.chua.starter.lowcode.entity.LowcodePage;
 import com.chua.starter.lowcode.entity.LowcodePageVersion;
 import com.chua.starter.lowcode.model.LowcodePageQuery;
 import com.chua.starter.lowcode.model.LowcodePageRequest;
+import com.chua.starter.lowcode.model.LowcodeRetention;
 import com.chua.starter.lowcode.store.LowcodePageRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -183,6 +185,54 @@ class LowcodePageServiceTest {
         assertTrue(error.getMessage().contains("发布版本不存在"));
     }
 
+    @Test
+    void retentionKeepsOnlyNewestVersions() {
+        LowcodePageService limited = new LowcodePageService(repository, new LowcodeRetention(2, 0));
+        LowcodePage page = limited.create(new LowcodePageRequest("trim-page", "v1", "PAGE", null));
+        limited.publish(page.id());
+        for (int round = 2; round <= 3; round++) {
+            page = limited.update(page.id(), new LowcodePageRequest(null, "v" + round, null,
+                    "{\"type\":\"page\",\"items\":[{\"id\":\"n" + round + "\",\"type\":\"text\"}]}"));
+            limited.publish(page.id());
+        }
+        List<LowcodePageVersion> versions = limited.versions(page.id());
+        assertEquals(2, versions.size(), "只保留最近 2 个版本");
+        assertEquals(3, versions.get(0).versionNo());
+        assertEquals(2, versions.get(1).versionNo());
+    }
+
+    @Test
+    void retentionPrunesSnapshotsOlderThanAge() {
+        AtomicLong now = new AtomicLong(1_700_000_000_000L);
+        LowcodePageService aged = new LowcodePageService(repository, new LowcodeRetention(20, 1), now::get);
+        LowcodePage page = aged.create(new LowcodePageRequest("age-page", "旧版", "PAGE", null));
+        aged.publish(page.id());
+        assertEquals(1, aged.versions(page.id()).size());
+
+        now.addAndGet(3L * 24 * 60 * 60 * 1000);
+        page = aged.update(page.id(), new LowcodePageRequest(null, "新版", null, null));
+        aged.publish(page.id());
+
+        List<LowcodePageVersion> versions = aged.versions(page.id());
+        assertEquals(1, versions.size(), "超过 1 天的旧快照被裁剪");
+        assertEquals(2, versions.get(0).versionNo(), "当前发布版本保留");
+    }
+
+    @Test
+    void retentionNeverDeletesCurrentPublishedVersion() {
+        AtomicLong now = new AtomicLong(1_700_000_000_000L);
+        LowcodePageService aged = new LowcodePageService(repository, new LowcodeRetention(20, 1), now::get);
+        LowcodePage page = aged.create(new LowcodePageRequest("protect-page", "保护", "PAGE", null));
+        aged.publish(page.id());
+
+        now.addAndGet(10L * 24 * 60 * 60 * 1000);
+        aged.publish(page.id());
+
+        List<LowcodePageVersion> versions = aged.versions(page.id());
+        assertEquals(1, versions.size(), "当前发布版本即使超龄也不删");
+        assertEquals(1, versions.get(0).versionNo());
+    }
+
     /**
      * 内存仓储：只实现契约，不复制业务规则。
      */
@@ -250,6 +300,25 @@ class LowcodePageServiceTest {
         @Override
         public Optional<LowcodePageVersion> getVersion(String pageId, int versionNo) {
             return Optional.ofNullable(versions.get(pageId + "#" + versionNo));
+        }
+
+        @Override
+        public int pruneVersions(String pageId, int keep, long beforeMillis, int protectedVersionNo) {
+            List<LowcodePageVersion> matched = versions.values().stream()
+                    .filter(item -> item.pageId().equals(pageId))
+                    .sorted(Comparator.comparingInt(LowcodePageVersion::versionNo).reversed())
+                    .toList();
+            int removed = 0;
+            for (int index = 0; index < matched.size(); index++) {
+                LowcodePageVersion item = matched.get(index);
+                boolean overCount = keep > 0 && index >= keep;
+                boolean overAge = beforeMillis > 0 && item.gmtCreate() > 0 && item.gmtCreate() < beforeMillis;
+                if ((overCount || overAge) && item.versionNo() != protectedVersionNo) {
+                    versions.remove(item.pageId() + "#" + item.versionNo());
+                    removed++;
+                }
+            }
+            return removed;
         }
 
         /**
