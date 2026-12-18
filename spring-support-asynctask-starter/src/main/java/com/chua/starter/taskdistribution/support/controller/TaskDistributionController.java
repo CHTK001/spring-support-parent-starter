@@ -270,6 +270,40 @@ public class TaskDistributionController {
     }
 
     /**
+     * 查询任务状态与结果（机器入口，按令牌鉴权）。
+     *
+     * <p>远端派发客户端（{@code HttpTaskDispatchClient}）没有平台用户身份、无法通过
+     * {@link Permission}，因此单独提供令牌鉴权的状态入口；管理台仍用 {@code /task/{taskId}}。</p>
+     *
+     * @param taskId  任务标识
+     * @param token   访问令牌
+     * @param request HTTP 请求
+     * @return 状态与结果
+     */
+    @GetMapping("/task/{taskId}/status")
+    @Operation(summary = "查询任务状态（机器入口）")
+    public ResponseEntity<Map<String, Object>> taskStatus(@PathVariable String taskId,
+                                                          @RequestHeader(value = "X-Task-Token", required = false) String token,
+                                                          HttpServletRequest request) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String reject = authError(token, request);
+        if (reject != null) {
+            result.put("success", false);
+            result.put("message", reject);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(result);
+        }
+        Task<?> task = taskManager.getTask(taskId);
+        TaskStatus status = taskManager.getStatus(taskId);
+        TaskResult<?> taskResult = taskManager.getResult(taskId);
+        result.put("success", true);
+        result.put("taskId", taskId);
+        result.put("status", status != null ? status.name() : null);
+        result.put("result", taskResult);
+        result.put("task", task);
+        return ResponseEntity.ok(result);
+    }
+
+    /**
      * 查询单个任务详情。
      *
      * @param taskId 任务 标识
