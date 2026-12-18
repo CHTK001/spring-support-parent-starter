@@ -29,6 +29,22 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-webmvc</artifactId>
         </dependency>
+        <!-- 自动配置契约：@AutoConfiguration / @ComponentScan -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- 请求工具：MdcHandlerFilter 取 userId / IP（utils 层通用实现） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-spring-starter</artifactId>
+        </dependency>
+        <!-- Servlet 契约（provided：由宿主容器提供） -->
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
         <!-- 日志门面：MDC 写入（由 utils 的 mdc 来源消费） -->
         <dependency>
             <groupId>org.slf4j</groupId>

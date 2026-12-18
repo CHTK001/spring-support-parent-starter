@@ -31,6 +31,12 @@
             <artifactId>utils-support-trace-starter</artifactId>
         </dependency>
 
+        <!-- 链路装配：请求边界过滤器 + 上下文读取（MDC 实现只此一份，logger 直接依赖） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-trace-starter</artifactId>
+        </dependency>
+
         <!-- utils 追踪来源 mdc：TraceFlow.attach 时把 traceId/spanId 写入 SLF4J MDC（过滤器不再自造 traceId） -->
         <dependency>
             <groupId>com.chua</groupId>

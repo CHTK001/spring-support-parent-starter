@@ -287,16 +287,18 @@ public abstract class AbstractAnnotationBeanPostProcessor implements MergedBeanD
                         metadata = buildAnnotatedMetadata(clazz);
                         this.injectionMetadataCache.put(cacheKey, metadata);
                     } catch (NoClassDefFoundError err) {
+                        metadata = skipUnintrospectable(clazz, err);
+                        this.injectionMetadataCache.put(cacheKey, metadata);
+                    } catch (IllegalStateException err) {
                           /**
-                           * 类依赖的某个类型不在运行时 classpath（典型：第三方库与 Spring Data 大版本不匹配，
-                           * 如 springdoc 2.3 引用已迁走的 {@code org.springframework.data.util.TypeInformation}）。
-                           * 这类 Bean 不可能声明可注入的 @RpcResource 点，跳过并缓存空元数据即可；
-                           * 直接抛 IllegalStateException 会让「只是启用了 RPC」变成整应用启动失败。
+                           * Spring 的 {@code ReflectionUtils.getDeclaredMethods} 会把 classpath 缺类包成
+                           * IllegalStateException，因此这里按「原因链里是否有类加载失败」判定；
+                           * 真业务配置错误（如 @RpcResource 标在 static 方法上）原因链里没有类加载失败，仍照常抛出。
                            */
-                        log.warn("[RPC] 跳过无法内省的 Bean {}（{}），其 @RpcResource 注入点按空处理",
-                                clazz.getName(), err.getMessage());
-                        metadata = new AnnotatedInjectionMetadata(clazz,
-                                java.util.Collections.emptyList(), java.util.Collections.emptyList());
+                        if (!isMissingClassFailure(err)) {
+                            throw err;
+                        }
+                        metadata = skipUnintrospectable(clazz, err);
                         this.injectionMetadataCache.put(cacheKey, metadata);
                     }
                 }
@@ -314,6 +316,54 @@ public abstract class AbstractAnnotationBeanPostProcessor implements MergedBeanD
        */
     private boolean needsRefreshInjectionMetadata(AnnotatedInjectionMetadata metadata, Class<?> clazz) {
         return (metadata == null || metadata.needsRefresh(clazz));
+    }
+
+      /**
+       * 无法内省的 Bean 按「没有 @RpcResource 注入点」处理。
+       *
+       * <p>典型场景：类引用了一个运行时 classpath 里不存在的类型（第三方库与 Spring Data 大版本不匹配），
+       * 这类 Bean 不会有可注入的 RPC 引用；跳过它不能让「仅启用 RPC」变成整应用启动失败。</p>
+       *
+       * @param clazz Bean 类型
+       * @param err   内省异常
+       * @return 空的内省元数据
+       */
+    private AnnotatedInjectionMetadata skipUnintrospectable(Class<?> clazz, Throwable err) {
+        log.warn("[RPC] 跳过无法内省的 Bean {}（{}），其 @RpcResource 注入点按空处理",
+                clazz.getName(), rootMessage(err));
+        return new AnnotatedInjectionMetadata(clazz,
+                java.util.Collections.emptyList(), java.util.Collections.emptyList());
+    }
+
+      /**
+       * 判断异常链中是否存在「类加载失败」。
+       *
+       * @param err 异常
+       * @return true 表示是 classpath 缺类导致的失败
+       */
+    private static boolean isMissingClassFailure(Throwable err) {
+        Throwable current = err;
+        for (int depth = 0; current != null && depth < 16; depth++) {
+            if (current instanceof NoClassDefFoundError || current instanceof ClassNotFoundException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+      /**
+       * 取原因链最底层的消息。
+       *
+       * @param err 异常
+       * @return 可读消息
+       */
+    private static String rootMessage(Throwable err) {
+        Throwable current = err;
+        for (int depth = 0; current.getCause() != null && depth < 16; depth++) {
+            current = current.getCause();
+        }
+        return String.valueOf(current.getMessage());
     }
 
     @Override

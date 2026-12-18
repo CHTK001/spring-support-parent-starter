@@ -652,6 +652,12 @@
                 <artifactId>spring-support-logger-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 链路追踪装配（MDC 过滤器 + /v2/trace/**）：logger 直接依赖它，MDC 实现只有这一份 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-trace-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
 
             <!-- Logger 链路桥接：OpenTelemetry/OTLP 装配与请求级 Span 埋点 -->
             <dependency>

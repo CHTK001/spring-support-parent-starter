@@ -145,7 +145,12 @@ public class ScatterConfiguration {
             builder.subnet(properties.getSubnet());
         }
         List<String> seeds = properties.getSeeds();
+        boolean udpProtocol = "udp".equalsIgnoreCase(properties.getProtocol());
         if (CollectionUtils.isNotEmpty(seeds)) {
+            if (udpProtocol) {
+                throw new IllegalStateException(
+                        "plugin.scatter.seeds 不支持 udp（UDP 是广播/多播发现）；请改用 tcp 或 DNS 发现");
+            }
             builder.seeds(seeds);
         }
         if (properties.getAutoDiscoveryInterval() > 0) {

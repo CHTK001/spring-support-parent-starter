@@ -1,10 +1,9 @@
-package com.chua.starter.logger.context;
+package com.chua.starter.trace.context;
 
 import com.chua.common.support.trace.TraceContext;
 import com.chua.common.support.trace.TraceContextSnapshot;
 import com.chua.common.support.trace.TraceFlow;
 import com.chua.common.support.trace.TraceSource;
-import com.chua.starter.logger.constant.MdcConstant;
 import org.slf4j.MDC;
 
 import java.util.LinkedHashMap;
@@ -12,18 +11,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Logger 的可选链路上下文入口：把当前线程活动的 APM 上下文写进 MDC。
+ * 链路上下文 → MDC 的唯一装配点（归 spring-support-trace-starter）。
  *
- * <p>只消费 common 的 {@code TraceContextProvider} SPI，按名读取已安装的实现，因此
- * logger 不需要依赖 SkyWalking 或 OpenTelemetry 的任何制品；没装实现时保持零行为。
- * 每个实现在 MDC 里使用自己的键，互不覆盖：</p>
- * <ul>
- *   <li>{@code skywalking} → {@code skywalkingTraceId} / {@code skywalkingSegmentId} / {@code skywalkingSpanId}</li>
- *   <li>{@code opentelemetry} → {@code otelTraceId} / {@code otelSpanId}</li>
- * </ul>
- *
- * <p>只在生产线程读取活动上下文；异步消费者仅复制事件已有的 MDC。SPI 读取失败一律隔离，
- * 读取过程中的内部日志不得递归采集上下文。</p>
+ * <p>按名从 utils 追踪门户取数据来源（{@code skywalking} / {@code opentelemetry} …），
+ * 写入各自的 MDC 键，互不覆盖；读取失败一律隔离，不影响业务请求与日志。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -32,13 +23,15 @@ public final class TraceContexts {
 
     private static final ThreadLocal<Boolean> CAPTURING = new ThreadLocal<>();
 
-    /**
-     * 支持的后端：SPI 名与 MDC 键一一对应，null 键表示该后端没有这个概念。
-     */
+    private static final String SKY_TRACE = "skywalkingTraceId";
+    private static final String SKY_SEGMENT = "skywalkingSegmentId";
+    private static final String SKY_SPAN = "skywalkingSpanId";
+    private static final String OTEL_TRACE = "otelTraceId";
+    private static final String OTEL_SPAN = "otelSpanId";
+
     private static final List<Binding> BINDINGS = List.of(
-            new Binding("skywalking", MdcConstant.SKYWALKING_TRACE_ID,
-                    MdcConstant.SKYWALKING_SEGMENT_ID, MdcConstant.SKYWALKING_SPAN_ID),
-            new Binding("opentelemetry", MdcConstant.OTEL_TRACE_ID, null, MdcConstant.OTEL_SPAN_ID));
+            new Binding("skywalking", SKY_TRACE, SKY_SEGMENT, SKY_SPAN),
+            new Binding("opentelemetry", OTEL_TRACE, null, OTEL_SPAN));
 
     private TraceContexts() {
     }
@@ -59,7 +52,7 @@ public final class TraceContexts {
                 binding.write(read(binding.provider()));
             }
         } catch (Throwable ignored) {
-            // 可选能力不可用时不得影响业务请求或日志。
+            // 可选能力不可用时不得影响业务请求或日志
         } finally {
             CAPTURING.remove();
         }
@@ -79,7 +72,7 @@ public final class TraceContexts {
      * 同步事件按线程 ID 补读活动上下文；异步事件仅使用自己的快照。
      *
      * @param eventMdc      事件 MDC
-     * @param eventThreadId 事件生产线程 ID，未知时不得传入当前消费线程 ID
+     * @param eventThreadId 事件生产线程 ID
      * @return 独立的事件 MDC 副本
      */
     public static Map<String, String> snapshotForEvent(Map<String, String> eventMdc, long eventThreadId) {
@@ -102,10 +95,10 @@ public final class TraceContexts {
     }
 
     /**
-     * 按当前 SPI 注册视图读取扩展，不缓存动态实例或未命中结果。
+     * 按名从门户读取来源，不缓存实例或未命中结果。
      *
-     * @param providerName SPI 名
-     * @return 活动上下文，无实现、无上下文或读取失败时为 null
+     * @param providerName 来源名
+     * @return 只读快照，无实现/无上下文/失败时为 null
      */
     private static TraceContextSnapshot read(String providerName) {
         try {
@@ -124,10 +117,10 @@ public final class TraceContexts {
     /**
      * 一条后端标识到 MDC 键的映射。
      *
-     * @param provider   SPI 名
-     * @param traceKey   traceId 的 MDC 键
-     * @param segmentKey segmentId 的 MDC 键，null 表示该后端无 segment
-     * @param spanKey    spanId 的 MDC 键
+     * @param provider   来源名
+     * @param traceKey   traceId 键
+     * @param segmentKey segmentId 键，null 表示该来源无段概念
+     * @param spanKey    spanId 键
      */
     private record Binding(String provider, String traceKey, String segmentKey, String spanKey) {
 
