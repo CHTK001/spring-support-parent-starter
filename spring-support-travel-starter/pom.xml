@@ -63,10 +63,10 @@
             <artifactId>HikariCP</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- 运行期测试：真实 jdbc-diff 捕获实现 -->
+        <!-- 运行期测试：真实 jdbc-diff 捕获（实现已随 travel-starter 同 jar） -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>utils-support-travel-cdc-starter</artifactId>
+            <artifactId>utils-support-travel-starter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

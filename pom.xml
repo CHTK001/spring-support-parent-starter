@@ -870,22 +870,10 @@
                 <artifactId>utils-support-datalake-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
-            <!-- 时间回溯门户与 memory/jdbc 实现（版本由 utils 仓单源管理） -->
+            <!-- 时间回溯门户与 memory/jdbc/file 实现及 cdc/jdbc-diff 捕获（版本由 utils 仓单源管理） -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-travel-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <!-- 时间回溯变更捕获实现（cdc / jdbc-diff），宿主显式引入才可用 -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-travel-cdc-starter</artifactId>
-                <version>${utils.version}</version>
-            </dependency>
-            <!-- 时间回溯 Redis 存储实现（按需引入） -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-travel-redis-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
             <dependency>
