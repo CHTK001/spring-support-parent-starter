@@ -168,27 +168,6 @@ plugin.security.sniff:
   trustForwardedHeader: false
 ```
 
-## `plugin.captcha.external`（ExternalCaptchaConfiguration，spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/ExternalCaptchaConfiguration.java）
-
-| 字段 | 类型 | 默认值 |
-| --- | --- | --- |
-| `enable` | `boolean` | — |
-| `apiToken` | `String` | — |
-| `apiUrl` | `String` | `CaptchaSetting.YESCAPTCHA_API_URL` |
-| `connectTimeout` | `long` | `30000` |
-| `readTimeout` | `long` | `30000` |
-| `provider` | `String` | `"yescaptcha"` |
-
-```yaml
-plugin.captcha.external:
-  enable: <<值>>
-  apiToken: <<值>>
-  apiUrl: CaptchaSetting.YESCAPTCHA_API_URL
-  connectTimeout: 30000
-  readTimeout: 30000
-  provider: "yescaptcha"
-```
-
 ## `plugin.security.fingerprint`（RequestFingerprintAutoConfiguration，spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/security/RequestFingerprintAutoConfiguration.java）
 
 | 字段 | 类型 | 默认值 |

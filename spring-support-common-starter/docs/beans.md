@@ -33,15 +33,7 @@
 | `botSniffFilter` | `BotSniffFilter` | BotSniffAutoConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/api/sniff/BotSniffAutoConfiguration.java:50 |
 | `botSniffPolicyModule` | `com.chua.starter.common.support.api.policy.modules.BotSniffPolicyModule` | BotSniffAutoConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/api/sniff/BotSniffAutoConfiguration.java:63 |
 | `botSniffFilterRegistration` | `FilterRegistrationBean<BotSniffFilter>` | BotSniffAutoConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/api/sniff/BotSniffAutoConfiguration.java:76 |
-| `captchaProvider` | `CaptchaProvider` | CaptchaConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/CaptchaConfiguration.java:35 |
-| `captchaSetting` | `CaptchaSetting` | ExternalCaptchaConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/ExternalCaptchaConfiguration.java:43 |
-| `yesCaptchaParser` | `CaptchaParser` | ExternalCaptchaConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/ExternalCaptchaConfiguration.java:58 |
-| `captchaRunParser` | `CaptchaParser` | ExternalCaptchaConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/ExternalCaptchaConfiguration.java:77 |
 | `globalSettingFactory` | `GlobalSettingFactory` | GlobalEnvironmentConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/GlobalEnvironmentConfiguration.java:27 |
-| `captchaCodeStore` | `CaptchaCodeStore` | LoginVerificationConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/LoginVerificationConfiguration.java:38 |
-| `captchaIssuer` | `CaptchaIssuer` | LoginVerificationConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/LoginVerificationConfiguration.java:51 |
-| `loginVerificationService` | `LoginVerificationService` | LoginVerificationConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/LoginVerificationConfiguration.java:64 |
 | `requestFingerprintFilter` | `Filter` | RequestFingerprintAutoConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/security/RequestFingerprintAutoConfiguration.java:62 |
-| `thirdPartyCaptchaService` | `ThirdPartyCaptchaService` | ThirdPartyCaptchaConfiguration | — | spring-support-common-starter/src/main/java/com/chua/starter/common/support/configuration/ThirdPartyCaptchaConfiguration.java:37 |
 
-共 **39** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。
+共 **31** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

@@ -51,8 +51,6 @@ graph LR
 | `com.chua:utils-support-httpclient-starter` | compile |  |
 | `com.chua:utils-support-jdk15on-starter` | compile |  |
 | `com.google.guava:guava` | compile |  |
-| `com.github.whvcse:easy-captcha` | compile |  |
-| `com.chua:utils-support-captcha-starter` | compile |  |
 | `com.github.ben-manes.caffeine:caffeine` | compile |  |
 | `com.fasterxml.jackson.dataformat:jackson-dataformat-xml` | compile |  |
 | `org.springframework.boot:spring-boot-starter-cache` | compile |  |
@@ -97,7 +95,7 @@ graph LR
 ## 归类
 
 - 同仓内部：`spring-support-logger-starter`
-- 外部基础 starter：`utils-support-common-starter`、`utils-support-datasource-starter`、`utils-support-httpclient-starter`、`utils-support-jdk15on-starter`、`utils-support-captcha-starter`
-- 第三方：`org.apache.commons:commons-lang3`、`io.swagger.core.v3:swagger-annotations`、`commons-codec:commons-codec`、`org.springframework.boot:spring-boot-starter-validation`、`com.fasterxml.jackson.datatype:jackson-datatype-jsr310`、`com.fasterxml.jackson.datatype:jackson-datatype-jdk8`、`com.google.guava:guava`、`com.github.whvcse:easy-captcha`、`com.github.ben-manes.caffeine:caffeine`、`com.fasterxml.jackson.dataformat:jackson-dataformat-xml`、`org.springframework.boot:spring-boot-starter-cache`、`org.springframework.boot:spring-boot-starter-webflux`、`org.springframework.boot:spring-boot-webmvc`、`org.springframework:spring-tx`、`com.squareup.okhttp3:okhttp`、`com.fasterxml.jackson.core:jackson-databind`、`com.ip2proxy:ip2proxy-java`、`org.junit.jupiter:junit-jupiter`
+- 外部基础 starter：`utils-support-common-starter`、`utils-support-datasource-starter`、`utils-support-httpclient-starter`、`utils-support-jdk15on-starter`
+- 第三方：`org.apache.commons:commons-lang3`、`io.swagger.core.v3:swagger-annotations`、`commons-codec:commons-codec`、`org.springframework.boot:spring-boot-starter-validation`、`com.fasterxml.jackson.datatype:jackson-datatype-jsr310`、`com.fasterxml.jackson.datatype:jackson-datatype-jdk8`、`com.google.guava:guava`、`com.github.ben-manes.caffeine:caffeine`、`com.fasterxml.jackson.dataformat:jackson-dataformat-xml`、`org.springframework.boot:spring-boot-starter-cache`、`org.springframework.boot:spring-boot-starter-webflux`、`org.springframework.boot:spring-boot-webmvc`、`org.springframework:spring-tx`、`com.squareup.okhttp3:okhttp`、`com.fasterxml.jackson.core:jackson-databind`、`com.ip2proxy:ip2proxy-java`、`org.junit.jupiter:junit-jupiter`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

@@ -1,19 +1,19 @@
 # spring-support-common-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 311 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 294 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
 ```mermaid
 graph TD
   L_Controller["Controller · 3"]
-  L_Service["Service · 6"]
+  L_Service["Service · 4"]
   L_ServiceImpl["ServiceImpl · 1"]
-  L_Configuration["Configuration · 22"]
+  L_Configuration["Configuration · 18"]
   L_AutoConfiguration["AutoConfiguration · 4"]
   L_Filter["Filter · 6"]
   L_Interceptor["Interceptor · 2"]
-  L_Provider["Provider · 9"]
+  L_Provider["Provider · 8"]
   L_Client["Client · 1"]
   L_Controller -.-> L_Service
   L_Service -.-> L_ServiceImpl
@@ -28,20 +28,20 @@ graph TD
 | 层 | 文件数 |
 | --- | --- |
 | Controller | 3 |
-| Service | 6 |
+| Service | 4 |
 | ServiceImpl | 1 |
-| Configuration | 22 |
+| Configuration | 18 |
 | AutoConfiguration | 4 |
 | Filter | 6 |
 | Interceptor | 2 |
-| Provider | 9 |
+| Provider | 8 |
 | Client | 1 |
 
 ## 2. 包结构（Top 12）
 
 ```mermaid
 graph LR
-  P_com_chua_starter_common_support["com.chua.starter.common.support · 311"]
+  P_com_chua_starter_common_support["com.chua.starter.common.support · 294"]
 ```
 
 ## 3. 入口与使用流程
@@ -58,7 +58,6 @@ graph LR
 | ApiExceptionAdvice | `/` | 0 | spring-support-common-starter/src/main/java/com/chua/starter/common/support/api/response/ApiExceptionAdvice.java |
 | ApiUniformResponseBodyAdvice | `/` | 0 | spring-support-common-starter/src/main/java/com/chua/starter/common/support/api/response/ApiUniformResponseBodyAdvice.java |
 | DataAccessExceptionAdvice | `/` | 0 | spring-support-common-starter/src/main/java/com/chua/starter/common/support/api/response/DataAccessExceptionAdvice.java |
-| CaptchaProvider | `${plugin.captcha.context-path:/v1/}` | 2 | spring-support-common-starter/src/main/java/com/chua/starter/common/support/provider/CaptchaProvider.java |
 | OptionalProvider | `/v1/option` | 3 | spring-support-common-starter/src/main/java/com/chua/starter/common/support/provider/OptionalProvider.java |
 
 **自动配置登记**（`META-INF/spring/...AutoConfiguration.imports`）：
@@ -68,10 +67,6 @@ graph LR
 - `com.chua.starter.common.support.configuration.AsyncThreadPoolConfiguration`
 - `com.chua.starter.common.support.configuration.TypeConverterRegisterConfiguration`
 - `com.chua.starter.common.support.jackson.configuration.JacksonConfiguration`
-- `com.chua.starter.common.support.configuration.CaptchaConfiguration`
-- `com.chua.starter.common.support.configuration.ExternalCaptchaConfiguration`
-- `com.chua.starter.common.support.configuration.LoginVerificationConfiguration`
-- `com.chua.starter.common.support.configuration.ThirdPartyCaptchaConfiguration`
 - `com.chua.starter.common.support.configuration.ProjectConfiguration`
 - `com.chua.starter.common.support.configuration.CommonConfiguration`
 - `com.chua.starter.common.support.api.configuration.ApiConfiguration`
