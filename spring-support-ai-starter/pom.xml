@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Spring Support AI Starter - AI 能力底座（只提供 Bean，不含业务）
+
+    2026-12-18 按「parent 提供能力 / api 承载业务」拆分后新建：
+    本模块只装配对话客户端（聚合 ChatClient）、客户端只读目录与 YAML 配置驱动客户端，
+    不依赖 account / oauth / mybatis / web 容器 / redis，也不持有任何表。
+
+    @author CH
+    @version 4.0.0.51
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-ai-starter</artifactId>
+    <description>AI 能力底座：对话客户端聚合（ChatClient）、客户端只读目录（ChatClientCatalog）与 YAML 配置装配，不含渠道/会话/计费等业务</description>
+
+    <dependencies>
+
+        <!-- ChatClient SPI、ChatClientCatalog / TextChatService 契约、AggregateChatClient -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- 自动配置与条件装配（@AutoConfiguration / @ConditionalOnMissingBean） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+
+        <!-- 配置元数据生成（编译期） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-configuration-processor</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+    </dependencies>
+</project>

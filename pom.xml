@@ -72,6 +72,7 @@
         <!-- <module>spring-support-bom</module> -->
         <module>spring-support-datasource-starter</module>
         <module>spring-support-common-starter</module>          <!-- 通用功能和工具类 -->
+        <module>spring-support-ai-starter</module>              <!-- AI 能力底座：对话客户端聚合与只读目录（不含业务） -->
         <module>spring-support-mail-starter</module>            <!-- SMTP 邮件发送实现，独立按需安装 -->
         <module>spring-support-email-starter</module>           <!-- 邮件域完整能力（收发/附件/草稿/临时邮箱），与账号经契约解耦 -->
         <module>spring-support-oauth-third-starter</module>              <!-- 第三方登录/绑定/回调编排共享能力 -->
@@ -520,6 +521,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-common-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-ai-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 验证码完整业务：图形验证码端点/签发、生成器 SPI 与登录验证（含第三方人机验证） -->

@@ -121,8 +121,19 @@ public class TravelController {
     public List<Map<String, Object>> rowVersions(@PathVariable("database") String database,
                                                  @PathVariable("table") String table,
                                                  @PathVariable("pkHash") String pkHash) {
-        return engine.read(com.chua.travel.model.TimeRawQuery.ofRow(database, table, pkHash))
+        String db = normalizeSegment(database);
+        return engine.read(com.chua.travel.model.TimeRawQuery.ofRow(db, table, pkHash))
                 .rows().stream().map(TravelController::toRow).toList();
+    }
+
+    /**
+     * 路径段归一化：前端用 {@code -} 占位空库名（避免 URL 双斜杠），后端还原为空串。
+     *
+     * @param segment 路径段
+     * @return 原值或空串
+     */
+    private static String normalizeSegment(String segment) {
+        return segment == null || segment.isBlank() || "-".equals(segment) ? "" : segment;
     }
 
     /**
@@ -173,12 +184,13 @@ public class TravelController {
     public Map<String, Object> rollbackPreview(@PathVariable("database") String database,
                                                @PathVariable("table") String table,
                                                @PathVariable("pkHash") String pkHash) {
-        List<TimeRawRecord> versions = engine.read(com.chua.travel.model.TimeRawQuery.ofRow(database, table, pkHash))
+        String db = normalizeSegment(database);
+        List<TimeRawRecord> versions = engine.read(com.chua.travel.model.TimeRawQuery.ofRow(db, table, pkHash))
                 .rows();
         List<com.chua.travel.rollback.RollbackOperation> operations =
                 com.chua.travel.rollback.RollbackPlanner.plan(versions);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("database", database);
+        out.put("database", db);
         out.put("table", table);
         out.put("pkHash", pkHash);
         out.put("versions", versions.size());

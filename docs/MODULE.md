@@ -19,6 +19,7 @@
 | 聚合子模块 spring-support-email-starter | 支持 | 构建清单 modules/workspaces：spring-support-email-starter |
 | 聚合子模块 spring-support-oauth-third-starter | 支持 | 构建清单 modules/workspaces：spring-support-oauth-third-starter |
 | 聚合子模块 spring-support-collect-starter | 支持 | 构建清单 modules/workspaces：spring-support-collect-starter |
+| 聚合子模块 spring-support-ai-starter | 支持 | 构建清单 modules/workspaces：spring-support-ai-starter（2026-12-18 新建，AI 能力底座） |
 | 聚合子模块 spring-support-cache-starter | 支持 | 构建清单 modules/workspaces：spring-support-cache-starter |
 | 聚合子模块 spring-support-captcha-starter | 支持 | 构建清单 modules/workspaces：spring-support-captcha-starter（2026-12-18 由 spring-support-common-starter 迁出） |
 | 聚合子模块 spring-support-mybatis-starter | 支持 | 构建清单 modules/workspaces：spring-support-mybatis-starter |
@@ -97,11 +98,12 @@
 
 ## 模块文档索引（自动生成，2026-12-18）
 
-每个模块的 `docs/` 下都有五份文档：`architecture.md`（架构图 + 使用流程）、`dependencies.md`（上游/下游/外部 starter）、`annotations.md`（注解清单与用法）、`configuration.md`（`@ConfigurationProperties` 全量字段）、`beans.md`（`@Bean` 清单与条件）。共 **55** 个模块。
+每个模块的 `docs/` 下都有五份文档：`architecture.md`（架构图 + 使用流程）、`dependencies.md`（上游/下游/外部 starter）、`annotations.md`（注解清单与用法）、`configuration.md`（`@ConfigurationProperties` 全量字段）、`beans.md`（`@Bean` 清单与条件）。共 **56** 个模块。
 
 <!-- module-doc-index:start -->
 | 模块 | 文档 |
 | --- | --- |
+| `spring-support-ai-starter` | [架构](spring-support-ai-starter/docs/architecture.md) · [依赖](spring-support-ai-starter/docs/dependencies.md) · [注解](spring-support-ai-starter/docs/annotations.md) · [配置](spring-support-ai-starter/docs/configuration.md) · [Bean](spring-support-ai-starter/docs/beans.md) |
 | `spring-support-ai-training-starter` | [架构](spring-support-ai-training-starter/docs/architecture.md) · [依赖](spring-support-ai-training-starter/docs/dependencies.md) · [注解](spring-support-ai-training-starter/docs/annotations.md) · [配置](spring-support-ai-training-starter/docs/configuration.md) · [Bean](spring-support-ai-training-starter/docs/beans.md) |
 | `spring-support-aliyun-starter` | [架构](spring-support-aliyun-starter/docs/architecture.md) · [依赖](spring-support-aliyun-starter/docs/dependencies.md) · [注解](spring-support-aliyun-starter/docs/annotations.md) · [配置](spring-support-aliyun-starter/docs/configuration.md) · [Bean](spring-support-aliyun-starter/docs/beans.md) |
 | `spring-support-asynctask-starter` | [架构](spring-support-asynctask-starter/docs/architecture.md) · [依赖](spring-support-asynctask-starter/docs/dependencies.md) · [注解](spring-support-asynctask-starter/docs/annotations.md) · [配置](spring-support-asynctask-starter/docs/configuration.md) · [Bean](spring-support-asynctask-starter/docs/beans.md) |

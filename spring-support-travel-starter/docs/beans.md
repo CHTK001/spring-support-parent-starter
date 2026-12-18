@@ -9,7 +9,7 @@
 | `travelController` | `TravelController` | TravelAutoConfiguration | — | spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:153 |
 | `deltaCompatController` | `DeltaCompatController` | TravelAutoConfiguration | — | spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:166 |
 | `travelCaptureService` | `TravelCaptureService` | TravelAutoConfiguration | — | spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:178 |
-| `travelCaptureController` | `TravelCaptureController` | TravelAutoConfiguration | — | spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:190 |
-| `travelAccessWebMvcConfigurer` | `org.springframework.web.servlet.config.annotation.WebMvcConfigurer` | TravelAutoConfiguration | — | spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:202 |
+| `travelCaptureController` | `TravelCaptureController` | TravelAutoConfiguration | — | spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:191 |
+| `travelAccessWebMvcConfigurer` | `org.springframework.web.servlet.config.annotation.WebMvcConfigurer` | TravelAutoConfiguration | — | spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:203 |
 
 共 **7** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

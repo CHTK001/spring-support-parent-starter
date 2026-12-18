@@ -1,6 +1,6 @@
 # spring-support-asynctask-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 22 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 21 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -30,7 +30,7 @@ graph TD
 ```mermaid
 graph LR
   P_com_chua_starter_asynctask_support["com.chua.starter.asynctask.support · 14"]
-  P_com_chua_starter_taskdistribution_support["com.chua.starter.taskdistribution.support · 8"]
+  P_com_chua_starter_taskdistribution_support["com.chua.starter.taskdistribution.support · 7"]
 ```
 
 ## 3. 入口与使用流程
@@ -41,7 +41,7 @@ graph LR
 | AsyncTaskConfiguration | `/` | 0 | spring-support-asynctask-starter/src/main/java/com/chua/starter/asynctask/support/AsyncTaskConfiguration.java |
 | AsyncTaskController | `/v2/asynctask` | 10 | spring-support-asynctask-starter/src/main/java/com/chua/starter/asynctask/support/AsyncTaskController.java |
 | AsyncTaskSseController | `/v2/asynctask` | 1 | spring-support-asynctask-starter/src/main/java/com/chua/starter/asynctask/support/AsyncTaskSseController.java |
-| TaskDistributionController | `/v2/taskdistribution` | 13 | spring-support-asynctask-starter/src/main/java/com/chua/starter/taskdistribution/support/controller/TaskDistributionController.java |
+| TaskDistributionController | `/v2/taskdistribution` | 4 | spring-support-asynctask-starter/src/main/java/com/chua/starter/taskdistribution/support/controller/TaskDistributionController.java |
 
 **自动配置登记**（`META-INF/spring/...AutoConfiguration.imports`）：
 

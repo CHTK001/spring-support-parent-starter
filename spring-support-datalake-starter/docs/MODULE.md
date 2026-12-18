@@ -48,6 +48,7 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 历史/时间旅行已归 `spring-support-travel-starter`：本模块不再装配 `DeltaHistoryStore`；`history` Sink 由 travel 的 `TravelHistorySink` 实现并在服务端构建后注入引擎；`/v2/delta-history/**` 由 travel 模块提供兼容读（读 `kind=datalake-event` 记录）。
+- `jdbc-diff` 捕获实现 `DataSourceAwareCapture`：宿主把已装配的 DataSource 注入，避免「重复填连接串/口令」和「填 127.0.0.1 指错主机」导致启动成功却零事件；`TravelCaptureService` 启动捕获时自动注入。
 
 - 关键类/入口：`DatalakeManageAutoConfiguration`（imports 单行；8 处 `@ConditionalOnProperty(datalake.enabled=true)` 同条件）、`DatalakeManageController`（`/v2/datalake/**`）、`DlServiceController`/`DlServiceRuntime`（服务实例运行时，§4/§5 已有区间回放与计数结论）。
 - 当前有效口径：未开 `datalake.enabled` 时管理面与服务端整体不装配；宿主已有自定义 `PipelineManager` 时不补默认 JDBC 管理器（`@ConditionalOnMissingBean`）。**本模块不监听任何端口**——`DatalakeServer` 是进程内管线/采集器/订阅器容器，HTTP 服务端在独立部署壳 `spring-api-support-datalake-starter`（194:18196）。**开关缺省关闭的真实副作用**：① `DatalakeServer.start()` 启动采集器/订阅器与位点写入；② `DlServiceController` 构造期注册 `scheduleAtFixedRate(broadcast, 2, 2, SECONDS)`（L125）的 2 秒 SSE 广播。因此宿主必须显式确认再开，不是纯粹「少写一行配置」的问题。

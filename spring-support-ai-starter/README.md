@@ -1,0 +1,59 @@
+# spring-support-ai-starter
+
+AI 能力底座：只装配对话客户端 Bean，不含渠道、会话、Agent、计费与任何业务表。
+
+2026-12-18 按「parent 提供能力 / api 承载业务」拆分后新建。原 `spring-api-support-common-ai-starter` 里的对话客户端装配（`ChatClientRegistry`、`AiChatProperties`、聚合客户端）迁到这里；渠道、会话、网关端点、用量计费仍留在 api。
+
+## 依赖坐标
+
+```xml
+<dependency>
+  <groupId>com.chua</groupId>
+  <artifactId>spring-support-ai-starter</artifactId>
+</dependency>
+```
+
+## 提供什么
+
+| Bean | 类型 | 说明 |
+| --- | --- | --- |
+| `chatClientRegistry` | `ChatClientRegistry` | 只读目录，实现 `com.chua.common.support.ai.chat.ChatClientCatalog` |
+| `yamlChatClient` | `ChatClient` | 由 `plugin.ai.chat.*` 配置驱动；`enabled=true` 且 `app-key` 非空才创建 |
+| `defaultChatClient` | `ChatClient` | 聚合客户端（failover）：SPI 发现 + 容器内客户端，剔除 `MemoryChatClient`，按实例去重 |
+
+## 用法
+
+```java
+// 只读目录：拿到默认客户端与已装配清单
+@Autowired
+private ChatClientCatalog catalog;
+
+ChatClient client = catalog.getDefault();
+String answer = client.chatSync("你好");
+```
+
+```yaml
+plugin:
+  ai:
+    chat:
+      enabled: true
+      provider: openai        # 任意已注册的 ChatClient SPI 别名
+      base-url: https://api.example.com/v1
+      app-key: ${AI_CHAT_APP_KEY}
+      model: gpt-4o-mini
+```
+
+需要渠道台账、并发准入、用量计费、`/v1/**` 网关或会话/Agent 能力时，引入 api 仓的 `spring-api-support-common-ai-starter`；本模块只保证「有可用对话客户端」。
+
+## 依赖
+
+- `utils-support-common-starter`：`ChatClient` SPI、`ChatClientCatalog` / `TextChatService` 契约、`AggregateChatClient`
+- `spring-boot-autoconfigure`：自动配置与条件装配
+- `spring-boot-configuration-processor`（provided）：配置元数据
+
+**不依赖**：account、oauth、mybatis、datasource、redis、caffeine、web 容器、actuator。
+
+## 文档
+
+- [docs/MODULE.md](docs/MODULE.md)
+- [docs/architecture.md](docs/architecture.md) · [docs/dependencies.md](docs/dependencies.md) · [docs/annotations.md](docs/annotations.md) · [docs/configuration.md](docs/configuration.md) · [docs/beans.md](docs/beans.md)

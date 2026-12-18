@@ -1,13 +1,13 @@
 # spring-support-common-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 294 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 292 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
 ```mermaid
 graph TD
   L_Controller["Controller · 3"]
-  L_Service["Service · 4"]
+  L_Service["Service · 3"]
   L_ServiceImpl["ServiceImpl · 1"]
   L_Configuration["Configuration · 18"]
   L_AutoConfiguration["AutoConfiguration · 4"]
@@ -28,7 +28,7 @@ graph TD
 | 层 | 文件数 |
 | --- | --- |
 | Controller | 3 |
-| Service | 4 |
+| Service | 3 |
 | ServiceImpl | 1 |
 | Configuration | 18 |
 | AutoConfiguration | 4 |
@@ -41,7 +41,7 @@ graph TD
 
 ```mermaid
 graph LR
-  P_com_chua_starter_common_support["com.chua.starter.common.support · 294"]
+  P_com_chua_starter_common_support["com.chua.starter.common.support · 292"]
 ```
 
 ## 3. 入口与使用流程
