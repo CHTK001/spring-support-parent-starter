@@ -903,6 +903,12 @@
                 <artifactId>utils-support-trace-starter</artifactId>
                 <version>${utils.version}</version>
             </dependency>
+            <!-- utils 链路查询/图谱：/v2/trace/** 的数据源（TraceQueries / TraceQueryFilter） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-query-starter</artifactId>
+                <version>${utils.version}</version>
+            </dependency>
             <!-- utils 追踪数据来源：MDC / Arthas / SkyWalking / OpenTelemetry -->
             <dependency>
                 <groupId>com.chua</groupId>
