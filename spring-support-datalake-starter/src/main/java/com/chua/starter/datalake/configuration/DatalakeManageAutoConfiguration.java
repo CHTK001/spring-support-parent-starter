@@ -314,7 +314,7 @@ public class DatalakeManageAutoConfiguration {
      *
      * <p>AI 处理段（{@code filter-ai} / {@code parser-ai} / {@code cleaner-ai} /
      * {@code standardizer-ai}）是 SPI 实现，不能注入 Spring Bean，只能经静态入口绑定。
-     * 来源按序取「{@code ChatClient} Bean → {@link com.chua.starter.common.support.ai.ChatClientCatalog#getDefault()}」；
+     * 来源按序取「{@code ChatClient} Bean → {@link com.chua.common.support.ai.chat.ChatClientCatalog#getDefault()}」；
      * 两者都没有时不启动失败：{@code /v2/datalake/stages} 会如实报 {@code available=false}，
      * 管线引用这些段时 fail-closed 丢弃并留痕。</p>
      *
@@ -327,7 +327,7 @@ public class DatalakeManageAutoConfiguration {
     @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
     public AiStageChatClientBinder aiStageChatClientBinder(
             ObjectProvider<ChatClient> chatClients,
-            ObjectProvider<com.chua.starter.common.support.ai.ChatClientCatalog> catalogs) {
+            ObjectProvider<com.chua.common.support.ai.chat.ChatClientCatalog> catalogs) {
         return new AiStageChatClientBinder(chatClients, catalogs);
     }
 

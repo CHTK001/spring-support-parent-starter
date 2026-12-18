@@ -2,7 +2,7 @@ package com.chua.starter.datalake.configuration;
 
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.datalake.support.stage.ai.AiStageClients;
-import com.chua.starter.common.support.ai.ChatClientCatalog;
+import com.chua.common.support.ai.chat.ChatClientCatalog;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;

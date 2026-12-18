@@ -2,7 +2,7 @@ package com.chua.starter.datapool.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
-import com.chua.starter.common.support.ai.TextChatService;
+import com.chua.common.support.ai.chat.TextChatService;
 // 控制台的写操作留痕：@SysLog 事件由 DatasourceOperLogListener 消费落 datasource_oper_log
 import com.chua.starter.common.support.annotations.SysLog;
 import com.chua.starter.datapool.support.dbconsole.DbAiStatusVO;
