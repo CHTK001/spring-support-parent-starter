@@ -161,3 +161,20 @@ flowchart LR
 - **幂等**：同一 taskId 重复写回只更新终态，控制器返回 `applied` 表示派发侧是否有对应任务。
 - **早到结果必须缓冲**：执行端可能快于派发端登记影子任务，`TaskManager.handleResult` 未命中时先入早到缓冲（上限 1024），`addTask` 登记后补投——否则派发侧任务会永远停在 RUNNING（`TwoJvmProbe` 实测复现并修复）。
 - **前提**：跨机写回必须配置 `source-url`（执行端不知道派发节点地址就无法回写）；未配置时退回轮询方式。
+
+## 9. 机器入口与多实例部署实测（2026-12-18）
+
+**机器入口（无平台身份，按 `X-Task-Token` 鉴权）**：`POST /task/submit`、`POST /task/result`、`GET /task/{taskId}/status`。管理台入口（`/task/list`、`/task/{taskId}`、取消/暂停/恢复、`/node/list`、`/meta`）仍是 `@Permission(ADMIN)`，两者并存不互相替代。
+
+两个必踩点（本次 Docker 双实例实测）：
+
+1. **UA 守卫**：`HttpTaskDispatchClient` 原不发 `User-Agent`，JDK 默认 `Java-http-client/x` 命中宿主 `UserAgent.isCrawler`（实现是 `contains("http")` 这类粗糙判定）→ 远端恒定 **403 请求被识别为爬虫客户端**。客户端现固定发送 `Mozilla/5.0 (compatible; chua-task-dispatch/1.0)`；**自定义 UA 里不能出现 `http` 字样**（如 `+https://...`），否则仍被判爬虫。
+2. **状态查询鉴权**：`GET /task/{taskId}` 是管理员端点，机器客户端轮询必 403（提交成功也会报「查询任务状态失败」）。客户端改用令牌入口 `/task/{taskId}/status`。
+3. **超时**：`plugin.taskdistribution.connect-timeout-ms` 同时用作请求超时；容器冷启动首个请求实测 3.2s，默认 5s 偏紧，多实例部署建议 ≥10s。
+
+**最低可复跑形态**（不依赖完整业务宿主）：
+
+- 最小宿主只引 `spring-support-asynctask-starter` + `spring-support-mybatis-starter` + `spring-support-dispatcher-starter` + 一个 `TaskExecutor` Bean（`taskType=demo`），`taskdistribution.store-type=memory`。
+- 两实例同连一个 MariaDB（`sys_async_task` 由 `db/init` 建表），`nodes[]` 互指对方；**容器内互访的 host 必须是容器名**（自建 bridge 的别名只在 `NetworkingConfig.EndpointsConfig` 下注册）。
+- 断言口径：远端派发 `workerNodeId` 必须是对端节点且结果为对端产生；**对端停机时远端派发直接失败、不得回落本机**（本机派发仍需 SUCCESS 作对照）。
+- 证据与步骤：`D:\ch\验收报告\07-平台能力\任务分发多实例部署验收\任务分发多实例部署验收.md`。

@@ -32,6 +32,8 @@
 - ~~查询端点返回 `TaskSnapshot`（原返回 `Task`，非 getter 访问器导致 Jackson 序列化为空对象）~~（2026-12-17，证据：`AsyncTaskController` detail/trace/recent 改返回快照并补 `toSnapshot`；`mvn -o -q -pl spring-support-asynctask-starter compile` EXIT=0；README 端点表同步并删掉不存在的 `/stored` 行）
 - ~~控制器装配修复：`AsyncTaskController`/`AsyncTaskSseController` 是 `@RestController` 但不在宿主扫描包，模块内从未注册 → `/v2/asynctask/**` 全 404（194 实测 `S0503C0000`）~~（2026-12-17，证据：`AsyncTaskConfiguration` 补两个 `@Bean`（SSE 带 `push.sse` + Servlet Web + `SseEmitter` 门控）；`mvn -o -q -pl spring-support-asynctask-starter compile` EXIT=0）
 - ~~194 部署后 `/v2/asynctask/**` 真实端点验收（stats/recent/handlers/metrics 全 200，前端 24/24）~~（2026-12-17，证据：`D:\ch\验收报告\02-监控\异步任务监控\异步任务监控.md`；部署对 `spring-support-asynctask-starter` 85712B/`8539E1C1…` + `utils-support-asynctask-starter` 101632B/`0C45A925…` 同批，**只换 Spring 侧会 `NoSuchMethodError: TaskExecutorDispatcherListener.<init>` 起不来**；统计与 recent 为进程内存口径，重启清零）
+- ~~异步任务监控页逐控件生产级验收（54/54，51 张断言截图）~~（2026-12-18，证据：`D:\ch\验收报告\02-监控\异步任务监控\` 同名 md + 51 张截图 + `results.json`；探针 `temp/asy-accept/fast.mjs`）
+- ~~Docker 双实例部署验收：远端派发链路打通，修两处真实缺陷（派发客户端 UA 被判爬虫 403、状态查询仅 ADMIN 导致远端拿不到结果）~~（2026-12-18，证据：utils `9e284f332`（`HttpTaskDispatchClient` 补 `User-Agent` + 改用 `/task/{id}/status`）、spring `9d3fc5ded`（`TaskDistributionController` 新增令牌鉴权的机器状态入口）；实测 `workerNodeId=asy-b`、`data=demo:250@asy-b`，对端停机时远端派发直接失败不回落本机；报告 `D:\ch\验收报告\07-平台能力\任务分发多实例部署验收\任务分发多实例部署验收.md`，架构口径见 `docs/taskdistribution-architecture.md` §9）
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
 - ~~§7 空槽随质量审计补齐~~（2026-12-14，证据：imports 5 行与双域配置类源码实测；`temp/module-quality-report.txt`）
