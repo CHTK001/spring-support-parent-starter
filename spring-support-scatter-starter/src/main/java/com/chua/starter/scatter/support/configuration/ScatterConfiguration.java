@@ -141,6 +141,7 @@ public class ScatterConfiguration {
         builder.servicePath(spec.servicePath());
         builder.autoDiscovery(properties.isAutoDiscovery());
         builder.persistenceEnabled(properties.isPersistenceEnabled());
+        boolean udpProtocol = "udp".equalsIgnoreCase(properties.getProtocol());
         if (notBlank(properties.getSubnet())) {
             if (udpProtocol) {
                 throw new IllegalStateException(
@@ -149,7 +150,6 @@ public class ScatterConfiguration {
             builder.subnet(properties.getSubnet());
         }
         List<String> seeds = properties.getSeeds();
-        boolean udpProtocol = "udp".equalsIgnoreCase(properties.getProtocol());
         if (CollectionUtils.isNotEmpty(seeds)) {
             if (udpProtocol) {
                 throw new IllegalStateException(
