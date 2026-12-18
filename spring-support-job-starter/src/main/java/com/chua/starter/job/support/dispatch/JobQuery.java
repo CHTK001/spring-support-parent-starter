@@ -40,4 +40,13 @@ public class JobQuery {
      * 分发模式精确匹配 (LOCAL/REMOTE), 可空
      */
     private String dispatchMode;
+
+    /**
+     * 任务类型: SCHEDULED-按 cron/固定频率自动调度; DISPATCH-只登记待手动派发(NONE 且停用), 可空
+     *
+     * <p>口径与 {@code JobRuntimeVO#taskTypeOf} 完全一致：{@code scheduleType=NONE} 且未启用才算派发任务，
+     * 其余（含启用的 NONE 行）都算调度任务。过滤必须下推到 SQL/内存两侧，不能只在前端裁剪，
+     * 否则分页总数与当前页内容会与筛选条件不一致。</p>
+     */
+    private String taskType;
 }

@@ -623,6 +623,18 @@ public class MybatisJobRepository implements JobRepository {
         if (!isBlank(condition.getDispatchMode())) {
             wrapper.eq(JobEntity::getSysJobDispatchMode, condition.getDispatchMode().trim().toUpperCase());
         }
+        if (!isBlank(condition.getTaskType())) {
+            String taskType = condition.getTaskType().trim().toUpperCase();
+            if ("DISPATCH".equals(taskType)) {
+                // 与 JobRuntimeVO.taskTypeOf 同口径：NONE 且停用才算派发任务
+                wrapper.eq(JobEntity::getSysJobScheduleType, "NONE")
+                        .eq(JobEntity::getSysJobTriggerStatus, 0);
+            } else if ("SCHEDULED".equals(taskType)) {
+                wrapper.and(w -> w.ne(JobEntity::getSysJobScheduleType, "NONE")
+                        .or()
+                        .eq(JobEntity::getSysJobTriggerStatus, 1));
+            }
+        }
         if (!isBlank(condition.getKeyword())) {
             String keyword = condition.getKeyword().trim();
             wrapper.and(w -> w.like(JobEntity::getSysJobName, keyword)
