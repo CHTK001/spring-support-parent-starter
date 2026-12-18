@@ -40,3 +40,4 @@
 - 关键类/入口：`TencentConfiguration`（开放平台两 Bean + 支付工厂）、`TencentWechatOpenPlatformProperties`（`component-app-id`/`component-app-secret`/`storage-path`）。
 - 当前有效口径：开放平台占位 Bean 由凭据门控（配 `component-app-id` 才装配），`enable` 不再参与；支付与小程序字段开关不参与该门控。
 - 易踩坑：接口当前无方法，装配出来也只是占位；真实能力需自行实现并覆盖 Bean（`@ConditionalOnMissingBean`）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

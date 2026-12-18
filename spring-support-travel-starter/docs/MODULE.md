@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 引擎 Bean（`plugin.travel.engine=jdbc/memory/file` 或 SPI 名） | 支持 | `TravelAutoConfiguration#travelTimeRawEngine`；jdbc 注入 DataSource、file 落盘、其它经 `plugin.travel.url` 接线 |
 | 清理编排（策略 + 多触发器） | 支持 | `#travelCleanFlow`：`plugin.travel.clean.retention-days/max-count/triggers/interval-ms/limit`，销毁时 `stop()` |
-| 总览/分页变更/单条/行版本/分片/清理预览/执行端点 | 支持 | `TravelController`（`/v2/travel/**`）；运行期测试 4/4（真实上下文 + H2 + jdbc-diff 捕获） |
+| 总览/分页变更/单条/行版本/统计/分片/清理预览/执行端点 | 支持 | `TravelController`（`/v2/travel/**`，含 `GET /stats?days=30` 每日聚合）；运行期测试 11/11（真实上下文 + H2） |
 | SQL 初始化（两文件制） | 支持 | `db/init/V1.0__init_all_travel.sql`（`travel_seq`）+ `V1.0__initdata_travel.sql`（占位） |
 | `/v2/delta-history/**` 兼容读（旧前端） | 支持 | `DeltaCompatController` 读 travel 的 `datalake-event` 并按旧响应形状输出；编译通过，运行期未实测 |
 | 捕获启停端点 | 支持 | `TravelCaptureController`（`/v2/travel/captures/**`）+ `TravelCaptureService`；运行期测试覆盖真实启动/停止 |
@@ -41,6 +41,7 @@
 - ~~捕获启停端点（列表/启动/停止/状态）~~（2026-12-17，证据：`TravelCaptureService` + `TravelCaptureController`；`mvn -o -q compile -f spring-support-travel-starter/pom.xml` EXIT=0）
 - ~~运行期装配与端点验证（真实 Spring 上下文 + H2 + jdbc-diff 捕获 + 兼容映射 + 捕获边界 + memory 选择）~~（2026-12-17，证据：`TravelAutoConfigurationTest` → `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0`；连续多轮稳定）
 - ~~写端点准入（令牌/回环/私网）~~（2026-12-18，证据：`TravelAccessGuardTest` 4/4；`TravelAccessInterceptor` 只拦非 GET/HEAD/OPTIONS，覆盖 `POST /clean` 与 `/captures/**`）
+- ~~每日聚合端点 `GET /v2/travel/stats?days=30` 与合并版查看页数据源~~（2026-12-18，证据：`statsAggregatesByDayAndOperation` 通过；总数=四类之和、每日行齐全；前端 `TravelView` 用 `/stats` 驱动指标带与 30 天日历）
 
 ## 5. 任务：进行中
 
@@ -60,3 +61,4 @@
 - 全局规则 §10：SPI 只指 `ServiceProvider`；本模块不登记 SPI 索引。
 - 查看页在 `@pages/datalake` 的 `/datalake/travel`（`TravelView.vue`）：筛选/分页/详情/行版本/回滚预览/分片/清理/捕获状态，全部走 `/v2/travel/**`，回滚只预览不执行。
 - 运行期测试不能用 `spring-boot-starter-test`（离线仓没有 Boot 4.x 制品），改用 `AnnotationConfigApplicationContext` 注册真实 H2 数据源 + `TravelAutoConfiguration`，直接调控制器方法；捕获实现随 `utils-support-travel-starter` 同 jar 提供（无需额外 test 依赖）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

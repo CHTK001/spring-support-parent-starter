@@ -47,6 +47,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
+        <!-- AI 处理段客户端契约（ChatClientCatalog）：AI 段的 ChatClient 由它取默认客户端；
+             与 ReleaseAiConfiguration 同口径，未装配 ai 模块时取不到即降级 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
         <!-- Socket 会话契约（SocketSessionTemplate）：DlServiceController 经 ObjectProvider 延迟取用做双通道广播；
              宿主未启用 plugin.socket 时模板不存在、只走 SSE。只引契约核心，不带协议实现（实现归部署壳） -->
         <dependency>

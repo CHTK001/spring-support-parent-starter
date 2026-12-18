@@ -531,7 +531,7 @@ public class SocketProperties {
     public static class ProtocolConfig {
 
         /**
-         * 协议类型，默认 {@code socketio}
+         * 协议类型，默认 {@code sse}（与单协议 {@code plugin.socket.protocol} 的缺省值一致）
          * YAML 示例：
          * <pre>
          * plugin:
@@ -540,7 +540,7 @@ public class SocketProperties {
          *       - protocol: socketio
          * </pre>
          */
-        private SocketProtocol protocol = SocketProtocol.SOCKETIO;
+        private SocketProtocol protocol = SocketProtocol.SSE;
 
         /**
          * 房间配置列表，默认空列表

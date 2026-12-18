@@ -135,8 +135,8 @@ sequenceDiagram
 | `plugin.scatter.service-path` | `String` | 无 → `/{spring.application.name}` | 服务分组（发现路径），自动补前导 `/` |
 | `plugin.scatter.group` | `String` | `default` | 组网范围（scatterId）；同组节点互相同步成员与负载 |
 | `plugin.scatter.context-path` | `String` | 无 → `server.servlet.context-path` | 业务上下文路径，登记进业务端点 metadata，便于对端拼转发地址 |
-| `plugin.scatter.seeds` | `List<String>` | `[]` | 种子地址列表（`host:port`，指向**组网端口**）；seed 模式下用于首次入网 |
-| `plugin.scatter.subnet` | `String` | 无 → 本机同网段（如 `192.168.1.0/24`） | 子网过滤（CIDR），仅 tcp 自动发现使用；网段推断失败时告警并跳过扫描 |
+| `plugin.scatter.seeds` | `List<String>` | `[]` | 种子地址列表（`host:port`，指向**组网端口**）；seed 模式下用于首次入网；**`protocol=udp` 时不可用**（UDP 是广播发现，配置 seeds 会启动失败） |
+| `plugin.scatter.subnet` | `String` | 无 → 本机同网段（如 `192.168.1.0/24`） | 子网过滤（CIDR），仅 tcp 自动发现使用；网段推断失败时告警并跳过扫描；**`protocol=udp` 时不可用**（UDP 不扫网段，配置会启动失败） |
 | `plugin.scatter.dns-zone` | `String` | 无 | DNS 发现模式的 zone（如 `scatter.local`）；非空即启用，优先级高于 udp/tcp 自动发现 |
 | `plugin.scatter.dns-server-address` | `String` | 无 → 系统解析链路 | 解析器定向查询的 DNS 服务器（`host` 或 `host:port`）；按名自建内嵌服务端时自动指向它 |
 | `plugin.scatter.dns-resolver-name` | `String` | `jndi` | 解析器 SPI 名：`jndi`（零依赖）/ `dnsjava`（需引入 `utils-support-dns-starter`） |

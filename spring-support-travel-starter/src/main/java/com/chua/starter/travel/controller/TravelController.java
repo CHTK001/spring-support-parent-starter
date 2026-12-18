@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/v2/travel")
 public class TravelController {
+
+    /**
+     * 统计单次扫描上限（超出时结果标记截断，不伪造全量）。
+     */
+    private static final int STATS_MAX_ROWS = 200_000;
 
     private final TimeRawEngine engine;
 
@@ -177,6 +183,70 @@ public class TravelController {
         out.put("pkHash", pkHash);
         out.put("versions", versions.size());
         out.put("operations", com.chua.travel.rollback.RollbackPlanner.summarize(operations));
+        return out;
+    }
+
+    /**
+     * 近 N 天变更统计（按天聚合：总量 + 新增/修改/删除/事件）。
+     *
+     * <p>一次按落库时间窗读取后在内存聚合，单次最多扫描 {@value #STATS_MAX_ROWS} 条；
+     * 超出时置 {@code truncated=true}，前端据此提示「统计已截断」，不伪造全量。</p>
+     *
+     * @param days 天数（1~365，默认 30）
+     * @return 按日期升序的每日统计与合计
+     */
+    @GetMapping("/stats")
+    public Map<String, Object> stats(@RequestParam(value = "days", defaultValue = "30") int days) {
+        int window = Math.min(Math.max(days, 1), 365);
+        long now = System.currentTimeMillis();
+        long from = now - window * 86_400_000L;
+        List<TimeRawRecord> rows = engine.read(new com.chua.travel.model.TimeRawQuery(
+                null, null, null, null, null, null, null, null, null,
+                null, null, null, new com.chua.travel.model.TimeRawWindow(from, now + 1), null,
+                1, STATS_MAX_ROWS)).rows();
+
+        Map<String, int[]> daily = new java.util.TreeMap<>();
+        int[] totals = new int[5];
+        for (TimeRawRecord record : rows) {
+            String date = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(record.ingestTime()),
+                    java.time.ZoneId.systemDefault()).toString();
+            int[] counters = daily.computeIfAbsent(date, key -> new int[5]);
+            counters[0]++;
+            totals[0]++;
+            if ("datalake-event".equals(record.kind())) {
+                counters[4]++;
+                totals[4]++;
+            } else if (record.isInsert()) {
+                counters[1]++;
+                totals[1]++;
+            } else if (record.isUpdate()) {
+                counters[2]++;
+                totals[2]++;
+            } else if (record.isDelete()) {
+                counters[3]++;
+                totals[3]++;
+            }
+        }
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Map.Entry<String, int[]> entry : daily.entrySet()) {
+            int[] counters = entry.getValue();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", entry.getKey());
+            row.put("total", counters[0]);
+            row.put("insert", counters[1]);
+            row.put("update", counters[2]);
+            row.put("delete", counters[3]);
+            row.put("event", counters[4]);
+            list.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("from", from);
+        out.put("to", now);
+        out.put("truncated", rows.size() >= STATS_MAX_ROWS);
+        out.put("days", list);
+        out.put("totals", Map.of(
+                "total", totals[0], "insert", totals[1], "update", totals[2],
+                "delete", totals[3], "event", totals[4]));
         return out;
     }
 

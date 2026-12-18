@@ -24,6 +24,11 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-trace-query-starter</artifactId>
         </dependency>
+        <!-- MDC 数据来源：TraceFlow.attach 据此把 traceId/spanId 写入 SLF4J MDC（过滤器语义依赖它） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-mdc-starter</artifactId>
+        </dependency>
         <!-- Web 契约（无容器）：@RestController / @GetMapping -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -54,6 +59,12 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 单元测试：真实 SLF4J 绑定（NOP 实现下 MDC 是空操作，断言 MDC 必须用真实绑定） -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

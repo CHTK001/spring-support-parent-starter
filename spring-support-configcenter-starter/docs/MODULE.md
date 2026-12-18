@@ -43,3 +43,4 @@
 - 当前有效口径：`enable` 缺省 true；开启后环境后处理器按 `protocol` 取 SPI 建连，远端不可达时降级继续启动（后置处理器 WARN 后返回，Bean 层取不到实例也直通）；热更新三子开关默认均 true（value/config-value 注解与防抖 100ms，见属性类示例注释）。
 - 易踩坑：`ignoreInvalidFields=true` 会吞绑定错误，配置写错时先查日志而非断言未装配；`namespace-id` 缺省回落 `spring.profiles.active`，多环境同中心时先核归属命名空间。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`ConfigCenterProperties.java` L9–44 与 `ConfigValueAutoConfiguration.java` L31–32、imports 单行实测）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

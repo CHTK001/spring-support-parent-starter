@@ -1,5 +1,6 @@
 package com.chua.starter.datalake.configuration;
 
+import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.datalake.support.pipeline.JdbcPipelineManager;
 import com.chua.datalake.support.lookup.ServiceLookup;
 import com.chua.datalake.support.server.DatalakeServer;
@@ -306,6 +307,28 @@ public class DatalakeManageAutoConfiguration {
         String token = environment.getProperty("datalake.inbound.token", "");
         return new DatalakeManageController(server, inboundCollector.getIfAvailable(), token,
                 serviceRuntime.getIfAvailable());
+    }
+
+    /**
+     * 把宿主装配的 {@link ChatClient} 交给 utils 层的 AI 处理段。
+     *
+     * <p>AI 处理段（{@code filter-ai} / {@code parser-ai} / {@code cleaner-ai} /
+     * {@code standardizer-ai}）是 SPI 实现，不能注入 Spring Bean，只能经静态入口绑定。
+     * 来源按序取「{@code ChatClient} Bean → {@link com.chua.starter.common.support.ai.ChatClientCatalog#getDefault()}」；
+     * 两者都没有时不启动失败：{@code /v2/datalake/stages} 会如实报 {@code available=false}，
+     * 管线引用这些段时 fail-closed 丢弃并留痕。</p>
+     *
+     * @param chatClients 对话客户端提供者（可选）
+     * @param catalogs    客户端目录提供者（可选，AI 模块装配后由注册中心提供）
+     * @return 绑定器
+     */
+    @Bean
+    @ConditionalOnMissingBean(AiStageChatClientBinder.class)
+    @ConditionalOnProperty(name = "datalake.enabled", havingValue = "true")
+    public AiStageChatClientBinder aiStageChatClientBinder(
+            ObjectProvider<ChatClient> chatClients,
+            ObjectProvider<com.chua.starter.common.support.ai.ChatClientCatalog> catalogs) {
+        return new AiStageChatClientBinder(chatClients, catalogs);
     }
 
     /**

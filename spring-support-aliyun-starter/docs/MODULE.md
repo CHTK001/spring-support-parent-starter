@@ -42,3 +42,4 @@
 - 当前有效口径：`alipayClient` Bean 由凭据门控——配置 `plugin.aliyun.alipay.app-id` 才装配，`enabled`/`enable` 已不参与门控（保留字段仅为兼容旧 yaml）；SPI 用户信息服务与环境门控无关（配置类注释明示 `AliyunAlipayGateway` SPI 调用不受门控限制）。
 - 易踩坑：索引行是裸 FQN 无别名，按名取用走默认实现路径时须核可达性（见 SPI 口径）；`ignoreInvalidFields=true` 会吞配置绑定错误，排查时先看日志 WARN 而非只看 Bean 是否缺失。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`AliyunConfiguration.java` L20/L46、imports 单行、SPI 索引单行实测）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

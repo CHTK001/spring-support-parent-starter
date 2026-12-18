@@ -52,3 +52,4 @@
 - 当前有效口径：运行时域默认开（见 §2 行）；§4 已落 Native AOT 单候选自举（未就绪不拖垮应用），端点结论仍以 §6 真实复验为准。
 - 易踩坑：imports 共 16 行是最易漏项——任一行类缺失时 Boot 静默跳过对应自动配置（编译不报错、能力整块消失），增类必须同批登记并核对 jar 内 class；`@DS` 与分组负载靠本模块装配，宿主自扫包重复登记同类为兼容跳过。
 - 最近一次大任务结论：2026-12-15 质量审计补齐 §1 与 §7 四槽（证据：imports 16 行实测与 `DsRuntimeAutoConfiguration` L23/L26；§4 Native 结论未动）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

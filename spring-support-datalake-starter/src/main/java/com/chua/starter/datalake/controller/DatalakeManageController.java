@@ -272,6 +272,9 @@ public class DatalakeManageController {
      * <p>编排编辑器据此渲染 filter / parser / cleaner / standardizer 的可选项；
      * {@code key} 是 {@code 段名-实现名}，DSL 里按段写 {@code {"name": 实现名}}。</p>
      *
+     * <p>{@code available} 表示实现当前能否运行：{@code *-ai} 段依赖宿主装配的
+     * {@code ChatClient}，未装配时为 false，此时引用它的管线会 fail-closed 丢弃数据并留痕。</p>
+     *
      * @return 处理段列表，按 key 排序
      */
     @GetMapping("/stages")
@@ -285,6 +288,7 @@ public class DatalakeManageController {
                 row.put("stage", processor.stage());
                 row.put("type", processor.type());
                 row.put("impl", processor.getClass().getName());
+                row.put("available", processor.available());
                 result.add(row);
             }
         }

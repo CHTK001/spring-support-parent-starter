@@ -42,3 +42,4 @@
 - 当前有效口径：无独立 `@ConditionalOnProperty` 总开关行，整体开关走 `spring.cdp.enabled=false` 配置属性（与配置类 javadoc 一致），勿按其它 starter 的 `plugin.*.enabled` 猜前缀。
 - 易踩坑：`@ComponentScan` 全包扫描，本模块包内类即默认装配；控制器前缀读常量 `API_PREFIX`，改常量即改端点，§2 路径断言须以常量现值为准。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`CdpAutoConfiguration.java` 全文 22 行与 imports 单行实测）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

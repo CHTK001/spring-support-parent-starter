@@ -46,3 +46,4 @@
 - 当前有效口径：本模块只允许做「Spring 装配 + 委托」，出现任何渠道协议、台账、订单状态即违反 R1/R3。
 - 易踩坑：imports 文件名必须是 `org.springframework.boot.autoconfigure.AutoConfiguration.imports`，写成 `EnableAutoConfiguration.imports` 会整份静默失效；`utils-support-pay-starter` 的版本只在根 POM `dependencyManagement` 管理（`${utils.version}`）。
 - 最近一次大任务结论：支付 SPI 已下沉 utils 并六渠道实现；本模块补上 Spring 装配层；钱包动账下沉的迁移清单见同模块 `docs/WALLET-DOWN-MIGRATION.md`（分三批，禁止半迁移）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

@@ -28,6 +28,8 @@
 
 ## 4. 任务：已完成
 
+- ~~TCP/UDP 配置面分离：`plugin.scatter.protocol=udp` 时 `seeds` 与 `subnet` 直接抛 `IllegalStateException`（UDP 只做广播/多播，不承担 seed 引导与网段扫描）；同一轮把 scatter 的发现/节点/帧传输/远程客户端收敛为 SPI，`ScatterSyncHelper` 按节点协议选传输~~（2026-12-18，证据：`mvn -o -f spring-support-scatter-starter/pom.xml test` → `Tests run: 12, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS，其中 `udpRejectsSeedAndSubnet` 锁定启动失败语义）
+
 - ~~修复陈旧断言：`ScatterConfigurationPortalTest#propertiesPrefixAndDefaults` 仍按 `management.enabled=false` 断言，与 2026-12-16 起的缺省 `true` 冲突（HEAD 即红，非本次引入）~~（2026-12-17，证据：`mvn -o -f spring-support-scatter-starter/pom.xml test` → `Tests run: 11, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS）
 
 - ~~DNS 服务发现配置映射：新增 `plugin.scatter.dns-zone / dns-server-address / dns-resolver-name / dns-server-name / dns-publisher-name / dns-server-port / dns-ttl`，在 `scatter(...)` 中映射为 `builder.discovery("dns")` + `builder.option(...)`（scatter 核心只认发现提供者 SPI 与 `options`，DNS 实现归 utils-support-dns-starter）~~（2026-12-17，证据：`mvn -o -f spring-support-scatter-starter/pom.xml test -Dtest=ScatterConfigurationPortalTest#dnsPropertiesBindAndDefaults` Tests run: 1, Failures: 0；README 配置总表/逐项详解/发现模式示例与本文档同步）
@@ -53,3 +55,5 @@
 - 易踩坑：`getWeight()` 是原始 `double`（不可判 null）；发现间隔方法是 `getAutoDiscoveryInterval()`；成员排序方向缺省数值型降序、`serverId` 升序。
 - 最近一次大任务结论：DNS 发现模式已可从 Spring 配置启用（`plugin.scatter.dns-*` 7 项 → `discovery("dns")` + `options`，zone 非空才生效），DNS 实现与三门户归 `utils-support-dns-starter`（scatter 核心零 DNS 类型依赖）；`propertiesPrefixAndDefaults` 的陈旧断言已修，整类 **11/11** 绿。此前管理面增强（成员排序、健康结构化检查）已落地，但**浏览器逐控件生产级验收仍未打通**，不以登录通过冒充面板通过。
 - DNS 配置口径：`dns-server-port` 缺省 53（需管理员权限），非特权环境用 5353/0（0=系统分配）；`dns-resolver-name` 缺省 `jndi`，`dnsjava` 需宿主引入 `utils-support-dns-starter`；`dns-publisher-name` 与 `dns-server-name` 二选一（内嵌优先），云 DNS 需另引实现。**未引入 dns-starter 时 `discovery=dns` 会告警并回落 route（tcp 网段 gossip）**，不静默当 DNS 用。
+- TCP/UDP 配置面分离（2026-12-18）：`plugin.scatter.protocol=udp` 时 **`seeds` 与 `subnet` 会直接启动失败**（`IllegalStateException`，UDP 只做广播/多播）；需要 seed 引导请用 `tcp` 或 DNS 发现。`ScatterConfigurationPortalTest#udpRejectsSeedAndSubnet` 锁定该行为。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

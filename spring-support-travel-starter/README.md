@@ -33,6 +33,7 @@ plugin:
 | GET | `/records/{seq}` | 按位点取单条（不存在 404） |
 | GET | `/rows/{database}/{table}/{pkHash}` | 行版本链（按 seq 升序） |
 | GET | `/shards` | 物理分片盘点 |
+| GET | `/stats?days=30` | 近 N 天每日聚合（总量 / 新增 / 修改 / 删除 / 事件）与合计；超上限标记 `truncated` |
 | GET | `/plan` | 清理预览（只读） |
 | POST | `/clean?provider=` | 执行清理（空=全部） |
 | GET | `/captures` | 可用捕获实现（cdc / jdbc-diff）及运行状态 |

@@ -49,3 +49,4 @@
 - 当前有效口径：三级管理器同吃 `CacheProperties.PRE` + `enabled=true` 门控；缺 Caffeine 类时 Caffeine 管理器不装配（`@ConditionalOnClass`），宿主依赖选择决定实际生效层级。
 - 易踩坑：手动 `CacheTemplate` 与注解缓存键必须同源（都经 `TenantedKeyGenerator` 拼应用名/平台名/租户标识），在业务侧手拼裸 key 会与注解缓存互不命中；`CacheConfiguration` 排在 redis 缓存配置之后，改顺序会让多级管理器先于底层管理器装配。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 协作契约与 §7 四槽（证据：上述类源码与 `AutoConfiguration.imports` 实测登记）；其余同类 §7 空槽按同法逐模块补（已补 ai-training/aliyun/asynctask/cdp/collect/configcenter/control/datalake/datapool/datasearch/datasource/delta-lake 十二份），不批量臆造。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

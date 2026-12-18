@@ -21,6 +21,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -138,6 +139,28 @@ class ScatterConfigurationPortalTest {
         assertEquals("cloudflare", props.getDnsPublisherName());
         assertEquals(5353, props.getDnsServerPort());
         assertEquals(60, props.getDnsTtl());
+    }
+
+    @Test
+    void udpRejectsSeedAndSubnet() {
+        org.springframework.beans.factory.BeanCreationException seed = assertThrows(
+                org.springframework.beans.factory.BeanCreationException.class,
+                () -> newContext(Map.of(
+                        "spring.application.name", "portal-udp-seed",
+                        "server.port", "18091",
+                        "plugin.scatter.protocol", "udp",
+                        "plugin.scatter.seeds[0]", "127.0.0.1:9700")));
+        assertTrue(String.valueOf(seed.getCause()).contains("seeds"),
+                "UDP 是广播发现，seeds 必须被拒绝: " + seed.getCause());
+        org.springframework.beans.factory.BeanCreationException subnet = assertThrows(
+                org.springframework.beans.factory.BeanCreationException.class,
+                () -> newContext(Map.of(
+                        "spring.application.name", "portal-udp-subnet",
+                        "server.port", "18092",
+                        "plugin.scatter.protocol", "udp",
+                        "plugin.scatter.subnet", "192.168.1.0/24")));
+        assertTrue(String.valueOf(subnet.getCause()).contains("subnet"),
+                "UDP 不做网段扫描，subnet 必须被拒绝: " + subnet.getCause());
     }
 
     @Test

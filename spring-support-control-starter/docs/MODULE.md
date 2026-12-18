@@ -42,3 +42,4 @@
 - 当前有效口径：启用须同时满足 `PREFIX.enabled=true` 且令牌非空（自定义 `ControlEnabledCondition`，enabled 默认 false）；启动失败（端口占用）只记 ERROR 并让宿主继续启动，远控降级不可用。
 - 易踩坑：§2「无总开关」为扫描误判——本模块无 `@ConditionalOnProperty` 行，开关在自定义 Condition 里，grep 注解数不能判装配；令牌仅空白即整模块不装配且 Bean 方法仍会抛 `IllegalStateException`，双保险不可去掉其一。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`ControlAutoConfiguration.java` 全文与 imports 单行实测）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

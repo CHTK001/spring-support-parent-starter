@@ -62,3 +62,4 @@
 - **HTTP 走统一门面**：`HttpClientFactory.of(url)` → `.method(HttpMethod)` / `.header` / `.json().body` / `.execute()`，响应 `ClientResponse`（`getStatusCode/getBodyString/getHeader`）。不要再引入 `java.net.http`，否则超时/代理/拦截器与全站不一致。
 - **认证按 `InspurAuthProvider` 扩展**：AK/SK 每请求签名；OAuth2 client_credentials 取 token 后带 Bearer（缓存到期前 60s 刷新，无 `expires_in` 按 300s）；固定/动态 Bearer 用于已换好的 JWT/CAS token。新增 OIDC discovery、JWT assertion、CAS、SAML 只需加实现，客户端与业务零改动。
 - 已知限制：未做重试/限流/代理；大批量调用请由调用方控制并发并做退避。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

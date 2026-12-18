@@ -47,3 +47,4 @@
 - 当前有效口径：服务端与客户端可独立开关，宿主同类型 Bean 优先于默认装配；种子源码走单行 Base64 避免多行属性转义；缺 keylog 私钥默认拒绝启动，只有显式 `allow-plaintext=true` 才允许明文；清单验签密钥与 appkey 密钥分离。
 - 易踩坑：`@ConditionalOnMissingBean` 在自动配置解析期读不到用户 `@Bean` 方法定义，宿主覆盖普通类型没问题，但不要依赖它做细粒度条件；客户端端口必须指向已启动服务端真实端口，同进程回环时先定端口再启动上下文；不要把 `spring-boot` 测试依赖误加 compile 作用域。
 - 最近一次大任务结论：上下文测试 3/3 与双进程探针 17/17 全过；只读 HTTP 端点与手动刷新已落地，剩余写操作需权限与审计口径，页面仍应建在真实端点之后逐控件验收。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

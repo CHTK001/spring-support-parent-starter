@@ -42,3 +42,4 @@
 - 当前有效口径：`plugin.collect.enable=false` 关闭整模块（默认开，与 `CollectProperties` 一致）；落库通道默认按 `plugin.collect.persistence.type` 提供数据库落库（配置类 javadoc L68）。
 - 易踩坑：DDL 不在本自动装配内，走 `plugin.datasource.script` 的 ONCE 扫描——已有库不补结构，空库才建；排期类在 `collectjob` 包，漏登记该行则排期静默失效而采集端点照常，排查先核 imports 三行齐全。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`CollectAutoConfiguration.java` javadoc L22–42 与 imports 3 行实测）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

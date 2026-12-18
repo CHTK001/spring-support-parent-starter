@@ -41,3 +41,4 @@
 - 当前有效口径：缺省装配，地址缺省 `http://127.0.0.1:12800`；本机没有 OAP 时只影响 OAP 查询降级，不影响应用启动，也不再需要写 `url` 才生效。
 - 易踩坑：本 Bean 声明在 utils `SkywalkingAutoConfiguration` 之后，同名项以本模块为准；若同时配了 utils 的 `skywalking.*`，排查顺序是先看本模块默认值是否覆盖了期望地址。
 - 最近一次大任务结论：2026-12-16 按「依赖即开启」口径改缺省地址并移除条件门控（`docs/MODULE.md -Verify pass=1`）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

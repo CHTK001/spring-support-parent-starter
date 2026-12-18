@@ -48,3 +48,4 @@
 - 当前有效口径：消息通知渠道 `socket-bean` 在本模块（借宿主 `SocketSessionTemplate` 投递）；站内信业务仍归 message 模块，本模块只做传输适配。
 - 易踩坑：SPI 索引与注解双名会各注册一条定义（渠道列表重复），只登记一行别名即可；无参构造 + 发送时借 Bean，未开启 Socket 时返回失败不抛异常。
 - 最近一次大任务结论：2026-12-15 socket-bean 适配上线（18170 渠道列表含 SOCKET-BEAN，Hook 真实投递 HMAC 命中）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

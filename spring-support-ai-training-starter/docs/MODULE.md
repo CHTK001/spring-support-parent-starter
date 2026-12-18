@@ -42,3 +42,4 @@
 - 当前有效口径：`plugin.ai.training.enabled` 缺省 true（`havingValue="true", matchIfMissing=true`），置 false 整模块不装配。
 - 易踩坑：本模块 `META-INF/services/com.chua.starter.ai.training.support.spi.TrainProvider` 为 JDK SPI 索引，与本仓 `ServiceProvider` 口径不同，盘点 SPI 时勿混计；改名 imports 类须同步更新登记行（写错类名 Boot 静默跳过）。
 - 最近一次大任务结论：2026-12-14 质量审计补齐 §1 与 §7 四槽（证据：`TrainAutoConfiguration.java` L28、`TrainController.java` L42-43、imports 单行实测）；其余同类空槽逐模块同法补。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

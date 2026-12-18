@@ -54,3 +54,4 @@
 - 当前有效口径：动态白名单与内置白名单开关走策略中心热更（`dynamicWhitelist`/`useDefaultWhitelist`）；`enable`/`protocol`/`address`/`encryption`/`enableEncryption` 是装配期项，保存只落存储并回 `requiresRestart=true`，不伪装生效。
 - 易踩坑：策略中心未装配时本模块按 YAML（`plugin.oauth.*`）运行，不依赖策略中心 Bean 存在。
 - 最近一次大任务结论：2026-12-15 统一策略中心 OAuth 适配已注册，与 common 策略中心经 `PolicyModule` 台账对接；见 §4。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

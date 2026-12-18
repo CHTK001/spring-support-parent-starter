@@ -205,6 +205,7 @@ curl "$BASE/v2/datalake/sinks"
 8. **本模块不开设任何监听端口**：构建 `DatalakeServer` 时未注入 API 服务端；管理端点挂载在宿主应用的 Web 容器上。
 9. **鉴权**：`/v2/datalake/**` 沿用宿主统一接口鉴权体系，本模块不设免鉴权白名单。
 10. **扩展通道不随本模块带入**：cdc / mqtt / webhook / query 等数据接入通道是独立的底层扩展包，本 starter 刻意不依赖；需要时另行引入对应模块。
+11. **AI 处理段要宿主给 `ChatClient`**：`filter-ai` / `parser-ai` / `cleaner-ai` / `standardizer-ai` 由 utils 的 `AiStageClients` 静态绑定客户端，本模块的 `AiStageChatClientBinder`（同样受 `datalake.enabled=true` 门控）在启动时按「`ChatClient` Bean → `ChatClientCatalog#getDefault()`」绑定、关闭时解绑。两者都没有时不启动失败：`GET /v2/datalake/stages` 里这些段返回 `available=false`，管线引用时 fail-closed 丢弃并写 trace。装 `spring-api-support-common-ai-starter` 的宿主由 `ChatClientRegistry` 提供目录即可直接可用；**不要改成按 SPI 名去取**——`ChatClient` 的实现构造器都要 `ChatClientSetting`（渠道凭据），无参 `getExtension` 取不到。
 
 ## 能力矩阵
 

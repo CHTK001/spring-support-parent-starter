@@ -242,6 +242,40 @@ class TravelAutoConfigurationTest {
     }
 
     /**
+     * 每日统计：字段齐全、总量与四类之和一致、按日期升序。
+     */
+    @Test
+    void statsAggregatesByDayAndOperation() {
+        TimeRawEngine engine = context.getBean(TimeRawEngine.class);
+        engine.append(new TimeRawRecord(0L, "db-change", "ds-1", "demo", "stats_t", "UPDATE",
+                "pk1", Map.of("id", 1, "v", 1), Map.of("id", 1, "v", 2),
+                RowDiffer.changedMap(Map.of("id", 1, "v", 1), Map.of("id", 1, "v", 2)),
+                "", System.currentTimeMillis(), System.currentTimeMillis(), 0L, 0L, "", "", "", Map.of()));
+
+        TravelController travel = context.getBean(TravelController.class);
+        long now = System.currentTimeMillis();
+        var probe = engine.read(new com.chua.travel.model.TimeRawQuery(null, null, null, null, null,
+                null, null, null, null, null, null, null,
+                new com.chua.travel.model.TimeRawWindow(now - 86_400_000L * 30, now + 1_000L), null, 1, 1_000));
+        assertEquals(1, Math.min(1, (int) probe.total()),
+                "按落库时间窗必须能读回记录（分片名大小写回归）: total=" + probe.total()
+                        + ", maxSeq=" + engine.maxSeq() + ", shards=" + engine.shardTables());
+        Map<String, Object> stats = travel.stats(30);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> days = (List<Map<String, Object>>) stats.get("days");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> totals = (Map<String, Object>) stats.get("totals");
+        assertFalse(days.isEmpty(), "必须返回每日统计");
+        assertEquals(Boolean.FALSE, stats.get("truncated"), "小数据量不应标记截断");
+        int sum = (Integer) totals.get("insert") + (Integer) totals.get("update")
+                + (Integer) totals.get("delete") + (Integer) totals.get("event");
+        assertEquals(totals.get("total"), sum, "总量必须等于四类之和");
+        Map<String, Object> today = days.get(days.size() - 1);
+        assertTrue((Integer) today.get("update") >= 1, "今天至少有一条刚写入的修改");
+        assertTrue(today.containsKey("insert") && today.containsKey("delete"), "每行必须带四类计数");
+    }
+
+    /**
      * 轮询等待。
      *
      * @param condition 条件

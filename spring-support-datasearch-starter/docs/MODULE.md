@@ -81,3 +81,4 @@
 - 当前有效口径：引入依赖即生效（不依赖宿主扫本包，配置类注释明示）；SPI 可达性须过索引/同包/Spring 三路径核验，注解扫描行不等于运行可达（见 §6）。
 - 易踩坑：§3 为注解扫描清单，实现类列写「见源码」——迁包/改名时先核 `META-INF/extensions` 索引行与类 FQN 一致，漏登记则按名取用静默回落默认/空。
 - 最近一次大任务结论：2026-12-15 质量审计补齐 §1 与 §7 四槽（证据：`DataSearchServiceConfiguration.java` L29/L44 与 imports 单行实测）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

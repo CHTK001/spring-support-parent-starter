@@ -72,3 +72,4 @@
 - 口径（2026-12-16 定版）：**任务批量取消/删除不设后端批量端点**——前端逐条调用既有单任务端点并汇总成功/失败数（`pages/task` 的 `handleBatch`）。不要为此新增 `/batch` 接口；若将来需要事务性批量（全成全败或统一回滚），再按新契约单独评估。
 - 易踩坑（2026-12-15 实证）：**管理端控制器不要返回 `ResponseEntity`**——`ApiUniformResponseBodyAdvice` 对 `ResponseEntity` 原样透传，不套 `{code,data}` 信封，前端按信封读 `res.data` 会恒空；同控制器统一返回 `Map`/`List`，业务失败用 `success:false` + `message`。`submitTask` 例外（机器入口，需要真实 403/400 状态码）。
 - 最近一次大任务结论：2026-12-15 任务派发页功能增强配套（新建派发 + 元信息 + 列表倒序）已入库（`ba0e5a3b4`）并经浏览器 49/49 复验；`/task/create` 信封缺陷修复后已单类热补 194（备份 `*.bak-taskcreate-20261215-232122`）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

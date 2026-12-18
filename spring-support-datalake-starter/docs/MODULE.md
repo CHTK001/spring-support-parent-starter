@@ -1,4 +1,4 @@
-模块：spring-support-datalake-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：spring-support-datalake-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-starter｜构建：pom.xml｜最后更新：2026-12-18
 
 ## 1. 模块说明
 
@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 配置开关（共 1 处 ConditionalOnProperty，8 Bean 复用） | 支持 | `datalake.enabled`（八 Bean 级，无 `plugin.` 前缀、无 matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/datalake,/stream |
+| AI 处理段客户端绑定（`AiStageChatClientBinder`） | 支持 | 受 `datalake.enabled=true` 门控；启动从 `ChatClient` Bean 绑定 `AiStageClients`、关闭解绑；未装配时不启动失败，`/v2/datalake/stages` 报 `available=false`，`*-ai` 段 fail-closed |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -25,6 +26,7 @@
 
 ## 4. 任务：已完成
 
+- ~~编排四段 AI 处理段的宿主绑定（`ChatClient` Bean → `AiStageClients`；`/stages` 增 `available`）~~（2026-12-18，证据：新增 `AiStageChatClientBinder` + `@Bean aiStageChatClientBinder`；`DatalakeManageController#stages` 增加 `available` 字段；`mvn -o -pl spring-support-datalake-starter clean compile` BUILD SUCCESS；AI 段实现与门户测试在 utils `utils-support-datalake-sink-starter`（`StageProcessorTest` 10/10））
 - ~~历史层改接时间回溯（删除 DeltaHistoryStore 接线，事件留痕/订阅回放读 travel，`/v2/delta-history/**` 兼容端点迁到 `spring-support-travel-starter`）~~（2026-12-17，证据：`DlServiceRuntime#recordHistory` 写 `TimeRawRecord`；`DlServiceController#replaySubscriber` 读 travel；`spring-support-datalake-starter` 与 `spring-support-travel-starter` `mvn -o -q compile` 均 EXIT=0；datalake 回归测试 5/5）
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
@@ -49,5 +51,6 @@
 
 - 关键类/入口：`DatalakeManageAutoConfiguration`（imports 单行；8 处 `@ConditionalOnProperty(datalake.enabled=true)` 同条件）、`DatalakeManageController`（`/v2/datalake/**`）、`DlServiceController`/`DlServiceRuntime`（服务实例运行时，§4/§5 已有区间回放与计数结论）。
 - 当前有效口径：未开 `datalake.enabled` 时管理面与服务端整体不装配；宿主已有自定义 `PipelineManager` 时不补默认 JDBC 管理器（`@ConditionalOnMissingBean`）。**本模块不监听任何端口**——`DatalakeServer` 是进程内管线/采集器/订阅器容器，HTTP 服务端在独立部署壳 `spring-api-support-datalake-starter`（194:18196）。**开关缺省关闭的真实副作用**：① `DatalakeServer.start()` 启动采集器/订阅器与位点写入；② `DlServiceController` 构造期注册 `scheduleAtFixedRate(broadcast, 2, 2, SECONDS)`（L125）的 2 秒 SSE 广播。因此宿主必须显式确认再开，不是纯粹「少写一行配置」的问题。
-- 易踩坑：类注释已定案——控制器条件不得改回 `@ConditionalOnBean(DatalakeServer)`，Boot4 下跨自动配置类按已登记 Bean 判定恒假，端点整组 404 且无报错；新控制器必须跟同一属性条件。
+- 易踩坑：类注释已定案——控制器条件不得改回 `@ConditionalOnBean(DatalakeServer)`，Boot4 下跨自动配置类按已登记 Bean 判定恒假，端点整组 404 且无报错；新控制器必须跟同一属性条件。**AI 段的客户端不在本模块注入**：`*-ai` 是 utils 的 SPI 实现，只能经 `AiStageClients` 静态绑定；`AiStageChatClientBinder` 按「`ChatClient` Bean → `ChatClientCatalog#getDefault()`」取（与 `ReleaseAiConfiguration` 同口径，AI 模块的 `ChatClientRegistry` 就是默认来源），**不要改成按 SPI 名 `getExtension`**——`ChatClient` 的实现（workbuddy/magpie/free-channel/openai）构造器都要 `ChatClientSetting`，无参取不到。两种来源都缺失时 `available=false` 且管线引用即 fail-closed，**不要**在控制器里兜造客户端或用 `TextChatService` 偷偷适配。
 - 最近一次大任务结论：2026-12-15 socket 双通道（SSE `/stream` 与 Socket `POST /sse/connect` 同快照双投，信封 `{module:"datalake",event:"services",data,timestamp}`）与数据源迁往 192.168.200.200 MariaDB 11 已落地并部署 194:18196；部署壳必须带 `utils-support-mysql-starter`（Engine SPI），历史引擎对 MariaDB 产品名走 mysql 兜底。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

@@ -52,3 +52,4 @@
 - 当前有效口径：当前链路用 `traceId`，父链路用 `parentTraceId`；HTTP 头为 `x-trace-id` 与 `x-parent-trace-id`。线程池任务内生成新 traceId，parent 指向提交方。
 - 易踩坑：HttpClient5 的 `addExecInterceptorFirst` 不收 `HttpRequestInterceptor`，必须用 `addRequestInterceptorFirst`；194 lib 里的 utils-common 旧包缺 `ReflectUtils.forNameWithoutInit`，发 logger 新包时必须同批热补该方法所在类。
 - 最近一次大任务结论：2026-12-14 已把 logger/common 两个 jar 发到 194 exploded lib，并单类热补 `ReflectUtils`，8082 已恢复 providers/stats/traces 200；本地三处透传探针 12/12。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）
