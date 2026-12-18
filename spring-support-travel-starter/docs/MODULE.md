@@ -58,4 +58,5 @@
 - 触发器的 `interval-ms` 只被 scheduled/timewheel/threshold 读取；`query` 读 `min-interval-ms`，`on-write` 读 `every-n`，均可用配置串覆盖。
 - 端点只读为主，唯一写端点是清理；SQL 只有计数表，事件分片表由引擎运行期建（`CREATE TABLE IF NOT EXISTS`）。
 - 全局规则 §10：SPI 只指 `ServiceProvider`；本模块不登记 SPI 索引。
+- 查看页在 `@pages/datalake` 的 `/datalake/travel`（`TravelView.vue`）：筛选/分页/详情/行版本/回滚预览/分片/清理/捕获状态，全部走 `/v2/travel/**`，回滚只预览不执行。
 - 运行期测试不能用 `spring-boot-starter-test`（离线仓没有 Boot 4.x 制品），改用 `AnnotationConfigApplicationContext` 注册真实 H2 数据源 + `TravelAutoConfiguration`，直接调控制器方法；捕获实现随 `utils-support-travel-starter` 同 jar 提供（无需额外 test 依赖）。

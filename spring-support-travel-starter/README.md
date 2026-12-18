@@ -42,6 +42,10 @@ plugin:
 
 时间参数一律毫秒时间戳；`ingestFrom/ingestTo` 是默认回溯轴（落库时间），`eventFrom/eventTo` 为源端时间，`saveFrom/saveTo` 为业务写入时间。
 
+## 前端
+
+查看页在 `@pages/datalake` 的 `/datalake/travel`（`TravelView.vue`），复用数据湖菜单分组；页面只读为主，回滚仅预览。
+
 ## 能力边界
 
 - 写端点（`POST /clean`、`/captures/**`）有准入闸门：`plugin.travel.access-token` 非空时须带 `X-Travel-Token` 或 `Authorization: Bearer`；为空时只放行回环与私网（`allow-private-network=false` 则仅回环）。**用户级角色鉴权与审计未实现**，仍由宿主网关负责。

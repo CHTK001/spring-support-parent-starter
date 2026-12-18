@@ -237,8 +237,6 @@ public class FileCollabController {
      * @param id               协同文档号
      * @param userId           当前用户标识（写权限校验）
      * @param expectedVersion  期望的当前版本
-     * @param hubSeq           保存内容对应的协同序列号（>0 时同时登记 hub 快照）
-     * @param hubCtx           快照点的上下文批次（JSON 数组，可为空）
      * @param request          HTTP 请求（读原始 body 为快照 JSON）
      * @return 更新后的文档；版本冲突返回错误提示
      */
@@ -248,8 +246,6 @@ public class FileCollabController {
             @PathVariable("id") String id,
             @RequestParam(value = "userId", required = false, defaultValue = "") String userId,
             @RequestParam(value = "expectedVersion", required = false, defaultValue = "0") long expectedVersion,
-            @RequestParam(value = "hubSeq", required = false, defaultValue = "0") long hubSeq,
-            @RequestParam(value = "hubCtx", required = false, defaultValue = "") String hubCtx,
             jakarta.servlet.http.HttpServletRequest request) {
         FileCollabStore.FileCollab exist = collabStore.get(id);
         if (exist == null) {
@@ -274,11 +270,7 @@ public class FileCollabController {
             // 冲突也算一次保存尝试（仅 MODULE_LOG 记录，不再写入文件操作日志）
             return ReturnResult.error("版本冲突：本地快照已过期，请刷新后重试（当前版本 " + current.version() + "）");
         }
-        // 内容已写进文档文件：同时告诉 hub「文档内容前进了到 hubSeq」，
-        // 新加入的客户端才会以它作为 base，而不是从 0 重放整条历史。
-        if (hubSeq > 0) {
-            collabHub.registerSnapshot(id, hubSeq, collabHub.parseContext(hubCtx));
-        }
+        // 内容已写进文档文件（Yjs 只做实时协同，不是业务库）
         return ReturnResult.ok(toSummaryMap(updated, userId));
     }
 
@@ -296,8 +288,6 @@ public class FileCollabController {
      * @param id              协同文档号
      * @param userId          当前用户标识（写权限校验）
      * @param expectedVersion 期望的当前版本
-     * @param hubSeq          保存内容对应的协同序列号（&gt;0 时同时登记 hub 快照）
-     * @param hubCtx          快照点的上下文批次（JSON 数组，可为空）
      * @param request         HTTP 请求（读原始 body 为文件字节）
      * @return 更新后的文档；版本冲突返回错误提示
      */
@@ -307,8 +297,6 @@ public class FileCollabController {
             @PathVariable("id") String id,
             @RequestParam(value = "userId", required = false, defaultValue = "") String userId,
             @RequestParam(value = "expectedVersion", required = false, defaultValue = "0") long expectedVersion,
-            @RequestParam(value = "hubSeq", required = false, defaultValue = "0") long hubSeq,
-            @RequestParam(value = "hubCtx", required = false, defaultValue = "") String hubCtx,
             jakarta.servlet.http.HttpServletRequest request) {
         FileCollabStore.FileCollab exist = collabStore.get(id);
         if (exist == null) {
@@ -337,9 +325,6 @@ public class FileCollabController {
                 return ReturnResult.illegal("协同文档不存在");
             }
             return ReturnResult.error("版本冲突：本地快照已过期，请刷新后重试（当前版本 " + current.version() + "）");
-        }
-        if (hubSeq > 0) {
-            collabHub.registerSnapshot(id, hubSeq, collabHub.parseContext(hubCtx));
         }
         return ReturnResult.ok(toSummaryMap(updated, userId));
     }
