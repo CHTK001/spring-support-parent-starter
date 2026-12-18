@@ -231,6 +231,15 @@ public class InMemoryJobRepository implements JobRepository {
                     && !condition.getDispatchMode().trim().equalsIgnoreCase(row.getDispatchMode())) {
                 continue;
             }
+            if (condition.getTaskType() != null && !condition.getTaskType().isBlank()) {
+                String wantType = condition.getTaskType().trim();
+                boolean dispatchRow = "NONE".equalsIgnoreCase(row.getScheduleType() == null ? "" : row.getScheduleType().trim())
+                        && !row.isEnabled();
+                String actualType = dispatchRow ? "DISPATCH" : "SCHEDULED";
+                if (!actualType.equalsIgnoreCase(wantType)) {
+                    continue;
+                }
+            }
             if (!keyword.isEmpty() && !containsIgnoreCase(row.getJobKey(), keyword)
                     && !containsIgnoreCase(row.getJobName(), keyword)
                     && !containsIgnoreCase(row.getJobNo(), keyword)
