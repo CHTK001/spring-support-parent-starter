@@ -114,6 +114,7 @@
         <!-- 数据库扩展模块 -->
 <!-- 监控和日志模块 -->
         <module>spring-support-logger-starter</module>         <!-- 日志采集/检索（客户端+服务端一体） -->
+        <module>spring-support-trace-starter</module>          <!-- 链路追踪 Spring 装配与 /v2/trace/**（MDC 过滤器 + 上下文 + 图谱查询），logger 直接依赖 -->
         <module>spring-support-tencent-starter</module> <!-- 腾讯云服务集成 -->
         <module>spring-support-inspur-starter</module>  <!-- 浪潮云 OpenAPI 客户端（AK/SK 签名） -->
         <module>spring-support-aliyun-starter</module>          <!-- 阿里云/支付宝生态集成 -->

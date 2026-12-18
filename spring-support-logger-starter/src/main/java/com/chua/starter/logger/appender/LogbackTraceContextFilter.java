@@ -5,7 +5,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.turbo.TurboFilter;
 import ch.qos.logback.core.spi.FilterReply;
-import com.chua.starter.logger.context.TraceContexts;
+import com.chua.starter.trace.context.TraceContexts;
 import org.slf4j.Marker;
 
 /**

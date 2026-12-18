@@ -1,7 +1,7 @@
 package com.chua.starter.logger.appender;
 
 import com.chua.starter.logger.constant.MdcConstant;
-import com.chua.starter.logger.context.TraceContexts;
+import com.chua.starter.trace.context.TraceContexts;
 import com.chua.starter.logger.event.LoggerEvent;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.appender.AbstractAppender;

@@ -4,7 +4,6 @@ import com.chua.starter.common.support.api.encode.ApiResponseEncodeRegister;
 import com.chua.starter.common.support.configuration.resolver.RequestParamsMapMethodArgumentResolver;
 import com.chua.starter.common.support.converter.BinaryHttpMessageConverter;
 import com.chua.starter.common.support.jackson.configuration.JacksonConfiguration;
-import com.chua.starter.common.support.log.MdcHandlerFilter;
 import com.chua.starter.common.support.log.RestTemplateTraceIdInterceptor;
 import com.chua.starter.common.support.processor.ResponseModelViewMethodProcessor;
 import com.chua.starter.common.support.jackson.configuration.JacksonProperties;
@@ -151,20 +150,6 @@ public class MessageConverterWebMvcConfigurer implements WebMvcConfigurer, Appli
         }
     }
 
-
-    @Bean
-    /**
-     * mdc处理器过滤
-     *
-     * @return mdc处理器过滤器的结果
-     */
-    public FilterRegistrationBean<MdcHandlerFilter> mdcHandlerFilter() {
-        FilterRegistrationBean<MdcHandlerFilter> filterRegistrationBean = new FilterRegistrationBean<>();
-        filterRegistrationBean.setFilter(new MdcHandlerFilter());
-        filterRegistrationBean.setOrder(Integer.MIN_VALUE);
-        filterRegistrationBean.addUrlPatterns("/*");
-        return filterRegistrationBean;
-    }
 
     /**
      * 消息转换器的 服务信息 贡献者。
