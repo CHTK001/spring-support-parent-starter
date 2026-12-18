@@ -91,6 +91,7 @@ flowchart TB
 | spring-support-common-starter | Web 公共底座：统一响应/加解密、灰度、功能开关、权限拦截、线程池、验证码、service-info | [README.md](spring-support-common-starter/README.md) |
 | spring-support-collect-starter | 采集调度一体化平台：可视化流程编排 + 复用调度平台作业台账 | [README.md](spring-support-collect-starter/README.md) |
 | spring-support-cache-starter | Caffeine + Redis 多级缓存：`@Cacheable` 增强、租户级缓存键、`CacheTemplate` | [README.md](spring-support-cache-starter/README.md) |
+| spring-support-captcha-starter | 验证码能力：图形码签发（`/v1/captcha`）、登录验证统一入口、第三方人机验证与外部打码 | [README.md](spring-support-captcha-starter/README.md) |
 | spring-support-mybatis-starter | MyBatis-Plus 增强：分页/乐观锁/逻辑删除、`@DataScope` 数据权限、慢 SQL、XML 热重载 | [README.md](spring-support-mybatis-starter/README.md) |
 | spring-support-oauth-starter | 单点登录客户端：令牌校验、白名单、权限判定、登录页、会话控制 | [README.md](spring-support-oauth-starter/README.md) |
 | spring-support-oauth-third-starter | 第三方登录：授权 URL、回调换票、账号绑定/解绑、待绑定身份、一次性换票 | [README.md](spring-support-oauth-third-starter/README.md) |
@@ -386,6 +387,7 @@ mvn -Pnative native:compile
 | spring-support-oauth-third-starter | 第三方登录（SSO）：回调编排、绑定/解绑、一次性换票、待绑定身份 | — | — | [README](spring-support-oauth-third-starter/README.md) · [MODULE.md](spring-support-oauth-third-starter/docs/MODULE.md) |
 | spring-support-collect-starter | 采集调度一体化：可视化流程编排 + 作业台账 + 排期/告警 | 10 处 | 1 注解 | [README](spring-support-collect-starter/README.md) · [MODULE.md](spring-support-collect-starter/docs/MODULE.md) |
 | spring-support-cache-starter | Caffeine 多级缓存、`@Cacheable` 增强、租户级键、`CacheTemplate` | 1 处 | — | [README](spring-support-cache-starter/README.md) · [MODULE.md](spring-support-cache-starter/docs/MODULE.md) |
+| spring-support-captcha-starter | 图形码签发、登录验证、第三方人机验证、外部打码 | 5 处 | 5 `@Spi` | [README](spring-support-captcha-starter/README.md) · [MODULE.md](spring-support-captcha-starter/docs/MODULE.md) |
 | spring-support-mybatis-starter | MyBatis-Plus 增强：分页/乐观锁/逻辑删除、`@DataScope`、慢 SQL、XML 热重载 | 2 处 | 1 注解 | [README](spring-support-mybatis-starter/README.md) · [MODULE.md](spring-support-mybatis-starter/docs/MODULE.md) |
 | spring-support-tshark-starter | 网络抓包业务：会话捕获、SQLite 报文存储与检索 | — | — | [README](spring-support-tshark-starter/README.md) · [MODULE.md](spring-support-tshark-starter/docs/MODULE.md) |
 | spring-support-oauth-starter | 单点登录客户端：令牌校验、白名单、权限判定、登录页、会话控制、AK/SK 与 AppKey | 4 处 | 3 注解 | [README](spring-support-oauth-starter/README.md) · [MODULE.md](spring-support-oauth-starter/docs/MODULE.md) |

@@ -20,6 +20,7 @@
 | 聚合子模块 spring-support-oauth-third-starter | 支持 | 构建清单 modules/workspaces：spring-support-oauth-third-starter |
 | 聚合子模块 spring-support-collect-starter | 支持 | 构建清单 modules/workspaces：spring-support-collect-starter |
 | 聚合子模块 spring-support-cache-starter | 支持 | 构建清单 modules/workspaces：spring-support-cache-starter |
+| 聚合子模块 spring-support-captcha-starter | 支持 | 构建清单 modules/workspaces：spring-support-captcha-starter（2026-12-18 由 spring-support-common-starter 迁出） |
 | 聚合子模块 spring-support-mybatis-starter | 支持 | 构建清单 modules/workspaces：spring-support-mybatis-starter |
 | 聚合子模块 spring-support-tshark-starter | 支持 | 构建清单 modules/workspaces：spring-support-tshark-starter |
 | 聚合子模块 spring-support-oauth-starter | 支持 | 构建清单 modules/workspaces：spring-support-oauth-starter |
