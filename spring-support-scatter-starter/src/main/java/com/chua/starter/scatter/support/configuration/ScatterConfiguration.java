@@ -142,6 +142,10 @@ public class ScatterConfiguration {
         builder.autoDiscovery(properties.isAutoDiscovery());
         builder.persistenceEnabled(properties.isPersistenceEnabled());
         if (notBlank(properties.getSubnet())) {
+            if (udpProtocol) {
+                throw new IllegalStateException(
+                        "plugin.scatter.subnet 仅 tcp 网段发现使用；UDP 是广播/多播发现，请移除 subnet 或改用 tcp");
+            }
             builder.subnet(properties.getSubnet());
         }
         List<String> seeds = properties.getSeeds();
