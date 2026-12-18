@@ -92,7 +92,7 @@ public class TravelCaptureService {
         ChangeCapture capture = ServiceProvider.of(ChangeCapture.class).getNewExtension(name);
         if (capture == null) {
             throw new IllegalArgumentException("未找到捕获实现: " + name
-                    + "（需装配 utils-support-travel-cdc-starter，并按名取用）");
+                    + "（需装配含 ChangeCapture 实现的模块；travel-starter 已内置 cdc / jdbc-diff）");
         }
         CaptureConfig config = request.toConfig();
         try {

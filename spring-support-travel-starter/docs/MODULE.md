@@ -31,7 +31,7 @@
 | `com.chua.travel.spi.TimeRawEngine`（消费） | `jdbc` | `JdbcTimeRawEngine` | utils-support-travel-starter | 支持 | 本模块直接构造并 `withDataSource` 接线（有状态，不走 `getExtension` 单例） |
 | `com.chua.common.support.task.clean.CleanProvider`（注册） | `travel` | `TravelCleanProvider` | utils-support-travel-starter | 支持 | `#travelCleanFlow` 显式 `register`（不依赖 SPI 无参实例化） |
 | `com.chua.common.support.task.clean.CleanTrigger`（消费） | `scheduled` / `query` / `timewheel` / `threshold` / `on-write` / `manual` | common 实现 | utils-support-common-starter | 支持 | `CleanFlow.startTriggers` 按 `plugin.travel.clean.triggers` 启动多个 |
-| `com.chua.travel.spi.ChangeCapture`（消费） | `cdc` / `jdbc-diff` | `CdcChangeCapture` / `JdbcDiffCapture` | utils-support-travel-cdc-starter | 支持 | `TravelCaptureService` 按名 `getNewExtension` 启停，记录写入 `TimeRawEngine` |
+| `com.chua.travel.spi.ChangeCapture`（消费） | `cdc` / `jdbc-diff` | `CdcChangeCapture` / `JdbcDiffCapture` | utils-support-travel-starter | 支持 | `TravelCaptureService` 按名 `getNewExtension` 启停，记录写入 `TimeRawEngine` |
 
 ## 4. 任务：已完成
 
@@ -58,4 +58,4 @@
 - 触发器的 `interval-ms` 只被 scheduled/timewheel/threshold 读取；`query` 读 `min-interval-ms`，`on-write` 读 `every-n`，均可用配置串覆盖。
 - 端点只读为主，唯一写端点是清理；SQL 只有计数表，事件分片表由引擎运行期建（`CREATE TABLE IF NOT EXISTS`）。
 - 全局规则 §10：SPI 只指 `ServiceProvider`；本模块不登记 SPI 索引。
-- 运行期测试不能用 `spring-boot-starter-test`（离线仓没有 Boot 4.x 制品），改用 `AnnotationConfigApplicationContext` 注册真实 H2 数据源 + `TravelAutoConfiguration`，直接调控制器方法；捕获实现由 test 依赖 `utils-support-travel-cdc-starter` 提供。
+- 运行期测试不能用 `spring-boot-starter-test`（离线仓没有 Boot 4.x 制品），改用 `AnnotationConfigApplicationContext` 注册真实 H2 数据源 + `TravelAutoConfiguration`，直接调控制器方法；捕获实现随 `utils-support-travel-starter` 同 jar 提供（无需额外 test 依赖）。
