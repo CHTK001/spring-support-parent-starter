@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@RestController` | 3 | `spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/DeltaCompatController.java:39`<br>`spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelCaptureController.java:24`<br>`spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelController.java:35` |
+| `@RestController` | 3 | `spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/DeltaCompatController.java:39`<br>`spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelCaptureController.java:24`<br>`spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelController.java:36` |
 | `@AutoConfiguration` | 1 | `spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:44` |
 | `@Permission` | 1 | `spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelCaptureController.java:18` |
 | `@ConditionalOnProperty` | 1 | `spring-support-travel-starter/src/main/java/com/chua/starter/travel/configuration/TravelAutoConfiguration.java:50` |

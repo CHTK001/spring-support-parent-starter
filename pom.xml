@@ -77,6 +77,7 @@
         <module>spring-support-oauth-third-starter</module>              <!-- 第三方登录/绑定/回调编排共享能力 -->
         <module>spring-support-collect-starter</module>         <!-- 采集平台 /v2/collect/**（eduai 依赖） -->
         <module>spring-support-cache-starter</module>           <!-- 缓存功能模块 -->
+        <module>spring-support-captcha-starter</module>         <!-- 验证码功能模块：图形验证码、登录验证与第三方人机验证 -->
         <module>spring-support-mybatis-starter</module>         <!-- MyBatis Plus集成（含多数据源/物化路由） -->
         <module>spring-support-tshark-starter</module>          <!-- 网络抓包完整业务（原 API common 误迁，已归位） -->
         <!-- 认证和安全模块 -->
@@ -521,7 +522,13 @@
                 <artifactId>spring-support-common-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- SMTP 邮件实现：common 只保留 MailService 契约 -->
+            <!-- 验证码完整业务：图形验证码端点/签发、生成器 SPI 与登录验证（含第三方人机验证） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-captcha-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-mail-starter</artifactId>

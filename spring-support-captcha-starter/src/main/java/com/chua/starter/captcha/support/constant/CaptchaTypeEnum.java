@@ -1,4 +1,4 @@
-package com.chua.starter.common.support.constant;
+package com.chua.starter.captcha.support.constant;
 
 /**
  * easycaptcha 验证码类型枚举

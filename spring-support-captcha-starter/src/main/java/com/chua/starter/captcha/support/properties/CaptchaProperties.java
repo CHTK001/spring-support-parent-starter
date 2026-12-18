@@ -1,6 +1,6 @@
-package com.chua.starter.common.support.properties;
+package com.chua.starter.captcha.support.properties;
 
-import com.chua.starter.common.support.constant.CaptchaTypeEnum;
+import com.chua.starter.captcha.support.constant.CaptchaTypeEnum;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.awt.*;

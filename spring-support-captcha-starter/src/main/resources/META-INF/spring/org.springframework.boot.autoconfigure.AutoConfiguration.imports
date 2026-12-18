@@ -1,0 +1,4 @@
+com.chua.starter.captcha.support.configuration.CaptchaConfiguration
+com.chua.starter.captcha.support.configuration.ExternalCaptchaConfiguration
+com.chua.starter.captcha.support.configuration.LoginVerificationConfiguration
+com.chua.starter.captcha.support.configuration.ThirdPartyCaptchaConfiguration

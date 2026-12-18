@@ -1,8 +1,8 @@
-package com.chua.starter.common.support.configuration;
+package com.chua.starter.captcha.support.configuration;
 
 import com.chua.starter.common.support.api.properties.ApiProperties;
-import com.chua.starter.common.support.properties.CaptchaProperties;
-import com.chua.starter.common.support.provider.CaptchaProvider;
+import com.chua.starter.captcha.support.properties.CaptchaProperties;
+import com.chua.starter.captcha.support.provider.CaptchaProvider;
 import com.chua.starter.common.support.serviceinfo.ServiceInfoRegistry;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;

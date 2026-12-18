@@ -8,19 +8,20 @@ graph LR
   UP0["spring-support-common"] --> CUR
   CUR --> DOWN0["spring-support-ai-training"]
   CUR --> DOWN1["spring-support-asynctask"]
-  CUR --> DOWN2["spring-support-cdp"]
-  CUR --> DOWN3["spring-support-collect"]
-  CUR --> DOWN4["spring-support-datapool"]
-  CUR --> DOWN5["spring-support-datasearch"]
-  CUR --> DOWN6["spring-support-docker"]
-  CUR --> DOWN7["spring-support-filesystem"]
-  CUR --> DOWN8["spring-support-job"]
-  CUR --> DOWN9["spring-support-lowcode"]
-  CUR --> DOWN10["spring-support-mybatis"]
-  CUR --> DOWN11["spring-support-oauth"]
-  CUR --> DOWN12["spring-support-oauth-third"]
-  CUR --> DOWN13["spring-support-tshark"]
-  CUR --> DOWN14["spring-support-tunnel"]
+  CUR --> DOWN2["spring-support-captcha"]
+  CUR --> DOWN3["spring-support-cdp"]
+  CUR --> DOWN4["spring-support-collect"]
+  CUR --> DOWN5["spring-support-datapool"]
+  CUR --> DOWN6["spring-support-datasearch"]
+  CUR --> DOWN7["spring-support-docker"]
+  CUR --> DOWN8["spring-support-filesystem"]
+  CUR --> DOWN9["spring-support-job"]
+  CUR --> DOWN10["spring-support-lowcode"]
+  CUR --> DOWN11["spring-support-mybatis"]
+  CUR --> DOWN12["spring-support-oauth"]
+  CUR --> DOWN13["spring-support-oauth-third"]
+  CUR --> DOWN14["spring-support-tshark"]
+  CUR --> DOWN15["spring-support-tunnel"]
 ```
 
 ## 上游（本模块直接依赖）
@@ -41,6 +42,7 @@ graph LR
 
 - `spring-support-ai-training-starter`
 - `spring-support-asynctask-starter`
+- `spring-support-captcha-starter`
 - `spring-support-cdp-starter`
 - `spring-support-collect-starter`
 - `spring-support-datapool-starter`

@@ -1,11 +1,11 @@
-package com.chua.starter.common.support.configuration;
+package com.chua.starter.captcha.support.configuration;
 
 import com.chua.captcha.verify.CaptchaCodeStore;
 import com.chua.captcha.verify.MemoryCaptchaCodeStore;
-import com.chua.starter.common.support.captcha.CaptchaIssuer;
-import com.chua.starter.common.support.captcha.LoginVerificationService;
-import com.chua.starter.common.support.captcha.ThirdPartyCaptchaService;
-import com.chua.starter.common.support.properties.CaptchaProperties;
+import com.chua.starter.captcha.support.captcha.CaptchaIssuer;
+import com.chua.starter.captcha.support.captcha.LoginVerificationService;
+import com.chua.starter.captcha.support.captcha.ThirdPartyCaptchaService;
+import com.chua.starter.captcha.support.properties.CaptchaProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;

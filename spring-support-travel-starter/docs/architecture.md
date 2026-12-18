@@ -42,7 +42,7 @@ graph LR
 | --- | --- | --- | --- |
 | DeltaCompatController | `/v2/delta-history` | 9 | spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/DeltaCompatController.java |
 | TravelCaptureController | `/v2/travel/captures` | 4 | spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelCaptureController.java |
-| TravelController | `/v2/travel` | 8 | spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelController.java |
+| TravelController | `/v2/travel` | 9 | spring-support-travel-starter/src/main/java/com/chua/starter/travel/controller/TravelController.java |
 
 **自动配置登记**（`META-INF/spring/...AutoConfiguration.imports`）：
 

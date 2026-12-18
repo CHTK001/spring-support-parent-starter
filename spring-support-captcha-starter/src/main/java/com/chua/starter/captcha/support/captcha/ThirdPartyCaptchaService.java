@@ -1,4 +1,4 @@
-package com.chua.starter.common.support.captcha;
+package com.chua.starter.captcha.support.captcha;
 
 import com.chua.captcha.verify.CaptchaVerifier;
 import com.chua.captcha.verify.CaptchaVerifiers;

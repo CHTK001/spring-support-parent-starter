@@ -5,9 +5,9 @@
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
 | `@RestController` | 2 | `spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/controller/DatalakeManageController.java:58`<br>`spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/service/DlServiceController.java:58` |
-| `@AutoConfiguration` | 1 | `spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/configuration/DatalakeManageAutoConfiguration.java:55` |
-| `@ConditionalOnProperty` | 10 | `spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/configuration/DatalakeManageAutoConfiguration.java:43` |
-| `@ConditionalOnMissingBean` | 7 | `spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/configuration/DatalakeManageAutoConfiguration.java:70` |
+| `@AutoConfiguration` | 1 | `spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/configuration/DatalakeManageAutoConfiguration.java:56` |
+| `@ConditionalOnProperty` | 11 | `spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/configuration/DatalakeManageAutoConfiguration.java:44` |
+| `@ConditionalOnMissingBean` | 8 | `spring-support-datalake-starter/src/main/java/com/chua/starter/datalake/configuration/DatalakeManageAutoConfiguration.java:71` |
 
 ## 使用流程（按注解）
 

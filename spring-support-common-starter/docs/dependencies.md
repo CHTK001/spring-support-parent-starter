@@ -9,28 +9,30 @@ graph LR
   CUR --> DOWN0["spring-support-ai-training"]
   CUR --> DOWN1["spring-support-asynctask"]
   CUR --> DOWN2["spring-support-cache"]
-  CUR --> DOWN3["spring-support-collect"]
-  CUR --> DOWN4["spring-support-control"]
-  CUR --> DOWN5["spring-support-datapool"]
-  CUR --> DOWN6["spring-support-datasearch"]
-  CUR --> DOWN7["spring-support-datasource"]
-  CUR --> DOWN8["spring-support-discovery"]
-  CUR --> DOWN9["spring-support-docker"]
-  CUR --> DOWN10["spring-support-email"]
-  CUR --> DOWN11["spring-support-filesystem"]
-  CUR --> DOWN12["spring-support-job"]
-  CUR --> DOWN13["spring-support-lowcode"]
-  CUR --> DOWN14["spring-support-mail"]
-  CUR --> DOWN15["spring-support-mybatis"]
-  CUR --> DOWN16["spring-support-oauth"]
-  CUR --> DOWN17["spring-support-oauth-third"]
-  CUR --> DOWN18["spring-support-pay"]
-  CUR --> DOWN19["spring-support-rpc"]
-  CUR --> DOWN20["spring-support-scatter"]
-  CUR --> DOWN21["spring-support-socket"]
-  CUR --> DOWN22["spring-support-swagger"]
-  CUR --> DOWN23["spring-support-tshark"]
-  CUR --> DOWN24["spring-support-tunnel"]
+  CUR --> DOWN3["spring-support-captcha"]
+  CUR --> DOWN4["spring-support-collect"]
+  CUR --> DOWN5["spring-support-control"]
+  CUR --> DOWN6["spring-support-datalake"]
+  CUR --> DOWN7["spring-support-datapool"]
+  CUR --> DOWN8["spring-support-datasearch"]
+  CUR --> DOWN9["spring-support-datasource"]
+  CUR --> DOWN10["spring-support-discovery"]
+  CUR --> DOWN11["spring-support-docker"]
+  CUR --> DOWN12["spring-support-email"]
+  CUR --> DOWN13["spring-support-filesystem"]
+  CUR --> DOWN14["spring-support-job"]
+  CUR --> DOWN15["spring-support-lowcode"]
+  CUR --> DOWN16["spring-support-mail"]
+  CUR --> DOWN17["spring-support-mybatis"]
+  CUR --> DOWN18["spring-support-oauth"]
+  CUR --> DOWN19["spring-support-oauth-third"]
+  CUR --> DOWN20["spring-support-pay"]
+  CUR --> DOWN21["spring-support-rpc"]
+  CUR --> DOWN22["spring-support-scatter"]
+  CUR --> DOWN23["spring-support-socket"]
+  CUR --> DOWN24["spring-support-swagger"]
+  CUR --> DOWN25["spring-support-tshark"]
+  CUR --> DOWN26["spring-support-tunnel"]
 ```
 
 ## 上游（本模块直接依赖）
@@ -67,8 +69,10 @@ graph LR
 - `spring-support-ai-training-starter`
 - `spring-support-asynctask-starter`
 - `spring-support-cache-starter`
+- `spring-support-captcha-starter`
 - `spring-support-collect-starter`
 - `spring-support-control-starter`
+- `spring-support-datalake-starter`
 - `spring-support-datapool-starter`
 - `spring-support-datasearch-starter`
 - `spring-support-datasource-starter`

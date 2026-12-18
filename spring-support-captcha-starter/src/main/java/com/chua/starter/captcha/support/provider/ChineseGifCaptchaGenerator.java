@@ -1,4 +1,4 @@
-package com.chua.starter.common.support.provider;
+package com.chua.starter.captcha.support.provider;
 
 import com.chua.common.support.spi.annotations.Spi;
 import com.wf.captcha.ChineseGifCaptcha;

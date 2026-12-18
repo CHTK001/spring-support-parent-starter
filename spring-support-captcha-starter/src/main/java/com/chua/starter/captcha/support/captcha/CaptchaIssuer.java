@@ -1,10 +1,10 @@
-package com.chua.starter.common.support.captcha;
+package com.chua.starter.captcha.support.captcha;
 
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.utils.RandomUtils;
-import com.chua.starter.common.support.constant.CaptchaTypeEnum;
-import com.chua.starter.common.support.properties.CaptchaProperties;
-import com.chua.starter.common.support.provider.CaptchaGenerator;
+import com.chua.starter.captcha.support.constant.CaptchaTypeEnum;
+import com.chua.starter.captcha.support.properties.CaptchaProperties;
+import com.chua.starter.captcha.support.provider.CaptchaGenerator;
 import com.wf.captcha.base.Captcha;
 
 /**

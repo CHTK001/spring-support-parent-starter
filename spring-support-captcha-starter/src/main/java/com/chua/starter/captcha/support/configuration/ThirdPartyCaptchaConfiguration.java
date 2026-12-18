@@ -1,7 +1,7 @@
-package com.chua.starter.common.support.configuration;
+package com.chua.starter.captcha.support.configuration;
 
-import com.chua.starter.common.support.captcha.ThirdPartyCaptchaProperties;
-import com.chua.starter.common.support.captcha.ThirdPartyCaptchaService;
+import com.chua.starter.captcha.support.captcha.ThirdPartyCaptchaProperties;
+import com.chua.starter.captcha.support.captcha.ThirdPartyCaptchaService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;

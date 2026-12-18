@@ -1,4 +1,4 @@
-package com.chua.starter.common.support.provider;
+package com.chua.starter.captcha.support.provider;
 
 import com.wf.captcha.base.Captcha;
 

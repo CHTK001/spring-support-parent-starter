@@ -1,6 +1,6 @@
 # spring-support-datalake-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 8 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 9 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -24,7 +24,7 @@ graph TD
 ```mermaid
 graph LR
   P_com_chua_starter_datalake_service["com.chua.starter.datalake.service · 4"]
-  P_com_chua_starter_datalake_configuration["com.chua.starter.datalake.configuration · 2"]
+  P_com_chua_starter_datalake_configuration["com.chua.starter.datalake.configuration · 3"]
   P_com_chua_starter_datalake_collector["com.chua.starter.datalake.collector · 1"]
   P_com_chua_starter_datalake_controller["com.chua.starter.datalake.controller · 1"]
 ```

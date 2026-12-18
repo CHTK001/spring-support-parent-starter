@@ -96,7 +96,7 @@
 
 ## 模块文档索引（自动生成，2026-12-18）
 
-每个模块的 `docs/` 下都有五份文档：`architecture.md`（架构图 + 使用流程）、`dependencies.md`（上游/下游/外部 starter）、`annotations.md`（注解清单与用法）、`configuration.md`（`@ConfigurationProperties` 全量字段）、`beans.md`（`@Bean` 清单与条件）。共 **54** 个模块。
+每个模块的 `docs/` 下都有五份文档：`architecture.md`（架构图 + 使用流程）、`dependencies.md`（上游/下游/外部 starter）、`annotations.md`（注解清单与用法）、`configuration.md`（`@ConfigurationProperties` 全量字段）、`beans.md`（`@Bean` 清单与条件）。共 **55** 个模块。
 
 <!-- module-doc-index:start -->
 | 模块 | 文档 |
@@ -105,6 +105,7 @@
 | `spring-support-aliyun-starter` | [架构](spring-support-aliyun-starter/docs/architecture.md) · [依赖](spring-support-aliyun-starter/docs/dependencies.md) · [注解](spring-support-aliyun-starter/docs/annotations.md) · [配置](spring-support-aliyun-starter/docs/configuration.md) · [Bean](spring-support-aliyun-starter/docs/beans.md) |
 | `spring-support-asynctask-starter` | [架构](spring-support-asynctask-starter/docs/architecture.md) · [依赖](spring-support-asynctask-starter/docs/dependencies.md) · [注解](spring-support-asynctask-starter/docs/annotations.md) · [配置](spring-support-asynctask-starter/docs/configuration.md) · [Bean](spring-support-asynctask-starter/docs/beans.md) |
 | `spring-support-cache-starter` | [架构](spring-support-cache-starter/docs/architecture.md) · [依赖](spring-support-cache-starter/docs/dependencies.md) · [注解](spring-support-cache-starter/docs/annotations.md) · [配置](spring-support-cache-starter/docs/configuration.md) · [Bean](spring-support-cache-starter/docs/beans.md) |
+| `spring-support-captcha-starter` | [架构](spring-support-captcha-starter/docs/architecture.md) · [依赖](spring-support-captcha-starter/docs/dependencies.md) · [注解](spring-support-captcha-starter/docs/annotations.md) · [配置](spring-support-captcha-starter/docs/configuration.md) · [Bean](spring-support-captcha-starter/docs/beans.md) |
 | `spring-support-cdp-starter` | [架构](spring-support-cdp-starter/docs/architecture.md) · [依赖](spring-support-cdp-starter/docs/dependencies.md) · [注解](spring-support-cdp-starter/docs/annotations.md) · [配置](spring-support-cdp-starter/docs/configuration.md) · [Bean](spring-support-cdp-starter/docs/beans.md) |
 | `spring-support-collect-starter` | [架构](spring-support-collect-starter/docs/architecture.md) · [依赖](spring-support-collect-starter/docs/dependencies.md) · [注解](spring-support-collect-starter/docs/annotations.md) · [配置](spring-support-collect-starter/docs/configuration.md) · [Bean](spring-support-collect-starter/docs/beans.md) |
 | `spring-support-common-starter` | [架构](spring-support-common-starter/docs/architecture.md) · [依赖](spring-support-common-starter/docs/dependencies.md) · [注解](spring-support-common-starter/docs/annotations.md) · [配置](spring-support-common-starter/docs/configuration.md) · [Bean](spring-support-common-starter/docs/beans.md) |

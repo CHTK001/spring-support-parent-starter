@@ -5,7 +5,8 @@
 ```mermaid
 graph LR
   CUR["spring-support-datalake"]
-  UP0["spring-support-socket"] --> CUR
+  UP0["spring-support-common"] --> CUR
+  UP1["spring-support-socket"] --> CUR
 ```
 
 ## 上游（本模块直接依赖）
@@ -17,6 +18,7 @@ graph LR
 | `com.chua:utils-support-datalake-subscribe-starter` | compile |  |
 | `com.chua:utils-support-travel-starter` | compile |  |
 | `org.springframework.boot:spring-boot-autoconfigure` | compile |  |
+| `com.chua:spring-support-common-starter` | compile |  |
 | `com.chua:spring-support-socket-starter` | compile |  |
 | `org.springframework.boot:spring-boot-webmvc` | compile |  |
 | `org.springframework:spring-web` | compile |  |
@@ -29,7 +31,7 @@ graph LR
 
 ## 归类
 
-- 同仓内部：`spring-support-socket-starter`
+- 同仓内部：`spring-support-common-starter`、`spring-support-socket-starter`
 - 外部基础 starter：`utils-support-datalake-starter`、`utils-support-datalake-sink-starter`、`utils-support-datalake-subscribe-starter`、`utils-support-travel-starter`
 - 第三方：`org.springframework.boot:spring-boot-autoconfigure`、`org.springframework.boot:spring-boot-webmvc`、`org.springframework:spring-web`、`org.junit.jupiter:junit-jupiter`、`org.springframework.boot:spring-boot-configuration-processor`
 

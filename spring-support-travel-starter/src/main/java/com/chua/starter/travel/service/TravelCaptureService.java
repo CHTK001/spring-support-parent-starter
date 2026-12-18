@@ -3,9 +3,12 @@ package com.chua.starter.travel.service;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.travel.spi.CaptureConfig;
 import com.chua.travel.spi.ChangeCapture;
+import com.chua.travel.spi.DataSourceAwareCapture;
 import com.chua.travel.spi.TimeRawEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import javax.sql.DataSource;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,15 +34,19 @@ public class TravelCaptureService {
 
     private final TimeRawEngine engine;
 
+    private final DataSource dataSource;
+
     private final Map<String, Running> running = new ConcurrentHashMap<>();
 
     /**
      * 构造。
      *
-     * @param engine 时间回溯引擎（非空）
+     * @param engine     时间回溯引擎（非空）
+     * @param dataSource 宿主数据源（可为 null，jdbc-diff 将要求显式连接串）
      */
-    public TravelCaptureService(TimeRawEngine engine) {
+    public TravelCaptureService(TimeRawEngine engine, DataSource dataSource) {
         this.engine = engine;
+        this.dataSource = dataSource;
     }
 
     /**
@@ -92,7 +99,10 @@ public class TravelCaptureService {
         ChangeCapture capture = ServiceProvider.of(ChangeCapture.class).getNewExtension(name);
         if (capture == null) {
             throw new IllegalArgumentException("未找到捕获实现: " + name
-                    + "（需装配含 ChangeCapture 实现的模块；travel-starter 已内置 cdc / jdbc-diff）");
+                    + "（travel-starter 已内置 cdc / jdbc-diff）");
+        }
+        if (capture instanceof DataSourceAwareCapture aware && dataSource != null) {
+            aware.withDataSource(dataSource);
         }
         CaptureConfig config = request.toConfig();
         try {

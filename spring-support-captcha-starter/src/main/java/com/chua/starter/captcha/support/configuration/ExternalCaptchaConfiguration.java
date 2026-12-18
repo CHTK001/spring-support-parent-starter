@@ -1,4 +1,4 @@
-package com.chua.starter.common.support.configuration;
+package com.chua.starter.captcha.support.configuration;
 
 import com.chua.captcha.support.CaptchaParser;
 import com.chua.captcha.support.CaptchaRunClient;

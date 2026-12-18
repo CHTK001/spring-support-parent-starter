@@ -177,8 +177,9 @@ public class TravelAutoConfiguration {
      */
     @Bean(destroyMethod = "stopAll")
     @ConditionalOnMissingBean(TravelCaptureService.class)
-    public TravelCaptureService travelCaptureService(TimeRawEngine engine) {
-        return new TravelCaptureService(engine);
+    public TravelCaptureService travelCaptureService(TimeRawEngine engine,
+                                                     ObjectProvider<DataSource> dataSourceProvider) {
+        return new TravelCaptureService(engine, dataSourceProvider.getIfAvailable());
     }
 
     /**

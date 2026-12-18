@@ -1,10 +1,10 @@
-package com.chua.starter.common.support.provider;
+package com.chua.starter.captcha.support.provider;
 
 import com.chua.common.support.annotation.Ignore;
 import com.chua.common.support.constant.CaptchaConstant;
 import com.chua.common.support.utils.IdUtils;
-import com.chua.starter.common.support.captcha.CaptchaIssuer;
-import com.chua.starter.common.support.properties.CaptchaProperties;
+import com.chua.starter.captcha.support.captcha.CaptchaIssuer;
+import com.chua.starter.captcha.support.properties.CaptchaProperties;
 import com.chua.captcha.verify.CaptchaCodeStore;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
