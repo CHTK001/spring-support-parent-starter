@@ -219,7 +219,6 @@ public class FileStorageProperties {
      *       persist-enable: true                                  # 是否定时落盘（默认 true）
      *       persist-path: data/file-collab/collab-store.json      # 快照落盘文件（缺省回落此值）
      *       persist-seconds: 30                                   # 落盘间隔秒（默认 30，≤0 按 30）
-     *       hub-path: data/file-collab/hub                        # 实时操作日志目录（空串=纯内存）
      *       backup-path: data/file-collab/backups                 # 内容寻址备份目录（缺省同级 backups/）
      *       backup-enable: true                                   # 是否启用快照备份
      *       backup-queue-size: 64                                 # 备份队列容量（有界，满则丢弃）
