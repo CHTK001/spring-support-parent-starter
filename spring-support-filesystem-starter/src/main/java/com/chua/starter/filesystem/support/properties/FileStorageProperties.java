@@ -203,7 +203,6 @@ public class FileStorageProperties {
      *       persist-enable: true
      *       persist-path: data/file-collab/collab-store.json
      *       persist-seconds: 30
-     *       hub-path: data/file-collab/hub
      * }</pre>
      */
     private CollabPersistConfig collab = new CollabPersistConfig();

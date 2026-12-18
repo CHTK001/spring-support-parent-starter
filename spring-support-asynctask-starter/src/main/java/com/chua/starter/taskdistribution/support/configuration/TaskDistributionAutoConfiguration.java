@@ -241,19 +241,6 @@ public class TaskDistributionAutoConfiguration {
      * @param journal    流水
      * @return 写回器（已启动）
      */
-    /**
-     * 任务实时推送（SSE）：任务状态变化时推 task-changed / task-completed。
-     *
-     * @param taskManager 任务管理器
-     * @return 推送服务
-     */
-    @Bean(destroyMethod = "close")
-    @ConditionalOnMissingBean
-    public com.chua.starter.taskdistribution.support.stream.TaskDistributionStream taskDistributionStream(
-            TaskManager taskManager) {
-        return new com.chua.starter.taskdistribution.support.stream.TaskDistributionStream(taskManager);
-    }
-
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean
     public ResultWriteBack resultWriteBack(TaskDistributionProperties properties, ResultJournal journal) {
