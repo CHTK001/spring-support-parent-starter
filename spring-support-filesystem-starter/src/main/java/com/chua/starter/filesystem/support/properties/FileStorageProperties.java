@@ -275,24 +275,6 @@ public class FileStorageProperties {
         private long persistSeconds = 30;
 
         /**
-         * 实时协同 hub 的日志目录（相对进程工作目录）。
-         *
-         * <p>默认值：无（null/空串时回落 {@code data/file-collab/hub}）；
-         * 显式配置为空串表示纯内存（重启即丢日志，只适合本地调试）。</p>
-         *
-         * <p>hub 保存的是「快照 + 操作日志」，与文档快照本身分开存：前者约束实时
-         * 编辑的顺序与续接，后者是用户看到的文件内容。</p>
-         *
-         * <pre>{@code
-         * plugin:
-         *   filesystem:
-         *     collab:
-         *       hub-path: data/file-collab/hub
-         * }</pre>
-         */
-        private String hubPath;
-
-        /**
          * 内容寻址备份目录（相对进程工作目录）。
          *
          * <p>默认值：无（null/空串时取落盘文件同级的 {@code backups/}，

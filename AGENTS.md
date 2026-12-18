@@ -315,6 +315,13 @@ split-package 扫描口径（2026-11-26 修正，旧结论作废）：
   - **同批补齐的还有两个丢失文件**：`com.chua.starter.common.support.message.AccountRealtimeEvent`（common-starter 的共享事件 record，account 监听器与 message 两个轮询器都引用；工作区与所有 jar 均无，仅 `temp/gw-prompt-accept/host` 有探针桩）已按契约签名恢复到 `spring-support-common-starter`；`com.chua.starter.common.support.user.{UserQuery,UserContact}` 仍缺失（仅 `SysMessageServiceImpl` 引用），属既有缺口，未臆造。
 - **踩坑**：`spring-support-tshark-starter` / `spring-support-osgi-bundle-starter` / `spring-support-docker-starter` 三个目录的 `pom.xml` 曾缺失（只剩 `.flattened-pom.xml`），根 POM 报 `Child module ... does not exist` 导致任何 mvn 命令都失败；已用 `.flattened-pom.xml` 复回。
 
+## 链路追踪模块边界（2026-12-18 用户定版）
+
+- **`spring-support-trace-starter` 是 Spring 侧的追踪装配与查询模块**：MDC 过滤器（`MdcHandlerFilter`）、`TraceContexts`（按名从 utils 门户读来源写 MDC）、`/v2/trace/**`（按 traceId 查链路、检索、**服务链路图谱**、最近记录）全部归它；核心能力仍在 utils `utils-support-trace-parent`，本模块只装配与暴露。
+- **`spring-support-logger-starter` 直接依赖 `spring-support-trace-starter`**，只保留日志采集/存储/KV/SSE 与 `/v2/logger/**`；不得再自带一份 MDC/上下文实现（本轮把 `TraceContexts`/`MdcHandlerFilter` 迁出 logger）。
+- **接口归属**：链路类（spans / search / topology / recent）→ `/v2/trace/**`（trace-starter）；日志类（events / apps / stats / stream）→ `/v2/logger/**`（logger-starter）。两边返回结构保持同一信封（`ReturnResult`），前端只按「链路 / 日志 / 图谱」三个视图取数。
+- **前端只有一个页面包 `@pages/trace`**（由 `pages/logger` 改名而来）：链路追踪、日志查看、服务链路图谱三视图同源同页，不再单独保留 logger 页与 apm 页。
+
 ## 提交
 
 只提交自己的文件，避开其它会话的在途改动；`_tmp_cleanup/` 不参与构建。

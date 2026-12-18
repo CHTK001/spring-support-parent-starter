@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>spring-support-trace-starter</artifactId>
+    <name>Spring Support Trace Starter</name>
+    <description>链路追踪 Spring 装配与查询：MDC 过滤器、上下文读取、/v2/trace/**（链路、检索、服务图谱、最近记录）</description>
+
+    <dependencies>
+        <!-- 追踪核心：TraceFlow / TraceContext / TraceQuery / TraceSpan / TraceEdge（唯一实现） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
+        <!-- 链路查询与图谱：TraceQueries / TraceQueryFilter -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-query-starter</artifactId>
+        </dependency>
+        <!-- Web 契约（无容器）：@RestController / @GetMapping -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
+        </dependency>
+        <!-- 日志门面：MDC 写入（由 utils 的 mdc 来源消费） -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- 单元测试：JUnit 5 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

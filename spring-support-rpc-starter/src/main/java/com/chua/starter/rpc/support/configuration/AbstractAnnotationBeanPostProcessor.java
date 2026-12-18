@@ -288,12 +288,16 @@ public abstract class AbstractAnnotationBeanPostProcessor implements MergedBeanD
                         this.injectionMetadataCache.put(cacheKey, metadata);
                     } catch (NoClassDefFoundError err) {
                           /**
-                           * illegal状态异常。
-                           * @param clazz.getName( clazz.获取名称(
-                           * @return illegal状态异常的结果
+                           * 类依赖的某个类型不在运行时 classpath（典型：第三方库与 Spring Data 大版本不匹配，
+                           * 如 springdoc 2.3 引用已迁走的 {@code org.springframework.data.util.TypeInformation}）。
+                           * 这类 Bean 不可能声明可注入的 @RpcResource 点，跳过并缓存空元数据即可；
+                           * 直接抛 IllegalStateException 会让「只是启用了 RPC」变成整应用启动失败。
                            */
-                        throw new IllegalStateException("Failed to introspect object class [" + clazz.getName() +
-                                "] for annotation metadata: could not find class that it depends on", err);
+                        log.warn("[RPC] 跳过无法内省的 Bean {}（{}），其 @RpcResource 注入点按空处理",
+                                clazz.getName(), err.getMessage());
+                        metadata = new AnnotatedInjectionMetadata(clazz,
+                                java.util.Collections.emptyList(), java.util.Collections.emptyList());
+                        this.injectionMetadataCache.put(cacheKey, metadata);
                     }
                 }
             }
