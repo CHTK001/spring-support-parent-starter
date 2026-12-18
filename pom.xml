@@ -313,6 +313,12 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <dependency>
+                <groupId>ai.z.openapi</groupId>
+                <artifactId>zai-sdk</artifactId>
+                <!-- 历史制品兼容：zai 模块已删除，保留版本供本地仓旧版 ai-starter POM 解析 -->
+                <version>0.3.0</version>
+            </dependency>
             <!--
               Undertow 托管条目。BOM 不含 io.undertow，必须本仓自管，
               否则各子模块只能各自硬编码版本号（spring-common-starter 此前即如此）。

@@ -156,6 +156,31 @@ public class TravelController {
     }
 
     /**
+     * 行回滚预览：把该行版本链倒序翻译成反向操作与参数化 SQL（只读，不执行）。
+     *
+     * @param database 库名
+     * @param table    表名
+     * @param pkHash   主键指纹
+     * @return 反做操作列表
+     */
+    @GetMapping("/rows/{database}/{table}/{pkHash}/rollback")
+    public Map<String, Object> rollbackPreview(@PathVariable("database") String database,
+                                               @PathVariable("table") String table,
+                                               @PathVariable("pkHash") String pkHash) {
+        List<TimeRawRecord> versions = engine.read(com.chua.travel.model.TimeRawQuery.ofRow(database, table, pkHash))
+                .rows();
+        List<com.chua.travel.rollback.RollbackOperation> operations =
+                com.chua.travel.rollback.RollbackPlanner.plan(versions);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("database", database);
+        out.put("table", table);
+        out.put("pkHash", pkHash);
+        out.put("versions", versions.size());
+        out.put("operations", com.chua.travel.rollback.RollbackPlanner.summarize(operations));
+        return out;
+    }
+
+    /**
      * 记录转输出行（字段名与前端约定一致）。
      *
      * @param record 记录

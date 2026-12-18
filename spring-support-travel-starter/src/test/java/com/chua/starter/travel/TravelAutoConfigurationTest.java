@@ -218,6 +218,30 @@ class TravelAutoConfigurationTest {
     }
 
     /**
+     * 回滚预览端点：只返回反做计划，不执行写入。
+     */
+    @Test
+    void rollbackPreviewIsReadOnlyPlan() {
+        TimeRawEngine engine = context.getBean(TimeRawEngine.class);
+        Map<String, Object> before = Map.of("id", 5, "name", "old");
+        Map<String, Object> after = Map.of("id", 5, "name", "new");
+        String pk = RowDiffer.pkHash(after, Set.of("id"));
+        long seq = engine.append(new TimeRawRecord(0L, "db-change", "ds-1", "demo", "rb_orders", "UPDATE",
+                pk, before, after, RowDiffer.changedMap(before, after), "",
+                1_700_000_000_000L, System.currentTimeMillis(), 0L, 0L, "", "", "", Map.of()));
+
+        TravelController travel = context.getBean(TravelController.class);
+        Map<String, Object> out = travel.rollbackPreview("demo", "rb_orders", pk);
+        assertEquals(1, out.get("versions"), "必须读到该行的一个版本");
+        List<?> operations = (List<?>) out.get("operations");
+        assertFalse(operations.isEmpty(), "必须生成反做计划");
+        Map<?, ?> operation = (Map<?, ?>) operations.get(0);
+        assertEquals("UPDATE", operation.get("op"), "修改的反做仍是修改");
+        assertNotNull(operation.get("sql"), "必须给出参数化 SQL");
+        assertEquals(engine.get(seq).pkHash(), pk, "预览不得改动原记录");
+    }
+
+    /**
      * 轮询等待。
      *
      * @param condition 条件
