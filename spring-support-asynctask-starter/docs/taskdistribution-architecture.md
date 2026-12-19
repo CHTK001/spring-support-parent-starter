@@ -155,7 +155,7 @@ flowchart LR
     WB -->|"写回成功才删流水"| RE
 ```
 
-- **节点类型**：`DISPATCH` 不能被选为工作端（`NodeTable.matchByTags` 过滤 `canExecute()`），`EXECUTE` 不参与派发；缺省 `BOTH`，现有部署行为不变。管理端点可读：`GET /v2/taskdistribution/meta` 返回本机 `nodeType`，`GET /v2/taskdistribution/node/list` 每行返回节点 `nodeType`。
+- **节点类型**：`DISPATCH` 不能被选为工作端（`NodeTable.matchByTags` 过滤 `canExecute()`），`EXECUTE` 不参与派发；缺省 `BOTH`，现有部署行为不变。节点类型仍由 `plugin.taskdistribution.type` 与 `nodes[].type` 配置；读取它的 `/meta`、`/node/list` 管理端点已于 2026-12-18 随人机管理面退役删除，排障改看启动日志的 `任务分发初始化完成, nodeId: …` 与 `TaskDistributionProperties`。
 - **执行端持久化**：结果先落 `ResultJournal`（`file` 时跨重启），写回成功才删除；派发节点掉线时按指数退避重试，不丢结果。
 - **派发端持久化**：远端提交时在本地建**影子任务**（持 PENDING→RUNNING），状态与结果由 `TaskStore` 落盘；收到写回后 `TaskManager.handleResult` 收口为终态并 `store.removeTask`（完成即删在途持久化，重启恢复只针对 PENDING/RUNNING）。
 - **幂等**：同一 taskId 重复写回只更新终态，控制器返回 `applied` 表示派发侧是否有对应任务。
@@ -164,7 +164,7 @@ flowchart LR
 
 ## 9. 机器入口与多实例部署实测（2026-12-18）
 
-**机器入口（无平台身份，按 `X-Task-Token` 鉴权）**：`POST /task/submit`、`POST /task/result`、`GET /task/{taskId}/status`。管理台入口（`/task/list`、`/task/{taskId}`、取消/暂停/恢复、`/node/list`、`/meta`）仍是 `@Permission(ADMIN)`，两者并存不互相替代。
+**机器入口（无平台身份，按 `X-Task-Token` 或本机回环鉴权）**：`POST /task/submit`、`POST /task/result`、`GET /task/{taskId}/status`、`POST /task/{taskId}/cancel`——**只有这四个**（2026-12-18 退役后）。它们的三个 POST 路径默认进 CSRF 豁免（`OauthSecurityProperties.Csrf.ignorePaths`），否则远端工作节点不带 double-submit 会被 403。原管理台入口（`/task/list`、`/task/{taskId}`、取消/暂停/恢复、`/node/list`、`/meta`、`/stream`）已随人机管理面删除，人类侧改用 `/v2/asynctask/**`。
 
 两个必踩点（本次 Docker 双实例实测）：
 

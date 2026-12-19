@@ -1,4 +1,4 @@
-模块：spring-support-asynctask-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-asynctask-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：spring-support-asynctask-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-asynctask-starter｜构建：pom.xml｜最后更新：2026-12-19
 
 ## 1. 模块说明
 
@@ -13,11 +13,12 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 配置开关（共 5 处 ConditionalOnProperty） | 支持 | `plugin.asynctask.enabled`（类级，matchIfMissing）、`plugin.asynctask.push.sse`（同款 matchIfMissing）、`plugin.asynctask.store-type`（mybatis 分流，matchIfMissing）、`plugin.taskdistribution.enabled`（类级，matchIfMissing）、`plugin.taskdistribution.store-type`（memory/file/db 分流，详见模块 README 开关表） |
-| HTTP 端点 | 支持 | /v2/asynctask,/stream,/v2/taskdistribution |
+| HTTP 端点 | 支持 | `/v2/asynctask/**`（人机，含 `/stream`）与 `/v2/taskdistribution/**`（仅机器 4 端点：`task/submit`、`task/{id}/status`、`task/{id}/cancel`、`task/result`） |
 | 节点类型（DISPATCH / EXECUTE / BOTH） | 支持 | `plugin.taskdistribution.type` 与 `nodes[].type`；`NodeTable.matchByTags` 只选可执行节点；缺省 BOTH；`/meta` 返回本机 `nodeType`、`/node/list` 每行返回 `nodeType`（`TaskDistributionContextProbe` 14/14） |
 | 执行结果写回（执行端 → 派发节点） | 支持 | `POST /v2/taskdistribution/task/result`（令牌/回环闸门，幂等）；`ResultJournal`+`ResultWriteBack` 退避重试；探针 11/11（写回链路）与 9/9（自派发端到端） |
 | 在途持久化（待接受 → 处理中 → 完成即清） | 支持 | 远端提交建影子任务 PENDING→RUNNING 落 `TaskStore`；写回收口后 `handleResult` 终态并 `store.removeTask`；`PersistRecoveryProbe` 8/8 仍过 |
-| 任务分发管理端端点 | 支持 | `GET /task/list`（`createdAt` 倒序）、`GET /task/{id}`（含 `task/status/result/history`）、`POST /task/{id}/cancel|pause|resume`、`DELETE /task/{id}`、`GET /node/list`、`DELETE /node/{id}`、`GET /meta`（执行器类型 + 令牌标记 + 本机节点/`nodeType`）、`POST /task/create`、`GET|POST /stream`（SSE：连接即推 `task-changed` 触发首屏刷新，状态变化推 `task-changed`/`task-completed`，20s 注释帧保活）（路由客户端派发）；均 `@Permission(role={"SUPER_ADMIN","ADMIN"})`，浏览器轮 49/49 实测
+| 任务分发人机管理端点 | 不支持（2026-12-18 已退役） | 退役前曾有（历史对照，均已删除）： `GET /task/list`（`createdAt` 倒序）、`GET /task/{id}`（含 `task/status/result/history`）、`POST /task/{id}/cancel`、`DELETE /task/{id}`、`GET /node/list`、`DELETE /node/{id}`、`GET /meta`（执行器类型 + 令牌标记 + 本机节点/`nodeType`）、`POST /task/create`、`GET|POST /stream`（SSE：连接即推 `task-changed` 触发首屏刷新，状态变化推 `task-changed`/`task-completed`，20s 注释帧保活）（路由客户端派发）；均 `@Permission(role={"SUPER_ADMIN","ADMIN"})`，浏览器轮 49/49 实测（该人机管理面已于 2026-12-18 退役，见 §7）
+| 任务分发机器端点（远端工作节点协议） | 支持 | 仅 4 个：`POST /task/submit`（回 `taskId`+`PENDING`）、`GET /task/{id}/status`（回 `status`+`result`）、`POST /task/{id}/cancel`（回 `success`）、`POST /task/result`（幂等收口，回 `applied`）；鉴权走 `plugin.taskdistribution.token`（`X-Task-Token`）或本机回环，**不加 `@Permission`**；2026-12-19 起三个 POST 路径默认进 `OauthSecurityProperties.Csrf.ignorePaths` |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -28,6 +29,8 @@
 | 本模块无 SPI 提供与消费 | - | - | spring-support-asynctask-starter | 未实测 | 代码扫描：无 META-INF/extensions 索引、无 @Spi 注解 |
 
 ## 4. 任务：已完成
+
+- ~~任务分发人机管理面退役（后端侧）+ 机器端点保留~~（2026-12-19，证据：`TaskDistributionController` 重写为 563→约 250 行、只留 submit/status/cancel/result 四端点并统一走 `authError` 令牌/回环闸门；删除 `stream/TaskDistributionStream.java`；`TaskDistributionAutoConfiguration` 去掉 stream Bean 与控制器构造参数；`OauthSecurityProperties.Csrf.ignorePaths` 追加三个机器 POST 路径（API 仓）；`mvn -o -q compile -pl spring-support-asynctask-starter` EXIT=0、`mvn -o -q compile -pl spring-api-support-oauth-starter` EXIT=0；调用面实测 194 `boot.log` 12-15~12-18：被删端点仅来自旧页面、pause/resume/删除/踢节点零调用；`utils-support-asynctask-starter` 与 `HttpTaskDispatchClient` 的 4 条路径零改动）
 
 - ~~查询端点返回 `TaskSnapshot`（原返回 `Task`，非 getter 访问器导致 Jackson 序列化为空对象）~~（2026-12-17，证据：`AsyncTaskController` detail/trace/recent 改返回快照并补 `toSnapshot`；`mvn -o -q -pl spring-support-asynctask-starter compile` EXIT=0；README 端点表同步并删掉不存在的 `/stored` 行）
 - ~~控制器装配修复：`AsyncTaskController`/`AsyncTaskSseController` 是 `@RestController` 但不在宿主扫描包，模块内从未注册 → `/v2/asynctask/**` 全 404（194 实测 `S0503C0000`）~~（2026-12-17，证据：`AsyncTaskConfiguration` 补两个 `@Bean`（SSE 带 `push.sse` + Servlet Web + `SseEmitter` 门控）；`mvn -o -q -pl spring-support-asynctask-starter compile` EXIT=0）
@@ -72,4 +75,5 @@
 - 口径（2026-12-16 定版）：**任务批量取消/删除不设后端批量端点**——前端逐条调用既有单任务端点并汇总成功/失败数（`pages/task` 的 `handleBatch`）。不要为此新增 `/batch` 接口；若将来需要事务性批量（全成全败或统一回滚），再按新契约单独评估。
 - 易踩坑（2026-12-15 实证）：**管理端控制器不要返回 `ResponseEntity`**——`ApiUniformResponseBodyAdvice` 对 `ResponseEntity` 原样透传，不套 `{code,data}` 信封，前端按信封读 `res.data` 会恒空；同控制器统一返回 `Map`/`List`，业务失败用 `success:false` + `message`。`submitTask` 例外（机器入口，需要真实 403/400 状态码）。
 - 最近一次大任务结论：2026-12-15 任务派发页功能增强配套（新建派发 + 元信息 + 列表倒序）已入库（`ba0e5a3b4`）并经浏览器 49/49 复验；`/task/create` 信封缺陷修复后已单类热补 194（备份 `*.bak-taskcreate-20261215-232122`）。
+- 口径（2026-12-19 定版）：**`/v2/taskdistribution/**` 只剩机器协作面**——`task/submit`、`task/{id}/status`、`task/{id}/cancel`、`task/result`。四个端点都没有 OAuth 用户身份，鉴权只认 `plugin.taskdistribution.token`（`X-Task-Token`，常量时间比较）或本机回环；它们的三个 POST 路径已默认进 CSRF 豁免（`OauthSecurityProperties.Csrf.ignorePaths`）。`HttpTaskDispatchClient` 硬编码的 4 条路径必须继续存在，改路径等于同时升级所有在线工作节点。人机管理面（列表/详情/新建/暂停/恢复/删除/节点/元信息/SSE）与前端 `/task/dispatch` 页面已于 2026-12-18 退役，人类侧改用 `/v2/asynctask/**`；不要再往这条前缀下加浏览器端点，否则要为它单独评估 CSRF 与鉴权。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）
