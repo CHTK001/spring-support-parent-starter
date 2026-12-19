@@ -4,7 +4,7 @@
 
 | Bean 名称 | 返回类型 | 声明类 | 条件 | 位置 |
 | --- | --- | --- | --- | --- |
-| `uebaEngine` | `UebaEngine` | UebaAutoConfiguration | — | spring-support-ueba-starter/src/main/java/com/chua/starter/ueba/configuration/UebaAutoConfiguration.java:50 |
+| `uebaEngine` | `UebaEngine` | UebaAutoConfiguration | `@ConditionalOnMissingBean` | spring-support-ueba-starter/src/main/java/com/chua/starter/ueba/configuration/UebaAutoConfiguration.java:50 |
 | `uebaServiceInfoContributor` | `ServiceInfoContributor` | UebaAutoConfiguration | — | spring-support-ueba-starter/src/main/java/com/chua/starter/ueba/configuration/UebaAutoConfiguration.java:80 |
 
 共 **2** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

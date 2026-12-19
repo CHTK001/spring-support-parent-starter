@@ -276,6 +276,67 @@ class TravelAutoConfigurationTest {
     }
 
     /**
+     * 洞察端点：热点表、热点行与 24 小时分布按同一时间窗聚合，只统计数据库行变更。
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void insightsAggregatesHotTablesHotRowsAndHourly() {
+        TimeRawEngine engine = context.getBean(TimeRawEngine.class);
+        long now = System.currentTimeMillis();
+        String pkOne = RowDiffer.pkHash(Map.of("id", 101, "v", 2), Set.of("id"));
+        String pkTwo = RowDiffer.pkHash(Map.of("id", 102), Set.of("id"));
+        engine.append(new TimeRawRecord(0L, "db-change", "ds-1", "demo", "insight_pay", "UPDATE",
+                pkOne, Map.of("id", 101, "v", 1), Map.of("id", 101, "v", 2),
+                RowDiffer.changedMap(Map.of("id", 101, "v", 1), Map.of("id", 101, "v", 2)),
+                "", now, now, 0L, 0L, "", "", "", Map.of()));
+        engine.append(new TimeRawRecord(0L, "db-change", "ds-1", "demo", "insight_pay", "UPDATE",
+                pkOne, Map.of("id", 101, "v", 2), Map.of("id", 101, "v", 3),
+                RowDiffer.changedMap(Map.of("id", 101, "v", 2), Map.of("id", 101, "v", 3)),
+                "", now, now, 0L, 0L, "", "", "", Map.of()));
+        engine.append(new TimeRawRecord(0L, "db-change", "ds-1", "demo", "insight_pay", "DELETE",
+                pkTwo, Map.of("id", 102), null, null,
+                "", now, now, 0L, 0L, "", "", "", Map.of()));
+        engine.append(new TimeRawRecord(0L, "datalake-event", "svc-1", "", "", "", "",
+                null, null, null, "{\"ok\":true}", now, now, 0L, 0L, "", "trace-1", "",
+                Map.of("pipelineId", "p-insight")));
+
+        TravelController travel = context.getBean(TravelController.class);
+        Map<String, Object> out = travel.insights(30, 8);
+        assertEquals(Boolean.FALSE, out.get("truncated"), "小数据量不应标记截断");
+        assertTrue(((Number) out.get("scanned")).longValue() >= 4L, "扫描条数必须包含新写入的记录");
+
+        List<Map<String, Object>> tables = (List<Map<String, Object>>) out.get("tables");
+        Map<String, Object> pay = tables.stream()
+                .filter(row -> "insight_pay".equals(row.get("table")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(3, pay.get("count"), "insight_pay 必须聚合到 3 次行变更（事件不计入表排行）");
+        assertEquals(2, pay.get("update"), "两次修改");
+        assertEquals(1, pay.get("delete"), "一次删除");
+        assertEquals("DELETE", pay.get("lastOp"), "最近一次操作是删除");
+        assertTrue(tables.stream().noneMatch(row -> "".equals(row.get("table"))), "数据湖事件不进入表排行");
+
+        List<Map<String, Object>> hotRows = (List<Map<String, Object>>) out.get("hotRows");
+        Map<String, Object> hottest = hotRows.stream()
+                .filter(row -> pkOne.equals(row.get("pkHash")) && "insight_pay".equals(row.get("table")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(2, hottest.get("changes"), "pk1 的变更次数最多");
+        assertEquals("UPDATE", hottest.get("lastOp"), "pk1 最近一次是修改");
+        assertEquals(0, hotRows.indexOf(hottest), "热点行按变更次数降序，pk1 应排在最前");
+
+        List<Integer> hourly = (List<Integer>) out.get("hourly");
+        assertEquals(24, hourly.size(), "必须返回 24 个小时桶");
+        int sum = hourly.stream().mapToInt(Integer::intValue).sum();
+        assertEquals(((Number) out.get("scanned")).intValue(), sum, "小时分布之和等于扫描条数");
+        int peak = ((Number) out.get("peakHour")).intValue();
+        assertTrue(peak >= 0 && peak < 24, "峰值小时必须落在 0~23");
+        assertTrue(hourly.get(peak) > 0, "峰值小时计数必须大于 0");
+        Map<String, Object> totals = (Map<String, Object>) out.get("totals");
+        assertTrue(((Number) totals.get("event")).intValue() >= 1, "事件必须计入合计");
+    }
+
+    /**
      * 轮询等待。
      *
      * @param condition 条件

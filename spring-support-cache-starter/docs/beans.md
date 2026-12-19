@@ -4,12 +4,12 @@
 
 | Bean 名称 | 返回类型 | 声明类 | 条件 | 位置 |
 | --- | --- | --- | --- | --- |
-| `caffeineCacheManager` | `CacheManager` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:44 |
-| `multiLevelCacheManager` | `MultiLevelCacheManager` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:87 |
-| `tenantedKeyGenerator` | `TenantedKeyGenerator` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:108 |
-| `customTenantedKeyGenerator` | `org.springframework.cache.interceptor.KeyGenerator` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:127 |
-| `cacheCustomAnnotationParser` | `CacheCustomAnnotationParser` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:140 |
-| `cacheTemplate` | `CacheTemplate` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:161 |
+| `caffeineCacheManager` | `CacheManager` | CacheConfiguration | `@ConditionalOnMissingBean(name = CacheProperties.CAFFEINE_BEAN_NAME)`<br>`@ConditionalOnClass(Caffeine.class)`<br>`@ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true", matchIfMissing = true)` | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:44 |
+| `multiLevelCacheManager` | `MultiLevelCacheManager` | CacheConfiguration | `@ConditionalOnMissingBean(name = CACHE_MANAGER_FOR_MULTI)`<br>`@ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true", matchIfMissing = true)` | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:87 |
+| `tenantedKeyGenerator` | `TenantedKeyGenerator` | CacheConfiguration | `@ConditionalOnMissingBean(name = "tenantedKeyGenerator")` | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:108 |
+| `customTenantedKeyGenerator` | `org.springframework.cache.interceptor.KeyGenerator` | CacheConfiguration | `@ConditionalOnMissingBean(name = "customTenantedKeyGenerator")` | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:127 |
+| `cacheCustomAnnotationParser` | `CacheCustomAnnotationParser` | CacheConfiguration | `@ConditionalOnMissingBean(CacheCustomAnnotationParser.class)` | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:140 |
+| `cacheTemplate` | `CacheTemplate` | CacheConfiguration | `@ConditionalOnMissingBean(CacheTemplate.class)`<br>`@ConditionalOnProperty(prefix = CacheProperties.PRE, name = "enabled", havingValue = "true", matchIfMissing = true)` | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:161 |
 | `customCacheOperationSource` | `org.springframework.cache.interceptor.CacheOperationSource` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:186 |
 | `cacheServiceInfoContributor` | `com.chua.starter.common.support.serviceinfo.ServiceInfoContributor` | CacheConfiguration | — | spring-support-cache-starter/src/main/java/com/chua/starter/common/support/cache/CacheConfiguration.java:198 |
 

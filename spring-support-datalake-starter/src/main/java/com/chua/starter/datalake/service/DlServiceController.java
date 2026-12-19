@@ -85,6 +85,26 @@ public class DlServiceController implements DisposableBean {
     private final Set<SseEmitter> emitters = ConcurrentHashMap.newKeySet();
 
     /**
+     * 指标趋势采样环形缓冲（每次生成快照时记一条聚合点，默认每秒最多一条，最多保留 1 小时）。
+     */
+    private final java.util.Deque<Map<String, Object>> trendSamples = new java.util.ArrayDeque<>();
+
+    /**
+     * 趋势采样最大点数（2 秒一帧时约 1 小时）。
+     */
+    private static final int TREND_MAX_SAMPLES = 1_800;
+
+    /**
+     * 两次采样最小间隔（毫秒）：/metrics 轮询与 SSE 广播共用快照，避免同一时刻重复记点。
+     */
+    private static final long TREND_MIN_INTERVAL_MS = 1_000L;
+
+    /**
+     * 上次记录趋势采样的时刻。
+     */
+    private long lastTrendSampleAt;
+
+    /**
      * 快照推送线程（守护线程，宿主关闭即停）
      */
     private final ScheduledExecutorService scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
@@ -295,6 +315,126 @@ public class DlServiceController implements DisposableBean {
     @GetMapping("/metrics")
     public Map<String, Object> metrics() {
         return snapshot();
+    }
+
+    /**
+     * 指标趋势：最近 N 分钟内每个采样点的全域聚合值，供总览页绘制吞吐/失败趋势。
+     *
+     * <p>采样发生在每次生成快照时（{@code /metrics}、SSE 首帧与 2 秒广播），
+     * 相邻采样最小间隔 {@value #TREND_MIN_INTERVAL_MS}ms，最多保留 {@value #TREND_MAX_SAMPLES} 点；
+     * 返回时按窗口过滤并降采样到最多 120 点，超过 120 分钟按 120 分钟封顶。</p>
+     *
+     * @param minutes 回看分钟数（1~120，默认 30）
+     * @return 趋势点与采样参数
+     */
+    @GetMapping("/metrics/history")
+    public Map<String, Object> metricsHistory(
+            @org.springframework.web.bind.annotation.RequestParam(value = "minutes", defaultValue = "30") int minutes) {
+        int window = Math.min(Math.max(minutes, 1), 120);
+        long now = System.currentTimeMillis();
+        long from = now - window * 60_000L;
+        List<Map<String, Object>> points = new ArrayList<>();
+        synchronized (trendSamples) {
+            for (Map<String, Object> sample : trendSamples) {
+                Object at = sample.get("at");
+                if (at instanceof Number number && number.longValue() >= from) {
+                    points.add(sample);
+                }
+            }
+        }
+        int maxPoints = 120;
+        if (points.size() > maxPoints) {
+            int step = (int) Math.ceil(points.size() / (double) maxPoints);
+            List<Map<String, Object>> sampled = new ArrayList<>(maxPoints + 1);
+            for (int i = 0; i < points.size(); i += step) {
+                sampled.add(points.get(i));
+            }
+            Map<String, Object> last = points.get(points.size() - 1);
+            if (!sampled.get(sampled.size() - 1).equals(last)) {
+                sampled.add(last);
+            }
+            points = sampled;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("from", from);
+        out.put("to", now);
+        out.put("minutes", window);
+        out.put("intervalMs", 2_000);
+        out.put("points", points);
+        return out;
+    }
+
+    /**
+     * 记录一条趋势采样：把快照里各服务的运行时计数汇总成全域聚合点。
+     *
+     * @param snapshot 刚生成的指标快照
+     */
+    @SuppressWarnings("unchecked")
+    private void recordTrendSample(Map<String, Object> snapshot) {
+        long now = System.currentTimeMillis();
+        if (now - lastTrendSampleAt < TREND_MIN_INTERVAL_MS) {
+            return;
+        }
+        lastTrendSampleAt = now;
+        int running = 0;
+        int degraded = 0;
+        long received = 0;
+        long delivered = 0;
+        long failed = 0;
+        long dropped = 0;
+        long eventTotal = 0;
+        long queueDepth = 0;
+        Object rawServices = snapshot.get("services");
+        if (rawServices instanceof List<?> services) {
+            for (Object item : services) {
+                if (!(item instanceof Map<?, ?> service)) {
+                    continue;
+                }
+                Object rawRuntime = service.get("runtime");
+                if (!(rawRuntime instanceof Map<?, ?> runtime)) {
+                    continue;
+                }
+                Map<String, Object> rt = (Map<String, Object>) runtime;
+                if (Boolean.TRUE.equals(rt.get("running"))) {
+                    running++;
+                }
+                if (Boolean.TRUE.equals(rt.get("degraded"))) {
+                    degraded++;
+                }
+                received += longOf(rt.get("received"));
+                delivered += longOf(rt.get("delivered"));
+                failed += longOf(rt.get("failed"));
+                dropped += longOf(rt.get("dropped"));
+                eventTotal += longOf(rt.get("eventTotal"));
+                queueDepth += longOf(rt.get("queueDepth"));
+            }
+        }
+        Map<String, Object> sample = new LinkedHashMap<>();
+        sample.put("at", snapshot.getOrDefault("at", now));
+        sample.put("running", running);
+        sample.put("degraded", degraded);
+        sample.put("received", received);
+        sample.put("delivered", delivered);
+        sample.put("failed", failed);
+        sample.put("dropped", dropped);
+        sample.put("eventTotal", eventTotal);
+        sample.put("queueDepth", queueDepth);
+        synchronized (trendSamples) {
+            trendSamples.addLast(sample);
+            while (trendSamples.size() > TREND_MAX_SAMPLES) {
+                trendSamples.removeFirst();
+            }
+        }
+    }
+
+    /**
+     * 数值型字段安全读取（非数字按 0）。
+     *
+     * @param value 原值
+     * @return long 值
+     */
+    private static long longOf(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
     }
 
     /**
@@ -591,6 +731,7 @@ public class DlServiceController implements DisposableBean {
             services.add(row);
         }
         root.put("services", services);
+        recordTrendSample(root);
         return root;
     }
 

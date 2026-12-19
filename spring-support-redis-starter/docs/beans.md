@@ -11,6 +11,6 @@
 | `systemCacheManager` | `CacheManager` | CacheConfiguration | — | spring-support-redis-starter/src/main/java/com/chua/starter/redis/support/CacheConfiguration.java:77 |
 | `systemCacheManagerAlways` | `CacheManager` | CacheConfiguration | — | spring-support-redis-starter/src/main/java/com/chua/starter/redis/support/CacheConfiguration.java:87 |
 | `redis86400CacheManager` | `CacheManager` | CacheConfiguration | — | spring-support-redis-starter/src/main/java/com/chua/starter/redis/support/CacheConfiguration.java:97 |
-| `redisCacheManager` | `CacheManager` | RedisCacheManagerConfiguration | — | spring-support-redis-starter/src/main/java/com/chua/starter/redis/support/RedisCacheManagerConfiguration.java:58 |
+| `redisCacheManager` | `CacheManager` | RedisCacheManagerConfiguration | `@ConditionalOnMissingBean(name = CacheProperties.REDIS_BEAN_NAME)`<br>`@ConditionalOnBean(RedisConnectionFactory.class)` | spring-support-redis-starter/src/main/java/com/chua/starter/redis/support/RedisCacheManagerConfiguration.java:58 |
 
 共 **8** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

@@ -5,6 +5,7 @@
 ```mermaid
 graph LR
   CUR["spring-support-ai"]
+  UP0["spring-support-swagger"] --> CUR
 ```
 
 ## 上游（本模块直接依赖）
@@ -14,6 +15,7 @@ graph LR
 | `com.chua:utils-support-common-starter` | compile |  |
 | `org.springframework.boot:spring-boot-autoconfigure` | compile |  |
 | `org.springframework.boot:spring-boot-configuration-processor` | provided |  |
+| `com.chua:spring-support-swagger-starter` | provided |  |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -21,7 +23,7 @@ graph LR
 
 ## 归类
 
-- 同仓内部：无
+- 同仓内部：`spring-support-swagger-starter`
 - 外部基础 starter：`utils-support-common-starter`
 - 第三方：`org.springframework.boot:spring-boot-autoconfigure`、`org.springframework.boot:spring-boot-configuration-processor`
 

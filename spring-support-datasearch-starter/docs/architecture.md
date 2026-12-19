@@ -62,14 +62,14 @@ graph LR
 
 | 类型 | 接口 | 条目数 | 文件 |
 | --- | --- | --- | --- |
-| services | `com.chua.starter.datasearch.credit.spi.CreditQueryProvider` | 72 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.credit.spi.CreditQueryProvider |
-| services | `com.chua.starter.datasearch.provider.limit.ProviderLimitMechanism` | 4 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.limit.ProviderLimitMechanism |
-| services | `com.chua.starter.datasearch.provider.spi.ProviderCapabilityProvider` | 2 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderCapabilityProvider |
-| services | `com.chua.starter.datasearch.provider.spi.ProviderLimitProvider` | 2 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderLimitProvider |
-| services | `com.chua.starter.datasearch.provider.spi.ProviderModelCatalogProvider` | 4 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderModelCatalogProvider |
-| services | `com.chua.starter.datasearch.provider.spi.ProviderModelMetricsProvider` | 2 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderModelMetricsProvider |
-| services | `com.chua.starter.datasearch.provider.spi.ProviderPricingProvider` | 6 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderPricingProvider |
-| services | `com.chua.starter.datasearch.provider.spi.ProviderRegistryProvider` | 2 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderRegistryProvider |
+| services | `com.chua.starter.datasearch.credit.spi.CreditQueryProvider` | 39 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.credit.spi.CreditQueryProvider |
+| services | `com.chua.starter.datasearch.provider.limit.ProviderLimitMechanism` | 3 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.limit.ProviderLimitMechanism |
+| services | `com.chua.starter.datasearch.provider.spi.ProviderCapabilityProvider` | 1 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderCapabilityProvider |
+| services | `com.chua.starter.datasearch.provider.spi.ProviderLimitProvider` | 1 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderLimitProvider |
+| services | `com.chua.starter.datasearch.provider.spi.ProviderModelCatalogProvider` | 2 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderModelCatalogProvider |
+| services | `com.chua.starter.datasearch.provider.spi.ProviderModelMetricsProvider` | 1 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderModelMetricsProvider |
+| services | `com.chua.starter.datasearch.provider.spi.ProviderPricingProvider` | 3 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderPricingProvider |
+| services | `com.chua.starter.datasearch.provider.spi.ProviderRegistryProvider` | 1 | spring-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.starter.datasearch.provider.spi.ProviderRegistryProvider |
 
 ## 4. 使用方式
 

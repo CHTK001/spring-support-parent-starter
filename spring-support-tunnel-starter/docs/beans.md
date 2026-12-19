@@ -4,8 +4,8 @@
 
 | Bean 名称 | 返回类型 | 声明类 | 条件 | 位置 |
 | --- | --- | --- | --- | --- |
-| `tunnelProviderRegistry` | `TunnelProviderRegistry` | TunnelAutoConfiguration | — | spring-support-tunnel-starter/src/main/java/com/chua/starter/tunnel/TunnelAutoConfiguration.java:55 |
-| `tunnelService` | `TunnelService` | TunnelAutoConfiguration | — | spring-support-tunnel-starter/src/main/java/com/chua/starter/tunnel/TunnelAutoConfiguration.java:86 |
+| `tunnelProviderRegistry` | `TunnelProviderRegistry` | TunnelAutoConfiguration | `@ConditionalOnMissingBean` | spring-support-tunnel-starter/src/main/java/com/chua/starter/tunnel/TunnelAutoConfiguration.java:55 |
+| `tunnelService` | `TunnelService` | TunnelAutoConfiguration | `@ConditionalOnMissingBean` | spring-support-tunnel-starter/src/main/java/com/chua/starter/tunnel/TunnelAutoConfiguration.java:86 |
 | `tunnelServiceInfoContributor` | `ServiceInfoContributor` | TunnelAutoConfiguration | — | spring-support-tunnel-starter/src/main/java/com/chua/starter/tunnel/TunnelAutoConfiguration.java:104 |
 | `tunnelApiController` | `TunnelController` | TunnelAutoConfiguration | — | spring-support-tunnel-starter/src/main/java/com/chua/starter/tunnel/TunnelAutoConfiguration.java:133 |
 

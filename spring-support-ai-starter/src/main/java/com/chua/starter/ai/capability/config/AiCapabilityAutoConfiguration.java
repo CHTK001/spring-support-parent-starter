@@ -15,6 +15,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +41,7 @@ import java.util.Map;
 @Slf4j
 @AutoConfiguration
 @EnableConfigurationProperties(AiChatProperties.class)
+@ComponentScan(basePackages = "com.chua.starter.ai.capability.setting")
 public class AiCapabilityAutoConfiguration {
 
     /**

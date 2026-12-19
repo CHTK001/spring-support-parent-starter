@@ -6,7 +6,7 @@
 | --- | --- | --- | --- | --- |
 | `scatterMemberEventHistory` | `ScatterMemberEventHistory` | ScatterManagementConfiguration | — | spring-support-scatter-starter/src/main/java/com/chua/starter/scatter/support/configuration/ScatterManagementConfiguration.java:40 |
 | `scatterManagementController` | `ScatterManagementController` | ScatterManagementConfiguration | — | spring-support-scatter-starter/src/main/java/com/chua/starter/scatter/support/configuration/ScatterManagementConfiguration.java:56 |
-| `scatterAdminController` | `ScatterAdminController` | ScatterManagementConfiguration | — | spring-support-scatter-starter/src/main/java/com/chua/starter/scatter/support/configuration/ScatterManagementConfiguration.java:80 |
+| `scatterAdminController` | `ScatterAdminController` | ScatterManagementConfiguration | `@ConditionalOnProperty(prefix = ScatterProperties.PREFIX + ".management", name = "write-enabled", havingValue = "true")` | spring-support-scatter-starter/src/main/java/com/chua/starter/scatter/support/configuration/ScatterManagementConfiguration.java:80 |
 | `scatterMemberEventBridge` | `ScatterMemberEventBridge` | ScatterManagementConfiguration | — | spring-support-scatter-starter/src/main/java/com/chua/starter/scatter/support/configuration/ScatterManagementConfiguration.java:103 |
 
 共 **4** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

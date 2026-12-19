@@ -35,7 +35,8 @@ public interface ChatClientResolver {
     /**
      * 判断模型是否在渠道台账中启用。
      *
-     * <p>供能力侧在「调用前」给出可读的不可用原因，而不必先构造客户端。</p>
+     * <p>供能力侧在「调用前」给出可读的不可用原因，而不必先构造客户端。
+     * 查询失败时由实现方抛出异常，调用方可自行决定降级方向（放行或拒绝）。</p>
      *
      * @param modelId 模型名
      * @return 已启用返回 true
@@ -55,8 +56,11 @@ public interface ChatClientResolver {
      *
      * @param providerId   供应商标识
      * @param providerName 供应商显示名
+     * @param platform     平台标识（决定用哪个协议实现/嵌入引擎）
+     * @param enabled      供应商是否启用
      * @param baseUrl      脱敏后的地址，可为空
      */
-    record ProviderRef(String providerId, String providerName, String baseUrl) {
+    record ProviderRef(String providerId, String providerName, String platform,
+                       boolean enabled, String baseUrl) {
     }
 }

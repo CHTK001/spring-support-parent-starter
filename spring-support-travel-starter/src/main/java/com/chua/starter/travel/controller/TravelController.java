@@ -5,8 +5,10 @@ import com.chua.common.support.task.clean.CleanReport;
 import com.chua.common.support.task.clean.CleanSummary;
 import com.chua.common.support.task.clean.CleanFlow;
 import com.chua.travel.model.TimeRawPage;
+import com.chua.travel.model.TimeRawQuery;
 import com.chua.travel.model.TimeRawRecord;
 import com.chua.travel.model.TimeRawStat;
+import com.chua.travel.model.TimeRawWindow;
 import com.chua.travel.spi.TimeRawEngine;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,9 +20,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -263,6 +270,126 @@ public class TravelController {
     }
 
     /**
+     * 近 N 天变更洞察：热点表、热点行（变更最频繁的主键）、一天 24 小时的落库分布。
+     *
+     * <p>与 {@link #stats(int)} 共用同一套窗口与扫描上限（{@value #STATS_MAX_ROWS}），
+     * 只聚合数据库行变更（{@code datalake-event} 计入 {@code totals/hourly}，不参与表/行排行）。
+     * 返回 {@code truncated=true} 表示结果按扫描上限截断，不伪造全量。</p>
+     *
+     * @param days  天数（1~365，默认 30）
+     * @param limit 热点表/热点行返回条数（1~50，默认 8）
+     * @return 洞察结果
+     */
+    @GetMapping("/insights")
+    public Map<String, Object> insights(@RequestParam(value = "days", defaultValue = "30") int days,
+                                        @RequestParam(value = "limit", defaultValue = "8") int limit) {
+        int window = Math.min(Math.max(days, 1), 365);
+        int top = Math.min(Math.max(limit, 1), 50);
+        long now = System.currentTimeMillis();
+        long from = now - window * 86_400_000L;
+        List<TimeRawRecord> rows = engine.read(new TimeRawQuery(
+                null, null, null, null, null, null, null, null, null,
+                null, null, null, new TimeRawWindow(from, now + 1), null,
+                1, STATS_MAX_ROWS)).rows();
+
+        Map<String, TableStat> tables = new LinkedHashMap<>();
+        Map<String, RowStat> hotRows = new LinkedHashMap<>();
+        int[] hourly = new int[24];
+        int[] totals = new int[5];
+        ZoneId zone = ZoneId.systemDefault();
+        for (TimeRawRecord record : rows) {
+            boolean event = "datalake-event".equals(record.kind());
+            int bucket = bucketOf(record, event);
+            totals[0]++;
+            if (bucket >= 0) {
+                totals[bucket]++;
+            }
+            long at = record.ingestTime() > 0 ? record.ingestTime() : record.eventTime();
+            int hour = LocalDateTime.ofInstant(Instant.ofEpochMilli(at), zone).getHour();
+            hourly[hour]++;
+            if (event || record.table().isBlank()) {
+                continue;
+            }
+            String op = opOf(record);
+            TableStat tableStat = tables.computeIfAbsent(record.database() + "\u0000" + record.table(),
+                    key -> new TableStat(record.database(), record.table()));
+            tableStat.add(bucket, op, at);
+            if (!record.pkHash().isBlank()) {
+                RowStat rowStat = hotRows.computeIfAbsent(
+                        record.database() + "\u0000" + record.table() + "\u0000" + record.pkHash(),
+                        key -> new RowStat(record.database(), record.table(), record.pkHash()));
+                rowStat.add(bucket, op, at);
+            }
+        }
+
+        List<Map<String, Object>> tableRows = tables.values().stream()
+                .sorted(Comparator.comparingInt((TableStat stat) -> stat.count).reversed()
+                        .thenComparing(stat -> stat.database)
+                        .thenComparing(stat -> stat.table))
+                .limit(top)
+                .map(TableStat::toRow)
+                .toList();
+        List<Map<String, Object>> hotRowList = hotRows.values().stream()
+                .sorted(Comparator.comparingInt((RowStat stat) -> stat.changes).reversed()
+                        .thenComparing(Comparator.comparingLong((RowStat stat) -> stat.lastIngestTime).reversed()))
+                .limit(top)
+                .map(RowStat::toRow)
+                .toList();
+
+        int peakHour = 0;
+        for (int hour = 1; hour < hourly.length; hour++) {
+            if (hourly[hour] > hourly[peakHour]) {
+                peakHour = hour;
+            }
+        }
+        List<Integer> hourlyList = new ArrayList<>(hourly.length);
+        for (int value : hourly) {
+            hourlyList.add(value);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("from", from);
+        out.put("to", now);
+        out.put("windowDays", window);
+        out.put("scanned", rows.size());
+        out.put("truncated", rows.size() >= STATS_MAX_ROWS);
+        out.put("totals", Map.of(
+                "total", totals[0], "insert", totals[1], "update", totals[2],
+                "delete", totals[3], "event", totals[4]));
+        out.put("tables", tableRows);
+        out.put("hotRows", hotRowList);
+        out.put("hourly", hourlyList);
+        out.put("peakHour", hourly[peakHour] > 0 ? peakHour : -1);
+        return out;
+    }
+
+    /**
+     * 操作桶位：0 总数 / 1 新增 / 2 修改 / 3 删除 / 4 事件。
+     */
+    private static int bucketOf(TimeRawRecord record, boolean event) {
+        if (event) {
+            return 4;
+        }
+        if (record.isInsert()) {
+            return 1;
+        }
+        if (record.isUpdate()) {
+            return 2;
+        }
+        if (record.isDelete()) {
+            return 3;
+        }
+        return -1;
+    }
+
+    /**
+     * 规范化操作名（空值归 OTHER）。
+     */
+    private static String opOf(TimeRawRecord record) {
+        String op = record.op();
+        return op == null || op.isBlank() ? "OTHER" : op.trim().toUpperCase(Locale.ROOT);
+    }
+
+    /**
      * 记录转输出行（字段名与前端约定一致）。
      *
      * @param record 记录
@@ -290,5 +417,102 @@ public class TravelController {
         row.put("position", record.position());
         row.put("tags", record.tags());
         return row;
+    }
+
+    /**
+     * 表级聚合（热点表排行用）。
+     */
+    private static final class TableStat {
+        private final String database;
+        private final String table;
+        private int count;
+        private int insert;
+        private int update;
+        private int delete;
+        private long lastIngestTime;
+        private String lastOp = "";
+
+        private TableStat(String database, String table) {
+            this.database = database;
+            this.table = table;
+        }
+
+        private void add(int bucket, String op, long at) {
+            count++;
+            if (bucket == 1) {
+                insert++;
+            } else if (bucket == 2) {
+                update++;
+            } else if (bucket == 3) {
+                delete++;
+            }
+            if (at >= lastIngestTime) {
+                lastIngestTime = at;
+                lastOp = op;
+            }
+        }
+
+        private Map<String, Object> toRow() {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("database", database);
+            row.put("table", table);
+            row.put("count", count);
+            row.put("insert", insert);
+            row.put("update", update);
+            row.put("delete", delete);
+            row.put("lastOp", lastOp);
+            row.put("lastIngestTime", lastIngestTime);
+            return row;
+        }
+    }
+
+    /**
+     * 行级聚合（热点行排行用）。
+     */
+    private static final class RowStat {
+        private final String database;
+        private final String table;
+        private final String pkHash;
+        private int changes;
+        private int insert;
+        private int update;
+        private int delete;
+        private long lastIngestTime;
+        private String lastOp = "";
+
+        private RowStat(String database, String table, String pkHash) {
+            this.database = database;
+            this.table = table;
+            this.pkHash = pkHash;
+        }
+
+        private void add(int bucket, String op, long at) {
+            changes++;
+            if (bucket == 1) {
+                insert++;
+            } else if (bucket == 2) {
+                update++;
+            } else if (bucket == 3) {
+                delete++;
+            }
+            if (at >= lastIngestTime) {
+                lastIngestTime = at;
+                lastOp = op;
+            }
+        }
+
+        private Map<String, Object> toRow() {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("database", database);
+            row.put("table", table);
+            row.put("pkHash", pkHash);
+            row.put("changes", changes);
+            row.put("insert", insert);
+            row.put("update", update);
+            row.put("delete", delete);
+            row.put("lastOp", lastOp);
+            row.put("lastIngestTime", lastIngestTime);
+            return row;
+        }
     }
 }

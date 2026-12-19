@@ -4,11 +4,13 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 1 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:75` |
-| `@ConfigurationProperties` | 1 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiChatProperties.java:46` |
-| `@AutoConfiguration` | 1 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:41` |
-| `@ConditionalOnProperty` | 1 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:71` |
-| `@ConditionalOnMissingBean` | 3 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:51` |
+| `@Spi` | 41 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:77`<br>`spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/setting/provider/AgentGlobalSettingProvider.java:27`<br>`spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/setting/provider/AsrGlobalSettingProvider.java:19` |
+| `@ConfigurationProperties` | 2 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiChatProperties.java:46`<br>`spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/setting/AiSettingsYamlProperties.java:30` |
+| `@AutoConfiguration` | 1 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:42` |
+| `@Component` | 4 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/setting/AiSettingsYamlProperties.java:54`<br>`spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/setting/GlobalSettingDefinitions.java:34`<br>`spring-support-ai-starter/src/main/java/com/chua/starter/ai/support/configuration/session/StreamTimeoutApplier.java:27` |
+| `@ComponentScan` | 1 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:44` |
+| `@ConditionalOnProperty` | 1 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:73` |
+| `@ConditionalOnMissingBean` | 3 | `spring-support-ai-starter/src/main/java/com/chua/starter/ai/capability/config/AiCapabilityAutoConfiguration.java:53` |
 
 ## 使用流程（按注解）
 

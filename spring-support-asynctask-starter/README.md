@@ -104,7 +104,7 @@ plugin:
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 配置开关（共 5 处 ConditionalOnProperty） | 支持 | `plugin.asynctask.enabled`（`AsyncTaskAutoConfiguration` 类级，matchIfMissing）、`plugin.asynctask.push.sse`（SSE 控制器类级，同款 matchIfMissing）、`plugin.asynctask.store-type`（`mybatis` 分流）、`plugin.taskdistribution.enabled`（任务分发类级，matchIfMissing）、`plugin.taskdistribution.store-type`（memory/file/db 三分流，详见模块 README 开关表） |
-| HTTP 端点 | 支持 | /v2/asynctask,/stream,/v2/taskdistribution |
+| HTTP 端点 | 支持 | `/v2/asynctask/**`（人机，含 `/stream`）与 `/v2/taskdistribution/**`（仅机器 4 端点：`task/submit`、`task/{id}/status`、`task/{id}/cancel`、`task/result`；人机管理端点与 `/stream` 已于 2026-12-18 退役） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 

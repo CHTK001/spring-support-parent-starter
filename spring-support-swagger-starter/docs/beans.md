@@ -7,6 +7,6 @@
 | `knife4jOpenAPI` | `OpenAPI` | Knife4jConfiguration | — | spring-support-swagger-starter/src/main/java/com/chua/starter/swagger/support/Knife4jConfiguration.java:123 |
 | `webEndpointServletHandlerMapping` | `WebMvcEndpointHandlerMapping` | Knife4jConfiguration | — | spring-support-swagger-starter/src/main/java/com/chua/starter/swagger/support/Knife4jConfiguration.java:157 |
 | `knife4jServiceInfoContributor` | `ServiceInfoContributor` | Knife4jConfiguration | — | spring-support-swagger-starter/src/main/java/com/chua/starter/swagger/support/Knife4jConfiguration.java:203 |
-| `springDocConfigProperties` | `SpringDocConfigProperties` | SpringDocConfigPropertiesConfiguration | — | spring-support-swagger-starter/src/main/java/com/chua/starter/swagger/support/SpringDocConfigPropertiesConfiguration.java:30 |
+| `springDocConfigProperties` | `SpringDocConfigProperties` | SpringDocConfigPropertiesConfiguration | `@ConditionalOnMissingBean(SpringDocConfigProperties.class)` | spring-support-swagger-starter/src/main/java/com/chua/starter/swagger/support/SpringDocConfigPropertiesConfiguration.java:30 |
 
 共 **4** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

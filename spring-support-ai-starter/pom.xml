@@ -44,5 +44,12 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- 接口文档注解（@Schema）：模型 DTO 只编译期使用，运行时注解由宿主提供 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
     </dependencies>
 </project>
