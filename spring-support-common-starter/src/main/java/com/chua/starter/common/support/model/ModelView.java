@@ -1,26 +1,165 @@
 package com.chua.starter.common.support.model;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
- * 模型视图
+ * 模型视图（双模返回值）
  *
- * @param <T>   数据类型
- * @param data     数据
- * @param mediaType 类型
+ * <p>Controller 返回本类型时，由 {@code ResponseModelViewMethodProcessor} 按客户端偏好决定
+ * 走「浏览器视图」还是「API 消息转换」两条通道：
+ * <ul>
+ *   <li><b>API（默认）</b>：{@link #create(Object)} 以 JSON 序列化 {@link #data()}，媒体类型按
+ *       请求 Accept / 显式 {@link #mediaType()} 协商；</li>
+ *   <li><b>浏览器视图</b>：{@link #view(String)} / {@link #view(String, Map)} 显式指定模板名与
+ *       视图模型属性，Accept 含 text/html 时渲染模板；{@link #redirect(String)} /
+ *       {@link #forward(String)} 走 302 / 服务端转发。</li>
+ * </ul>
+ *
+ * @param <T>       数据类型
+ * @param data      数据（API 通道的响应体；浏览器视图且未显式给 {@code viewName} 时，
+ *                  CharSequence 按视图名处理，兼容旧行为）
+ * @param mediaType 期望响应媒体类型；非 {@code null} 时优先于请求 Accept；为
+ *                  {@link MediaType#TEXT_HTML} 族时走浏览器视图通道
+ * @param viewName  浏览器视图名（支持 {@code redirect:} / {@code forward:} 前缀）；与
+ *                  {@link #model()} 共同构成模板渲染目标，可为 {@code null}
+ * @param model     视图模型属性（渲染模板用的变量），可为空
+ * @param status    响应状态码；视图通道写入 {@code ModelAndViewContainer}，API 通道写入响应状态
  * @author CH
  * @since 4.0.0
  */
-public record ModelView<T>(T data, MediaType mediaType) {
+public record ModelView<T>(
+        T data,
+        MediaType mediaType,
+        String viewName,
+        Map<String, Object> model,
+        HttpStatus status) {
+
+    /**
+     * 紧凑构造器：模型属性防御性不可变拷贝（允许 null 值），null 归一为空表。
+     */
+    public ModelView {
+        model = model == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(model));
+    }
+
+    /**
+     * 兼容旧构造：仅数据 + 媒体类型，不携带视图目标与状态码。
+     *
+     * @param data      数据
+     * @param mediaType 媒体类型
+     */
+    public ModelView(T data, MediaType mediaType) {
+        this(data, mediaType, null, Map.of(), null);
+    }
 
     /**
      * 创建模型view实例
      *
      * @param data 数据内容
      * @param <T>  数据类型
-     * @return ModelView实例，默认使用JSON媒体类型
+     * @return ModelView实例，默认使用JSON媒体类型（API 通道）
      */
     public static <T> ModelView<T> create(T data) {
-        return new ModelView<>(data, MediaType.APPLICATION_JSON);
+        return new ModelView<>(data, MediaType.APPLICATION_JSON, null, Map.of(), null);
+    }
+
+    /**
+     * 显式 API 通道（与 {@link #create(Object)} 等价，语义更明确）。
+     *
+     * @param data 数据内容
+     * @param <T>  数据类型
+     * @return ModelView实例
+     */
+    public static <T> ModelView<T> data(T data) {
+        return create(data);
+    }
+
+    /**
+     * 指定浏览器视图名（非重定向/转发，无模型属性）。
+     *
+     * @param viewName 视图名
+     * @return ModelView实例
+     */
+    public static ModelView<String> view(String viewName) {
+        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, Map.of(), null);
+    }
+
+    /**
+     * 指定浏览器视图名与视图模型属性（模板变量）。
+     *
+     * @param viewName 视图名
+     * @param model    视图模型属性
+     * @return ModelView实例
+     */
+    public static ModelView<String> view(String viewName, Map<String, Object> model) {
+        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, model, null);
+    }
+
+    /**
+     * 302 重定向（视图名带 {@code redirect:} 前缀）。
+     *
+     * @param url 重定向目标地址
+     * @return ModelView实例
+     */
+    public static ModelView<String> redirect(String url) {
+        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null);
+    }
+
+    /**
+     * 服务端转发（视图名带 {@code forward:} 前缀）。
+     *
+     * @param path 转发目标路径
+     * @return ModelView实例
+     */
+    public static ModelView<String> forward(String path) {
+        return new ModelView<>(null, MediaType.TEXT_HTML, "forward:" + path, Map.of(), null);
+    }
+
+    /**
+     * 携带响应状态码。
+     *
+     * @param status 状态码
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withStatus(HttpStatus status) {
+        return new ModelView<>(data, mediaType, viewName, model, status);
+    }
+
+    /**
+     * 覆盖媒体类型。
+     *
+     * @param mediaType 媒体类型
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withMediaType(MediaType mediaType) {
+        return new ModelView<>(data, mediaType, viewName, model, status);
+    }
+
+    /**
+     * 覆盖视图模型属性。
+     *
+     * @param model 视图模型属性
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withModel(Map<String, Object> model) {
+        return new ModelView<>(data, mediaType, viewName, model, status);
+    }
+
+    /**
+     * 追加单个视图模型属性。
+     *
+     * @param key   键
+     * @param value 值
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withAttribute(String key, Object value) {
+        Map<String, Object> merged = new LinkedHashMap<>(model);
+        merged.put(key, value);
+        return new ModelView<>(data, mediaType, viewName,
+                Collections.unmodifiableMap(new LinkedHashMap<>(merged)), status);
     }
 }
