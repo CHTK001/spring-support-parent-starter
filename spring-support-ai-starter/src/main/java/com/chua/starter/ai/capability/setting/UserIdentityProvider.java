@@ -31,4 +31,15 @@ public interface UserIdentityProvider {
         }
         return userId;
     }
+
+    /**
+     * 当前登录用户是否管理员。
+     *
+     * <p>默认 {@code false}；由 api 业务侧按平台角色（超级管理员或管理员）实现。</p>
+     *
+     * @return 管理员返回 {@code true}
+     */
+    default boolean isAdmin() {
+        return false;
+    }
 }

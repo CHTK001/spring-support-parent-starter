@@ -1,6 +1,6 @@
 # spring-support-mybatis-starter
 
-Spring Support 体系的 MyBatis-Plus 增强装配模块：在 `mybatis-plus-spring-boot4-starter` 之上提供分页、乐观锁、逻辑删除、声明式数据权限（`@DataScope`）、只读模式、慢 SQL 事件、XML 热重载、自定义 SQL 注入与 p6spy SQL 监控。在 spring-support 体系中它是后端业务 starter 的 ORM 底座：业务 starter（如 account）只声明实体与 Mapper，横切能力统一由本模块装配，避免重复实现。
+Spring Support 体系的 MyBatis-Plus 增强装配模块：在 `mybatis-plus-spring-boot4-starter` 之上提供分页、乐观锁、逻辑删除、声明式数据权限（`@DataScope`）、只读模式、慢 SQL 事件、Mapper 审计事件、XML 热重载、自定义 SQL 注入与 p6spy SQL 监控。在 spring-support 体系中它是后端业务 starter 的 ORM 底座：业务 starter（如 account）只声明实体与 Mapper，横切能力统一由本模块装配，避免重复实现。
 
 ## 1. 架构图
 
@@ -15,9 +15,9 @@ flowchart TB
         MYBATIS --> P6["p6spy SQL 打印"]
     end
     subgraph INNER["模块内部分层"]
-        CFG["自动装配：MybatisPlusConfiguration + 三个 @ConfigurationProperties：<br/>MybatisPlusProperties（plugin.mybatis）、MybatisPlusDataScopeProperties（plugin.mybatis.data.scope）、<br/>MybatisSlowSqlProperties（plugin.mybatis.slow-sql）"]
+        CFG["自动装配：MybatisPlusConfiguration + 四个 @ConfigurationProperties：<br/>MybatisPlusProperties（plugin.mybatis）、MybatisPlusDataScopeProperties（plugin.mybatis.data.scope）、<br/>MybatisSlowSqlProperties（plugin.mybatis.slow-sql）、MybatisAuditProperties（plugin.mybatis.audit）"]
         CORE["核心服务：sqlSessionFactory / sqlSessionTemplate / globalConfig<br/>（逻辑删除 sys_deleted / 1 / 0）+ SupportInjector（注册但未挂入工厂）"]
-        PLUG["拦截器：mybatisPlusInterceptor 收集全部 InnerInterceptor<br/>（dataPermission → optimisticLocker → pagination 固定最后）<br/>customizer 挂载 ReadOnly / 路由扩展入口 / MapperTracing / SlowSqlDetect"]
+        PLUG["拦截器：mybatisPlusInterceptor 收集全部 InnerInterceptor<br/>（dataPermission → optimisticLocker → pagination 固定最后）<br/>customizer 挂载 ReadOnly / 路由扩展入口 / MapperTracing / SlowSqlDetect / Audit"]
         API["能力与扩展：@DataScope / @AutoFill、BaseMapperX / QueryWrapperX /<br/>MPJLambdaWrapperX / PageResult、EncryptTypeHandler、<br/>Reload / MapperReload + MybatisEndpoint"]
         CFG --> CORE --> PLUG --> API
     end
@@ -52,6 +52,7 @@ flowchart TD
 | 只读模式 | `ReadOnlyInterceptor`、`ReadOnlyException` | `plugin.mybatis.read-only=true` |
 | 字段加解密 | `EncryptTypeHandler` | `@TableField(typeHandler = EncryptTypeHandler.class)` + `mybatis-plus.encryptor.*` |
 | 慢 SQL 检测与 SQL 监控 | `SlowSqlDetectInterceptor`、`MybatisSlowSqlEvent`、`MybatisP6SpyLogger` | `plugin.mybatis.slow-sql.*`（默认开启）；p6spy `modulelist` / `logMessageFormat` |
+| Mapper 审计事件 | `@Audit`、`MybatisAuditInterceptor`、`MybatisAuditEvent` | `plugin.mybatis.audit.*`；通过 Spring 事件发布，包含当前逻辑数据源名，宿主自行订阅，不在本模块落库 |
 | 多数据源 / SQL 物理化扩展入口 | `MybatisRoutingCustomizer`、`MapperDataSourceInterceptor`、`MaterializedSqlInterceptor` | 内置路由适配自动配置 `MybatisDatasourceAutoConfiguration` |
 | XML 热重载 | `Reload`、`MapperReload`、`MybatisEndpoint` | 缺省开启（`plugin.mybatis.open-xml-reload` 默认 `true`，显式 `false` 才关闭） |
 | 自定义 SQL 注入 | `SupportInjector`、`FindAllSqlMethod`、`DynamicSqlMethod` | `plugin.mybatis.sql-method[...]`；⚠️ `SupportInjector` 已注册为 Bean 但未通过 `setSqlInjector` 挂入 `SqlSessionFactory`，当前仅被 `MybatisEndpoint` 消费 |
@@ -76,6 +77,7 @@ flowchart TD
 | `deleteOnlySelfInterceptor` | `DeleteOnlySelfInterceptor` | `@ConditionalOnMissingBean`，且需容器已有 `AuthService` Bean | 可 | ⚠️ 未挂入 `Configuration`，实际不拦截 |
 | `mybatisConfigurationCustomizer` | `ConfigurationCustomizer` | `@ConditionalOnMissingBean` | 可 | 按序挂载只读 / 物理化 / 数据源 / 追踪 / 慢 SQL 拦截器 |
 | `slowSqlDetectInterceptor` | `SlowSqlDetectInterceptor` | `@ConditionalOnProperty(prefix="plugin.mybatis.slow-sql", name="enabled", havingValue="true", matchIfMissing=true)`，**无** `@ConditionalOnMissingBean` | 否：同名覆盖抛 `BeanDefinitionOverrideException`；另声明同类型 Bean 会让 customizer 的 `ObjectProvider#getIfAvailable` 命中多个而报错 | 慢 SQL 检测与事件发布 |
+| `mybatisAuditInterceptor` | `MybatisAuditInterceptor` | `@ConditionalOnProperty(prefix="plugin.mybatis.audit", name="enabled", havingValue="true", matchIfMissing=true)`，**无** `@ConditionalOnMissingBean` | 否：同名覆盖抛 `BeanDefinitionOverrideException`；另声明同类型 Bean 会令 customizer 的 `ObjectProvider#getIfAvailable` 命中多个 | Mapper 审计事件发布 |
 | `mapper-reload`（方法名 `xmlReload`） | `MapperReload`（实现 `Reload`） | `@ConditionalOnMissingBean` + `@ConditionalOnProperty(prefix="plugin.mybatis", name="open-xml-reload", havingValue="true", matchIfMissing=true)`（缺省注册，显式 `false` 才跳过） | 可（声明同名 `Reload` Bean） | XML 热重载，被端点消费 |
 | `supportInjector` | `SupportInjector`（继承 `DefaultSqlInjector`） | `@ConditionalOnMissingBean(name="supportInjector")` | 可；⚠️ 仅注册为 Bean 并被 `MybatisEndpoint` 消费，本模块未调用 `setSqlInjector`，故未挂入 `SqlSessionFactory` | Mapper 自定义方法注入（`plugin.mybatis.sql-method` 当前不生效） |
 | `mybatisEndpoint` | `MybatisEndpoint` | `@ConditionalOnMissingBean` + `@ConditionalOnBean(name={"mapper-reload","supportInjector"})` | 可 | 暴露 `/actuator/mybatis-extension` |
@@ -136,7 +138,7 @@ flowchart TD
 
 ### 5.5 逐项配置示例（按功能分组）
 
-以下「默认值」均与三个配置类（`MybatisPlusProperties` / `MybatisPlusDataScopeProperties` / `MybatisSlowSqlProperties`）的字段初始化值一致；各 YAML 片段可单独使用，也可合并（见 6.4 完整示例）。
+以下「默认值」均与四个配置类（`MybatisPlusProperties` / `MybatisPlusDataScopeProperties` / `MybatisSlowSqlProperties` / `MybatisAuditProperties`）的字段初始化值一致；各 YAML 片段可单独使用，也可合并（见 6.4 完整示例）。
 
 #### 基础开关
 
@@ -242,6 +244,41 @@ plugin:
       include-parameters: false
       max-sql-length: 2000
 ```
+
+### 5.4 `plugin.mybatis.audit`（`MybatisAuditProperties`）
+
+| 配置路径 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `plugin.mybatis.audit.enabled` | `boolean` | `true` | 总开关；关闭后不发布审计事件 |
+| `plugin.mybatis.audit.include-unannotated` | `boolean` | `false` | 无 `@Audit` 时是否审计；默认仅审计显式标注的 Mapper |
+| `plugin.mybatis.audit.force` | `boolean` | `false` | 强制审计；为 true 时覆盖注解的 `enabled=false`，但仍遵守总开关与排除规则 |
+| `plugin.mybatis.audit.exclude-statements[]` | `List<String>` | 空 | Ant 风格 mapped statement ID 排除模式 |
+| `plugin.mybatis.audit.exclude-packages[]` | `List<String>` | 空 | Mapper 包前缀排除列表 |
+
+```yaml
+plugin:
+  mybatis:
+    audit:
+      enabled: true
+      include-unannotated: false
+      force: false
+      exclude-statements:
+        - com.example.mapper.HealthMapper.*
+      exclude-packages:
+        - com.example.mapper.internal
+```
+
+在 Mapper 类型或方法上使用 `@Audit`（`enabled` 默认值为 `true`）。事件 `MybatisAuditEvent` 在语句完成或失败后发布；宿主使用 `@EventListener` 处理，不在该 starter 写审计表。事件不包含参数值或原始 SQL，并包含 `dataSource`（当前逻辑数据源名；没有显式命名路由时为空字符串）。`resultCount` 对写操作表示影响行数，对返回集合的查询表示集合大小，单行查询或无法获取时为 `-1`。当前已完成源码编译验证，宿主运行时事件订阅与实际 Mapper 链路尚未实测。
+
+```java
+@Audit("修改账号状态")
+int updateStatus(@Param("id") Long id, @Param("status") Integer status);
+
+@Audit(enabled = false)
+List<Account> selectInternalSnapshot();
+```
+
+`enabled=false` 用于单项关闭，`force=true` 用于注解级强制开启，`exclude=true` 用于注解级强制排除。全局 `force=true` 覆盖注解 `enabled=false`，但注解 `exclude=true`、statement ID/package 全局排除与总开关始终优先。
 
 ## 6. 使用方式
 
@@ -426,7 +463,7 @@ public class TenantDataPermissionHandler extends MybatisPlusDataPermissionHandle
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 配置开关（共 2 处 ConditionalOnProperty） | 支持 | `plugin.mybatis.slow-sql.enabled`（`MybatisPlusConfiguration` Bean 级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.mybatis.open-xml-reload`（同 Bean 级 XML 热重载，`havingValue="true"` + `matchIfMissing=true`，缺省开启，详见模块 README 开关表） |
+| 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.mybatis.slow-sql.enabled`、`plugin.mybatis.audit.enabled`（Bean 级，`havingValue="true"` + `matchIfMissing=true`）、`plugin.mybatis.open-xml-reload`（Bean 级，缺省开启，详见模块 README 开关表） |
 | SPI 提供（Spi 注解） | 支持 | 注解名：default |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -435,5 +472,6 @@ public class TenantDataPermissionHandler extends MybatisPlusDataPermissionHandle
 | 开关 | 不配置时 |
 | --- | --- |
 | `plugin.mybatis.slow-sql.enabled` | `@ConditionalOnProperty(prefix="plugin.mybatis.slow-sql", name="enabled", havingValue="true", matchIfMissing=true)`（慢 SQL 拦截器 Bean 级） | 开启（不配置即装配） |
+| `plugin.mybatis.audit.enabled` | `@ConditionalOnProperty(prefix="plugin.mybatis.audit", name="enabled", havingValue="true", matchIfMissing=true)`（审计拦截器 Bean 级） | 开启（不配置即装配） |
 | `plugin.mybatis.open-xml-reload` | `@ConditionalOnProperty(prefix="plugin.mybatis", name="open-xml-reload", havingValue="true")`（XML 热重载 Bean 级，无 matchIfMissing） | 关闭（缺省不开启热重载） |
 

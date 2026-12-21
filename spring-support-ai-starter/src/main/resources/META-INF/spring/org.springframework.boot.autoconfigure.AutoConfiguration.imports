@@ -1,1 +1,2 @@
 com.chua.starter.ai.capability.config.AiCapabilityAutoConfiguration
+com.chua.starter.ai.support.configuration.protocol.AiProtocolServerConfiguration

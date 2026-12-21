@@ -23,6 +23,7 @@ import com.chua.starter.mybatis.method.SupportInjector;
 import com.chua.starter.mybatis.properties.MybatisPlusDataScopeProperties;
 import com.chua.starter.mybatis.properties.MybatisPlusProperties;
 import com.chua.starter.mybatis.properties.MybatisSlowSqlProperties;
+import com.chua.starter.mybatis.properties.MybatisAuditProperties;
 import com.chua.starter.mybatis.reloader.MapperReload;
 import com.chua.starter.mybatis.reloader.Reload;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +40,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 
@@ -54,7 +54,7 @@ import java.util.function.Supplier;
    * @since 2021/4/12
    * @author CH
    */
-@EnableConfigurationProperties({MybatisPlusProperties.class, MybatisPlusDataScopeProperties.class, MybatisSlowSqlProperties.class})
+@EnableConfigurationProperties({MybatisPlusProperties.class, MybatisPlusDataScopeProperties.class, MybatisSlowSqlProperties.class, MybatisAuditProperties.class})
 public class MybatisPlusConfiguration {
       /**
        * 日志
@@ -280,19 +280,27 @@ public class MybatisPlusConfiguration {
        * MyBatis配置customizer
        *
        * @param mybatisProperties MyBatis属性
-        * @param routingCustomizerProvider 独立数据源扩展提供的路由定制器（可空）
-       * @param slowSqlDetectInterceptorProvider 慢SQL检测拦截器提供者
-       * @return MyBatis配置定制器
+     * @param routingCustomizerProvider 独立数据源扩展提供的路由定制器（可空）
+     * @param slowSqlDetectInterceptorProvider 慢SQL检测拦截器提供者
+     * @param mybatisAuditInterceptorProvider MyBatis审计事件拦截器提供者
+     * @return MyBatis配置定制器
        */
     @Bean
     @ConditionalOnMissingBean
     public ConfigurationCustomizer mybatisConfigurationCustomizer(MybatisPlusProperties mybatisProperties,
-                                                                 ObjectProvider<MybatisRoutingCustomizer> routingCustomizerProvider,
-                                                                 ObjectProvider<SlowSqlDetectInterceptor> slowSqlDetectInterceptorProvider) {
+                                                                  ObjectProvider<MybatisRoutingCustomizer> routingCustomizerProvider,
+                                                                  ObjectProvider<SlowSqlDetectInterceptor> slowSqlDetectInterceptorProvider,
+                                                                  ObjectProvider<MybatisAuditInterceptor> mybatisAuditInterceptorProvider) {
         return configuration -> {
               // 只读拦截器优先级最高，需要第一个添加
             if (mybatisProperties.isReadOnly()) {
                 configuration.addInterceptor(new ReadOnlyInterceptor(mybatisProperties));
+            }
+            // Register audit before routing so the @DS interceptor wraps it and
+            // the event is published while the selected data source is active.
+            MybatisAuditInterceptor mybatisAuditInterceptor = mybatisAuditInterceptorProvider.getIfAvailable();
+            if (mybatisAuditInterceptor != null) {
+                configuration.addInterceptor(mybatisAuditInterceptor);
             }
             MybatisRoutingCustomizer routingCustomizer = routingCustomizerProvider.getIfAvailable();
             if (routingCustomizer != null) {
@@ -317,8 +325,22 @@ public class MybatisPlusConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = MybatisPlusProperties.PRE + ".slow-sql", name = "enabled", havingValue = "true", matchIfMissing = true)
     public SlowSqlDetectInterceptor slowSqlDetectInterceptor(org.springframework.context.ApplicationEventPublisher eventPublisher,
-                                                            MybatisSlowSqlProperties properties) {
+                                                             MybatisSlowSqlProperties properties) {
         return new SlowSqlDetectInterceptor(eventPublisher, properties);
+    }
+
+    /**
+     * MyBatis audit event interceptor.
+     *
+     * @param eventPublisher Spring event publisher
+     * @param properties audit settings
+     * @return audit interceptor
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = MybatisPlusProperties.PRE + ".audit", name = "enabled", havingValue = "true", matchIfMissing = true)
+    public MybatisAuditInterceptor mybatisAuditInterceptor(org.springframework.context.ApplicationEventPublisher eventPublisher,
+                                                           MybatisAuditProperties properties) {
+        return new MybatisAuditInterceptor(eventPublisher, properties);
     }
       /**
        * MyBatis端点

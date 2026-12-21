@@ -25,6 +25,11 @@ public class AiCapabilityException extends RuntimeException {
      */
     public static final String NOT_IMPLEMENTED = "NOT_IMPLEMENTED";
 
+    /**
+     * 无权限（业务侧映射为 HTTP 403）。
+     */
+    public static final String FORBIDDEN = "FORBIDDEN";
+
     private static final long serialVersionUID = 1L;
 
     private final String code;

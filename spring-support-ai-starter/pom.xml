@@ -55,6 +55,13 @@
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
 
+        <!-- Spring Web 契约（RestTemplate）：PaperAiService 发送告警 Webhook 使用，运行期由宿主提供 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- 配置元数据生成（编译期） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
