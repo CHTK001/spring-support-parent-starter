@@ -160,11 +160,17 @@ public class TravelAutoConfiguration {
      * 旧 {@code /v2/delta-history/**} 兼容端点：数据湖历史页仍在使用，读同一批
      * {@code kind=datalake-event} 记录并按旧响应形状输出。
      *
+     * <p>宿主同时保留旧的 {@code spring-support-delta-lake-starter}（独立
+     * {@code dl_history_event_*} 存储、同样映射 {@code /v2/delta-history/**}）时，
+     * 配置 {@code plugin.travel.delta-compat.enabled=false} 可关闭本兼容控制器，
+     * 避免两个控制器映射同一路径导致启动失败；默认开启。</p>
+     *
      * @param engine 时间回溯引擎
      * @return 兼容控制器
      */
     @Bean
     @ConditionalOnMissingBean(DeltaCompatController.class)
+    @ConditionalOnProperty(name = "plugin.travel.delta-compat.enabled", havingValue = "true", matchIfMissing = true)
     public DeltaCompatController deltaCompatController(TimeRawEngine engine) {
         return new DeltaCompatController(engine);
     }

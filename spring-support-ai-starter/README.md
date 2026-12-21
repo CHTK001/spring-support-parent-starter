@@ -22,7 +22,9 @@ AI 能力底座：只装配对话客户端 Bean，不含渠道、会话、Agent�
 | `defaultChatClient` | `ChatClient` | 聚合客户端（failover）：SPI 发现 + 容器内客户端，剔除 `MemoryChatClient`，按实例去重 |
 | 能力契约 | `capability.*` | `GlobalSettingReader`、`EffectiveChatModelResolver`、`ChatClientResolver`、`UsageRecorder`、`AiCapabilityException`；存储/身份/模型端口 `GlobalSettingStore`、`UserSettingStore`、`UserIdentityProvider`、`ModelParamStore`、`ModelRegistryAccess` |
 | 设置分组 SPI 与工具 | `capability.setting.*` | 28 个 `GlobalSettingProvider`（全部收齐到 `capability.setting.provider`）、`AiSettingsYamlProperties`、`GlobalSettingDefinitions`、`ModelIds` |
-| 设置/模型解析实现 | `support.configuration.*` | `configuration.client` 6 个实现（`DefaultGlobalSettingReader`、`GlobalSettingInitializer`、`DefaultEffectiveChatModelResolver`、`OnnxModelParamService`、`ExternalModelSupport`、`ModelParamBridge`）+ `StreamTimeoutApplier`；由 api `@ComponentScan("com.chua.starter.ai.support")` 发现 |
+| 设置/模型解析实现 | `support.configuration.*` | `configuration.client` 6 个实现（`DefaultGlobalSettingReader`、`GlobalSettingInitializer`、`DefaultEffectiveChatModelResolver`、`OnnxModelParamService`、`ExternalModelSupport`、`ModelParamBridge`）+ `configuration.properties`（`DefaultModelProperties`、`DefaultModelResolver`）+ `StreamTimeoutApplier`；由 api `@ComponentScan("com.chua.starter.ai.support")` 发现 |
+| 运行时/设置事件 | `capability.runtime`、`capability.setting` | `DefaultAiRuntimeConfig`、`AgentEngineDefaultMigrator`（由 api `AiConfiguration` 扫描发现）、`SettingChangedEvent`、`capability.rag.RagProperties` |
+| 视觉纯助手 | `capability.ocr`、`capability.paper` | `OcrImagePreprocessor`、`PaperImagePreprocessor`、`PaperImageCorrector`（纯 AWT/契约；ONNX/Deeplearning 实现留 api） |
 | 工具 / 市场抽象 | `support.tool.*`、`support.market.*` | `AiTool` 等工具 DTO；`SkillMarketProvider` + `DingdSkillMarketProvider` |
 | 模型 DTO | `support.model.*` | 71 个模型/请求/视图 record，`ChatInputCapabilityPolicy`、`AiUsagePageVO` 等 |
 
