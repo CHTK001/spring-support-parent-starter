@@ -148,7 +148,7 @@ public class SyncClientWrapper implements com.chua.starter.sync.support.client.S
     /**
      * 连接
     */
-    public void connect() {
+    public SyncClientWrapper connect() {
         delegate.connect();
         if (syncProperties.getClient().isAutoRegister() && clientInfo != null) {
             /**
@@ -156,6 +156,7 @@ public class SyncClientWrapper implements com.chua.starter.sync.support.client.S
              */
             sendRegister();
         }
+        return this;
     }
 
     /**
@@ -188,8 +189,9 @@ public class SyncClientWrapper implements com.chua.starter.sync.support.client.S
     /**
      * 断开
     */
-    public void disconnect() {
+    public SyncClientWrapper disconnect() {
         delegate.disconnect();
+        return this;
     }
 
     @Override
