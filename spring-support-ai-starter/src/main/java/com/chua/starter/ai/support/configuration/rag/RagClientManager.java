@@ -44,7 +44,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.DisposableBean;
 import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -79,7 +79,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class RagClientManager implements RagClientProvider {
+public class RagClientManager implements RagClientProvider, DisposableBean {
 
     /**
      * 与默认 内存嵌入客户端 输出维度一致。
@@ -1658,7 +1658,7 @@ public class RagClientManager implements RagClientProvider {
      * （jvector ON_DISK 等）不会 flush 索引，进程重启后历史文档检索不到。
      * 只关一个是不够的——按账号隔离后每个账号都有自己的索引都要落盘。</p>
      */
-    @PreDestroy
+    @Override
     public void destroy() {
         var all = new ArrayList<RagClient>();
         synchronized (clientLock) {
