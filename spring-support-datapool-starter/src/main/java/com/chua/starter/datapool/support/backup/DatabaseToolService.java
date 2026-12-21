@@ -70,7 +70,12 @@ public class DatabaseToolService {
             "sqlserver", "SQL Server",
             "oracle", "Oracle",
             "h2", "H2",
-            "sqlite", "SQLite");
+             "sqlite", "SQLite");
+
+    /** 官方可下载入口：只用于展示与提交下载，不允许用户在页面手填来源。 */
+    private static final Map<String, String> OFFICIAL_DOWNLOADS = Map.of(
+            "mysql", "https://dev.mysql.com/downloads/mysql/",
+            "postgresql", "https://www.postgresql.org/download/windows/");
 
     /**
      * 备份服务（取备份根目录）。
@@ -349,8 +354,9 @@ public class DatabaseToolService {
         } else {
             note = "已检测到客户端";
         }
+        String officialUrl = OFFICIAL_DOWNLOADS.getOrDefault(product, "");
         return new ToolView(product, LABELS.getOrDefault(product, product), config.getBinDir(),
-                config.getDownloadUrl(), config.getToolMode(), config.getVersion(), available,
+                portable(product) ? officialUrl : null, config.getToolMode(), config.getVersion(), available,
                 exe == null ? null : exe.toString(), note, portable(product));
     }
 
