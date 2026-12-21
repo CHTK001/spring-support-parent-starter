@@ -20,11 +20,11 @@ AI 能力底座：只装配对话客户端 Bean，不含渠道、会话、Agent�
 | `chatClientRegistry` | `ChatClientRegistry` | 只读目录，实现 `com.chua.common.support.ai.chat.ChatClientCatalog` |
 | `yamlChatClient` | `ChatClient` | 由 `plugin.ai.chat.*` 配置驱动；`enabled=true` 且 `app-key` 非空才创建 |
 | `defaultChatClient` | `ChatClient` | 聚合客户端（failover）：SPI 发现 + 容器内客户端，剔除 `MemoryChatClient`，按实例去重 |
-| 能力契约 | `capability.*` | `GlobalSettingReader`、`EffectiveChatModelResolver`、`ChatClientResolver`、`UsageRecorder`、`AiCapabilityException`；存储/身份/模型端口 `GlobalSettingStore`、`UserSettingStore`、`UserIdentityProvider`、`ModelParamStore`、`ModelRegistryAccess` |
+| 能力契约 | `capability.*` | `GlobalSettingReader`、`EffectiveChatModelResolver`、`ChatClientResolver`、`UsageRecorder`、`AiCapabilityException`；存储/身份/模型端口 `GlobalSettingStore`、`UserSettingStore`、`UserIdentityProvider`、`UserContextRunner`、`ModelParamStore`、`ModelRegistryAccess` |
 | 设置分组 SPI 与工具 | `capability.setting.*` | 28 个 `GlobalSettingProvider`（全部收齐到 `capability.setting.provider`）、`AiSettingsYamlProperties`、`GlobalSettingDefinitions`、`ModelIds` |
 | 设置/模型解析实现 | `support.configuration.*` | `configuration.client` 6 个实现（`DefaultGlobalSettingReader`、`GlobalSettingInitializer`、`DefaultEffectiveChatModelResolver`、`OnnxModelParamService`、`ExternalModelSupport`、`ModelParamBridge`）+ `configuration.properties`（`DefaultModelProperties`、`DefaultModelResolver`）+ `StreamTimeoutApplier`；由 api `@ComponentScan("com.chua.starter.ai.support")` 发现 |
 | 运行时/设置事件 | `capability.runtime`、`capability.setting` | `DefaultAiRuntimeConfig`、`AgentEngineDefaultMigrator`（由 api `AiConfiguration` 扫描发现）、`SettingChangedEvent`、`capability.rag.RagProperties` |
-| 视觉纯助手 | `capability.ocr`、`capability.paper` | `OcrImagePreprocessor`、`PaperImagePreprocessor`、`PaperImageCorrector`（纯 AWT/契约；ONNX/Deeplearning 实现留 api） |
+| 视觉纯助手与引擎管理器 | `capability.ocr`、`capability.paper`、`support.configuration.{face,image,layout,ocr,paper,reid,rag,onnx,runtime}` | `OcrImagePreprocessor`、`PaperImagePreprocessor`、`PaperImageCorrector`；`FaceClientManager`/`ImageRecognitionClientManager`/`ColorizeClientManager`/`LayoutClientManager`/`OcrClientManager`/`PaperClientManager`/`ReidClientManager`/`RagClientManager`/`DefaultPaperImageCorrector`/`OnnxEngineWarmUp`/`AgentProviderFactory` 等 17 个 deeplearning/ONNX/RAG/Agent 运行时文件（2026-12-21 第七批迁入） |
 | 工具 / 市场抽象 | `support.tool.*`、`support.market.*` | `AiTool` 等工具 DTO；`SkillMarketProvider` + `DingdSkillMarketProvider` |
 | 模型 DTO | `support.model.*` | 71 个模型/请求/视图 record，`ChatInputCapabilityPolicy`、`AiUsagePageVO` 等 |
 
@@ -55,6 +55,7 @@ plugin:
 ## 依赖
 
 - `utils-support-common-starter`：`ChatClient` SPI、`ChatClientCatalog` / `TextChatService` 契约、`AggregateChatClient`
+- `utils-support-deeplearning-starter`、`utils-support-deeplearning-onnx-starter`、`utils-support-jvector-starter`：视觉/OCR/Paper/Layout/RAG 引擎与 HuggingFace 向量存储（第七批迁入的引擎管理器运行时依赖）
 - `spring-boot-autoconfigure`：自动配置与条件装配
 - `spring-boot-configuration-processor`（provided）：配置元数据
 - `spring-support-swagger-starter`（provided）：模型 DTO 上的 `@Schema`（运行时不进传递依赖）
