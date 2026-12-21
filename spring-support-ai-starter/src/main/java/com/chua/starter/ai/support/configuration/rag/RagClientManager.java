@@ -1,10 +1,13 @@
 package com.chua.starter.ai.support.configuration.rag;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.chua.starter.ai.capability.chat.ChatClientResolver;
-import com.chua.starter.ai.capability.rag.RagProperties;
 import com.chua.starter.ai.capability.model.EffectiveChatModelResolver;
+import com.chua.starter.ai.capability.model.ModelRegistryAccess;
+import com.chua.starter.ai.capability.rag.RagProperties;
+import com.chua.starter.ai.capability.registry.ChatClientRegistry;
 import com.chua.starter.ai.capability.setting.GlobalSettingReader;
+import com.chua.starter.ai.capability.setting.UserContextRunner;
+import com.chua.starter.ai.capability.setting.UserIdentityProvider;
 import com.chua.starter.ai.support.configuration.ocr.OcrClientManager;
 import com.chua.starter.ai.support.configuration.ocr.OcrPipelineTextExtractor;
 import com.chua.common.support.ai.chat.ChatClient;
@@ -13,7 +16,6 @@ import com.chua.common.support.ai.chat.MemoryChatClient;
 import com.chua.common.support.ai.embedding.EmbeddingClient;
 import com.chua.common.support.ai.rerank.RerankClient;
 import com.chua.common.support.ai.rerank.RerankClientSetting;
-import com.chua.deeplearning.support.engine.ModelRegistry;
 import com.chua.common.support.ai.embedding.EmbeddingClientSetting;
 import com.chua.common.support.ai.embedding.MemoryEmbeddingClient;
 import com.chua.common.support.ai.rag.RagClient;
