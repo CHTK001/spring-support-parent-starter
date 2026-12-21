@@ -17,4 +17,18 @@ public interface UserIdentityProvider {
      * @return 用户标识；无身份时返回 {@code null} 或空白
      */
     String currentUserId();
+
+    /**
+     * 当前登录用户标识（要求必须已登录）。
+     *
+     * @return 非空用户标识
+     * @throws IllegalStateException 未登录时
+     */
+    default String requireUserId() {
+        String userId = currentUserId();
+        if (userId == null || userId.isBlank()) {
+            throw new IllegalStateException("请先登录");
+        }
+        return userId;
+    }
 }

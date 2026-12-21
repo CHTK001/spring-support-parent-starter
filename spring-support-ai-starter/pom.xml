@@ -31,6 +31,18 @@
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
 
+        <!-- 视觉/推理能力：FaceClientManager / OCR / Paper / Layout / Image / Reid / RAG 等能力实现及 DJL ONNX 预热 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-deeplearning-starter</artifactId>
+        </dependency>
+
+        <!-- 向量存储能力（FaceClientManager / RagClientManager 使用 JVector 索引路径常量与存储实现） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-jvector-starter</artifactId>
+        </dependency>
+
         <!-- 自动配置与条件装配（@AutoConfiguration / @ConditionalOnMissingBean） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
