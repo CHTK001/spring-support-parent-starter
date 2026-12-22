@@ -15,7 +15,7 @@ import java.util.List;
  * <p><b>为什么补这个类。</b>设置中心的「搜索设置」页早就在读写 {@code search} 分组
  * （{@code fetchGroupSettings('search')} / {@code updateGroupSettings('search', ...)}），
  * 但后端从来没有声明过这个分组的设置项——于是库里 {@code search} 分组一行都没有，
- * 页面拿到空数据、填的 key 无处落库，而 {@link com.chua.starter.ai.support.search.WebSearchService}
+ * 页面拿到空数据、填的 key 无处落库，而 {@link com.chua.starter.ai.capability.search.WebSearchService}
  * 只能吃 {@code orElse("360")} 的硬编码兜底：用户在页面上既看不到 360、也配不了付费源。
  * 两端字段格式本就是配套的（前端存 {@code {apiKey:"..."}}，后端用 API_KEY 正则抠 key），
  * 缺的就是这一层声明。</p>

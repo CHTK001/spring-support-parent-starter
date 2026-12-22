@@ -13,7 +13,7 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 配置开关（共 3 处 ConditionalOnProperty） | 支持 | `plugin.mybatis.slow-sql.enabled`、`plugin.mybatis.audit.enabled`（Bean 级，matchIfMissing）、`plugin.mybatis.open-xml-reload`（Bean 级，详见模块 README 开关表） |
-| Mapper 审计事件 | 未实测 | `@Audit` / `MybatisAuditInterceptor` / `MybatisAuditEvent`；源码已装配并 clean compile，尚无真实宿主执行证据 |
+| Mapper 审计事件 | 支持 | `@Audit` / `MybatisAuditInterceptor` / `MybatisAuditEvent`；真实 Spring + H2 + MyBatis + `@DS` 探针通过，事件含当前数据源名；宿主业务事件消费仍需按业务继续复验 |
 | SPI 提供（Spi 注解） | 支持 | 注解名：default |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -33,17 +33,18 @@
 
 ## 5. 任务：进行中
 
-- 审计事件补充当前 `@DS` 数据源并调整拦截器顺序（2026-12-21；待 clean compile 与编码检查）
+- ~~审计事件补充当前 `@DS` 数据源并调整拦截器顺序~~（2026-12-21，证据：真实 `MybatisAuditDsProbe` 2/2 事件均为 `secondary`；Mapper 级 `@DS` 的 `queryCursor` 路由签名补齐；模块 clean compile EXIT=0；编码扫描 BOM=0/U+FFFD=0）
 
 ## 6. 任务：未完成
 
-- 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
+- 生产宿主中的事件监听消费与持久化仍需按业务验证（原因：本轮只验证 starter 的真实 Spring 上下文和事件发布；前置：接入实际宿主并由宿主监听）
 - `limitN` 多数据源只返回最后一条的方言差异（原因：`QueryWrapperX:254` 已知局限，不同数据源「只返回一条」语法不同；前置：多数据源方言策略定版）
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`MybatisPlusConfiguration` 装配 `MybatisAuditInterceptor`；审计入口为 `@Audit`，事件为 `MybatisAuditEvent`。
 - 当前有效口径：Mapper 显式注解默认参与审计；`plugin.mybatis.audit.include-unannotated=true` 才审计无注解语句；全局或注解 `force=true` 覆盖 `enabled=false`，`exclude=true` 与全局排除规则、总开关优先。事件不携带 SQL 或参数，包含当前逻辑数据源名；审计插件注册在数据源路由插件之前，以便在 `@DS` 上下文仍有效时发布事件。
+- 实体/DDL边界：`Engine` 契约提供 `query(Class)`、`insert(Class, entity)`、`ddl()` 与 `flyway()`；支持 DDL 的实现通过 `ddl().createTableDDL(catalog, schema, table)` 生成 SQL，默认入口明确抛出不支持异常。`JdbcEngine.createTable(...)` 是 JDBC 实现的直接执行方法，不属于 `Engine` 接口。Spring `plugin.datasource.script.mode=ENTITY` 是独立的启动扫描链，经 `SchemaDriver(entity)` 自动补建缺失表。
 - 易踩坑：
 - 最近一次大任务结论：审计拦截器源码已通过模块 clean compile；尚未在真实宿主里执行 Mapper 并观察订阅事件。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

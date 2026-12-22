@@ -1,4 +1,4 @@
-模块：spring-support-datapool-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datapool-starter｜构建：pom.xml｜最后更新：2026-12-16
+模块：spring-support-datapool-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datapool-starter｜构建：pom.xml｜最后更新：2026-12-21
 
 ## 1. 模块说明
 
@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 配置开关 | — | 无独立总开关，随宿主装配生效（细节见模块 README） |
 | HTTP 端点 | 支持 | /ms/monitor,/ms/datasource/database-backup,/stream,/ms/datasource/metric,/ms/datasource/oper-log,/ms/datasource/tunnel,/ms/monitor/db,struct… |
+| 数据库客户端工具官方来源与下载任务 | 支持 | `DatabaseToolService` 服务端维护官方来源页与 MySQL/PostgreSQL 直链；`DatabaseBackupController` 下载只接产品名；2026-12-21 194 真实下载 68,540,492 字节、`SUCCESS`、按钮捕获 0%→98%，两次重下载任务均成功，证据 `03-数据中心/进度列与悬浮明细/进度列与悬浮明细.md` §十一 |
 | SPI 提供（索引文件 cdc×2、connector×5）与消费（utils 层 `JdbcCsvLoader` 五方言） | 支持 | META-INF/extensions 索引登记，按名/默认取用；CSV 直灌实现已下沉 utils-support-datasource-starter，经 `JdbcCsvLoaders.find(url)` 解析 |
 | 全量「文件导入」写入通道 | 支持 | `MonitorCsvSpoolSyncSink`（按段落盘 + 每段立即导入，失败留段重试；OVERWRITE 先 `TRUNCATE`）；`MonitorCsvSpoolSyncSinkTest` 3/3（真实 H2：跨段 7 行全导入并清目录、OVERWRITE 清空存量、方言不支持可读拒绝）；前端通道开关未做浏览器验收（见 §6） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
@@ -38,6 +39,7 @@
 - ~~CDC 探测结果 60s 缓存（批量探测不反复连库）~~（2026-12-17 实现 / **2026-12-18 线上验证通过**，证据：`CdcCapabilityRegistry` 新增 `CACHE_TTL_MS=60000` / `CACHE_MAX_ENTRIES=256` / `CachedCapability` record 与 `fingerprintOf`（类型/地址/端口/库/账号/台账开关，不含口令），`probe` 拆成「查缓存 → `doProbe` → 回填」，**连接失败不缓存**。**部署**：本地 `mvn -o -pl spring-support-datapool-starter -DskipTests package` EXIT=0 → jar 1,570,486 B / SHA256 `785614EA1AA6EE0AD4123F34310B2FD95A209E483016A60BB604C2DA628E9DAB`，194 `upgrade-20261202\lib` 内旧包备份为 `*.bak-cache-20261218-112155`（1,568,012 B），按 `monitor.args` 精确匹配停 JVM（pid 42416）→ 覆盖 → `schtasks /Run /TN MonitorBackend`，落地 SHA 双端一致，就绪 740s（内存压力下）。**缓存与指纹失效实测**（194 直连 id=48，`temp/cdc-accept/verify-cache.log`）：置 1 后首次探测 **1.188s** `available=true/mysql-binlog`，立刻第二次 **0.206s**（命中缓存，约 6× 加速）同结论；`enabled=false` 后第一次 **0.095s** 即 `available=false`「未开启」（**没有拿到缓存的 true**，证明台账开关参与指纹）；再置 1 → **0.157s** 立刻回到 true；最后还原 0 → 0.076s false。全程 0.07~1.2s，无陈旧结论）
 - ~~备份中心全面增强后端（按表重试 / 计划台账与调度 / 保留可配 / 自动校验回写 / 恢复建库与语句预览）~~（2026-12-16，证据：整批部署完成——194 `upgrade-20261202\lib` 的 datapool jar 替换为 SHA `9E85E038…`（1577048 B，备份 `*.bak-enhance1-20261215-191903`），停进程按 `monitor.args` 命令行精确匹配后 `schtasks /run /tn MonitorBackend` 拉起，上传/落地 SHA 双端一致；直连 `/plans` 200 空列表、`/history/stats` 含 `weekTotal/failureTop/avgDurationMs`、`/restore/preview` 对不存在目标回业务错误、`/config` 可读；浏览器复验通过统计下钻、导出当前页（863 B 内容一致）、队列抽屉、整任务重试（`/queue/38/retry` 200 → #38 SUCCESS）、计划新建停用→手动触发 #50（396 表 6m12s SUCCESS、历史「已校验」）→删除双路径、保留上限 5↔0 保存回读、恢复建库开关与只读预览（取消未执行）、操作列几何全部入视口、操作日志 BACKUP/BACKUP_DELETE 落库；写入数据已还原基线，详见 `D:\ch\验收报告\03-数据中心\备份中心验收文档\备份中心验收文档.md` §十九与同目录 `F2-01`～`F2-09` 截图。2026-12-16 09:00 补验收口：导出三档（当前页 2 行 / 筛选全部 2 行 / 已勾选 1 行，用页面钩子截取生成内容）与按表重试真实路径（造 item=FAILED 夹具 task 51 → `retry-tables` 返回 true → 执行后 `failedTables=[{sys_database_version, 数据源不存在: 999999}]`）均通过，夹具与日志已删回基线）
 - ~~计划到点入队的多实例去重（CAS 抢占）~~（2026-12-16，证据：`BackupPlanService.tickPlans` 改为先按 `plan_next_run_at` 做条件更新抢占——`eq(id)` + `eq(plan_enabled,1)` + `eq(plan_next_run_at, 旧值)`，只有更新到 1 行的实例才 `enqueuePlan`，其余实例跳过；不再用 `updateById` 整体回写。① SQL 层实证（真实 MySQL，同一谓词连发三次）：A=1、B=0、C=0，行值只推进一次；② 运行时实证：造到点启用计划（id=5，datasource 999999 保证快速失败）后 45 秒内定时器入队**恰好 1 个**任务（#54），`plan_next_run_at` 由 `13:20:18` 推进到下一 cron 点 `2026-12-17 03:00:00`、`plan_last_task_id=54`、`plan_last_run_at=13:22:39`；再等 40 秒任务总数仍为 1（未重复入队）。夹具（计划/任务/历史 `queue-54-…`/操作日志）已全部删除并回读（plan=0、task54=0、oper_since=0）。`mvn -o -q -pl spring-support-datapool-starter compile` 与 `package` 均 EXIT=0，新 jar SHA `18855DA3…`）
+- ~~数据库工具官方来源与下载契约收口~~（2026-12-21，证据：`DatabaseToolService` 服务端映射 MySQL/PostgreSQL 官方来源页与官方压缩包直链，`ToolView` 返回 `officialUrl`，保存/下载只接产品名；`mvn -o -q -f spring-support-datapool-starter/pom.xml package -DskipTests` BUILD 成功，jar SHA `3A808B2E4D23239EBBFBBEBA9D6D2C7F99F934595548A5505125A01C8F3AD77D`；194 备份 `*.bak-official-20261221-172354`，新 PID=6168，工具来源/真实字节下载/重下载浏览器证据见 `D:\ch\验收报告\03-数据中心\进度列与悬浮明细\results-enhancement-evidence.json`）
 - ~~备份中心统计扩展（近7日成功率 / 失败Top数据源 / 平均耗时，仍走 `/history/stats` 同范围聚合）~~（2026-12-15，证据：194 直连验证 weekTotal=2、failureTop=[monitordb:2]、avgDurationMs=3196；2026-12-16 浏览器统计带与两处下钻均已真点通过）
 - ~~恢复到新库（自动建库）真实链路~~（2026-12-16，证据：单表备份 #55 成功（`verifyStatus=PASS`，730 B）→ `/queue/55/merge` 出 961 B 脚本 → `POST /restore` 带 `createDatabaseIfNotExists=true` + `newDatabaseName=acc_restore_newdb_1216` 返回 true → 194 侧核实新库存在、仅含 `sys_database_version`（0 行，符合仅结构）、操作日志 `RESTORE/success=1`；验后 `DROP DATABASE` 并删除历史 #223、任务 #55、产物目录、merged 脚本与 13:52 后日志，回读 history=4/plans=0/task55=0/oper_since=0）
 - ~~备份中心增强后端（历史服务端状态/范围/内容筛选与排序、统计端点、操作人落库与 V3.7 增列）~~（2026-12-14，证据：`mvn -o -pl spring-support-datapool-starter -am compile` EXIT=0，源文件 BOM=0/FFFD=0；浏览器复验待共享窗口）
@@ -69,6 +71,7 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`DatapoolAutoConfiguration`（imports 单行；全包组件+Mapper 扫描）、`DatapoolProperties`（`enabled`/连接 TTL）、§4 已落的备份中心与文件表五端点（`DbConsoleController`）。
+- 2026-12-21 工具契约收口：`DatabaseToolService.ToolView` 返回 `officialUrl`，下载接口按产品选择 MySQL/PostgreSQL 官方直链；datapool jar `3A808B2E...` 已按 exploded-lib 口径发到 194，新 PID=6168。真实 PostgreSQL 下载 68,540,492 字节、按钮捕获 0%→98%、两次重下载成功，下载临时文件已清理。证据见进度列报告 §十一。
 - 当前有效口径：无 `@ConditionalOnProperty` 总开关行，随宿主装配生效（§2 原扫描行属实）；服务信息标志读 `properties.isEnabled()` 与 TTL 配置，改名需同步前端开关表。
 - 易踩坑：`@EnableScheduling` 在本配置内开启，引入即带定时副作用（R5，宿主评估）；新建子包组件须在本包扫描范围内存放，包外类静默漏装配。
 - 最近一次大任务结论：2026-12-16 备份中心全面增强已完成整批部署与**全项**复验，并补上「计划到点入队的多实例去重」。

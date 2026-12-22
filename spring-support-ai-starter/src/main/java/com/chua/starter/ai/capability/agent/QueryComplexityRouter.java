@@ -4,7 +4,6 @@ import com.chua.starter.ai.capability.model.EffectiveChatModelResolver;
 import com.chua.starter.ai.capability.setting.GlobalSettingReader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
@@ -25,7 +24,6 @@ import com.chua.starter.ai.capability.setting.provider.AgentGlobalSettingProvide
  * @since 4.0.0.51
  */
 @Slf4j
-@Service
 @RequiredArgsConstructor
 public class QueryComplexityRouter {
 
@@ -79,6 +77,9 @@ public class QueryComplexityRouter {
      */
     public Selection route(String requestedModel, String prompt, List<Map<String, Object>> messages,
                            boolean hasTools, boolean hasImages) {
+        if (settings == null || models == null) {
+            return null;
+        }
         if (!settings.getBool(AgentGlobalSettingProvider.GROUP,
                 AgentGlobalSettingProvider.FIELD_COMPLEXITY_ROUTING, false)) {
             return null;

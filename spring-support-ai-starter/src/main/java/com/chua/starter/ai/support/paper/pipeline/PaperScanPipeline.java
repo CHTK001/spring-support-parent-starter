@@ -6,7 +6,6 @@ import com.chua.starter.ai.support.paper.pipeline.config.PaperPipelineProperties
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 /**
  * Paper 图片扫描管线。
@@ -23,7 +22,6 @@ import org.springframework.stereotype.Component;
  * @author CH
  */
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class PaperScanPipeline {
 
@@ -61,7 +59,7 @@ public class PaperScanPipeline {
     public ScanOutcome scan(byte[] imageData) {
         boolean corrected = false;
         byte[] input = imageData;
-        if (properties.getMarking().isLayoutCorrection()) {
+        if (layoutCorrector != null && properties.getMarking().isLayoutCorrection()) {
             byte[] correctedData = layoutCorrector.correct(input);
             corrected = correctedData != input;
             input = correctedData;

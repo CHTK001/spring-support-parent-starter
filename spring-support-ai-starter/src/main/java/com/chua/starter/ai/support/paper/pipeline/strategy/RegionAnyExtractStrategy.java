@@ -2,7 +2,6 @@ package com.chua.starter.ai.support.paper.pipeline.strategy;
 
 import com.chua.starter.ai.support.paper.pipeline.PaperScanner;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -24,7 +23,6 @@ import com.chua.common.support.utils.CollectionUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-@Component
 public class RegionAnyExtractStrategy implements AnyExtractStrategy {
 
     @Override

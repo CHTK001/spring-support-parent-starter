@@ -26,7 +26,7 @@ import java.util.List;
  */
 @Slf4j
 @Component
-@ConditionalOnClass(name = "com.chua.starter.ai.support.registry.AgentRegistry")
+@ConditionalOnClass(name = "com.chua.starter.ai.capability.agent.AgentRegistry")
 public class CollectAgentCatalog {
 
     /**

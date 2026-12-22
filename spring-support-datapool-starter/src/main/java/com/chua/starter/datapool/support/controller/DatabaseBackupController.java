@@ -327,13 +327,12 @@ public class DatabaseBackupController {
      * 启动数据库客户端工具在线下载（仅 portable 工具）。
      *
      * @param product 数据库族
-     * @param url     下载地址
      * @return 任务 ID
      */
     @Operation(summary = "下载数据库客户端工具")
     @PostMapping("/tools/{product}/download")
-    public ReturnResult<String> downloadTool(@PathVariable String product, @RequestParam String url) {
-        return call("下载工具", () -> databaseToolService.download(product, url));
+    public ReturnResult<String> downloadTool(@PathVariable String product) {
+        return call("下载工具", () -> databaseToolService.download(product));
     }
 
     /**

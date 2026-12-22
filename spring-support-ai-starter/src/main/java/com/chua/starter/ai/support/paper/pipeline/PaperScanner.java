@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
@@ -40,7 +39,6 @@ import com.chua.common.support.utils.CollectionUtils;
  * @author CH
  */
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class PaperScanner {
 

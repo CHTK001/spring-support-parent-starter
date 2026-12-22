@@ -6,7 +6,6 @@ import com.chua.common.support.ai.runtime.AiRuntimeConfig;
 import com.chua.common.support.utils.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,7 +20,6 @@ import java.util.Map;
  * @since 4.0.0.44
  */
 @Slf4j
-@Service
 public class DefaultAiChatGateway implements AiChatGateway {
 
     /**

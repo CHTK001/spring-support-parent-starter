@@ -18,6 +18,7 @@ AI 能力底座：只装配对话客户端 Bean，不含渠道、会话、Agent�
 | Bean / 内容 | 类型 | 说明 |
 | --- | --- | --- |
 | `chatClientRegistry` | `ChatClientRegistry` | 只读目录，实现 `com.chua.common.support.ai.chat.ChatClientCatalog` |
+| `defaultAiChatGateway` / `agentRuntimeResourceRegistry` / `agentToolAccessPolicy` / `agentExecutionConfigurer` / `queryComplexityRouter` / `markingSettingService` / `paperAiService` / `paperScanner` / `paperScanPipeline` / 2 个提取策略 | `capability.chat`、`capability.agent`、`support.paper` | `AiCapabilityAutoConfiguration` 以 `@Bean @ConditionalOnMissingBean` 默认装配；依赖 API 契约（设置、身份、决策、模型解析、用户上下文、版面纠偏）缺失时用 `ObjectProvider`/可空降级，单引本 starter 零配置可启动，宿主自定义同类型 Bean 时自动跳过默认实现 |
 | `yamlChatClient` | `ChatClient` | 由 `plugin.ai.chat.*` 配置驱动；`enabled=true` 且 `app-key` 非空才创建 |
 | `defaultChatClient` | `ChatClient` | 聚合客户端（failover）：SPI 发现 + 容器内客户端，剔除 `MemoryChatClient`，按实例去重 |
 | 能力契约 | `capability.*` | `GlobalSettingReader`、`EffectiveChatModelResolver`、`ChatClientResolver`、`DecisionClientResolver`、`UsageRecorder`、`AiCapabilityException`（含 `FORBIDDEN`）；存储/身份/模型端口 `GlobalSettingStore`、`UserSettingStore`、`UserIdentityProvider`（含 `requireUserId()`/`isAdmin()`）、`UserContextRunner`（含 `capture()/wrap()`）、`ModelParamStore`、`ModelRegistryAccess`；Agent 执行契约 `BypassableRiskAdjudicator` |
@@ -27,6 +28,8 @@ AI 能力底座：只装配对话客户端 Bean，不含渠道、会话、Agent�
 | 视觉纯助手与引擎管理器 | `capability.ocr`、`capability.paper`、`support.configuration.{face,image,layout,ocr,paper,reid,rag,onnx,runtime}` | `OcrImagePreprocessor`、`PaperImagePreprocessor`、`PaperImageCorrector`；`FaceClientManager`/`ImageRecognitionClientManager`/`ColorizeClientManager`/`LayoutClientManager`/`OcrClientManager`/`PaperClientManager`/`ReidClientManager`/`RagClientManager`/`DefaultPaperImageCorrector`/`OnnxEngineWarmUp`/`AgentProviderFactory` 等 17 个 deeplearning/ONNX/RAG/Agent 运行时文件（2026-12-21 第七批迁入） |
 | Agent 执行配置与工具访问策略 | `capability.agent` | `AgentExecutionConfigurer`（组合决策/风险裁决/用户上下文）、`AgentToolAccessPolicy`（`@Component`，全局设置 + 身份契约）、`BypassableRiskAdjudicator` 契约（第七/八批迁入） |
 | 协议服务器装配 | `support.configuration.protocol` | `AiProtocolServerConfiguration`：`plugin.protocol.enable=true` 时按 `runtime.protocol_server_enabled` 设置注册 `AiProtocolServerFilter` SPI 列表（已登记到 parent `AutoConfiguration.imports`） |
+| 对话网关与聊天核心（第九批） | `capability.chat` | `AiChatGateway`、`DefaultAiChatGateway`（`@Service`，按 AI 控制台 runtime 配置解析客户端并支持重试/探测）、`AgentChatClient`（Agent → ChatClient 桥接）、`ExtensibleChatClient`、`ProviderThrottle`、`ChatExecutionResult`、`ChatUsageSupport`、`KnowledgeGraphLlmClient`、`ChatClientResolver`、`DecisionClientResolver` |
+| 试卷扫描 / 阅卷管线（第九批） | `support.paper.pipeline.*` | `PaperScanner`、`PaperScanPipeline`、`PaperAiService`、`MarkingBlankRule`、`MarkingSettingService/VO`、`PaperPipelineProperties`、三种提取策略与 `AnswerSimilarity`（原包 11 文件；`PaperAiService` 使用 `RestTemplate` → parent `spring-web` provided） |
 | 工具 / 市场抽象 | `support.tool.*`、`support.market.*` | `AiTool` 等工具 DTO；`SkillMarketProvider` + `DingdSkillMarketProvider` |
 | 模型 DTO | `support.model.*` | 71 个模型/请求/视图 record，`ChatInputCapabilityPolicy`、`AiUsagePageVO` 等 |
 
@@ -59,6 +62,7 @@ plugin:
 - `utils-support-common-starter`：`ChatClient` SPI、`ChatClientCatalog` / `TextChatService` 契约、`AggregateChatClient`
 - `utils-support-deeplearning-starter`、`utils-support-deeplearning-onnx-starter`、`utils-support-jvector-starter`：视觉/OCR/Paper/Layout/RAG 引擎与 HuggingFace 向量存储（第七批迁入的引擎管理器运行时依赖）
 - `spring-boot-autoconfigure`：自动配置与条件装配
+- `spring-web`：`PaperAiService` 发送告警 Webhook 使用的 `RestTemplate`（随 starter 传递，单引即可加载）
 - `spring-boot-configuration-processor`（provided）：配置元数据
 - `spring-support-swagger-starter`（provided）：模型 DTO 上的 `@Schema`（运行时不进传递依赖）
 

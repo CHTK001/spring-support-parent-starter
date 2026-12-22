@@ -10,7 +10,6 @@ import com.chua.starter.ai.support.paper.pipeline.setting.MarkingSettingVO;
 import com.chua.starter.ai.support.paper.pipeline.util.AnswerSimilarity;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 
 import org.springframework.web.client.RestTemplate;
 import java.util.ArrayList;
@@ -43,7 +42,6 @@ import com.chua.common.support.utils.CollectionUtils;
  * @author CH
  */
 @Slf4j
-@Service
 public class PaperAiService {
 
     /**
@@ -52,7 +50,7 @@ public class PaperAiService {
      * <p>客户端解析、供应商配置、限流判定、重试退避都在 ai-starter 内完成；
      * 本服务只负责「教育业务要问模型什么」。</p>
      */
-    @Autowired
+    @Autowired(required = false)
     private AiChatGateway aiChatGateway;
 
     /**

@@ -4,7 +4,6 @@ import com.chua.starter.ai.capability.error.AiCapabilityException;
 import com.chua.starter.ai.capability.setting.GlobalSettingReader;
 import com.chua.starter.ai.capability.setting.UserIdentityProvider;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
 
 /**
  * 会话聊天与手动子 Agent 调用共用的工具访问策略。
@@ -16,7 +15,6 @@ import org.springframework.stereotype.Component;
  * @author CH
  */
 @Slf4j
-@Component
 public class AgentToolAccessPolicy {
 
     /**
@@ -46,6 +44,9 @@ public class AgentToolAccessPolicy {
      * @return 普通账号是否获准使用工具
      */
     public boolean userToolsEnabled() {
+        if (settings == null) {
+            return false;
+        }
         try {
             return settings.getBool("runtime", "user_tool_access", false);
         } catch (Exception failure) {
@@ -60,6 +61,9 @@ public class AgentToolAccessPolicy {
      * @throws AiCapabilityException 当前用户无工具权限（业务侧映射为 403）
      */
     public void requireToolsAllowed() {
+        if (identity == null) {
+            throw new AiCapabilityException(AiCapabilityException.FORBIDDEN, "请先登录");
+        }
         identity.requireUserId();
         if (!identity.isAdmin() && !userToolsEnabled()) {
             throw new AiCapabilityException(AiCapabilityException.FORBIDDEN, "当前账号未获准调用 Agent 工具");

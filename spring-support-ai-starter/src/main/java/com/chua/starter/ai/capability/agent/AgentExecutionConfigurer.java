@@ -12,13 +12,11 @@ import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.starter.ai.capability.chat.DecisionClientResolver;
 import com.chua.starter.ai.capability.setting.UserContextRunner;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 
 /**
  * 托管实例与会话实例共用的执行配置装配器。
  * @author CH
  */
-@Service
 public class AgentExecutionConfigurer {
     /** 决策客户端由渠道契约创建。 */
     private final DecisionClientResolver decisions;
@@ -87,13 +85,14 @@ public class AgentExecutionConfigurer {
                 throw new IllegalArgumentException("PIPELINE/FAN_OUT 的决策、重试、压缩与规划请在对应子 Agent 配置");
             }
             agent.executionContext(() -> {
-                Object user = userContextRunner.capture();
+                Object user = userContextRunner == null ? null : userContextRunner.capture();
                 ClassLoader loader = Thread.currentThread().getContextClassLoader();
                 return task -> () -> {
                     ClassLoader previous = Thread.currentThread().getContextClassLoader();
                     try {
                         Thread.currentThread().setContextClassLoader(loader);
-                        userContextRunner.wrap(user, task).run();
+                        Runnable wrapped = userContextRunner == null ? task : userContextRunner.wrap(user, task);
+                        wrapped.run();
                     } finally {
                         Thread.currentThread().setContextClassLoader(previous);
                     }
@@ -119,7 +118,8 @@ public class AgentExecutionConfigurer {
                 AgentMemoryConfigurer.configure(agent, profile, workspace, sessionScope);
             }
             if (settings.decision().config().enabled()) {
-                client = decisions.client(settings.decision().providerId(), settings.decision().model());
+                client = decisions == null ? null
+                        : decisions.client(settings.decision().providerId(), settings.decision().model());
                 if (client == null) {
                     throw new IllegalArgumentException("所选决策渠道或模型当前不可用");
                 }

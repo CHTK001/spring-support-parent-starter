@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
-@ConditionalOnClass(name = "com.chua.starter.ai.support.registry.AgentRegistry")
+@ConditionalOnClass(name = "com.chua.starter.ai.capability.agent.AgentRegistry")
 @ConditionalOnProperty(prefix = "plugin.collect.agent", name = "enable", havingValue = "true", matchIfMissing = true)
 public class CollectAgentExecutor implements CollectShapeExecutor {
 

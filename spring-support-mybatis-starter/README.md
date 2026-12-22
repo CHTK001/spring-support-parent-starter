@@ -270,6 +270,8 @@ plugin:
 
 在 Mapper 类型或方法上使用 `@Audit`（`enabled` 默认值为 `true`）。事件 `MybatisAuditEvent` 在语句完成或失败后发布；宿主使用 `@EventListener` 处理，不在该 starter 写审计表。事件不包含参数值或原始 SQL，并包含 `dataSource`（当前逻辑数据源名；没有显式命名路由时为空字符串）。`resultCount` 对写操作表示影响行数，对返回集合的查询表示集合大小，单行查询或无法获取时为 `-1`。当前已完成源码编译验证，宿主运行时事件订阅与实际 Mapper 链路尚未实测。
 
+`@DS` 与审计联动：`spring-support-mybatis-starter` 内置的 Mapper 数据源拦截器会在 `update`、`query`、`queryCursor` 执行前切换数据源，审计事件在该上下文恢复前发布，因此 `dataSource` 表示本次语句实际选择的逻辑数据源。真实 Spring + H2 + MyBatis 验证结果为：`@DS("secondary")` 的写入和查询均发布事件，事件数据源均为 `secondary`，主库 0 行、secondary 库 1 行。生产宿主的事件监听消费仍由宿主自行验证。
+
 ```java
 @Audit("修改账号状态")
 int updateStatus(@Param("id") Long id, @Param("status") Integer status);
@@ -405,6 +407,8 @@ plugin:
 
 - `spring-support-common-starter`：只提供契约（认证、常量、日志事件），不含数据库能力；本模块消费契约实现数据权限与操作日志。
 - `spring-support-datasource-starter`：数据源定义、`@DS` 切换、物理化路由归它；本模块内置两个路由拦截器，通过 `MybatisRoutingCustomizer` 挂进 MyBatis 执行链，保留只读之后、追踪之前的顺序。
+- `Engine` 契约提供实体映射与 DDL / 迁移入口：`query(Entity.class)`、`insert(Entity.class, entity)` 等实体入口会按 `@TableName` / 驼峰规则解析表名；`Engine.ddl()` 返回 `DslManager`，其 `createTableDDL(catalog, schema, table)` 生成建表 SQL，`Engine.flyway()` 执行版本化脚本。具体支持 DDL 的引擎才实现这些入口，默认实现会明确抛出不支持异常。`JdbcEngine.createTable(tableName, columns)` 是 JDBC 实现提供的直接执行方法，不属于 `Engine` 接口，且 `createTableDDL(...)` 只生成 SQL、不自动执行。
+- Spring 启动时的实体自动建表是另一条装配链：引入 `spring-support-datasource-starter`（其运行时依赖 `utils-support-datasource-starter`），配置 `plugin.datasource.script.mode=ENTITY` 与 `plugin.datasource.script.entity-packages` 后，由 `SchemaDriver(entity)` 扫描 MyBatis-Plus 实体并执行幂等建表。该模式只补建不存在的表，不负责已有表的列变更迁移；实体建表真实 H2 探针已验证通过。
 - `mybatis-plus-spring-boot4-starter`（原生）：本模块是其增强封装，复用其自动配置；只要裸 MP 可直接用原生 starter。
 - `spring-support-swagger-starter`：`provided` 关系，仅为本模块 `AbstractSwagger*Controller` 提供注解，不产生装配冲突。
 

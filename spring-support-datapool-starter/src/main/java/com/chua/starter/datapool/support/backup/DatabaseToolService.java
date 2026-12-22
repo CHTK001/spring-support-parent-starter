@@ -72,10 +72,18 @@ public class DatabaseToolService {
             "h2", "H2",
              "sqlite", "SQLite");
 
-    /** 官方可下载入口：只用于展示与提交下载，不允许用户在页面手填来源。 */
-    private static final Map<String, String> OFFICIAL_DOWNLOADS = Map.of(
+    /** 官方来源页面：仅用于页面展示与人工核对。 */
+    private static final Map<String, String> OFFICIAL_PAGES = Map.of(
             "mysql", "https://dev.mysql.com/downloads/mysql/",
             "postgresql", "https://www.postgresql.org/download/windows/");
+
+    /**
+     * 后端确认过的官方压缩包直链。页面只提交产品名，避免把官网 HTML 页面误当成 zip 下载。
+     * 版本更新时只需更新这里，界面不需要重新开放 URL 输入框。
+     */
+    private static final Map<String, String> OFFICIAL_DOWNLOADS = Map.of(
+            "mysql", "https://dev.mysql.com/get/Downloads/MySQL-26.10/mysql-26.10.0.1-winx64.zip",
+            "postgresql", "https://sbp.enterprisedb.com/getfile.jsp?fileid=1260821");
 
     /**
      * 备份服务（取备份根目录）。
@@ -131,8 +139,8 @@ public class DatabaseToolService {
      * <p>{@code toolMode}（portable / installer / none）是<b>服务端按产品推导的能力位</b>，
      * 由 {@link #defaultMode(String)} 决定，不接受前端写入：一旦被写成空串或字面
      * {@code "null"}，能力矩阵会被永久破坏（下载按钮消失、portable 判断失效），
-     * 而界面仍提示「已保存」。这里只持久化可编辑的 {@code binDir} / {@code downloadUrl}
-     * / {@code version}，并在写入前把历史库里被污染的 {@code toolMode} 一并纠正。</p>
+     * 而界面仍提示「已保存」。这里只持久化可编辑的 {@code binDir} / {@code version}，
+     * 并删除历史遗留的手工下载地址，把下载来源收回服务端官方映射。</p>
      *
      * @param product 数据库族
      * @param config  配置
@@ -143,7 +151,7 @@ public class DatabaseToolService {
         DatabaseToolConfig target = config == null ? DatabaseToolConfig.builder().build() : config;
         Properties stored = load();
         put(stored, product, "binDir", target.getBinDir());
-        put(stored, product, "downloadUrl", target.getDownloadUrl());
+        stored.remove(product + ".downloadUrl");
         // 能力位只由服务端推导；顺手清掉历史遗留的非法值，避免继续被 configOf 读到
         put(stored, product, "toolMode", defaultMode(product));
         put(stored, product, "version", target.getVersion());
@@ -179,22 +187,23 @@ public class DatabaseToolService {
     }
 
     /**
-     * 启动在线下载；只支持 https + portable 工具。
+     * 启动在线下载；只支持服务端登记的官方 https 直链与 portable 工具。
      *
      * @param product 数据库族
-     * @param url     下载地址
      * @return 任务 ID
      */
-    public String download(String product, String url) {
+    public String download(String product) {
         requireProduct(product);
         if (!portable(product)) {
             throw new IllegalArgumentException(LABELS.getOrDefault(product, product)
                     + " 客户端需要手工安装，不能在线解压部署");
         }
-        if (url == null || !url.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
-            throw new IllegalArgumentException("下载地址必须是 https:// 开头");
+        String url = OFFICIAL_DOWNLOADS.get(product);
+        if (url == null || !url.startsWith("https://")) {
+            throw new IllegalArgumentException(LABELS.getOrDefault(product, product)
+                    + " 暂无已确认的官方压缩包直链，请打开官方来源页面手工安装");
         }
-        DownloadTask task = new DownloadTask(UUID.randomUUID().toString().replace("-", ""), product, url.trim());
+        DownloadTask task = new DownloadTask(UUID.randomUUID().toString().replace("-", ""), product, url);
         tasks.put(task.id, task);
         downloadExecutor.submit(() -> runDownload(task));
         return task.id;
@@ -309,7 +318,7 @@ public class DatabaseToolService {
                 properties.getToolDirs() == null ? null : properties.getToolDirs().get(product));
         return DatabaseToolConfig.builder()
                 .binDir(binDir)
-                .downloadUrl(stored.getProperty(product + ".downloadUrl"))
+                .downloadUrl(null)
                 .toolMode(normalizeToolMode(product, stored.getProperty(product + ".toolMode")))
                 .version(stored.getProperty(product + ".version"))
                 .build();
@@ -354,7 +363,7 @@ public class DatabaseToolService {
         } else {
             note = "已检测到客户端";
         }
-        String officialUrl = OFFICIAL_DOWNLOADS.getOrDefault(product, "");
+        String officialUrl = OFFICIAL_PAGES.getOrDefault(product, "");
         return new ToolView(product, LABELS.getOrDefault(product, product), config.getBinDir(),
                 portable(product) ? officialUrl : null, config.getToolMode(), config.getVersion(), available,
                 exe == null ? null : exe.toString(), note, portable(product));
@@ -606,7 +615,7 @@ public class DatabaseToolService {
      * @param product     产品
      * @param label       显示名
      * @param binDir      bin 目录
-     * @param downloadUrl 下载地址
+     * @param officialUrl 官方来源页面
      * @param toolMode    portable / installer / none
      * @param version     版本
      * @param available   是否已检测到
@@ -614,7 +623,7 @@ public class DatabaseToolService {
      * @param note        说明
      * @param downloadable 是否支持在线下载
      */
-    public record ToolView(String product, String label, String binDir, String downloadUrl,
+    public record ToolView(String product, String label, String binDir, String officialUrl,
                            String toolMode, String version, boolean available,
                            String executable, String note, boolean downloadable) {
     }

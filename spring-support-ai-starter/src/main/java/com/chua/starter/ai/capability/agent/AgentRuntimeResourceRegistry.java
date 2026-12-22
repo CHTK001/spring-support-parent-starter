@@ -3,7 +3,6 @@ package com.chua.starter.ai.capability.agent;
 import com.chua.common.support.ai.agent.AgentRuntimeStateProvider;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.io.IOException;
@@ -26,7 +25,6 @@ import org.slf4j.LoggerFactory;
  * releasing its lease return it to the idle pool; unretained resources are closed
  * immediately. Idle resources are expired periodically and the pool is bounded.</p>
  */
-@Service
 public final class AgentRuntimeResourceRegistry implements AutoCloseable, DisposableBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AgentRuntimeResourceRegistry.class);

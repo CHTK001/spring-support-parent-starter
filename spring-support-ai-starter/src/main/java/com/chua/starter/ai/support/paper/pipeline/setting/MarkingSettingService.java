@@ -4,7 +4,6 @@ import com.chua.starter.ai.capability.setting.GlobalSettingReader;
 import com.chua.starter.ai.support.paper.pipeline.config.PaperPipelineProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.Locale;
@@ -29,7 +28,6 @@ import java.util.Locale;
  * @author CH
  */
 @Slf4j
-@Service
 public class MarkingSettingService {
 
     /**

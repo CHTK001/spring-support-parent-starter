@@ -30,10 +30,12 @@ import java.util.concurrent.ConcurrentHashMap;
         @Signature(type = Executor.class, method = "update", args = {MappedStatement.class, Object.class}),
         @Signature(type = Executor.class, method = "query", args = {MappedStatement.class, Object.class, org.apache.ibatis.session
             .RowBounds.class, org.apache.ibatis.session.ResultHandler.class}),
-        @Signature(type = Executor.class, method = "query", args = {MappedStatement.class, Object.class, org.apache.ibatis.session
-            .RowBounds.class, org.apache.ibatis.session.ResultHandler.class, org.apache.ibatis.cache.CacheKey.class, org.apache.ibatis
-            .mapping.BoundSql.class}),
-})
+         @Signature(type = Executor.class, method = "query", args = {MappedStatement.class, Object.class, org.apache.ibatis.session
+             .RowBounds.class, org.apache.ibatis.session.ResultHandler.class, org.apache.ibatis.cache.CacheKey.class, org.apache.ibatis
+             .mapping.BoundSql.class}),
+         @Signature(type = Executor.class, method = "queryCursor", args = {MappedStatement.class, Object.class,
+             org.apache.ibatis.session.RowBounds.class}),
+ })
 public class MapperDataSourceInterceptor implements Interceptor {
       /**
        * 日志

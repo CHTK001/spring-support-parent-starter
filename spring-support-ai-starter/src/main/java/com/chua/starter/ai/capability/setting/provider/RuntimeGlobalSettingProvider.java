@@ -10,7 +10,7 @@ import java.util.List;
  *
  * <p>定义 {@code runtime} 分组的全部配置项，由 {@link com.chua.starter.ai.support.configuration.client.GlobalSettingInitializer}
  * 启动时自动注册到 {@code sys_ai_global_setting} 表（仅首次）。LLM 供应商地址、API Key、默认模型等
- * 全部通过表管理，由 {@link com.chua.starter.ai.support.chat.ChatClientSettingsResolver} 读取并构建全局
+ * 全部通过表管理，由 {@link com.chua.starter.ai.capability.chat.ChatClientSettingsResolver} 读取并构建全局
  * {@code ChatClient}。</p>
  *
  * <p>该分组配置数据完全来自数据库表，不依赖任何环境变量。修改表后可通过

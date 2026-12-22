@@ -5,9 +5,43 @@ import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.MemoryChatClient;
 import com.chua.common.support.ai.chat.aggregate.AggregateChatClient;
 import com.chua.common.support.ai.chat.aggregate.AggregateChatClientSetting;
+import com.chua.common.support.ai.runtime.AiRuntimeConfig;
 import com.chua.common.support.spi.ServiceProvider;
+import com.chua.deeplearning.support.paper.PaperClient;
+import com.chua.starter.ai.capability.agent.AgentExecutionConfigurer;
+import com.chua.starter.ai.capability.agent.AgentManager;
+import com.chua.starter.ai.capability.agent.AgentRegistry;
+import com.chua.starter.ai.capability.agent.AgentRuntimeResourceRegistry;
+import com.chua.starter.ai.capability.agent.AgentToolAccessPolicy;
+import com.chua.starter.ai.capability.agent.QueryComplexityRouter;
+import com.chua.starter.ai.capability.chat.AiChatGateway;
+import com.chua.starter.ai.capability.chat.ChatSkillSupport;
+import com.chua.starter.ai.capability.chat.DecisionClientResolver;
+import com.chua.starter.ai.capability.chat.DefaultAiChatGateway;
+import com.chua.starter.ai.capability.model.EffectiveChatModelResolver;
+import com.chua.starter.ai.capability.npm.NpmPluginHostService;
+import com.chua.starter.ai.capability.npm.NpmPluginManagerService;
+import com.chua.starter.ai.capability.npm.NpmPluginProperties;
+import com.chua.starter.ai.capability.paper.PaperImageCorrector;
 import com.chua.starter.ai.capability.registry.ChatClientRegistry;
+import com.chua.starter.ai.capability.rpc.AiImageRecognitionServiceImpl;
+import com.chua.starter.ai.capability.search.WebSearchService;
+import com.chua.starter.ai.capability.setting.GlobalSettingReader;
+import com.chua.starter.ai.capability.setting.GlobalSettingStore;
+import com.chua.starter.ai.capability.setting.UserContextRunner;
+import com.chua.starter.ai.capability.setting.UserIdentityProvider;
+import com.chua.starter.ai.support.configuration.image.ImageRecognitionClientManager;
+import com.chua.starter.ai.support.configuration.runtime.AgentProviderFactory;
+import com.chua.starter.ai.support.paper.pipeline.PaperAiService;
+import com.chua.starter.ai.support.paper.pipeline.PaperScanPipeline;
+import com.chua.starter.ai.support.paper.pipeline.PaperScanner;
+import com.chua.starter.ai.support.paper.pipeline.setting.MarkingSettingService;
+import com.chua.starter.ai.support.paper.pipeline.strategy.AnyExtractStrategy;
+import com.chua.starter.ai.support.paper.pipeline.strategy.RegionAnyExtractStrategy;
+import com.chua.starter.ai.support.paper.pipeline.strategy.WholeTextAnyExtractStrategy;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -16,6 +50,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.core.env.Environment;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +75,7 @@ import java.util.Map;
  */
 @Slf4j
 @AutoConfiguration
-@EnableConfigurationProperties(AiChatProperties.class)
+@EnableConfigurationProperties({AiChatProperties.class, NpmPluginProperties.class})
 @ComponentScan(basePackages = "com.chua.starter.ai.capability.setting")
 public class AiCapabilityAutoConfiguration {
 
@@ -163,6 +198,194 @@ public class AiCapabilityAutoConfiguration {
             return null;
         }
         return aggregate;
+    }
+
+    /**
+     * 默认 AI 对话网关：按 AI 控制台 runtime 配置解析客户端并支持重试/探活。
+     *
+     * <p>宿主自定义 {@link AiChatGateway} Bean 时自动跳过；无 {@link AiRuntimeConfig}
+     * 与可用 {@link ChatClient} 时仍可创建，能力探测返回不可用。</p>
+     */
+    @Bean
+    @ConditionalOnMissingBean(AiChatGateway.class)
+    public AiChatGateway defaultAiChatGateway(ObjectProvider<AiRuntimeConfig> runtimeConfig,
+                                              ObjectProvider<ChatClient> chatClientProvider) {
+        return new DefaultAiChatGateway(runtimeConfig.getIfAvailable(), chatClientProvider);
+    }
+
+    /**
+     * Agent 原生运行时资源保留池（租约/空闲回收/上限）。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentRuntimeResourceRegistry agentRuntimeResourceRegistry(Environment environment) {
+        int maximumResources = environment.getProperty(
+                "plugin.ai.agent.runtime.maximum-resources", Integer.class, 16);
+        long idleSeconds = environment.getProperty(
+                "plugin.ai.agent.runtime.idle-seconds", Long.class, 600L);
+        return new AgentRuntimeResourceRegistry(maximumResources, idleSeconds);
+    }
+
+    /**
+     * Agent 工具访问策略；全局设置或身份契约缺失时按收紧降级。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentToolAccessPolicy agentToolAccessPolicy(ObjectProvider<GlobalSettingReader> settings,
+                                                       ObjectProvider<UserIdentityProvider> identity) {
+        return new AgentToolAccessPolicy(settings.getIfAvailable(), identity.getIfAvailable());
+    }
+
+    /**
+     * Agent 执行配置装配器；决策解析器与用户上下文执行器缺失时降级。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentExecutionConfigurer agentExecutionConfigurer(
+            ObjectProvider<DecisionClientResolver> decisions,
+            AgentRuntimeResourceRegistry runtimeResources,
+            ObjectProvider<UserContextRunner> userContextRunner) {
+        return new AgentExecutionConfigurer(decisions.getIfAvailable(), runtimeResources,
+                userContextRunner.getIfAvailable());
+    }
+
+    /**
+     * 查询复杂度路由器；设置或模型解析契约缺失时路由返回 null。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public QueryComplexityRouter queryComplexityRouter(ObjectProvider<GlobalSettingReader> settings,
+                                                       ObjectProvider<EffectiveChatModelResolver> models) {
+        return new QueryComplexityRouter(settings.getIfAvailable(), models.getIfAvailable());
+    }
+
+    /**
+     * 阅卷运行时设置服务。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public MarkingSettingService markingSettingService() {
+        return new MarkingSettingService();
+    }
+
+    /**
+     * 试卷 AI 服务（组卷/批改/告警）。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PaperAiService paperAiService() {
+        return new PaperAiService();
+    }
+
+    /**
+     * 任意卷整卷文本提取策略（默认）。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public WholeTextAnyExtractStrategy wholeTextAnyExtractStrategy() {
+        return new WholeTextAnyExtractStrategy();
+    }
+
+    /**
+     * 任意卷按版面区域提取策略。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public RegionAnyExtractStrategy regionAnyExtractStrategy() {
+        return new RegionAnyExtractStrategy();
+    }
+
+    /**
+     * 试卷 OCR 扫描器；OCR 客户端缺失时扫描结果为空并降级。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PaperScanner paperScanner(ObjectProvider<PaperClient> paperProvider,
+                                     PaperAiService paperAiService,
+                                     List<AnyExtractStrategy> anyExtractStrategies) {
+        return new PaperScanner(paperProvider, paperAiService, anyExtractStrategies);
+    }
+
+    /**
+     * 试卷扫描管线；版面纠偏实现缺失时跳过纠偏。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PaperScanPipeline paperScanPipeline(PaperScanner paperScanner,
+                                               ObjectProvider<PaperImageCorrector> layoutCorrector) {
+        return new PaperScanPipeline(layoutCorrector.getIfAvailable(), paperScanner);
+    }
+
+    /**
+     * 联网搜索服务；设置读取器缺失时按默认配置降级。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public WebSearchService webSearchService(ObjectProvider<ObjectMapper> objectMapper,
+                                             ObjectProvider<GlobalSettingReader> settings) {
+        return new WebSearchService(objectMapper.getIfAvailable(ObjectMapper::new), settings.getIfAvailable());
+    }
+
+    /**
+     * 图片 AI 能力 RPC 提供者；视觉客户端缺失时返回空结果降级。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AiImageRecognitionServiceImpl aiImageRecognitionService(
+            ObjectProvider<ImageRecognitionClientManager> recognitionClientManager) {
+        return new AiImageRecognitionServiceImpl(recognitionClientManager.getIfAvailable());
+    }
+
+    /**
+     * npm 中间件安装管理；全局设置存储缺失时台账不持久化。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public NpmPluginManagerService npmPluginManagerService(
+            NpmPluginProperties properties, ObjectProvider<GlobalSettingStore> settingStore) {
+        return new NpmPluginManagerService(properties, settingStore.getIfAvailable());
+    }
+
+    /**
+     * npm 中间件 Node 侧车宿主。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public NpmPluginHostService npmPluginHostService(NpmPluginProperties properties,
+                                                     NpmPluginManagerService managerService) {
+        return new NpmPluginHostService(properties, managerService);
+    }
+
+    /**
+     * 已安装技能支撑；设置契约缺失时禁用名单为空且不允许切换。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ChatSkillSupport chatSkillSupport(Environment environment,
+                                             ObjectProvider<GlobalSettingReader> settingReader,
+                                             ObjectProvider<GlobalSettingStore> settingStore) {
+        String skillsRoot = environment.getProperty("nomifun.skills-root", "./skills");
+        String skillsAgentRoot = environment.getProperty("nomifun.skills-agent-root", "~/.agents/skills");
+        return new ChatSkillSupport(skillsRoot, skillsAgentRoot,
+                settingReader.getIfAvailable(), settingStore.getIfAvailable());
+    }
+
+    /**
+     * Agent 运行时实例管理器；引擎工厂缺失时创建实例会返回可读错误。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentManager agentManager(ObjectProvider<AgentProviderFactory> agentProviderFactory) {
+        return new AgentManager(agentProviderFactory.getIfAvailable());
+    }
+
+    /**
+     * Agent 名称/分组/能力索引；原生 MCP 与技能配置由业务侧通过契约后续注入。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentRegistry agentRegistry(ObjectProvider<AgentProviderFactory> agentProviderFactory) {
+        return new AgentRegistry(agentProviderFactory.getIfAvailable());
     }
 
     /**
