@@ -246,11 +246,20 @@ public class DatalakeManageAutoConfiguration {
         TimeRawEngine engine = engineProvider.getIfAvailable();
         if (engine != null) {
             int wired = 0;
+            boolean travelRegistered = false;
             for (var sink : server.getSinkManager().allSinks()) {
                 if (sink instanceof TravelHistorySink historySink) {
                     historySink.withEngine(engine);
+                    travelRegistered = true;
                     wired++;
                 }
+            }
+            if (!travelRegistered) {
+                // 宿主 lib 同时保留旧 delta-lake-starter 时，旧 HistorySink 与 TravelHistorySink
+                // 同注册为 history；SPI 命中旧实现时由这里用 travel 实现覆盖，保证 CDC/事件写入回溯存储。
+                server.getSinkManager().register(new TravelHistorySink().withEngine(engine));
+                wired++;
+                log.info("[datalake-manage] 已用 TravelHistorySink 覆盖同名 history Sink（旧 delta HistorySink 不再作为 history 写入）");
             }
             if (wired > 0) {
                 log.info("[datalake-manage] 已为 {} 个回溯 Sink 注入时间回溯引擎", wired);

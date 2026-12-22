@@ -9,6 +9,8 @@ import com.chua.starter.job.support.dispatch.InMemoryJobRepository;
 import com.chua.starter.job.support.dispatch.JobDefinition;
 import com.chua.starter.job.support.dispatch.JobRepository;
 import com.chua.starter.job.support.dispatch.JobSpec;
+import com.chua.starter.job.support.engine.JobEngine;
+import com.chua.starter.job.support.engine.LocalJobEngine;
 import com.chua.starter.job.support.execute.JobExecutor;
 import com.chua.starter.job.support.execute.JobTaskAdapter;
 import com.chua.starter.job.support.handler.JobAnnotationScanner;
@@ -84,6 +86,11 @@ public class JobAutoConfiguration {
      * 同步服务端 (仅调度中心角色装配, 治理接口用它读在线执行器)
      */
     private final ObjectProvider<SyncServer> syncServerProvider;
+
+    /**
+     * 调度引擎 Bean 存在性 (启动期校验未知引擎名，避免静默退化为本地链路)
+     */
+    private final ObjectProvider<JobEngine> jobEngineProvider;
 
     /**
      * 当前节点 标识 Bean, 缺省时按 主机名称-pid 推导。
@@ -179,13 +186,29 @@ public class JobAutoConfiguration {
     }
 
     /**
+     * 本地调度引擎（缺省）。
+     *
+     * <p>包装既有 {@link JobOperator}，治理层经 {@link JobEngine} 统一取用，行为与历史完全一致。
+     * 配置 {@code plugin.job.engine} 为其它值时本 Bean 不装配，由对应引擎 starter 提供实现。</p>
+     *
+     * @param jobOperator 现有任务操作门面
+     * @return 本地引擎
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "localJobEngine")
+    @ConditionalOnProperty(prefix = JobProperties.PRE, name = "engine", havingValue = LocalJobEngine.NAME, matchIfMissing = true)
+    public LocalJobEngine localJobEngine(JobOperator jobOperator) {
+        return new LocalJobEngine(jobOperator);
+    }
+
+    /**
      * 任务治理的公共实现 (与传输层无关)。
      *
      * <p>装配门槛与治理控制器一致：Servlet 应用 + classpath 有 spring-webmvc + 显式开启
      * {@code plugin.job.manage.enable=true}。宿主若要换一个认证口径 (如自带控制台会话),
      * 复用本 bean 再挂自己的出口即可。</p>
      *
-     * @param jobOperator              任务治理接口
+     * @param jobEngine                调度引擎（按 {@code plugin.job.engine} 选中的实现）
      * @param jobLogRepository         执行日志读取侧
      * @param jobLeaderElector         本地选主状态
      * @param remoteHandlerRegistry    执行器处理器清单注册表
@@ -197,13 +220,13 @@ public class JobAutoConfiguration {
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(name = "org.springframework.web.servlet.DispatcherServlet")
     @ConditionalOnProperty(prefix = JobProperties.PRE, name = "manage.enable", havingValue = "true", matchIfMissing = true)
-    public JobGovernanceService jobGovernanceService(JobOperator jobOperator,
+    public JobGovernanceService jobGovernanceService(JobEngine jobEngine,
                                                       JobLogRepository jobLogRepository,
                                                       LeaderElector jobLeaderElector,
                                                       RemoteHandlerRegistry remoteHandlerRegistry,
                                                       ObjectProvider<GlueSyncService> glueSyncServiceProvider,
                                                       ObjectProvider<JobExecutor> jobExecutorProvider) {
-        return new JobGovernanceService(jobOperator, jobLogRepository, properties,
+        return new JobGovernanceService(jobEngine, jobLogRepository, properties,
                 jobLeaderElector, syncServerProvider, remoteHandlerRegistry, glueSyncServiceProvider,
                 jobExecutorProvider);
     }
@@ -845,13 +868,26 @@ public class JobAutoConfiguration {
      */
     @PostConstruct
     public void describeOnStart() {
+        String configuredEngine = properties.getEngine();
+        String engineName = configuredEngine == null || configuredEngine.isBlank()
+                ? LocalJobEngine.NAME : configuredEngine.trim().toLowerCase(Locale.ROOT);
+        JobEngine engine = jobEngineProvider.getIfAvailable();
+        if (engine == null) {
+            throw new IllegalStateException("未装配调度引擎: plugin.job.engine=" + engineName
+                    + "，请引入对应引擎 starter 或改回 local");
+        }
+        if (!engineName.equals(engine.name())) {
+            throw new IllegalStateException("调度引擎装配与配置不一致: plugin.job.engine=" + engineName
+                    + " 实际装配=" + engine.name());
+        }
         com.chua.starter.common.support.serviceinfo.ServiceInfoRegistry.getInstance().registerFlag(
                 "job", "分布式任务",
                 properties.isEnable(),
-                "[role=" + properties.getRole() + "] [nodeId=" + properties.getNodeId() + "]",
+                "[role=" + properties.getRole() + "] [engine=" + engine.name() + "] [nodeId=" + properties.getNodeId() + "]",
                 "[group=" + properties.getCluster().getGroup() + "]");
-        log.info("[job] 模块已启用, role={} nodeId={} group={} sync.scheduler={}:{} sync.executor.url={}",
+        log.info("[job] 模块已启用, role={} engine={} nodeId={} group={} sync.scheduler={}:{} sync.executor.url={}",
                 properties.getRole(),
+                engine.name(),
                 properties.getNodeId(),
                 properties.getCluster().getGroup(),
                 properties.getSync().getScheduler().getListenHost(),

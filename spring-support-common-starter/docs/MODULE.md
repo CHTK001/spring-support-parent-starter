@@ -59,6 +59,7 @@
 
 ## 4. 任务：已完成
 
+- ~~六文件效率复核中的 FilePolicyStore 时间格式复用~~（2026-12-22，证据：原文 1–523 全文读取；仅 now() 方法内固定 Formatter 1→0，调用时读当前 FORMAT Locale，已有 SNAPSHOT_TIME 不变；`mvn -o -f spring-support-common-starter/pom.xml compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS / COMPILE_EXIT=0；现有 PolicyCenterPortalTest：18 started / 18 succeeded / 0 failed / 0 skipped / 0 aborted、@Test=18、TEST_EXIT=0；BOM=0/NOT_UTF8=0/FFFD=0）
 - ~~验证码能力抽成独立 starter `spring-support-captcha-starter`~~（2026-12-18，证据：17 个源文件迁到 `com.chua.starter.captcha.support.*`；本模块 `AutoConfiguration.imports` 4 行与 `easy-captcha`/`utils-support-captcha-starter` 两条依赖同步删除；`mvn -o -q -pl spring-support-common-starter,spring-support-captcha-starter clean compile` **EXIT=0**，`mvn -o -q -pl ... install` EXIT=0；api 侧 `spring-api-support-common-system-starter`、`spring-api-support-system-starter` 编译 EXIT=0）
 - ~~第三方人机验证（行为验证码）接入：utils 新增 `utils-support-captcha-verify-starter`（门户 `CaptchaVerifiers` + SPI `CaptchaVerifier`，阿里云/极验/腾讯云/Turnstile 四实现，门户测试 15/15），本模块装配 `ThirdPartyCaptchaService` 供登录/发信前置校验~~（2026-12-17，证据：`mvn -o test` 15/15 `EXIT=0`；`spring-support-common-starter` 与 system 模块 `mvn -o compile` `BUILD SUCCESS`；配置前缀 `plugin.captcha.third-party` 写入 `ThirdPartyCaptchaProperties`）
 - ~~热更新门面收集容器内 `HotUpdateRefresher` Bean（业务模块声明 Bean 即接入，state 清零改由门面统一编排）~~（2026-12-16，证据：`PolicyAutoConfiguration.hotUpdateFlow(center, ObjectProvider<List<HotUpdateRefresher>>)`，内置 policy/setting 刷新器去重后按「越具体越先命中」注册；策略包回归 57/57 `EXIT=0`；下游 common-service 的 `HotReloadSettingRefresher` 经此接入，探针 17/17）
@@ -87,6 +88,7 @@
 
 ## 5. 任务：进行中
 
+- 六文件效率复核的完整人工阅读证据补齐（2026-12-22）：此前请求区间覆盖全文，但返回内容存在截断；须按较小区间补读缺失内容，不能以请求行数证明全文审阅。§4 本轮完成项仅证明授权代码修改的编译/测试/编码验证，不代表六文件审阅整体完成。
 - 策略中心页签浏览器验收（2026-12-15；**本地真链路已闭环**：最小宿主 `temp/policy-enh-accept/probe-host` 起 18966 实测 modules 含 codec/path/aggregate/gray、`/validate` 拒 rot13 收 aes、`/save` 非法值 `applied=false`+traceId、合法值 `applied=true` 且 `/audit` 落一条同 traceId（`SAVE_TRACE_OK=true AUDIT_HAS_RECORD=true`，证据 `temp/policy-enh-accept/probe-server7.log`）；页面结构 9/10 在 8096 已验（`results.json`）；剩余：194 的 8082/18170 新后端部署后于真实宿主复验同一组断言）
 - 配合 Logger 六页生产级验收单实例复跑（开始 2026-12-14；阻塞：8082 恢复窗口与 8848 preview 单实例稳定性）
 
@@ -96,6 +98,8 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
+- 六文件阅读证据更正（2026-12-22）：下文此前使用的“人工全文审阅”“全文读取”“连续全文阅读”表述不成立，应理解为“工具请求范围覆盖全文，已返回上下文的候选复核”；截断部分仍待补读。已验证的最小代码修改及编译、测试、编码结果不受影响，完整五维审阅任务仍在 §5，不能报告整体完成。
+- 六文件人工全文审阅（2026-12-22，FilePolicyStore 原文 1–523，修改后 SHA256 前缀 `D7E24B21C6245976`；行号为改前）：分配：521 行固定 now formatter 复用，withLocale 保留环境输入；结构：小规模策略行列表、有序 Map 和快照名排序保留；重复计算：352/395 行 listAll 全量查询与 replaceModule 多次 put 只列候选；访问：mtime+size 双戳、同步落盘、复制快照及回滚次序保留；流水线：现有 Engine SQL→Map→PolicyRow 映射不旁路，默认降级语义不变。自动扫描定位与全文人工审阅分开，未测收益不报吞吐提升。
 - **ModelView 双模返回值、异常视图与文件下载口径（2026-12-22）**：`ResponseModelViewMethodProcessor`（普通 MVC 与 `ExceptionHandlerExceptionResolver` 两套返回值处理器均已注册）按「显式 mediaType > 请求 Accept」协商；`MessageConverterWebMvcConfigurer` 在 Bean 初始化后把该处理器提升到内置 ResponseBody 处理器之前，因此 `@Controller` / `@RestController` 都可直接返回 `ModelView`。HTML/XHTML 走视图，其他 Accept 走 API；`download(Resource/byte[]/InputStream, filename[, mediaType])` 以 ResourceHttpMessageConverter 流式写出，写 `Content-Disposition: attachment`，文件名清理路径分隔符和控制字符，避免读入整块内存。API 响应保持现有统一响应链，下载 Resource/byte[] 由二进制/资源转换器处理。`view`、状态码、redirect 查询参数、Flash、异常错误视图语义见本节上一版口径；宿主仍需提供 `error` 模板，common 不携带 UI 模板。
 - **登录验证收敛口径（2026-12-17，2026-12-18 迁出）**：图形验证码、动态口令（TOTP）与第三方人机验证的实现全部在 utils `utils-support-captcha-verify-starter`（门户 `Verifications`）；**Spring 侧薄适配已于 2026-12-18 整体迁到独立模块 `spring-support-captcha-starter`**（`com.chua.starter.captcha.support.*`：`LoginVerificationService`、`CaptchaIssuer`、`CaptchaProvider`、`CaptchaProperties` 等 17 个文件），本模块不再持有验证码实现，`plugin.captcha.*` 前缀与端点路径不变。**图形验证码答案不再回传客户端**：`verifyCodeKey` 是一次性标识，登录提交 `codeKey` + `securityCode`，服务端取答案比对；旧 `verifyCodeKey=答案`、`Access-Control-Captcha` 响应头已删除。
 - **第三方人机验证口径（2026-12-17，2026-12-18 迁出）**：登录页/发信入口的验证码交给第三方时，前端只拿一次性凭证（请求头 `X-Captcha-Token`），服务端用 `plugin.captcha.third-party.*` 的密钥调服务商换结论；门户与四家实现都在 utils `utils-support-captcha-verify-starter`，`ThirdPartyCaptchaService` 与 `ThirdPartyCaptchaGate` 的适配现在在 `spring-support-captcha-starter`。**不要在 common 里再写一份服务商验签逻辑**（阿里云 ACS3、腾讯 TC3、极验 sign_token、Turnstile siteverify 各只有一份，且在 utils）。生效条件是凭据齐全（`ThirdPartyCaptchaService.isEnabled()`），缺凭据即不拦截；业务点（system 的登录/发信）只调 `ThirdPartyCaptchaGate`，返回可读文案而把服务商错误码打进日志。前端公开参数（`sceneId/prefix/captchaId/appId/siteKey`）在 app.yaml `login.thirdPartyCaptcha`，与后端 provider 必须一致。

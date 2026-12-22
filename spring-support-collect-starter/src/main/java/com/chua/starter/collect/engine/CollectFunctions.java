@@ -253,8 +253,9 @@ public final class CollectFunctions {
      * @return 计算结果文本
      */
     public static String dateAddDays(String date, String pattern, long days) {
-        LocalDate parsed = LocalDate.parse(date, DateTimeFormatter.ofPattern(defaultPattern(pattern)));
-        return parsed.plusDays(days).format(DateTimeFormatter.ofPattern(defaultPattern(pattern)));
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern(defaultPattern(pattern));
+        LocalDate parsed = LocalDate.parse(date, formatter);
+        return parsed.plusDays(days).format(formatter);
     }
 
     /**

@@ -87,6 +87,9 @@ public class BackupQueueService {
     /** 单轮最多连续执行的任务数，避免任务异常堆积时无限循环 */
     private static final int MAX_TASKS_PER_ROUND = 50;
 
+    /** 合并任务文件名时间戳（不可变且线程安全，类级复用避免逐任务重解析） */
+    private static final DateTimeFormatter TASK_STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     /**
      * 队列的按表子任务不逐表写备份记录：按表批次是队列的内部进度，
      * 任务收口时由 {@link #finish} 汇总成一条备份记录。
@@ -235,7 +238,8 @@ public class BackupQueueService {
             }
             Files.createDirectories(dir);
             String name = "task-" + taskId + "-"
-                    + DateTimeFormatter.ofPattern("yyyyMMddHHmmss").format(LocalDateTime.now()) + ".sql";
+                    + TASK_STAMP.withLocale(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT))
+                    .format(LocalDateTime.now()) + ".sql";
             Path out = dir.resolve(name).normalize();
             if (!out.startsWith(root)) {
                 throw new IllegalStateException("合并文件越界");
@@ -730,7 +734,8 @@ public class BackupQueueService {
                     task.getTaskIncludeData() == null || task.getTaskIncludeData() == 1 ? 1 : 0,
                     context == null ? null : context.operator()));
             historyStore.append(new BackupHistoryRecord(
-                    "queue-" + task.getId() + "-" + DateTimeFormatter.ofPattern("yyyyMMddHHmmss").format(finishedAt),
+                    "queue-" + task.getId() + "-" + TASK_STAMP
+                            .withLocale(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT)).format(finishedAt),
                     dbName,
                     SUCCESS.equals(status),
                     backupPath,

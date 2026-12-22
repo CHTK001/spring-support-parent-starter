@@ -30,6 +30,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   job:
  *     enable: true              # 总开关, 缺省即启用 (引入即用)
  *     role: SINGLE              # 进程角色: SCHEDULER / EXECUTOR / SINGLE
+ *     engine: local             # 调度引擎: local(缺省, 进程内) / powerjob(外部引擎, 需另装)
  *     node-id: ""               # 节点唯一标识, 留空按 运行时名称-随机后缀 自动推导
  *     cluster:
  *       group: payment          # 作业归属分组, 对应 sys_job.sys_job_group
@@ -106,6 +107,17 @@ public class JobProperties {
      * <p>YAML 示例: {@code plugin.job.executor-backend: task}</p>
      */
     private String executorBackend = "task";
+
+    /**
+     * 调度引擎: local (缺省, 进程内 LeaderLoop 链路) / 外部引擎名 (如 powerjob)。
+     *
+     * <p>本模块只定义 {@code local} 引擎；其它引擎由独立 starter 提供实现，经本字段选择。
+     * 选择外部引擎时本地 LeaderLoop / 执行器 / 重复派发分支全部关闭，任务定义仍以本基座
+     * {@code sys_job} 台账为唯一控制面。引擎名不存在时启动失败并给出可读原因，不静默回落。</p>
+     *
+     * <p>YAML 示例: {@code plugin.job.engine: local}</p>
+     */
+    private String engine = "local";
 
     /**
      * 当前节点唯一标识,留空时自动按 主机名称-pid-随机后缀 推导。

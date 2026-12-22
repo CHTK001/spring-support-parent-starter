@@ -1,4 +1,4 @@
-模块：spring-support-datalake-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-starter｜构建：pom.xml｜最后更新：2026-12-18
+模块：spring-support-datalake-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datalake-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -15,6 +15,7 @@
 | 配置开关（共 1 处 ConditionalOnProperty，8 Bean 复用） | 支持 | `datalake.enabled`（八 Bean 级，无 `plugin.` 前缀、无 matchIfMissing，详见模块 README 开关表） |
 | HTTP 端点 | 支持 | /v2/datalake,/stream |
 | AI 处理段客户端绑定（`AiStageChatClientBinder`） | 支持 | 受 `datalake.enabled=true` 门控；启动从 `ChatClient` Bean 绑定 `AiStageClients`、关闭解绑；未装配时不启动失败，`/v2/datalake/stages` 报 `available=false`，`*-ai` 段 fail-closed |
+| 回溯 Sink 接管与引擎注入（`history` 别名冲突） | 支持 | `DatalakeManageAutoConfiguration#datalakeTravelSinkWiring`：对 `TravelHistorySink` 注入 `TimeRawEngine`；若 SPI 命中旧 delta `HistorySink`，经 `SinkManager#register(DataSink)` 用 `TravelHistorySink` 覆盖；200.200 启动日志与真实 PostgreSQL CDC 链路已验 |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -27,6 +28,7 @@
 ## 4. 任务：已完成
 
 - ~~编排四段 AI 处理段的宿主绑定（`ChatClient` Bean → `AiStageClients`；`/stages` 增 `available`）~~（2026-12-18，证据：新增 `AiStageChatClientBinder` + `@Bean aiStageChatClientBinder`；`DatalakeManageController#stages` 增加 `available` 字段；`mvn -o -pl spring-support-datalake-starter clean compile` BUILD SUCCESS；AI 段实现与门户测试在 utils `utils-support-datalake-sink-starter`（`StageProcessorTest` 10/10））
+- ~~修复 `history` Sink 别名冲突：数据湖宿主主动用 `TravelHistorySink` 覆盖旧 delta `HistorySink` 并注入 `TimeRawEngine`~~（2026-12-22，证据：`utils-support-datalake-starter` 新增 `SinkManager#register(DataSink)`，`DatalakeManageAutoConfiguration#datalakeTravelSinkWiring` 检测未注册 Travel 实现时覆盖；200.200 启动日志 `已用 TravelHistorySink 覆盖同名 history Sink`、`[travel] 回溯 Sink 启动, engine=jdbc`；真实 PostgreSQL CDC 落 7 条 `db-change`，24 项校验通过）
 - ~~历史层改接时间回溯（删除 DeltaHistoryStore 接线，事件留痕/订阅回放读 travel，`/v2/delta-history/**` 兼容端点迁到 `spring-support-travel-starter`）~~（2026-12-17，证据：`DlServiceRuntime#recordHistory` 写 `TimeRawRecord`；`DlServiceController#replaySubscriber` 读 travel；`spring-support-datalake-starter` 与 `spring-support-travel-starter` `mvn -o -q compile` 均 EXIT=0；datalake 回归测试 5/5）
 
 - ~~补齐能力矩阵与开关清单~~（2026-12-14，证据：代码扫描 ConditionalOnProperty/@RequestMapping/SPI 索引）
@@ -47,7 +49,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 历史/时间旅行已归 `spring-support-travel-starter`：本模块不再装配 `DeltaHistoryStore`；`history` Sink 由 travel 的 `TravelHistorySink` 实现并在服务端构建后注入引擎；`/v2/delta-history/**` 由 travel 模块提供兼容读（读 `kind=datalake-event` 记录）。
+- 历史/时间旅行已归 `spring-support-travel-starter`：本模块不再装配 `DeltaHistoryStore`；`history` Sink 由 travel 的 `TravelHistorySink` 实现并在服务端构建后注入引擎；`/v2/delta-history/**` 由 travel 模块提供兼容读（读 `kind=datalake-event` 记录）。数据湖部署 lib 同时保留旧 `utils-support-delta-lake-starter`（旧历史页兼容读仍用它）时，其 `HistorySink` 与 `TravelHistorySink` 同注册为 `history`；`datalakeTravelSinkWiring` 必须优先注入 Travel 实现，缺失时通过 `SinkManager#register` 覆盖注册，避免 SPI 顺序让旧实现吞掉 CDC 写入（2026-12-22 200.200 实测）。
 - `jdbc-diff` 捕获实现 `DataSourceAwareCapture`：宿主把已装配的 DataSource 注入，避免「重复填连接串/口令」和「填 127.0.0.1 指错主机」导致启动成功却零事件；`TravelCaptureService` 启动捕获时自动注入。
 
 - 关键类/入口：`DatalakeManageAutoConfiguration`（imports 单行；8 处 `@ConditionalOnProperty(datalake.enabled=true)` 同条件）、`DatalakeManageController`（`/v2/datalake/**`）、`DlServiceController`/`DlServiceRuntime`（服务实例运行时，§4/§5 已有区间回放与计数结论）。

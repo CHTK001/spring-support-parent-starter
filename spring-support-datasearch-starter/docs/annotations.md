@@ -5,14 +5,14 @@
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
 | `@Spi` | 42 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/credit/spi/impl/AbstractApiKeyBalanceQueryProvider.java:23`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/credit/spi/impl/AgnesCreditQueryProvider.java:29`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/credit/spi/impl/AiHubMixCreditQueryProvider.java:19` |
-| `@RestController` | 6 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/ExchangeRateV2Controller.java:37`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/HolidayV2Controller.java:39`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/IpLookupV2Controller.java:33` |
+| `@RestController` | 5 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/ExchangeRateV2Controller.java:37`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/HolidayV2Controller.java:39`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/LocationV2Controller.java` |
 | `@AutoConfiguration` | 1 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/configuration/DataSearchServiceConfiguration.java:42` |
 | `@Component` | 1 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/provider/limit/ProviderLimitMechanism.java:10` |
-| `@Service` | 5 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/service/impl/ExchangeRateDataServiceImpl.java:54`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/service/impl/HolidayDataServiceImpl.java:31`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/service/impl/IpLookupDataServiceImpl.java:33` |
+| `@Service` | 4 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/service/impl/ExchangeRateDataServiceImpl.java:54`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/service/impl/HolidayDataServiceImpl.java:31` |
 | `@ComponentScan` | 1 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/configuration/DataSearchServiceConfiguration.java:29` |
-| `@TokenForIgnore` | 7 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/ExchangeRateV2Controller.java:62`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/HolidayV2Controller.java:57`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/IpLookupV2Controller.java:51` |
+| `@TokenForIgnore` | 6 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/ExchangeRateV2Controller.java:62`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/HolidayV2Controller.java:57`<br>`spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/LocationV2Controller.java` |
 | `@ConditionalOnProperty` | 1 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/configuration/DataSearchServiceConfiguration.java:44` |
-| `@ConditionalOnMissingBean` | 11 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/configuration/DataSearchServiceConfiguration.java:59` |
+| `@ConditionalOnMissingBean` | 9 | `spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/configuration/DataSearchServiceConfiguration.java:59` |
 
 ## 使用流程（按注解）
 

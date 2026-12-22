@@ -43,6 +43,9 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
      * 日志接口单次返回上限，取最近的一批。
      */
     private static final int LOG_LIMIT = 1000;
+    /** 每日趋势数据键格式（固定数据键，避免每次统计请求重解析 formatter）。 */
+    private static final DateTimeFormatter DAILY_TREND_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
 
     /**
      * 节点日志表访问。
@@ -341,13 +344,12 @@ public class CollectTaskServiceImpl extends ServiceImpl<CollectTaskMapper, Colle
         vo.setMinCostMs(minCost == Long.MAX_VALUE ? null : minCost);
 
         // 每日趋势
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
         Map<String, List<CollectTask>> byDay = tasks.stream()
-                .collect(Collectors.groupingBy(t -> t.getCollectTaskBeginTime().format(fmt)));
+                .collect(Collectors.groupingBy(t -> t.getCollectTaskBeginTime().format(DAILY_TREND_FORMATTER)));
 
         List<CollectStatsVO.DailyTrend> daily = new ArrayList<>();
         for (int i = days - 1; i >= 0; i--) {
-            String day = LocalDate.now().minusDays(i).format(fmt);
+            String day = LocalDate.now().minusDays(i).format(DAILY_TREND_FORMATTER);
             List<CollectTask> dayTasks = byDay.getOrDefault(day, Collections.emptyList());
             CollectStatsVO.DailyTrend dt = new CollectStatsVO.DailyTrend();
             dt.setDate(day);

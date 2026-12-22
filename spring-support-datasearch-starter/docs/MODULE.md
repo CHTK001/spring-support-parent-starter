@@ -1,19 +1,20 @@
-模块：spring-support-datasearch-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datasearch-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-datasearch-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datasearch-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
-- 一句话定位：公共数据查询与供应商价格/指标 SPI：六组 `/v2/*` 公共端点 + 四十余 SPI 注解实现（见 §2/§3）。
+- 一句话定位：公共数据查询与供应商价格/指标 SPI：五组 `/v2/*` 公共端点 + 四十余 SPI 注解实现（见 §2/§3）。
 - 依赖方向：上游以本模块配置与 SPI 实现为准；下游：宿主引入依赖即获得端点，不要求 `@ComponentScan` 覆盖本包（配置类 javadoc 明示）。
-- 边界：归属本模块的是公共查询端点与 pricing/metrics/credit SPI 实现；不归属业务台账与渠道规则（见 R1/R2，消费方只调契约）。
+- 边界：归属本模块的是公共查询端点（天气/定位/台风/汇率/节假日）与 pricing/metrics/credit SPI 实现；不归属业务台账与渠道规则（见 R1/R2，消费方只调契约）。**IP 归属地（`/v2/ip/lookup`）已迁到 `spring-support-ip-starter`**——它与登录审计、用户资料、AI 用量共用同一个解析服务与结果缓存，本模块不再持有任何 IP 解析实现。
 - 装配入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 登记 `DataSearchServiceConfiguration`（单行，实测）；`@ConditionalOnProperty(PROPERTY_PREFIX, "enabled", ...)` 门控（配置类 L44）。
-- 协作契约（与相邻模块）：SPI 按名取用走 utils `ServiceProvider` 索引（§3 注解扫描行仅为发现清单，实现类以索引为准）；端点前缀与 §2 六组一致。
+- 协作契约（与相邻模块）：SPI 按名取用走 utils `ServiceProvider` 索引（§3 注解扫描行仅为发现清单，实现类以索引为准）；端点前缀与 §2 五组一致。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 配置开关（共 1 处 ConditionalOnProperty） | 支持 | enabled（详见模块 README 开关表） |
-| HTTP 端点 | 支持 | /v2/exchange-rate,/v2/holiday,/v2/ip,/v2/location,/v2/typhoon,/v2/weather |
+| HTTP 端点 | 支持 | /v2/exchange-rate,/v2/holiday,/v2/location,/v2/typhoon,/v2/weather |
+| `/v2/ip/lookup` 归属地查询 | 不支持 | 已迁至 `spring-support-ip-starter`（`IpResolveService` + `IpLookupV2Controller`），本模块源码零命中 |
 | SPI 提供（Spi 注解） | 支持 | 注解名：100milionseek、agnes、aihubmix、anthropic、billing、chatgpt、coarena、commandcode、copilot、custom、deepseek、expression、grok-cli、host、minimax、minimax-platform、mistral、modelscope、moonshot、moss、new-api、ollama、openai、opencode、opencode-console、openrouter、ppio、qianfan、registry、runcrate、sensenova、shusheng、stepfun、sub2api、tokenrhythm、trae-cn、volc-plan、xai、xiaomi-mimo、zai |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
@@ -77,8 +78,9 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`DataSearchServiceConfiguration`（imports 单行，`PROPERTY_PREFIX` + `enabled` 门控）、六组控制器（`/v2/exchange-rate|holiday|ip|location|typhoon|weather`）、§3 四十余 `@Spi` 实现（注解名即别名，规范化大写）。
+- 关键类/入口：`DataSearchServiceConfiguration`（imports 单行，`PROPERTY_PREFIX` + `enabled` 门控）、五组控制器（`/v2/exchange-rate|holiday|location|typhoon|weather`）、§3 四十余 `@Spi` 实现（注解名即别名，规范化大写）。
 - 当前有效口径：引入依赖即生效（不依赖宿主扫本包，配置类注释明示）；SPI 可达性须过索引/同包/Spring 三路径核验，注解扫描行不等于运行可达（见 §6）。
+- 与 IP 归属地的边界：`/v2/ip/lookup` 已迁到 `spring-support-ip-starter`，本模块不再持有 IP 解析实现；旧 `IpLookupDataService` / `IpLookupV2Controller` 已删除，宿主里若再有旧同路径控制器（`/v2/ip`）需自行保留一处或删除，避免 `Ambiguous handler methods`。
 - 易踩坑：§3 为注解扫描清单，实现类列写「见源码」——迁包/改名时先核 `META-INF/extensions` 索引行与类 FQN 一致，漏登记则按名取用静默回落默认/空。
 - 最近一次大任务结论：2026-12-15 质量审计补齐 §1 与 §7 四槽（证据：`DataSearchServiceConfiguration.java` L29/L44 与 imports 单行实测）。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

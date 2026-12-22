@@ -82,6 +82,22 @@ public class TsharkCaptureService {
 
     private static final String TSHARK_BIN = System.getenv().getOrDefault("TSHARK_BIN", "tshark"); // TSHARK_BIN
 
+    /** 固定的网卡列表行语法。 */
+    private static final java.util.regex.Pattern INTERFACE_LINE_PATTERN = java.util.regex.Pattern
+            .compile("^\\s*\\d+\\.\\s+(\\S+?)\\s*(?:\\((.*)\\))?\\s*$");
+
+    /** HTTP 头中的字符集参数，保持原来的大小写匹配规则。 */
+    private static final java.util.regex.Pattern CHARSET_PATTERN = java.util.regex.Pattern
+            .compile("charset\\s*=\\s*\"?([\\w\\-]+)", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 只缓存固定格式结构；调用时仍读取当前 FORMAT Locale。 */
+    private static final DateTimeFormatter HANDSHAKE_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ROOT);
+
+    /** 报文查询时间格式结构，调用时仍读取当前 FORMAT Locale。 */
+    private static final DateTimeFormatter PACKET_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
+
       /**
        * tshark 运行时。
        *
@@ -426,8 +442,7 @@ public class TsharkCaptureService {
             List<TsharkInterfaceVO> ifaces = new ArrayList<>();
               // tshark -D 的行格式：序号. 设备名 (友好名)
               // Windows 上设备名是 \Device\NPF_{GUID} 这种不可读的 GUID，友好名在括号里。
-            java.util.regex.Pattern line = java.util.regex.Pattern
-                    .compile("^\\s*\\d+\\.\\s+(\\S+?)\\s*(?:\\((.*)\\))?\\s*$");
+            java.util.regex.Pattern line = INTERFACE_LINE_PATTERN;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 String s;
                 while ((s = r.readLine()) != null) {
@@ -2105,7 +2120,7 @@ public class TsharkCaptureService {
        */
     private TsharkHandshakeVO buildHandshake(Long sessionId, String cIp, Integer cPort,
                                             String sIp, Integer sPort, List<MsTsharkPacket> flow) {
-        java.time.format.DateTimeFormatter hhmm = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
+        DateTimeFormatter hhmm = HANDSHAKE_TIME_FORMATTER.withLocale(Locale.getDefault(Locale.Category.FORMAT));
         List<TsharkHandshakeVO.Step> steps = new ArrayList<>();
         LocalDateTime t0 = flow.get(0).getPacketTime();
         for (MsTsharkPacket p : flow) {
@@ -2856,9 +2871,7 @@ public class TsharkCaptureService {
        */
     private static java.nio.charset.Charset charsetOf(String contentType) {
         if (contentType != null) {
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("charset\\s*=\\s*\"?([\\w\\-]+)", java.util.regex.Pattern.CASE_INSENSITIVE)
-                    .matcher(contentType);
+            java.util.regex.Matcher m = CHARSET_PATTERN.matcher(contentType);
             if (m.find()) {
                 try {
                     return java.nio.charset.Charset.forName(m.group(1));
@@ -3002,10 +3015,12 @@ public class TsharkCaptureService {
             }
         }
         if (startTime != null && !startTime.isBlank()) {
-            w.ge(MsTsharkPacket::getPacketTime, LocalDateTime.parse(startTime, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+            w.ge(MsTsharkPacket::getPacketTime, LocalDateTime.parse(startTime,
+                    PACKET_TIME_FORMATTER.withLocale(Locale.getDefault(Locale.Category.FORMAT))));
         }
         if (endTime != null && !endTime.isBlank()) {
-            w.le(MsTsharkPacket::getPacketTime, LocalDateTime.parse(endTime, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+            w.le(MsTsharkPacket::getPacketTime, LocalDateTime.parse(endTime,
+                    PACKET_TIME_FORMATTER.withLocale(Locale.getDefault(Locale.Category.FORMAT))));
         }
         w.orderByDesc(MsTsharkPacket::getId);
           // 分页列表不取大字段（rawData / restoredText / HTTP 头与正文，KB 级起步），详情接口按需取

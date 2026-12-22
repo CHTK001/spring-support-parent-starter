@@ -1,9 +1,9 @@
-package com.chua.starter.datasearch.controller;
+package com.chua.starter.ip.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
-import com.chua.starter.datasearch.pojo.ip.IpLookupVO;
-import com.chua.starter.datasearch.service.IpLookupDataService;
 import com.chua.starter.common.support.api.annotation.TokenForIgnore;
+import com.chua.starter.ip.support.service.IpResolveService;
+import com.chua.starter.ip.support.vo.IpLookupVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,9 +36,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class IpLookupV2Controller {
 
     /**
-     * IP 归属地数据服务
+     * IP 归属地统一解析服务
      */
-    private final IpLookupDataService ipLookupDataService;
+    private final IpResolveService ipResolveService;
 
     /**
      * 查询 IP 归属地
@@ -53,7 +53,7 @@ public class IpLookupV2Controller {
     public ReturnResult<IpLookupVO> lookup(
             @RequestParam(value = "ip", required = false) String ip) {
         try {
-            IpLookupVO result = ipLookupDataService.lookup(ip);
+            IpLookupVO result = ipResolveService.lookup(ip);
             return result == null
                     ? ReturnResult.error("无可用 IP 归属地数据源：" + (ip == null ? "" : ip))
                     : ReturnResult.ok(result);

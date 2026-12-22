@@ -49,7 +49,6 @@ graph LR
 | --- | --- | --- | --- |
 | ExchangeRateV2Controller | `/v2/exchange-rate` | 1 | spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/ExchangeRateV2Controller.java |
 | HolidayV2Controller | `/v2/holiday` | 1 | spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/HolidayV2Controller.java |
-| IpLookupV2Controller | `/v2/ip` | 1 | spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/IpLookupV2Controller.java |
 | LocationV2Controller | `/v2/location` | 1 | spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/LocationV2Controller.java |
 | TyphoonV2Controller | `/v2/typhoon` | 2 | spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/TyphoonV2Controller.java |
 | WeatherV2Controller | `/v2/weather` | 1 | spring-support-datasearch-starter/src/main/java/com/chua/starter/datasearch/controller/WeatherV2Controller.java |

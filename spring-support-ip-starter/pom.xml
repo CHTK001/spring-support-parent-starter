@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Spring Support IP Starter - IP 转物理地址（归属地）完整业务
+
+    从 spring-support-common-starter（IptablesService / IptablesServiceImpl / IpProperties）与
+    spring-support-datasearch-starter（IpLookupDataService / IpLookupVO / IpLookupV2Controller）
+    合并成的唯一实现（一类业务一个模块，禁止两份实现分叉）：
+
+    1. `/v2/ip/lookup` 公共归属地查询端点（前端 ReIpText 顶栏 IP 提示）
+    2. `IpResolveService` 内部服务门户：`transferAddress`（日志/登录审计用 GeoCity）
+       与 `lookup`（前端契约 IpLookupVO）共用同一份解析器与缓存
+    3. 懒加载：`IpPosition` 解析器（ip2region / geoip2 等本地库）首次使用时才构造，
+       启动阶段不读库；后台预热线程按需提前加载，不阻塞 ApplicationReady
+    4. 异步处理：解析在独立守护线程池上执行，同 IP 并发请求合并为一次解析，
+       调用方按超时等待，超时即返回可读失败而不是把 Tomcat 线程钉在库初始化上
+
+    解析器 SPI 契约在 utils：`com.chua.common.support.network.ip.IpPosition`
+    （实现由 utils-support-ip2region-starter / geoip2 等按需引入，未装即降级为空结果）。
+
+    @author CH
+    @version 4.0.0.51
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+
+    <artifactId>spring-support-ip-starter</artifactId>
+    <description>IP 转物理地址（归属地）：统一解析服务（懒加载 + 异步）与 /v2/ip/lookup 端点</description>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <dependencies>
+        <!-- 平台契约：@TokenForIgnore 等注解由 common-starter 提供，不引入完整 OAuth 客户端栈 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- 解析器 SPI 契约来源：IpPosition / GeoCity / GeoSetting（实现在 utils 数据源模块，宿主按需引入） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- 自动配置契约：@AutoConfiguration、@ConditionalOn*、@ConfigurationProperties 注解来源 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+
+        <!-- MVC 契约：IpLookupV2Controller 是 @RestController，需 GetMapping/RequestParam 等类型，容器由宿主提供 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc</artifactId>
+        </dependency>
+
+        <!-- 配置元数据生成：plugin.ip.* 在 IDE 中的补全提示，只在编译期使用 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-configuration-processor</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Swagger 注解契约（provided）：@Tag/@Operation/@Schema 编译期可见，knife4j 运行时由宿主提供 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-swagger-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- 单元测试：版本由继承的 spring-boot-dependencies 统一管理，仅用 JUnit 5 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

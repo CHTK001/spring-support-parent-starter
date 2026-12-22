@@ -123,6 +123,10 @@ public record DbColumnDef(
     /** 单个 ENUM / SET 取值的长度上限（与内核一致）。 */
     private static final int MAX_ENUM_VALUE_LENGTH = 255;
 
+    /** 固定的 ON UPDATE 精度语法；Matcher 仍按调用创建。 */
+    private static final java.util.regex.Pattern ON_UPDATE_PRECISION =
+            java.util.regex.Pattern.compile("^(?:CURRENT_TIMESTAMP|NOW)\\(([0-9]{1,2})\\)$");
+
     /**
      * 规整构造器：白名单校验全部前置，非法直接拒绝。
      *
@@ -280,7 +284,7 @@ public record DbColumnDef(
         if (compact.equals("CURRENT_TIMESTAMP") || compact.equals("NOW")) {
             return "CURRENT_TIMESTAMP";
         }
-        var matcher = java.util.regex.Pattern.compile("^(?:CURRENT_TIMESTAMP|NOW)\\(([0-9]{1,2})\\)$").matcher(compact);
+        var matcher = ON_UPDATE_PRECISION.matcher(compact);
         if (!matcher.matches()) {
             throw new IllegalArgumentException("ON UPDATE 只支持 CURRENT_TIMESTAMP / NOW()（可带 0~6 位小数秒）");
         }

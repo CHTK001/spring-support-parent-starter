@@ -47,6 +47,9 @@ public class UserLoggerPointcutAdvisor extends AbstractLoggerPointcutAdvisor {
      */
     private static final String DATE_FORMAT_PATTERN = "yyyy-MM-dd HH:mm:ss";
 
+    /** 日志时间格式化器（不可变且线程安全，类级复用避免每次记日志重解析） */
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern(DATE_FORMAT_PATTERN);
+
     /**
      * 匿名用户标识
      */
@@ -90,7 +93,7 @@ public class UserLoggerPointcutAdvisor extends AbstractLoggerPointcutAdvisor {
         long costTime = System.currentTimeMillis() - startTime;
         // 获取当前时间
         Date currentTime = new Date();
-        String formattedTime = DateTimeFormatter.ofPattern(DATE_FORMAT_PATTERN)
+        String formattedTime = DATE_FORMATTER.withLocale(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT))
                 .format(currentTime.toInstant().atZone(ZoneId.systemDefault()));
         // 获取用户名
         String username = getUsername();

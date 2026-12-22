@@ -1,6 +1,6 @@
 # spring-support-datasearch-starter
 
-数据检索服务化 starter：把天气 / 定位 / 台风 / 汇率 / 节假日 / IP 归属地的多来源数据归一成前端唯一契约，以 `/v2/**` 匿名接口暴露，并附带供应商余额查询、目录 / 定价 / 限制的共用内核。在 spring-support 体系中它是「平台可选增强」共享库：ai / system / monitor 等各类 Servlet Web 宿主引入即生效；数据源 SPI 来自底层 `utils-support-datasearch-starter`，本模块负责自动装配、HTTP 契约与数据归一。
+数据检索服务化 starter：把天气 / 定位 / 台风 / 汇率 / 节假日的多来源数据归一成前端唯一契约，以 `/v2/**` 匿名接口暴露，并附带供应商余额查询、目录 / 定价 / 限制的共用内核。在 spring-support 体系中它是「平台可选增强」共享库：ai / system / monitor 等各类 Servlet Web 宿主引入即生效；数据源 SPI 来自底层 `utils-support-datasearch-starter`，本模块负责自动装配、HTTP 契约与数据归一。
 
 ## 1. 架构图
 
@@ -10,9 +10,9 @@ flowchart TB
         FE["前端顶栏 / 日历 / 供应商管理页"]
     end
     subgraph MOD["spring-support-datasearch-starter（本模块，spring 层共享库）"]
-        CFG["DataSearchServiceConfiguration<br/>@AutoConfiguration，11 个 @Bean"]
-        CTRL["6 个 /v2/** 控制器"]
-        SVC["5 个数据服务实现"]
+        CFG["DataSearchServiceConfiguration<br/>@AutoConfiguration，9 个 @Bean"]
+        CTRL["5 个 /v2/** 控制器"]
+        SVC["4 个数据服务实现"]
         KERNEL["credit/ 余额查询内核<br/>provider/ 供应商目录 / 定价 / 限制内核"]
         CFG --> CTRL --> SVC
         KERNEL -.->|"META-INF/services 装载"| SPI
@@ -30,7 +30,7 @@ flowchart TB
 
 放在 spring 层的原因：这套能力是平台可选增强，各类宿主都可能要，而 spring 层不得反向依赖 api 层，故下沉为共享库，api 业务层与 spring 业务层共用同一份实现（原实现位于 `spring-api-support-common-service-starter`，已迁出）。
 
-内部分层：**自动装配**（`DataSearchServiceConfiguration`）→ **接入层**（6 个控制器，只做参数接收、异常兜底与 `ReturnResult` 包装）→ **服务层**（5 个服务实现，承载 WMO 天气码优先、时间归一、风圈报文解析、去重、缓存等归一规则）→ **SPI 数据源层**（`SpiProviders#list` 装载，本模块不写死任何一家上游）。
+内部分层：**自动装配**（`DataSearchServiceConfiguration`）→ **接入层**（5 个控制器，只做参数接收、异常兜底与 `ReturnResult` 包装）→ **服务层**（4 个服务实现，承载 WMO 天气码优先、时间归一、风圈报文解析、去重、缓存等归一规则）→ **SPI 数据源层**（`SpiProviders#list` 装载，本模块不写死任何一家上游）。
 
 ## 2. 核心流程图
 
@@ -60,13 +60,12 @@ flowchart TB
 | 台风列表 / 详情 | `TyphoonV2Controller` + `TyphoonDataService` / `TyphoonDataServiceImpl` | `GET /v2/typhoon/active`、`GET /v2/typhoon/detail` |
 | 汇率概览 | `ExchangeRateV2Controller` + `ExchangeRateDataService` / `ExchangeRateDataServiceImpl` | `GET /v2/exchange-rate/overview` |
 | 节假日 | `HolidayV2Controller` + `HolidayDataService` / `HolidayDataServiceImpl` | `GET /v2/holiday/get` |
-| IP 归属地 | `IpLookupV2Controller` + `IpLookupDataService` / `IpLookupDataServiceImpl` | `GET /v2/ip/lookup` |
 | SPI 装载 | `SpiProviders#list(Class)`（底层 `ServiceProvider#collectDistinct()` 按实现类去重、保序，失败返回空列表） | 各 `*DataServiceImpl` 内部调用 |
 | 余额查询内核 | `CreditQueries` / `CreditQueryProvider`（23 个内置实现）/ `CreditSigner` / `CreditHttp` / `CreditExpressions` | `CreditQueries#query(CreditQuery)`（供账户页与 AI 供应商页调用，无 HTTP 端点） |
 | 供应商目录 / 定价 / 限制 / 能力位 | `ProviderRegistries` / `ProviderPricings` / `ProviderLimits` / `ProviderModelCatalogs` / `ProviderModelMetrics` / `ProviderCapabilities` + 6 条 `provider.spi` 接口 | `META-INF/services` 装载，供 ai / 监控侧消费 |
 | 响应包装 | `ReturnResult.ok/error`（HTTP 200 + 业务码） | 全部控制器端点 |
 
-七个端点全部标注 `@TokenForIgnore`（顶栏与日历在登录前就可能渲染，必须匿名可访问）。除台风详情的 `id` 外参数全部可选，启动期 HEAD 探测不带查询串也要能命中映射。
+六个端点全部标注 `@TokenForIgnore`（顶栏与日历在登录前就可能渲染，必须匿名可访问）。除台风详情的 `id` 外参数全部可选，启动期 HEAD 探测不带查询串也要能命中映射。
 
 ## 4. Bean 能力矩阵
 
@@ -78,13 +77,11 @@ flowchart TB
 | `typhoonDataService` | `TyphoonDataService`（实现类 `TyphoonDataServiceImpl`） | 同上 | 可 | 台风列表 / 详情服务端调用 |
 | `exchangeRateDataService` | `ExchangeRateDataService`（实现类 `ExchangeRateDataServiceImpl`） | 同上 | 可 | 汇率最新价 + 周期涨跌 |
 | `holidayDataService` | `HolidayDataService`（实现类 `HolidayDataServiceImpl`） | 同上 | 可 | 节假日按年查询 |
-| `ipLookupDataService` | `IpLookupDataService`（实现类 `IpLookupDataServiceImpl`） | 同上 | 可 | IP 归属地解析（本地库，无外呼） |
 | `weatherV2Controller` | `WeatherV2Controller` | 同上 | 可 | MVC 映射 `/v2/weather/overview` |
 | `locationV2Controller` | `LocationV2Controller`（复用 `weatherDataService`） | 同上 | 可 | MVC 映射 `/v2/location/resolve` |
 | `typhoonV2Controller` | `TyphoonV2Controller` | 同上 | 可 | MVC 映射 `/v2/typhoon/*` |
 | `exchangeRateV2Controller` | `ExchangeRateV2Controller` | 同上 | 可 | MVC 映射 `/v2/exchange-rate/overview` |
 | `holidayV2Controller` | `HolidayV2Controller` | 同上 | 可 | MVC 映射 `/v2/holiday/get` |
-| `ipLookupV2Controller` | `IpLookupV2Controller` | 同上 | 可 | MVC 映射 `/v2/ip/lookup` |
 
 说明：服务实现类虽标了 `@Service`，但多数宿主只扫自己的子包、扫不到 `com.chua.starter.datasearch`，实际装配走自动配置；`@ConditionalOnMissingBean` 保证两条路径不重复注册。本模块没有 `@ConfigurationProperties` Bean、没有 `WebMvcConfigurer` / `Filter` / 定时任务 Bean；唯一的配置读取是类级 `@ConditionalOnProperty`。
 
@@ -94,7 +91,7 @@ flowchart TB
 
 | 配置路径 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `plugin.datasearch.enabled` | `Boolean` | `true`（`matchIfMissing = true`，不配置也生效） | 整体开关；`false` 时 6 个控制器与 5 个数据服务都不注册 |
+| `plugin.datasearch.enabled` | `Boolean` | `true`（`matchIfMissing = true`，不配置也生效） | 整体开关；`false` 时 5 个控制器与 4 个数据服务都不注册 |
 
 以下是代码内固定默认值（不是配置项，修改需改源码），便于对照前端预期：
 
@@ -107,7 +104,6 @@ flowchart TB
 | 汇率数据源与兜底 | `open-exchange-rate` → `frankfurter` → `er-api` | `ExchangeRateDataServiceImpl` |
 | 汇率外呼超时 / 历史缓存 | 8 秒；10 分钟、上限 64 条 | `ExchangeRateDataServiceImpl` |
 | 节假日年份合法区间 | 1900–2200，越界或缺省取当年 | `HolidayDataServiceImpl` |
-| IP 归属地进程内缓存 / 默认解析器 | 2048 条（满后清空重建）；`ip2region` | `IpLookupDataServiceImpl` |
 
 ### 5.1 逐项配置示例
 
@@ -117,7 +113,7 @@ flowchart TB
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---|
-| `plugin.datasearch.enabled` | 数据检索服务化整体开关；`false` 时 6 个 `/v2/**` 控制器与 5 个数据服务 Bean 全部不注册 | `true`（`matchIfMissing = true`，不配置也生效） |
+| `plugin.datasearch.enabled` | 数据检索服务化整体开关；`false` 时 5 个 `/v2/**` 控制器与 4 个数据服务 Bean 全部不注册 | `true`（`matchIfMissing = true`，不配置也生效） |
 
 开启（默认即开启，可整段省略）：
 
@@ -179,20 +175,19 @@ java -jar my-service.jar
 curl -s "http://localhost:8080/v2/weather/overview?city=杭州&days=3&hours=12"
 curl -s "http://localhost:8080/v2/exchange-rate/overview?symbols=USD/CNY,USD/EUR&period=1m"
 curl -s "http://localhost:8080/v2/holiday/get?year=2026"
-curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 ```
 
-7 个端点（天气 / 定位 / 台风列表 / 台风详情 / 汇率 / 节假日 / IP 归属地）全部匿名可访问，参数全部可选（除台风详情 `id`），返回统一为 `ReturnResult` 包装（HTTP 200 + 业务码）。
+6 个端点（天气 / 定位 / 台风列表 / 台风详情 / 汇率 / 节假日）全部匿名可访问，参数全部可选（除台风详情 `id`），返回统一为 `ReturnResult` 包装（HTTP 200 + 业务码）。
 
 ### 5.3 生产注意事项
 
-1. **匿名暴露面**：7 个 `/v2/**` 端点都标注 `@TokenForIgnore`（顶栏与日历在登录前就要出数），不做登录鉴权。若网关侧需要收敛，请自行加 IP 白名单 / 限流，不要把这些端点当成受保护接口。
+1. **匿名暴露面**：6 个 `/v2/**` 端点都标注 `@TokenForIgnore`（顶栏与日历在登录前就要出数），不做登录鉴权。若网关侧需要收敛，请自行加 IP 白名单 / 限流，不要把这些端点当成受保护接口。
 2. **失败语义**：数据源不可用时返回 HTTP 200 + `ReturnResult.error` 失败码，不是 4xx/5xx；调用方（前端或网关聚合层）必须判业务码，不要按 HTTP 状态码重试。空数组（如无活跃台风、某年无节假日数据）是权威结论，与失败码含义不同。
 3. **外呼与超时**：天气 / 定位 / 台风 / 汇率 / 节假日会外呼三方数据源；汇率外呼超时 8 秒、历史缓存 10 分钟（上限 64 条）。防火墙需放行对应外网域名；完全隔离的内网环境这些接口会稳定返回失败码（属预期，前端应回落三方或内置表）。
-4. **IP 归属地依赖可选**：不引入 ip2region / geoip2 实现依赖时，仅 `/v2/ip/lookup` 返回失败码，其余接口不受影响。
-5. **关闭要成套**：`plugin.datasearch.enabled=false` 后 11 个 Bean 全部不注册，前端会探测不到能力；建议同步关闭前端能力开关（`app.yaml` 的 `other.capabilities` 对应项），避免前端反复 HEAD 探测落空。
-6. **路径冲突**：宿主里若还留有旧的同路径控制器（如 api 侧 `/v2/ip/lookup` 旧实现），启动会报 `Ambiguous handler methods mapped`；引入 `spring-support-monitor-starter` 的宿主由 `DatasearchConflictResolve` 自动移走旧控制器，其余宿主需自行保留一处。
-7. **Bean 覆盖即退让**：11 个自动配置 Bean 均带 `@ConditionalOnMissingBean`，宿主自建同类型 Bean 时本模块对应 Bean 自动让位；替换后请自行保证新实现的能力完整（如 IP 库加载、缓存语义）。
+4. **IP 归属地不在本模块**：`/v2/ip/lookup` 已迁到 `spring-support-ip-starter`，需要归属地查询的宿主引入该模块并另装 ip2region / geoip2 实现依赖；本模块不受影响。
+5. **关闭要成套**：`plugin.datasearch.enabled=false` 后 9 个 Bean 全部不注册，前端会探测不到能力；建议同步关闭前端能力开关（`app.yaml` 的 `other.capabilities` 对应项），避免前端反复 HEAD 探测落空。
+6. **路径冲突**：宿主里若还留有同路径控制器（如 api 侧自己实现的 `/v2/holiday/get`），启动会报 `Ambiguous handler methods mapped`；部署侧保留一处即可，本模块 Bean 带 `@ConditionalOnMissingBean`，宿主自建同类型 Bean 时自动退让。
+7. **Bean 覆盖即退让**：9 个自动配置 Bean 均带 `@ConditionalOnMissingBean`，宿主自建同类型 Bean 时本模块对应 Bean 自动让位；替换后请自行保证新实现的能力完整。
 
 ## 6. 使用方式
 
@@ -217,7 +212,6 @@ plugin:
 ```bash
 curl -s "http://localhost:8080/v2/weather/overview?city=杭州&days=3&hours=12"
 curl -s "http://localhost:8080/v2/holiday/get?year=2026"
-curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 ```
 
 不需要 `@ComponentScan` 覆盖 `com.chua.starter.datasearch`——本模块用自动配置注册 Bean。服务端也可跳过 HTTP 直接注入 `WeatherDataService` 等接口调用（无可用数据源时返回 `null`，由调用方降级）。
@@ -231,7 +225,7 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 | `org.projectlombok:lombok` | `provided`，仅编译期；运行期不需要 |
 | `io.swagger.core.v3:swagger-annotations` | 仅文档注解，缺失不影响功能 |
 | `org.jsoup:jsoup`（1.24.1） | 必需（随模块传递）；余额/定价内核读官方价格页用 |
-| ip2region / geoip2 实现依赖 | **宿主可选**：不引入时 `/v2/ip/lookup` 返回失败码，其余接口不受影响 |
+| ip2region / geoip2 实现依赖 | 不在本模块范围：IP 归属地已迁到 `spring-support-ip-starter`，需要时由宿主引入该模块并另装实现依赖 |
 
 测试仅用 JUnit 5（`junit-jupiter`），不引 `spring-boot-starter-test`（会传递 mockito，项目规约禁用）。
 
@@ -239,7 +233,7 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 
 **适用**：
 
-- 宿主要给前端顶栏 / 日历提供天气、定位、台风、汇率、节假日、IP 归属地数据，且希望「后台统一出数、前端不直连三方」。
+- 宿主要给前端顶栏 / 日历提供天气、定位、台风、汇率、节假日数据，且希望「后台统一出数、前端不直连三方」。
 - 多个宿主（ai / system / monitor / api 业务层）需要同一份 `/v2/**` 实现，避免各写一份。
 - 供应商管理页需要查上游余额（`credit/` 内核）或读供应商目录 / 定价 / 限制（`provider/` 内核）。
 
@@ -249,7 +243,7 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 - 需要**写**节假日数据（`/v2/holiday-manage/sync`）的场景：本模块不读也不写 `sys_holiday` 表，同步由 system 模块的 `SysHolidayController` 负责。
 - 全文检索 / 向量检索等「搜索」需求：本模块是结构化数据源归一，不是搜索引擎。
 
-**与相邻模块的取舍**：只要 SPI、不要 HTTP 契约 → 只依赖 `utils-support-datasearch-starter`，自己消费 `WeatherProvider` 等接口；api 业务层宿主 → 经 `spring-api-support-common-service-starter` 传递依赖本模块，不要在 api 侧重写同名控制器；`spring-support-ai-starter` 依赖本模块以获取 utils 层 `UsageParser` / `ModelMetricsProvider` / `UsagePricingReconciler` 契约（会同时带上 `/v2/**` 接口）；`spring-support-monitor-starter` 的 `MonitorAutoConfiguration` 注册 `DatasearchConflictResolve`，把宿主里旧的 `/v2/holiday/get`、`/v2/ip/lookup` 控制器移走，避免同路径双映射。前端能力开关见 `app.yaml` 的 `other.capabilities`（`weather` / `location` / `typhoon` / `exchangeRate` / `holiday` / `ipLookup`）。
+**与相邻模块的取舍**：只要 SPI、不要 HTTP 契约 → 只依赖 `utils-support-datasearch-starter`，自己消费 `WeatherProvider` 等接口；api 业务层宿主 → 经 `spring-api-support-common-service-starter` 传递依赖本模块，不要在 api 侧重写同名控制器；`spring-support-ai-starter` 依赖本模块以获取 utils 层 `UsageParser` / `ModelMetricsProvider` / `UsagePricingReconciler` 契约（会同时带上 `/v2/**` 接口）。前端能力开关见 `app.yaml` 的 `other.capabilities`（`weather` / `location` / `typhoon` / `exchangeRate` / `holiday`；`ipLookup` 属 `spring-support-ip-starter` 的 `/v2/ip/lookup`）。
 
 ## 8. 扩展点
 
@@ -261,7 +255,7 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 
 **限制机制 `ProviderLimitMechanism`（`provider.limit` 包）**：内置链 `ManualLimitMechanism`（order 10）→ `DocLimitMechanism`（order 20）→ `HeaderLimitMechanism`（order 30），由 `ProviderLimitMechanisms` 调度、`ProviderLimitCollector#collect` 输出可解释报告。扩展两种方式（同一 `kind()` 只保留一个，Spring Bean 优先）：声明为 `@Component` / `@Bean` 后调 `ProviderLimitMechanisms#install(...)`；或在 `META-INF/services/com.chua.starter.datasearch.provider.limit.ProviderLimitMechanism` 登记（无 Spring 上下文时走 `ServiceLoader`）。
 
-**Bean 覆盖**：11 个自动配置 Bean 全部带 `@ConditionalOnMissingBean`，宿主自建同类型 Bean（如自定义 `IpLookupV2Controller` 或 `WeatherDataService` 实现）时本模块对应 Bean 自动退让，可整体替换某个能力。
+**Bean 覆盖**：9 个自动配置 Bean 全部带 `@ConditionalOnMissingBean`，宿主自建同类型 Bean（如自定义 `WeatherDataService` 实现）时本模块对应 Bean 自动退让，可整体替换某个能力。
 
 ## 9. 常见问题
 
@@ -275,14 +269,14 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 仓库当前基于 Spring Boot 4.1.2。本模块自动配置经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册（Boot 3 起的标准机制，本模块**没有** `spring.factories`）；Servlet 依赖为 `jakarta.servlet-api`（jakarta 命名空间）；条件注解与 MVC 注解均为当前版本标准用法，无已废弃 API。
 
 **Q4：启动报 `Ambiguous handler methods mapped`？**
-宿主里还有旧的同路径控制器（如 api 侧 `SysIpController` 同样映射 `/v2/ip/lookup`）。部署侧保留一处即可；本模块 Bean 带 `@ConditionalOnMissingBean`，宿主自建同名控制器时自动退让。引入 `spring-support-monitor-starter` 的宿主由 `DatasearchConflictResolve` 自动移走旧控制器。另注意：日志出现 `Cannot find cache named 'redis-cache-600'` 不是本模块抛的——本模块 IP 归属地直接消费 `IpPosition` SPI + 进程内缓存，不走 `IptablesService`。
+宿主里还有同路径的自建控制器（如 api 侧自己实现的 `/v2/holiday/get`）。部署侧保留一处即可；本模块 Bean 带 `@ConditionalOnMissingBean`，宿主自建同类型 Bean 时自动退让。IP 归属地的 `/v2/ip/lookup` 已归 `spring-support-ip-starter`，与本模块不再冲突。
 
 ## 能力矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 配置开关（共 1 处 ConditionalOnProperty） | 支持 | `plugin.datasearch.enabled`（`DataSearchServiceConfiguration` 类级，`havingValue="true"` + `matchIfMissing=true` + Servlet Web 双条件，详见模块 README 开关表） |
-| HTTP 端点 | 支持 | /v2/exchange-rate,/v2/holiday,/v2/ip,/v2/location,/v2/typhoon,/v2/weather |
+| HTTP 端点 | 支持 | /v2/exchange-rate,/v2/holiday,/v2/location,/v2/typhoon,/v2/weather |
 | SPI 提供（Spi 注解） | 支持 | 注解名：100milionseek、agnes、aihubmix、anthropic、billing、chatgpt、coarena、commandcode、copilot、custom、deepseek、expression、grok-cli、host、minimax、minimax-platform、mistral、modelscope、moonshot、moss、new-api、ollama、openai、opencode、opencode-console、openrouter、ppio、qianfan、registry、runcrate、sensenova、shusheng、stepfun、sub2api、tokenrhythm、trae-cn、volc-plan、xai、xiaomi-mimo、zai |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 

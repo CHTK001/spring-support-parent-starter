@@ -1,4 +1,4 @@
-package com.chua.starter.datasearch.pojo.ip;
+package com.chua.starter.ip.support.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 

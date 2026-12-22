@@ -113,6 +113,8 @@
         <module>spring-support-configcenter-starter</module>    <!-- 配置中心 -->
         <!-- 数据检索服务化模块：把 utils 层 datasearch SPI 暴露成 /v2/weather、/v2/location、/v2/typhoon -->
         <module>spring-support-datasearch-starter</module>
+        <!-- IP 转物理地址（归属地）：统一解析服务（懒加载 + 异步）与 /v2/ip/lookup -->
+        <module>spring-support-ip-starter</module>
         <!-- 数据库扩展模块 -->
 <!-- 监控和日志模块 -->
         <module>spring-support-logger-starter</module>         <!-- 日志采集/检索（客户端+服务端一体） -->
@@ -730,6 +732,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-datasearch-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- IP 转物理地址（归属地）：统一解析服务 + /v2/ip/lookup -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-ip-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 采集平台模块（/v2/collect/**）。

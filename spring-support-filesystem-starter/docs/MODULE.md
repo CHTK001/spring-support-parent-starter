@@ -1,4 +1,4 @@
-模块：spring-support-filesystem-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-filesystem-starter｜构建：pom.xml｜最后更新：2026-12-18
+模块：spring-support-filesystem-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-filesystem-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -40,6 +40,7 @@
 
 ## 4. 任务：已完成
 
+- ~~194 运行态 filesystem jar 与源码对齐，收敛 `/v2/file/upload` 重复 Handler~~（2026-12-22，证据：`mvn -o -q clean package -DskipTests` EXIT=0；新 jar 的 `javap` 显示 `FileObjectController` 仅含 `view`、无 `upload`；与相册 jar 同批部署后真实上传 200、匿名回显 200）
 - ~~移除自研实时协同 hub，改由 Yjs + y-websocket 承担实时层~~（2026-12-18，证据：删除 `collab/FileCollabHub.java`、`/{id}/hub*` 四个端点与 `hubSeq/hubCtx` 参数、`FileSystemAutoConfiguration` 的 hub Bean、`FileStorageProperties.CollabPersistConfig.hubPath`；`mvn -o -q -pl spring-support-filesystem-starter -DskipTests compile` EXIT=0）
 - ~~模块级总开关缺省开启：`plugin.filesystem.enable` 改 `matchIfMissing=true` + 属性默认 `true`~~（2026-12-16，证据：compile EXIT=0、8787 `/v2/file/dir` 回 405 证明路由已装配、18170 启动日志「文件服务器已挂载 /fs/*」）
 
@@ -48,12 +49,13 @@
 
 ## 5. 任务：进行中
 
+- 服务器本地文件预览端点（2026-12-22 开始）：在 `/v2/file/dir` 目录浏览契约下增加受权限保护的本地文件预览，复用 `dir-list` 开关与路径边界；datasource 的 BulkImportDialog 通过真实鉴权请求转 Blob URL 交给 ReFilePicker。验证预览类型、大小上限、路径穿透与浏览器真实预览。
 - 206/200 直吐与 zip 打包流式化（2026-12-14 开始，阻塞/下一步：`FileStorageServerFilter` 的 `copyAtMost` 分块拷贝 + `canPassthroughStream` 门禁已落盘且 `mvn -o -q compile` EXIT=0，门户测试 6/6 已过；真实对象存储后端运行时与浏览器验收未跑，补齐证据后移 §4）
 
 ## 6. 任务：未完成
 
 - 矩阵行为运行时结论需真实链路复验（原因：矩阵按代码扫描填充；前置：启宿主真实调用）
-- 194 的 `D:\monitor\upgrade-20261202\lib` 仍是带 `FileCollabHub` 的旧 filesystem jar（源码已删 hub）；下一次发版换 jar 后 `/hub*` 端点才会真正 404，未发版前旧端点仍在（前端已不再调用）
+- 206/200 直吐真实对象存储运行时与浏览器验收仍未单独完成（相册验收已真实验证单次上传/回显路径）
 
 ## 7. 上下文说明（大任务后必更新）
 
@@ -64,4 +66,5 @@
 - 当前有效口径：206/200 直吐与 zip 打包统一走 `copyAtMost(in, out, limit)` 分块拷贝（8KB 缓冲），禁止整读进堆（`readAllBytes`/`ByteArrayOutputStream` 整包）；需要整字节的转换链路（format=pdf/docx/xlsx、inner、图片处理）保持整读且不得走 passthrough（`canPassthroughStream` 门禁与 `canServeRange` 同源）
 - 易踩坑：框架 `ServerResponse.resolveBody()` 中 `body` 优先、`rawOutput` 次之——流式写出后不得再 `setBody(byte[])`（会覆盖且堆峰值回弹）；`getOutputStream()` 写出后须 `response.end()` 收口；passthrough 失败的目录回退只认「能列出非空子项」（空结果不足以区分空目录与读取失败）
 - 最近一次大任务结论：2026-12-14 完成 206/passthrough/zip 三条路径流式化（编译 EXIT=0），真实对象存储后端运行时未实测（§5 进行中）
+- 2026-12-22 相册部署期间同步替换 filesystem jar：`FileObjectController` 的旧 `upload` 字节码已从运行态移除，common-service 的 `SysFileUploadController` 成为 `/v2/file/upload` 唯一映射；实测上传 200、匿名回显 200。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

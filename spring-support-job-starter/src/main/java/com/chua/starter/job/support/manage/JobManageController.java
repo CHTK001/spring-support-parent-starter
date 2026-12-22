@@ -9,6 +9,7 @@ import com.chua.starter.job.support.manage.dto.JobScheduleDTO;
 import com.chua.starter.job.support.manage.dto.JobSpecDTO;
 import com.chua.starter.job.support.manage.dto.JobStatusDTO;
 import com.chua.starter.job.support.manage.vo.JobDurationStatsVO;
+import com.chua.starter.job.support.manage.vo.JobEngineVO;
 import com.chua.starter.job.support.manage.vo.JobExecutorVO;
 import com.chua.starter.job.support.manage.vo.JobFailureTopVO;
 import com.chua.starter.job.support.manage.vo.JobLinkMetricsVO;
@@ -329,5 +330,19 @@ public class JobManageController {
     @GetMapping("/metrics")
     public ReturnResult<JobLinkMetricsVO> linkMetrics() {
         return governance.linkMetrics();
+    }
+
+    /**
+     * 当前调度引擎身份与能力清单。
+     *
+     * <p>页面据此决定「执行模式 / 工作流 / Worker 治理 / 在线日志」等区块的可见性；
+     * 本地引擎只声明单机执行，外部引擎才可能带广播、分片等能力。</p>
+     *
+     * @return 引擎名与能力快照
+     */
+    @Operation(summary = "调度引擎能力")
+    @GetMapping("/engine")
+    public ReturnResult<JobEngineVO> engine() {
+        return governance.engine();
     }
 }

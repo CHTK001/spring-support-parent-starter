@@ -143,7 +143,7 @@ flowchart LR
 | apiCorsFilterRegistrationBean | ApiCorsConfiguration | `plugin.api.cors.enable`（`matchIfMissing=true`，缺省即装配） | CorsFilter，来源白名单放行（白名单为空则不放行任何跨域来源） |
 | apiSecurityHeaderFilterRegistrationBean | ApiCorsConfiguration | 同上（安全头恒写入，`plugin.api.security.header.enable` 当前不参与判断） | 安全响应头，order=MIN_VALUE+10 |
 | permissionControlInterceptor | PermissionControlConfiguration | `plugin.api.permission.enable`（缺省开） | `/**` 权限拦截，排除 `/error`、`/actuator/**` |
-| defaultAuthService / authService | CommonConfiguration | 无 `AuthService` / 无 `IptablesService` 时兜底（`@ConditionalOnMissingBean`） | 鉴权实现 |
+| defaultAuthService / authService | CommonConfiguration | 无 `AuthService` 时兜底（`@ConditionalOnMissingBean`） | 鉴权实现 |
 | nonceSignInitializer / restTemplate / watchPointcutAdvisor | CommonConfiguration | 恒定 | Nonce 初始化、带 traceId 的 RestTemplate、`@Watch` 切面 |
 | asyncExecutor / sharedThreadPoolTaskExecutor / taskDecorator | AsyncThreadPoolConfiguration | `plugin.async.enable`（缺省开） | 双执行器 + MdcTaskDecorator |
 | defaultObjectMapper / objectMapperBuilder | JacksonConfiguration | `@ConditionalOnMissingBean` | 恒装配；`include-null` 决定 ALWAYS / NON_NULL |
@@ -678,10 +678,10 @@ ParameterLogFilter 的装配条件是 `matchIfMissing=false`，不显式配置 `
 | `...support.network` | `UserAgent` 解析；`...support.network.quality` 为 IP 质量检测，`...support.network.client` 为 WebClient 执行器 SPI 适配 |
 | `...support.oauth` | `AuthService` / `CurrentUser` 当前用户契约与权限判断 |
 | `...support.provider` | `CaptchaProvider` REST 端点 + 5 种 `CaptchaGenerator`、`OptionalProvider`（`/v1/option` SPI 选项目录） |
-| `...support.properties` | `AsyncThreadPoolProperties` / `CaptchaProperties` / `IpProperties` / `MessageConverterProperties` / `NonceSignProperties` / `NoticeProperties` / `OptionalProperties` |
+| `...support.properties` | `AsyncThreadPoolProperties` / `CaptchaProperties` / `MessageConverterProperties` / `NonceSignProperties` / `NoticeProperties` / `OptionalProperties` |
 | `...support.protocol` | 协议层占位 `ServletRequest` / `ServletResponse` |
 | `...support.serialize` / `deserialize` | JSON 数组 ↔ 字符串/Long 的 Jackson 双向适配 |
-| `...support.service` | `MailService`（文本/HTML/附件/告警通知，`@ConditionalOnBean(JavaMailSender)`）、`IptablesService`（IP→归属地，Redis 600s 缓存） |
+| `...support.service` | `MailService`（文本/HTML/附件/告警通知，`@ConditionalOnBean(JavaMailSender)`）；IP→归属地已迁至 `spring-support-ip-starter` 的 `IpResolveService` |
 | `...support.serviceinfo` | `/service-info` 端点、启动横幅、端点探测、认证过滤器、`ServiceInfoRegistry` |
 | `...support.text` / `xml` | `Json` / `Xml` 统一门面 |
 | `...support.trace` | `TrackContext`（方法级链路 ThreadLocal） |

@@ -2,18 +2,15 @@ package com.chua.starter.datasearch.configuration;
 
 import com.chua.starter.datasearch.controller.ExchangeRateV2Controller;
 import com.chua.starter.datasearch.controller.HolidayV2Controller;
-import com.chua.starter.datasearch.controller.IpLookupV2Controller;
 import com.chua.starter.datasearch.controller.LocationV2Controller;
 import com.chua.starter.datasearch.controller.TyphoonV2Controller;
 import com.chua.starter.datasearch.controller.WeatherV2Controller;
 import com.chua.starter.datasearch.service.ExchangeRateDataService;
 import com.chua.starter.datasearch.service.HolidayDataService;
-import com.chua.starter.datasearch.service.IpLookupDataService;
 import com.chua.starter.datasearch.service.TyphoonDataService;
 import com.chua.starter.datasearch.service.WeatherDataService;
 import com.chua.starter.datasearch.service.impl.ExchangeRateDataServiceImpl;
 import com.chua.starter.datasearch.service.impl.HolidayDataServiceImpl;
-import com.chua.starter.datasearch.service.impl.IpLookupDataServiceImpl;
 import com.chua.starter.datasearch.service.impl.TyphoonDataServiceImpl;
 import com.chua.starter.datasearch.service.impl.WeatherDataServiceImpl;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -25,9 +22,12 @@ import org.springframework.context.annotation.Bean;
 /**
  * 数据检索服务化自动配置。
  *
- * <p>天气 / 定位 / 台风 / 汇率 / 节假日 / IP 归属地六个控制器与五个数据服务由本配置注册，
+ * <p>天气 / 定位 / 台风 / 汇率 / 节假日五个控制器与四个数据服务由本配置注册，
  * 宿主引入依赖即生效，不要求 {@code @ComponentScan} 覆盖 {@code com.chua.starter.datasearch}
  * （多数宿主只扫自己的子包，扫不到这里）。</p>
+ *
+ * <p>IP 归属地（{@code /v2/ip/lookup}）已迁到 {@code spring-support-ip-starter}：它与登录审计、
+ * 用户资料、AI 用量共用同一个解析服务与结果缓存，不再由本模块各维护一份。</p>
  *
  * <p>生效条件：</p>
  * <ul>
@@ -95,17 +95,6 @@ public class DataSearchServiceConfiguration {
     }
 
     /**
-     * IP 归属地数据服务（本地 IP 库解析，无外呼）
-     *
-     * @return IP 归属地数据服务
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public IpLookupDataService ipLookupDataService() {
-        return new IpLookupDataServiceImpl();
-    }
-
-    /**
      * 顶栏天气接口
      *
      * @param weatherDataService 天气数据服务
@@ -164,17 +153,5 @@ public class DataSearchServiceConfiguration {
     @ConditionalOnMissingBean
     public HolidayV2Controller holidayV2Controller(HolidayDataService holidayDataService) {
         return new HolidayV2Controller(holidayDataService);
-    }
-
-    /**
-     * IP 归属地接口
-     *
-     * @param ipLookupDataService IP 归属地数据服务
-     * @return IP 归属地控制器
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public IpLookupV2Controller ipLookupV2Controller(IpLookupDataService ipLookupDataService) {
-        return new IpLookupV2Controller(ipLookupDataService);
     }
 }

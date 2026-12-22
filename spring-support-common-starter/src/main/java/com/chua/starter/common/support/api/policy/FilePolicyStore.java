@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -75,6 +76,8 @@ public class FilePolicyStore implements PolicyStore {
      * 快照文件名时间格式（字典序即时间序，故用定宽 yyyyMMdd-HHmmss-SSS）。
      */
     private static final DateTimeFormatter SNAPSHOT_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
+
+    private static final DateTimeFormatter NOW_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
 
     /**
      * 保留快照份数（超出删最旧）。
@@ -518,6 +521,6 @@ public class FilePolicyStore implements PolicyStore {
      * @return 时间文本
      */
     private static String now() {
-        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        return LocalDateTime.now().format(NOW_FORMATTER.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
     }
 }

@@ -1,4 +1,4 @@
-模块：spring-support-job-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-job-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：spring-support-job-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-job-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -38,6 +38,8 @@
 
 
 ## 4. 任务：已完成
+
+- ~~为主机 NTP 作业提供调度契约接线~~（2026-12-22，证据：common-server 通过 `JobOperator` 登记 `server.ntp.sync`；本模块未新增业务规则；NTP 门户影子测试 `2/2` 通过）
 
 - ~~默认开改造：`plugin.job.manage.enable` 治理端点改为缺省开启（Bean 条件 matchIfMissing=true + 属性默认 true），仍限 Servlet Web + 管理员权限~~（2026-12-16，证据：`JobAutoConfiguration` 两处注解、`JobProperties.ManageConfig.enable=true`；`mvn -o -q -pl spring-support-job-starter compile` EXIT=0；README 6 处口径同步；编码 BOM=0/FFFD=0）
 

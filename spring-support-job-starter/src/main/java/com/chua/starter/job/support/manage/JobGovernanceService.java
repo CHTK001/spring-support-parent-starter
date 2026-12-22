@@ -10,6 +10,7 @@ import com.chua.starter.job.support.cluster.LeaderElector;
 import com.chua.starter.job.support.dispatch.JobQuery;
 import com.chua.starter.job.support.dispatch.JobRuntime;
 import com.chua.starter.job.support.dispatch.JobSpec;
+import com.chua.starter.job.support.engine.JobEngine;
 import com.chua.starter.job.support.execute.JobExecutor;
 import com.chua.starter.job.support.execute.ScriptGlueHandlers;
 import com.chua.starter.job.support.handler.BeanJobHandler;
@@ -25,6 +26,7 @@ import com.chua.starter.job.support.manage.dto.JobScheduleDTO;
 import com.chua.starter.job.support.manage.dto.JobSpecDTO;
 import com.chua.starter.job.support.manage.dto.JobStatusDTO;
 import com.chua.starter.job.support.manage.vo.JobDurationStatsVO;
+import com.chua.starter.job.support.manage.vo.JobEngineVO;
 import com.chua.starter.job.support.manage.vo.JobExecutorVO;
 import com.chua.starter.job.support.manage.vo.JobFailureTopVO;
 import com.chua.starter.job.support.manage.vo.JobLinkMetricsVO;
@@ -121,9 +123,9 @@ public class JobGovernanceService {
     private final java.util.concurrent.ConcurrentHashMap<String, Long> onceDedupe = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
-     * 任务治理接口
+     * 调度引擎（{@code plugin.job.engine} 选中的实现；缺省为本地引擎）
      */
-    private final JobOperator jobOperator;
+    private final JobEngine jobEngine;
 
     /**
      * 执行日志读取侧
@@ -167,7 +169,7 @@ public class JobGovernanceService {
      * @return 分页结果
      */
     public ReturnResult<PageResult<JobRuntimeVO>> page(JobQuery query) {
-        PageResult<JobRuntime> source = jobOperator.page(query);
+        PageResult<JobRuntime> source = jobEngine.page(query);
         return ReturnResult.ok(toPage(source));
     }
 
@@ -179,7 +181,7 @@ public class JobGovernanceService {
      */
     public ReturnResult<List<JobRuntimeVO>> list(String group) {
         List<JobRuntimeVO> rows = new ArrayList<>();
-        for (JobRuntime runtime : jobOperator.list(group)) {
+        for (JobRuntime runtime : jobEngine.list(group)) {
             rows.add(toVo(runtime));
         }
         return ReturnResult.ok(backfillLastExecution(rows));
@@ -192,7 +194,7 @@ public class JobGovernanceService {
      * @return 运行态
      */
     public ReturnResult<JobRuntimeVO> detail(String jobKey) {
-        JobRuntimeVO vo = toVo(jobOperator.runtime(jobKey));
+        JobRuntimeVO vo = toVo(jobEngine.runtime(jobKey));
         if (vo == null) {
             return ReturnResult.error("任务不存在: " + jobKey);
         }
@@ -253,7 +255,7 @@ public class JobGovernanceService {
             spec.setJobKey(JobSpec.SCRIPT_JOB_KEY_PREFIX + IdUtils.createSnowflakeId());
         }
         ReturnResult<Boolean> result = execute("save", spec.getJobKey(),
-                () -> jobOperator.declare(spec));
+                () -> jobEngine.declare(spec));
         // 脚本任务保存成功后立即推送正文，执行器不必等下一次派发
         if (result.isOk()) {
             pushGlue(spec.getJobKey());
@@ -282,7 +284,7 @@ public class JobGovernanceService {
      */
     public ReturnResult<Boolean> updateSchedule(JobScheduleDTO dto) {
         return execute("schedule", dto == null ? null : dto.jobKey(),
-                () -> jobOperator.updateSchedule(dto.jobKey(), dto.scheduleType(), dto.scheduleTime()));
+                () -> jobEngine.updateSchedule(dto.jobKey(), dto.scheduleType(), dto.scheduleTime()));
     }
 
     /**
@@ -296,7 +298,7 @@ public class JobGovernanceService {
             return ReturnResult.illegal("enabled 不能为空");
         }
         boolean enabled = dto.enabled();
-        return execute("status", dto.jobKey(), () -> jobOperator.changeStatus(dto.jobKey(), enabled));
+        return execute("status", dto.jobKey(), () -> jobEngine.changeStatus(dto.jobKey(), enabled));
     }
 
     /**
@@ -313,7 +315,7 @@ public class JobGovernanceService {
         if (jobKey == null || jobKey.isBlank()) {
             return ReturnResult.illegal("jobKey 不能为空");
         }
-        JobRuntime runtime = jobOperator.runtime(jobKey);
+        JobRuntime runtime = jobEngine.runtime(jobKey);
         if (runtime == null) {
             return ReturnResult.error("任务不存在或未被更新: " + jobKey);
         }
@@ -333,7 +335,7 @@ public class JobGovernanceService {
         }
         // 手动触发前先推一次正文：执行器缓存缺失时也能跑起来
         pushGlue(jobKey);
-        return execute("trigger", jobKey, () -> jobOperator.trigger(jobKey));
+        return execute("trigger", jobKey, () -> jobEngine.trigger(jobKey));
     }
 
     /**
@@ -381,7 +383,7 @@ public class JobGovernanceService {
         spec.setDispatchMode(JobSpec.DISPATCH_LOCAL);
         boolean saved;
         try {
-            saved = jobOperator.declare(spec);
+            saved = jobEngine.declare(spec);
         } catch (RuntimeException ex) {
             log.warn("[job] 一次性派发临时登记失败 key={} handler={} cause={}", onceKey, handler, ex.getMessage());
             return ReturnResult.error("一次性派发登记失败: " + ex.getMessage());
@@ -391,10 +393,10 @@ public class JobGovernanceService {
         }
         boolean delivered;
         try {
-            delivered = jobOperator.trigger(onceKey);
+            delivered = jobEngine.trigger(onceKey);
         } finally {
             try {
-                jobOperator.remove(onceKey);
+                jobEngine.remove(onceKey);
             } catch (RuntimeException ignored) {
                 // 临时行删除失败只留一条停用行，不影响本次投递结论
             }
@@ -410,7 +412,7 @@ public class JobGovernanceService {
      * @return 是否成功
      */
     public ReturnResult<Boolean> remove(String jobKey) {
-        ReturnResult<Boolean> result = execute("remove", jobKey, () -> jobOperator.remove(jobKey));
+        ReturnResult<Boolean> result = execute("remove", jobKey, () -> jobEngine.remove(jobKey));
         if (result != null && result.isOk()) {
             // 台账行删了，执行器侧缓存的编译产物、类加载器与落盘片段也要一起释放，
             // 否则 ScriptProvider 缓存与临时目录只涨不落
@@ -675,6 +677,19 @@ public class JobGovernanceService {
     }
 
     /**
+     * 当前调度引擎的身份与能力清单。
+     *
+     * <p>页面据此决定「执行模式 / 工作流 / Worker 治理 / 在线日志」等区块的可见性：
+     * 本地引擎只支持单机执行，外部引擎（如 PowerJob）才可能声明广播、分片等模式。
+     * 治理层不得假设所有引擎同一组能力，校验也走同一份结果。</p>
+     *
+     * @return 引擎名 + 能力快照
+     */
+    public ReturnResult<JobEngineVO> engine() {
+        return ReturnResult.ok(new JobEngineVO(jobEngine.name(), jobEngine.capabilities()));
+    }
+
+    /**
      * 工作台概览: 本节点角色与选主态 + 任务与日志计数。
      *
      * @return 概览
@@ -693,7 +708,7 @@ public class JobGovernanceService {
         // 注意：历史脏数据里 sys_job_group 为 default 或空的行本就永远不会被 findDue 派发
         // （见 MybatisJobRepository#defaultGroup 的说明），按 group 收敛后它们不再出现在概览里，
         // 这是与实际可调度范围对齐的结果，不是丢数据。
-        List<JobRuntime> rows = jobOperator.list(group);
+        List<JobRuntime> rows = jobEngine.list(group);
         long totalJobs = 0L;
         long runningJobs = 0L;
         long stoppedJobs = 0L;

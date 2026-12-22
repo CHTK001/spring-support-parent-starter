@@ -13,8 +13,10 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Excel（xls / xlsx）工作簿读取器。
@@ -38,7 +40,8 @@ import java.util.List;
 final class DbExcelSheetReader {
 
     /** 日期时间单元格的输出格式，与 {@link DbTransferCodec} 的时间戳口径一致 */
-    private static final String DATE_TIME_PATTERN = "yyyy-MM-dd HH:mm:ss";
+    private static final DateTimeFormatter DATE_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
 
     /** 单个工作簿允许读取的最大行数，防止超大表把堆打满（与 CSV 侧同口径） */
     private static final int MAX_ROWS = 500_000;
@@ -131,7 +134,7 @@ final class DbExcelSheetReader {
             if (DateUtil.isCellDateFormatted(cell)) {
                 try {
                     return cell.getLocalDateTimeCellValue()
-                            .format(java.time.format.DateTimeFormatter.ofPattern(DATE_TIME_PATTERN));
+                            .format(DATE_TIME_FORMATTER.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
                 } catch (RuntimeException ignored) {
                     return formatter.formatCellValue(cell);
                 }

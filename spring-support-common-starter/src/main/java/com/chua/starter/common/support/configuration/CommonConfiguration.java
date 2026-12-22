@@ -13,8 +13,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import com.chua.starter.common.support.properties.*;
 import com.chua.starter.common.support.utils.NonceUtils;
 import org.springframework.core.env.Environment;
-import com.chua.starter.common.support.service.IptablesService;
-import com.chua.starter.common.support.service.impl.IptablesServiceImpl;
 import com.chua.starter.common.support.watch.WatchPointcutAdvisor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -31,7 +29,6 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
  */
 @EnableConfigurationProperties({
         ActuatorProperties.class,
-        IpProperties.class,
         NonceSignProperties.class,
 })
 @ComponentScan("com.chua.starter.common.support.service")
@@ -76,26 +73,6 @@ public class CommonConfiguration {
     @ConditionalOnMissingBean(AuthService.class)
     public AuthService authService() {
         return new AuthService.DefaultAuthService();
-    }
-
-    /**
-     * 创建IP访问控制服务实例。
-     * <p>
-     * iptables服务 提供基于配置的 IP 黑白名单访问控制，
-     * 不依赖系统 iptables 命令，仅在应用层做请求过滤。
-     * </p>
-     * @param ipProperties ip属性
-     * @return 认证服务的结果
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public IptablesService authService(IpProperties ipProperties) {
-        /**
-         * iptables服务impl。
-         * @param ipProperties ip属性
-         * @return iptables服务impl的结果
-         */
-        return new IptablesServiceImpl(ipProperties);
     }
 
     /**

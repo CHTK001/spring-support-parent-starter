@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.Generated;
 import org.slf4j.Logger;
@@ -35,6 +36,8 @@ public class DockerEngineClient {
    private static final int DEMUX_HEADER_LENGTH = 8;
    private static final int DEMUX_MAX_FRAME = 16777216;
    private static final ObjectMapper MAPPER = new ObjectMapper();
+   private static final DateTimeFormatter CLI_DATE_FORMATTER = DateTimeFormatter
+      .ofPattern("yyyy-MM-dd HH:mm:ss Z", Locale.ROOT);
    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5L)).build();
    private final String baseUrl;
 
@@ -387,7 +390,8 @@ public class DockerEngineClient {
    private static String epochToCliDate(long epochSecond) {
       return epochSecond <= 0L
          ? ""
-         : DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z").withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(epochSecond)) + " CST";
+          : CLI_DATE_FORMATTER.withLocale(Locale.getDefault(Locale.Category.FORMAT))
+             .withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(epochSecond)) + " CST";
    }
 
    private static String epochToIso(long epochSecond) {

@@ -1,4 +1,4 @@
-模块：spring-support-datapool-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datapool-starter｜构建：pom.xml｜最后更新：2026-12-21
+模块：spring-support-datapool-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-datapool-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -34,6 +34,7 @@
 
 ## 4. 任务：已完成
 
+- ~~六文件效率复核中的固定正则与 Excel 日期格式复用~~（2026-12-22，证据：`DbColumnDef` 原文 1–576、`DbExcelSheetReader` 原文 1–192 连续全文阅读；方法内固定 Pattern 1→0、Formatter 1→0，FORMAT Locale 仍逐调用读取；`mvn -o -f spring-support-datapool-starter/pom.xml compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS / EXIT=0，首轮重编译 2 文件；严格编码 BOM=0/NOT_UTF8=0/FFFD=0。未新增或执行本模块测试，非运行时验收）
 - ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 2 处改为 `ReflectUtils.loadClass(...)`（`JdbcDriverSupport` / `MiddlewareDriverSupport` 的外部驱动加载），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
 
 - ~~CDC 探测结果 60s 缓存（批量探测不反复连库）~~（2026-12-17 实现 / **2026-12-18 线上验证通过**，证据：`CdcCapabilityRegistry` 新增 `CACHE_TTL_MS=60000` / `CACHE_MAX_ENTRIES=256` / `CachedCapability` record 与 `fingerprintOf`（类型/地址/端口/库/账号/台账开关，不含口令），`probe` 拆成「查缓存 → `doProbe` → 回填」，**连接失败不缓存**。**部署**：本地 `mvn -o -pl spring-support-datapool-starter -DskipTests package` EXIT=0 → jar 1,570,486 B / SHA256 `785614EA1AA6EE0AD4123F34310B2FD95A209E483016A60BB604C2DA628E9DAB`，194 `upgrade-20261202\lib` 内旧包备份为 `*.bak-cache-20261218-112155`（1,568,012 B），按 `monitor.args` 精确匹配停 JVM（pid 42416）→ 覆盖 → `schtasks /Run /TN MonitorBackend`，落地 SHA 双端一致，就绪 740s（内存压力下）。**缓存与指纹失效实测**（194 直连 id=48，`temp/cdc-accept/verify-cache.log`）：置 1 后首次探测 **1.188s** `available=true/mysql-binlog`，立刻第二次 **0.206s**（命中缓存，约 6× 加速）同结论；`enabled=false` 后第一次 **0.095s** 即 `available=false`「未开启」（**没有拿到缓存的 true**，证明台账开关参与指纹）；再置 1 → **0.157s** 立刻回到 true；最后还原 0 → 0.076s false。全程 0.07~1.2s，无陈旧结论）
@@ -54,6 +55,9 @@
 
 ## 5. 任务：进行中
 
+- 六文件效率复核的完整人工阅读证据补齐（2026-12-22）：此前请求区间覆盖全文，但返回内容存在截断；须按较小区间补读缺失内容，不能以请求行数证明全文审阅。§4 本轮完成项仅证明授权代码修改的编译/测试/编码验证，不代表六文件审阅整体完成。
+- 逐文件效率复核（2026-12-22）：`BackupQueueService` 文件名/历史ID时间格式复用缓存时保留当前 FORMAT Locale；待本批编译与编码校验，队列业务和事务语义不变。
+
 
 - 自动校验未通过时的告警留痕（2026-12-16 开始；代码已落：`autoVerifyAndRecord(path, context)` 新重载，校验未通过或抛错时补一条 `BACKUP_VERIFY`（成功=0、明细复用 `verifyDetail`）；直接备份传 `logContext`、队列收口传 `taskContexts.get(id)`（get 不 remove，避免抢掉 `recordOperLog` 的操作人）；`mvn -o -f <module>/pom.xml compile` EXIT=0。**运行时未实测**：需「备份成功但产物校验失败」场景，现有环境无法自然构造；且本轮 `target/` 被他会话 `mvn clean` 清空、reactor 被 `spring-support-delta-lake-starter` 缺版本 POM 卡住，未重新打包部署。前置：下次整批时部署，并造一个校验必失败的产物后触发一次直接备份）
 - 备份中心增强浏览器复验（2026-12-14 开始；已收口，见 §4：2026-12-16 完成整批部署与全项复验，含导出三档与按表重试真实路径；剩余仅有 194 环境侧的整组刷新事项，见 §6）
@@ -70,6 +74,8 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
+- 六文件阅读证据更正（2026-12-22）：下文此前使用的“人工全文审阅”“全文读取”“连续全文阅读”表述不成立，应理解为“工具请求范围覆盖全文，已返回上下文的候选复核”；截断部分仍待补读。已验证的最小代码修改及编译、测试、编码结果不受影响，完整五维审阅任务仍在 §5，不能报告整体完成。
+- 六文件人工全文审阅（2026-12-22，行号为改前）：`DbColumnDef` 1–576，SHA256 前缀 `A43BE5E96FE29F5E`；分配：仅将 283 行固定 Pattern 提升；结构：312 行有序去重不可换无序集合，容量候选未改；重复计算：191/276/491/565/568 行隐式正则仅留候选；访问：逐字符校验与参数绑定保留；流水线：422 行 quoted 中间集合与异常分支 reduce 可再审，不改 DDL 语义。`DbExcelSheetReader` 1–192，SHA256 前缀 `503860B531B3CE01`；分配/重复计算：134 行日期 formatter 结构共享、每单元格仍读 FORMAT Locale；结构：96 行 matrix 容量可估但未改；访问：90 行首扫列宽是处理不等长行的契约；流水线：工作簿物化、公式求值失败回落均保留。自动文本扫描只作定位，不能替代上述人工审阅；无吞吐提升结论。
 - 关键类/入口：`DatapoolAutoConfiguration`（imports 单行；全包组件+Mapper 扫描）、`DatapoolProperties`（`enabled`/连接 TTL）、§4 已落的备份中心与文件表五端点（`DbConsoleController`）。
 - 2026-12-21 工具契约收口：`DatabaseToolService.ToolView` 返回 `officialUrl`，下载接口按产品选择 MySQL/PostgreSQL 官方直链；datapool jar `3A808B2E...` 已按 exploded-lib 口径发到 194，新 PID=6168。真实 PostgreSQL 下载 68,540,492 字节、按钮捕获 0%→98%、两次重下载成功，下载临时文件已清理。证据见进度列报告 §十一。
 - 当前有效口径：无 `@ConditionalOnProperty` 总开关行，随宿主装配生效（§2 原扫描行属实）；服务信息标志读 `properties.isEnabled()` 与 TTL 配置，改名需同步前端开关表。
