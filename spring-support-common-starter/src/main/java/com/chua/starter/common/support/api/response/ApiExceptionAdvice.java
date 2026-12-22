@@ -393,6 +393,53 @@ public class ApiExceptionAdvice implements org.springframework.context.Environme
         return ResponseEntity.status(e.getStatusCode()).body(ReturnResult.error(reason));
     }
 
+    /**
+     * 复用 API 异常映射，为浏览器异常视图提供同一套错误码与可读消息。
+     *
+     * @param e 异常
+     * @return 统一错误结果
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public ReturnResult<?> resolveForView(Exception e) {
+        if (e instanceof ResponseStatusException responseStatusException) {
+            return handleResponseStatusException(responseStatusException).getBody();
+        }
+        if (e instanceof AuthenticationException authenticationException) {
+            return handleAuthenticationException(authenticationException);
+        }
+        if (e instanceof BusinessException businessException) {
+            return handleBusinessException(businessException);
+        }
+        if (e instanceof IllegalArgumentException illegalArgumentException) {
+            return handleIllegalArgumentException(illegalArgumentException);
+        }
+        if (e instanceof IllegalStateException illegalStateException) {
+            return handleIllegalStateException(illegalStateException);
+        }
+        if (e instanceof UnsupportedOperationException unsupportedOperationException) {
+            return handleUnsupportedOperationException(unsupportedOperationException);
+        }
+        if (e instanceof NumberFormatException numberFormatException) {
+            return handleNumberFormatException(numberFormatException);
+        }
+        if (e instanceof HttpRequestMethodNotSupportedException methodNotSupportedException) {
+            return handleHttpRequestMethodNotSupportedException(methodNotSupportedException);
+        }
+        if (e instanceof HttpMediaTypeNotSupportedException mediaTypeNotSupportedException) {
+            return handleHttpMediaTypeNotSupportedException(mediaTypeNotSupportedException);
+        }
+        if (e instanceof NoResourceFoundException noResourceFoundException) {
+            return handleNoResourceFoundException(noResourceFoundException);
+        }
+        if (e instanceof NoHandlerFoundException noHandlerFoundException) {
+            return handleNoHandlerFoundException(noHandlerFoundException);
+        }
+        if (e instanceof RuntimeException runtimeException) {
+            return handleRuntimeException(runtimeException, null);
+        }
+        return handleException(e, null);
+    }
+
     // ==================== 数据库异常 ====================
 
     @ExceptionHandler(SQLException.class)

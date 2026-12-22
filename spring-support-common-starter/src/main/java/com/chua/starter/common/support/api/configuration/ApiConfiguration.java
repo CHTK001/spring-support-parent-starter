@@ -9,6 +9,7 @@ import com.chua.starter.common.support.api.encode.ApiResponseEncodeRegister;
 import com.chua.starter.common.support.api.encode.ApiResponseEncodeResponseBodyAdvice;
 import com.chua.starter.common.support.api.properties.ApiProperties;
 import com.chua.starter.common.support.api.response.ApiExceptionAdvice;
+import com.chua.starter.common.support.api.response.HtmlExceptionAdvice;
 import com.chua.starter.common.support.api.response.ApiUniformResponseBodyAdvice;
 import com.chua.common.support.application.GlobalSettingFactory;
 import com.chua.starter.common.support.application.ModuleEnvironmentRegistration;
@@ -299,6 +300,18 @@ public class ApiConfiguration implements EnvironmentAware  {
          * @return api异常advice的结果
          */
         return new ApiExceptionAdvice();
+    }
+
+    /**
+     * 浏览器异常视图处理器。
+     *
+     * @param apiExceptionAdvice 既有 API 异常映射器
+     * @return HTML 异常视图处理器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public HtmlExceptionAdvice htmlExceptionAdvice(ApiExceptionAdvice apiExceptionAdvice) {
+        return new HtmlExceptionAdvice(apiExceptionAdvice);
     }
 
     @Override

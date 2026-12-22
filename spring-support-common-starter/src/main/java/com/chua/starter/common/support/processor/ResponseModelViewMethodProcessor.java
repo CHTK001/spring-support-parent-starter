@@ -13,6 +13,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor;
 
 import java.io.IOException;
@@ -73,6 +74,10 @@ public class ResponseModelViewMethodProcessor extends RequestResponseBodyMethodP
     @Override
     public void handleReturnValue(Object returnValue, MethodParameter returnType, ModelAndViewContainer mavContainer
             , NativeWebRequest webRequest) throws IOException, HttpMediaTypeNotAcceptableException, HttpMessageNotWritableException {
+        if (returnValue == null) {
+            mavContainer.setRequestHandled(true);
+            return;
+        }
         ModelView<?> modelView = (ModelView<?>) returnValue;
         Object data = modelView.data();
         HttpStatusCode status = modelView.status();
@@ -112,9 +117,12 @@ public class ResponseModelViewMethodProcessor extends RequestResponseBodyMethodP
         boolean redirect = isRedirectViewName(viewName);
         boolean forward = viewName.startsWith("forward:");
         if (redirect) {
+            RedirectAttributesModelMap redirectModel = new RedirectAttributesModelMap();
+            redirectModel.addAllAttributes(modelView.redirectAttributes());
+            modelView.flashAttributes().forEach(redirectModel::addFlashAttribute);
+            mavContainer.setRedirectModel(redirectModel);
             mavContainer.setRedirectModelScenario(true);
-        }
-        if (forward || !redirect) {
+        } else if (forward || !redirect) {
             // 模型属性仅在非重定向（或重定向用于 flash 属性）场景写入；forward 场景同样携带
             mavContainer.getModel().addAllAttributes(modelView.model());
         }

@@ -29,6 +29,8 @@ import java.util.Map;
  *                  {@link #model()} 共同构成模板渲染目标，可为 {@code null}
  * @param model     视图模型属性（渲染模板用的变量），可为空
  * @param status    响应状态码；视图通道写入 {@code ModelAndViewContainer}，API 通道写入响应状态
+ * @param redirectAttributes 重定向 URL 参数，交给 {@code RedirectAttributesModelMap} 格式化
+ * @param flashAttributes    重定向后一次性可读的 Flash 属性
  * @author CH
  * @since 4.0.0
  */
@@ -37,13 +39,17 @@ public record ModelView<T>(
         MediaType mediaType,
         String viewName,
         Map<String, Object> model,
-        HttpStatus status) {
+        HttpStatus status,
+        Map<String, Object> redirectAttributes,
+        Map<String, Object> flashAttributes) {
 
     /**
      * 紧凑构造器：模型属性防御性不可变拷贝（允许 null 值），null 归一为空表。
      */
     public ModelView {
-        model = model == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(model));
+        model = immutableCopy(model);
+        redirectAttributes = immutableCopy(redirectAttributes);
+        flashAttributes = immutableCopy(flashAttributes);
     }
 
     /**
@@ -53,7 +59,7 @@ public record ModelView<T>(
      * @param mediaType 媒体类型
      */
     public ModelView(T data, MediaType mediaType) {
-        this(data, mediaType, null, Map.of(), null);
+        this(data, mediaType, null, Map.of(), null, Map.of(), Map.of());
     }
 
     /**
@@ -64,7 +70,7 @@ public record ModelView<T>(
      * @return ModelView实例，默认使用JSON媒体类型（API 通道）
      */
     public static <T> ModelView<T> create(T data) {
-        return new ModelView<>(data, MediaType.APPLICATION_JSON, null, Map.of(), null);
+        return new ModelView<>(data, MediaType.APPLICATION_JSON, null, Map.of(), null, Map.of(), Map.of());
     }
 
     /**
@@ -85,7 +91,7 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> view(String viewName) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, Map.of(), null);
+        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, Map.of(), null, Map.of(), Map.of());
     }
 
     /**
@@ -96,7 +102,7 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> view(String viewName, Map<String, Object> model) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, model, null);
+        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, model, null, Map.of(), Map.of());
     }
 
     /**
@@ -106,7 +112,43 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> redirect(String url) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null);
+        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null, Map.of(), Map.of());
+    }
+
+    /**
+     * 302 重定向并附加 URL 查询参数。
+     *
+     * @param url        重定向目标地址
+     * @param attributes 重定向 URL 参数
+     * @return ModelView实例
+     */
+    public static ModelView<String> redirect(String url, Map<String, Object> attributes) {
+        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null, attributes, Map.of());
+    }
+
+    /**
+     * 302 重定向并同时附加 URL 查询参数与 Flash 属性。
+     *
+     * @param url               重定向目标地址
+     * @param attributes        重定向 URL 参数
+     * @param flashAttributes   重定向后一次性可读的属性
+     * @return ModelView实例
+     */
+    public static ModelView<String> redirect(String url, Map<String, Object> attributes,
+                                             Map<String, Object> flashAttributes) {
+        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null,
+                attributes, flashAttributes);
+    }
+
+    /**
+     * 302 重定向并附加 Flash 属性。
+     *
+     * @param url            重定向目标地址
+     * @param flashAttributes 重定向后一次性可读的属性
+     * @return ModelView实例
+     */
+    public static ModelView<String> redirectWithFlash(String url, Map<String, Object> flashAttributes) {
+        return redirect(url, Map.of(), flashAttributes);
     }
 
     /**
@@ -116,7 +158,7 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> forward(String path) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, "forward:" + path, Map.of(), null);
+        return new ModelView<>(null, MediaType.TEXT_HTML, "forward:" + path, Map.of(), null, Map.of(), Map.of());
     }
 
     /**
@@ -126,7 +168,7 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withStatus(HttpStatus status) {
-        return new ModelView<>(data, mediaType, viewName, model, status);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes);
     }
 
     /**
@@ -136,7 +178,7 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withMediaType(MediaType mediaType) {
-        return new ModelView<>(data, mediaType, viewName, model, status);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes);
     }
 
     /**
@@ -146,7 +188,7 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withModel(Map<String, Object> model) {
-        return new ModelView<>(data, mediaType, viewName, model, status);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes);
     }
 
     /**
@@ -160,6 +202,73 @@ public record ModelView<T>(
         Map<String, Object> merged = new LinkedHashMap<>(model);
         merged.put(key, value);
         return new ModelView<>(data, mediaType, viewName,
-                Collections.unmodifiableMap(new LinkedHashMap<>(merged)), status);
+                Collections.unmodifiableMap(new LinkedHashMap<>(merged)), status,
+                redirectAttributes, flashAttributes);
+    }
+
+    /**
+     * 追加重定向 URL 参数。
+     *
+     * @param key   参数名
+     * @param value 参数值
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withRedirectAttribute(String key, Object value) {
+        Map<String, Object> merged = new LinkedHashMap<>(redirectAttributes);
+        merged.put(key, value);
+        return new ModelView<>(data, mediaType, viewName, model, status, merged, flashAttributes);
+    }
+
+    /**
+     * 追加 Flash 属性。
+     *
+     * @param key   属性名
+     * @param value 属性值
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withFlashAttribute(String key, Object value) {
+        Map<String, Object> merged = new LinkedHashMap<>(flashAttributes);
+        merged.put(key, value);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, merged);
+    }
+
+    /**
+     * 覆盖重定向 URL 参数。
+     *
+     * @param attributes 重定向 URL 参数
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withRedirectAttributes(Map<String, Object> attributes) {
+        return new ModelView<>(data, mediaType, viewName, model, status, attributes, flashAttributes);
+    }
+
+    /**
+     * 覆盖 Flash 属性。
+     *
+     * @param attributes Flash 属性
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withFlashAttributes(Map<String, Object> attributes) {
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, attributes);
+    }
+
+    /**
+     * 兼容五组件构造器。
+     *
+     * @param data      数据
+     * @param mediaType 媒体类型
+     * @param viewName  视图名
+     * @param model     视图模型
+     * @param status    响应状态
+     */
+    public ModelView(T data, MediaType mediaType, String viewName, Map<String, Object> model, HttpStatus status) {
+        this(data, mediaType, viewName, model, status, Map.of(), Map.of());
+    }
+
+    /**
+     * 复制模型属性并保持 null 值。
+     */
+    private static Map<String, Object> immutableCopy(Map<String, Object> source) {
+        return source == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(source));
     }
 }

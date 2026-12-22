@@ -34,9 +34,11 @@ import org.springframework.http.converter.yaml.MappingJackson2YamlHttpMessageCon
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.config.annotation.ContentNegotiationConfigurer;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -83,6 +85,25 @@ public class MessageConverterWebMvcConfigurer implements WebMvcConfigurer, Appli
     */
     public void addReturnValueHandlers(List<HandlerMethodReturnValueHandler> handlers) {
         handlers.add(new ResponseModelViewMethodProcessor(messageConverters));
+    }
+
+    @Override
+    /**
+     * 把 ModelView 返回值处理器同步接入异常处理器。
+     *
+     * <p>ExceptionHandlerExceptionResolver 有自己的一套返回值处理器；只注册到
+     * RequestMappingHandlerAdapter 会让普通 Controller 支持 ModelView，而 @ExceptionHandler
+     * 返回 ModelView 时仍被当成普通响应体序列化。</p>
+     *
+     * @param resolvers 异常解析器
+     */
+    public void extendHandlerExceptionResolvers(List<HandlerExceptionResolver> resolvers) {
+        for (HandlerExceptionResolver resolver : resolvers) {
+            if (resolver instanceof ExceptionHandlerExceptionResolver exceptionResolver) {
+                exceptionResolver.setCustomReturnValueHandlers(
+                        List.of(new ResponseModelViewMethodProcessor(messageConverters)));
+            }
+        }
     }
 
     @Override
