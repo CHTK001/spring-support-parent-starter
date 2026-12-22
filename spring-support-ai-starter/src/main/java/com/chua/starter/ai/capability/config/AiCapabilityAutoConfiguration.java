@@ -34,6 +34,8 @@ import com.chua.starter.ai.capability.search.WebSearchService;
 import com.chua.starter.ai.capability.setting.GlobalSettingReader;
 import com.chua.starter.ai.capability.setting.GlobalSettingStore;
 import com.chua.starter.ai.capability.setting.UserContextRunner;
+import com.chua.starter.ai.capability.sim.StoryStoreService;
+import com.chua.starter.ai.capability.sim.StoryStoreServiceImpl;
 import com.chua.starter.ai.capability.setting.UserIdentityProvider;
 import com.chua.starter.ai.support.configuration.image.ImageRecognitionClientManager;
 import com.chua.starter.ai.support.configuration.ocr.OcrClientManager;
@@ -332,6 +334,15 @@ public class AiCapabilityAutoConfiguration {
                                                        ObjectProvider<ChatClientResolver> chatClientResolver) {
         return new ImageKeywordExtractor(settingReader.getIfAvailable(),
                 ocrClientManager.getIfAvailable(), chatClientResolver.getIfAvailable());
+    }
+
+    /**
+     * 剧本模拟本地文件存储；设置读取器缺失时使用默认目录与自动建目录。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public StoryStoreService storyStoreService(ObjectProvider<GlobalSettingReader> settingReader) {
+        return new StoryStoreServiceImpl(settingReader.getIfAvailable());
     }
 
     /**

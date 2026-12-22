@@ -85,6 +85,16 @@ public class DataAccessExceptionAdvice {
     }
 
     /**
+     * 复用数据库异常的统一错误结果，供浏览器异常视图使用。
+     *
+     * @param e 数据访问异常
+     * @return 统一错误结果
+     */
+    public ReturnResult<?> resolveForView(DataAccessException e) {
+        return handleDataAccessException(e);
+    }
+
+    /**
      * 提取数据库约束错误的友好信息。
      *
      * @param message 消息

@@ -57,7 +57,7 @@ flowchart LR
 
 ## 三、能力清单
 
-- **Web 基础**：统一响应（`ApiUniformResponseBodyAdvice`）、全局异常（`ApiExceptionAdvice`）、消息转换器扩展（二进制 / XML）、`RequestParamsMapMethodArgumentResolver` 参数解析器（配合 `@RequestParamMapping` 一参多名）、静态资源映射（`/static/**`、`/webjars/**`）与 URL 解码修正、`ModelView` 数据/视图双模返回值。
+- **Web 基础**：统一响应（`ApiUniformResponseBodyAdvice`）、全局异常（`ApiExceptionAdvice` + `HtmlExceptionAdvice`：API 保持 `ReturnResult`，HTML/XHTML 走可配置错误视图）、消息转换器扩展（二进制 / XML）、`RequestParamsMapMethodArgumentResolver` 参数解析器（配合 `@RequestParamMapping` 一参多名）、静态资源映射（`/static/**`、`/webjars/**`）与 URL 解码修正、`ModelView` 数据/视图双模返回值。
 - **API 治理**：`@ApiVersion` 同路径多版本路由（经 `WebMvcRegistrations`）、`@ApiPlatform` / `@ApiProfile` / `@ApiDeprecated` / `@ApiInternal` / `@ApiMock` / `@ApiGray` / `@ApiFeature` 控制注解、请求 / 响应加解密、SPI 短名映射、`@Permission` 权限拦截。
 - **安全加固**：XHR Nonce 防重放（签名 + 时间戳）、请求指纹去重（409 + `X-Blocked-Reason: DUPLICATE_REQUEST`）、Actuator Basic 认证 + IP 白名单、安全响应头（CSP / HSTS / X-Content-Type-Options 等）、`/service-info` 可选认证。
 - **可观测**：MDC traceId 全链路传播（Servlet / RestTemplate / HttpClient / WebSocket / Reactor）、参数日志与慢请求告警、TracePortal 链路日志汇聚、`@Watch` 方法级链路追踪、`/service-info` 端点与启动横幅。

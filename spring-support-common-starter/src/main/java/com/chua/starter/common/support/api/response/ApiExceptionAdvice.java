@@ -404,6 +404,64 @@ public class ApiExceptionAdvice implements org.springframework.context.Environme
         if (e instanceof ResponseStatusException responseStatusException) {
             return handleResponseStatusException(responseStatusException).getBody();
         }
+        if (e instanceof MethodArgumentNotValidException notValidException) {
+            return handleMethodArgumentNotValidException(notValidException);
+        }
+        if (e instanceof BindException bindException) {
+            return handleBindException(bindException);
+        }
+        if (e instanceof ConstraintViolationException constraintViolationException) {
+            return handleConstraintViolationException(constraintViolationException);
+        }
+        if (e instanceof MissingServletRequestParameterException missingParameterException) {
+            return handleMissingServletRequestParameterException(missingParameterException);
+        }
+        if (e instanceof MethodArgumentTypeMismatchException mismatchException) {
+            return handleMethodArgumentTypeMismatchException(mismatchException);
+        }
+        if (e instanceof TypeMismatchException typeMismatchException) {
+            return handleTypeMismatchException(typeMismatchException);
+        }
+        if (e instanceof HttpMessageNotReadableException notReadableException) {
+            return handleHttpMessageNotReadableException(notReadableException);
+        }
+        if (e instanceof JsonProcessingException jsonProcessingException) {
+            return handleJsonProcessingException(jsonProcessingException);
+        }
+        if (e instanceof MaxUploadSizeExceededException uploadException) {
+            return handleMaxUploadSizeExceededException(uploadException);
+        }
+        if (e instanceof SQLIntegrityConstraintViolationException integrityException) {
+            return handleSQLIntegrityConstraintViolationException(integrityException);
+        }
+        if (e instanceof SQLSyntaxErrorException syntaxException) {
+            return handleSQLSyntaxErrorException(syntaxException);
+        }
+        if (e instanceof SQLException sqlException) {
+            return handleSQLException(sqlException);
+        }
+        if (e instanceof UnknownHostException || e instanceof ConnectException
+                || e instanceof SocketTimeoutException || e instanceof TimeoutException) {
+            return handleNetworkException(e);
+        }
+        if (e instanceof CompletionException completionException) {
+            return handleCompletionException(completionException);
+        }
+        if (e instanceof ExecutionException executionException) {
+            return handleExecutionException(executionException);
+        }
+        if (e instanceof CancellationException cancellationException) {
+            return handleCancellationException(cancellationException);
+        }
+        if (e instanceof RejectedExecutionException rejectedException) {
+            return handleRejectedExecutionException(rejectedException);
+        }
+        if (e instanceof InterruptedException interruptedException) {
+            return handleInterruptedException(interruptedException);
+        }
+        if (e instanceof RemoteExecutionException remoteExecutionException) {
+            return handleRemoteExecutionException(remoteExecutionException);
+        }
         if (e instanceof AuthenticationException authenticationException) {
             return handleAuthenticationException(authenticationException);
         }
@@ -433,6 +491,15 @@ public class ApiExceptionAdvice implements org.springframework.context.Environme
         }
         if (e instanceof NoHandlerFoundException noHandlerFoundException) {
             return handleNoHandlerFoundException(noHandlerFoundException);
+        }
+        if (e instanceof ClassCastException classCastException) {
+            return handleClassCastException(classCastException);
+        }
+        if (e instanceof NullPointerException nullPointerException) {
+            return handleNullPointerException(nullPointerException);
+        }
+        if (e instanceof ArrayIndexOutOfBoundsException arrayIndexException) {
+            return handleArrayIndexOutOfBoundsException(arrayIndexException);
         }
         if (e instanceof RuntimeException runtimeException) {
             return handleRuntimeException(runtimeException, null);
@@ -763,7 +830,9 @@ public class ApiExceptionAdvice implements org.springframework.context.Environme
      */
     public <T> ReturnResult<T> handleRuntimeException(RuntimeException e, HttpServletResponse response) {
         logError("运行时异常", e);
-        response.setContentType("application/json;charset=UTF-8");
+        if (response != null) {
+            response.setContentType("application/json;charset=UTF-8");
+        }
 
         // MyBatis 多结果异常
         if ("org.apache.ibatis.exceptions.TooManyResultsException".equals(e.getClass().getName())) {

@@ -1,6 +1,8 @@
 package com.chua.starter.common.support.model;
 
 import com.chua.starter.common.support.processor.ResponseModelViewMethodProcessor;
+import com.chua.starter.common.support.api.response.ApiExceptionAdvice;
+import com.chua.starter.common.support.api.response.HtmlExceptionAdvice;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
@@ -13,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -167,6 +170,26 @@ class ModelViewPortalTest {
     }
 
     /**
+     * 重定向 URL 参数与 Flash 属性：分别进入 RedirectAttributesModelMap 的两个通道。
+     */
+    @Test
+    void redirectAttributesSeparateQueryAndFlash() throws Exception {
+        Call call = new Call(BROWSER_ACCEPT);
+        ModelAndViewContainer container = new ModelAndViewContainer();
+        processor.handleReturnValue(ModelView.redirect("/home", Map.of("page", 2, "q", "spring"),
+                        Map.of("notice", "保存成功")), RETURN_TYPE, container, call.webRequest);
+
+        assertTrue(container.getModel() instanceof RedirectAttributesModelMap,
+                "重定向模型必须使用 RedirectAttributesModelMap");
+        RedirectAttributesModelMap redirectModel = (RedirectAttributesModelMap) container.getModel();
+        assertEquals("2", redirectModel.get("page"), "普通属性应作为 URL 参数交给 RedirectView");
+        assertEquals("spring", redirectModel.get("q"), "普通字符串参数应保留");
+        assertEquals("保存成功", redirectModel.getFlashAttributes().get("notice"),
+                "Flash 属性必须进入一次性 FlashMap");
+        assertTrue(redirectModel.getFlashAttributes().containsKey("notice"), "Flash 属性不得混进 URL 参数");
+    }
+
+    /**
      * 转发视图：forward(path) 视图名带前缀交给视图解析器。
      */
     @Test
@@ -225,6 +248,38 @@ class ModelViewPortalTest {
 
         assertTrue(container.isRequestHandled(), "通配 Accept 必须走 API 通道");
         assertTrue(call.body().contains("\"any\""), "必须写出 JSON 报文，实际 " + call.body());
+    }
+
+    /**
+     * null 返回值：处理器应完成请求，不再对 ModelView 做强制转换。
+     */
+    @Test
+    void nullReturnValueIsHandled() throws Exception {
+        Call call = new Call(MediaType.APPLICATION_JSON_VALUE);
+        ModelAndViewContainer container = new ModelAndViewContainer();
+
+        processor.handleReturnValue(null, RETURN_TYPE, container, call.webRequest);
+
+        assertTrue(container.isRequestHandled(), "null 返回值必须被安全处理");
+        assertEquals("", call.body(), "null 返回值不应产生响应体");
+    }
+
+    /**
+     * HTML 异常门户：复用 API 异常映射结果，转换成错误视图模型并保留 HTTP 状态码。
+     */
+    @Test
+    void htmlExceptionUsesSameErrorContract() {
+        Call call = new Call(BROWSER_ACCEPT);
+        HtmlExceptionAdvice advice = new HtmlExceptionAdvice(new ApiExceptionAdvice());
+
+        ModelView<?> result = advice.handleHtmlException(new IllegalArgumentException("参数错误"),
+                call.webRequest.getNativeRequest(HttpServletRequest.class));
+
+        assertEquals("error", result.viewName(), "默认错误视图名必须是 error");
+        assertEquals(HttpStatus.BAD_REQUEST, result.status(), "参数异常应保留 API 的 400 语义");
+        assertEquals("参数错误", result.model().get("message"), "HTML 错误页应复用 API 的可读消息");
+        assertEquals("C0400S0000", result.model().get("errorCode"), "错误码应进入视图模型");
+        assertEquals("/probe", result.model().get("path"), "请求路径应进入视图模型");
     }
 
     /**

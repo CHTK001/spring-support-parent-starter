@@ -25,6 +25,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
@@ -310,8 +311,9 @@ public class ApiConfiguration implements EnvironmentAware  {
      */
     @Bean
     @ConditionalOnMissingBean
-    public HtmlExceptionAdvice htmlExceptionAdvice(ApiExceptionAdvice apiExceptionAdvice) {
-        return new HtmlExceptionAdvice(apiExceptionAdvice);
+    public HtmlExceptionAdvice htmlExceptionAdvice(ApiExceptionAdvice apiExceptionAdvice,
+                                                   ObjectProvider<com.chua.starter.common.support.api.response.DataAccessExceptionAdvice> dataAccessAdvice) {
+        return new HtmlExceptionAdvice(apiExceptionAdvice, dataAccessAdvice.getIfAvailable());
     }
 
     @Override
