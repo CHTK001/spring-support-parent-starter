@@ -2,6 +2,7 @@ package com.chua.starter.datapool.support.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.starter.datapool.support.constants.DatapoolConstants;
 import com.chua.starter.datapool.support.entity.MsDatasource;
 import com.chua.starter.datapool.support.entity.MsDatasourceMetric;
 import com.chua.starter.datapool.support.mapper.MsDatasourceMapper;
@@ -55,15 +56,21 @@ public class DatasourceMetricServiceImpl implements DatasourceMetricService {
         if (datasourceId == null) {
             return ReturnResult.error("缺少数据源 ID");
         }
-        MsDatasource row;
-        try {
-            row = datasourceMapper.selectById(datasourceId);
-        } catch (RuntimeException e) {
-            return ReturnResult.error("读取数据源失败: " + e.getMessage());
+        // 应用主库（默认主数据源，id=0）不在台账里，但 probeOnly(0) 由宿主的 DataSource Bean 探活，
+        // 指标同样按 datasource_id=0 落库，让概览趋势 / 监控指标页签对它也可用。
+        boolean defaultDatasource = datasourceId == DatapoolConstants.DEFAULT_DATASOURCE_ID;
+        MsDatasource row = null;
+        if (!defaultDatasource) {
+            try {
+                row = datasourceMapper.selectById(datasourceId);
+            } catch (RuntimeException e) {
+                return ReturnResult.error("读取数据源失败: " + e.getMessage());
+            }
+            if (row == null) {
+                return ReturnResult.error("数据源不存在: " + datasourceId);
+            }
         }
-        if (row == null) {
-            return ReturnResult.error("数据源不存在: " + datasourceId);
-        }
+        String datasourceType = defaultDatasource ? "app" : row.getDatasourceType();
 
         // probeOnly 而不是 test：指标采集是定时行为，不该把台账的健康状态
         // 刷成「刚刚测过」，否则用户只是打开图表就改变了左栏的正常/异常徽标。
@@ -71,12 +78,12 @@ public class DatasourceMetricServiceImpl implements DatasourceMetricService {
         if (!probed.isOk() || probed.getData() == null) {
             // 探测本身失败（例如该类型没有 probe 实现）也留一条「未判定」的点：
             // 完全不记会让曲线在「探测不了」和「没采过」之间无法区分。
-            persist(datasourceId, row.getDatasourceType(), null, null, null, null, null,
+            persist(datasourceId, datasourceType, null, null, null, null, null,
                     probed.getMsg() == null ? "探测未执行" : probed.getMsg(), null);
             return probed;
         }
         DataSourceTestVO vo = probed.getData();
-        persist(datasourceId, row.getDatasourceType(),
+        persist(datasourceId, datasourceType,
                 Boolean.valueOf(vo.success()), vo.connectLatencyMs(), vo.sessionLatencyMs(),
                 vo.tunneled(), vo.connectionCount(),
                 vo.success() ? null : vo.message(), vo.serverStats());

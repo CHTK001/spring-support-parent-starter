@@ -1,6 +1,7 @@
 package com.chua.starter.datapool.support.controller;
 
 import com.chua.common.support.lang.code.ReturnResult;
+import com.chua.starter.datapool.support.constants.DatapoolConstants;
 import com.chua.starter.datapool.support.metric.DatasourceMetricStreamRegistry;
 import com.chua.starter.datapool.support.model.DatasourceMetricTrendVO;
 import com.chua.starter.datapool.support.service.DatasourceMetricService;
@@ -100,6 +101,11 @@ public class DatasourceMetricController {
      * @param datasourceId 数据源 ID
      */
     private void requireExisting(Long datasourceId) {
+        // 应用主库（默认主数据源，id=0）不在台账里，由宿主 DataSource Bean 提供，是合法目标
+        if (datasourceId != null
+                && datasourceId == DatapoolConstants.DEFAULT_DATASOURCE_ID) {
+            return;
+        }
         DatasourceService service = datasourceServiceProvider.getIfAvailable();
         if (service == null) {
             return;
