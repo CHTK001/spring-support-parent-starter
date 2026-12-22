@@ -50,15 +50,9 @@ IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处�
 - ~~删除旧实现：common 的 `IptablesService`/`IptablesServiceImpl`/`IpProperties` 与 `authService(IpProperties)` Bean；datasearch 的 `IpLookupDataService*`/`IpLookupVO`/`IpLookupV2Controller` 与两处 Bean 注册~~（2026-12-22，证据：全仓 `rg` 旧类名命中 0）
 - ~~api 侧消费者切换到 `IpResolveService`：system（用户/日志/手机号注册）、ai（用量）、oauth（登录审计）~~（2026-12-22，证据：三个模块 `mvn -o -q compile` EXIT=0）
 - ~~注册模块到 parent 根 POM 的 `<modules>` 与 `dependencyManagement`，并在 API 根 POM 补 `dependencyManagement`~~（2026-12-22，证据：`mvn -o -q install -pl spring-support-ip-starter` EXIT=0）
-
-## 5. 任务：进行中
-
-（无）
-
-## 6. 任务：未完成
-
 - ~~文档收口：datasearch README/docs（端点 7→6、Bean 11→9、`@TokenForIgnore` 7→6、`@Service` 5→4、删除 `IpLookupV2Controller`/`ipLookupDataService` 行与 `DatasearchConflictResolve`、`redis-cache-600` 说明）、common README/docs（删除 `IptablesService`/`IpProperties` 与 `@Service` 1 行）、api 侧 `SysIpController` javadoc 与 `system-starter` POM 注释改指向本模块~~（2026-12-22，证据：全仓 `rg` 仅剩本模块内对旧类名的历史说明）
 - ~~补齐本模块 `README.md`（架构图 / 核心流程 / 能力清单 / 配置 / 使用 / 注意事项 / FAQ）~~（2026-12-22，证据：`README.md` 与 `docs/MODULE.md` 口径一致）
+- ~~spring 仓三模块与 api 仓四模块全量编译~~（2026-12-22，证据：`mvn -o -q -DskipTests install` 两仓 EXIT=0；改动文件 19 个 BOM=0 / FFFD=0）
 
 ## 5. 任务：进行中
 
