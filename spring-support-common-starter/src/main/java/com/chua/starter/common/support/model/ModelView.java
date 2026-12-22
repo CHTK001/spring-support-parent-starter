@@ -2,7 +2,11 @@ package com.chua.starter.common.support.model;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
 
+import java.io.InputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -31,6 +35,7 @@ import java.util.Map;
  * @param status    响应状态码；视图通道写入 {@code ModelAndViewContainer}，API 通道写入响应状态
  * @param redirectAttributes 重定向 URL 参数，交给 {@code RedirectAttributesModelMap} 格式化
  * @param flashAttributes    重定向后一次性可读的 Flash 属性
+ * @param downloadFilename   下载文件名；非空时 API 通道写入 attachment 响应头
  * @author CH
  * @since 4.0.0
  */
@@ -41,7 +46,8 @@ public record ModelView<T>(
         Map<String, Object> model,
         HttpStatus status,
         Map<String, Object> redirectAttributes,
-        Map<String, Object> flashAttributes) {
+        Map<String, Object> flashAttributes,
+        String downloadFilename) {
 
     /**
      * 紧凑构造器：模型属性防御性不可变拷贝（允许 null 值），null 归一为空表。
@@ -59,7 +65,7 @@ public record ModelView<T>(
      * @param mediaType 媒体类型
      */
     public ModelView(T data, MediaType mediaType) {
-        this(data, mediaType, null, Map.of(), null, Map.of(), Map.of());
+        this(data, mediaType, null, Map.of(), null, Map.of(), Map.of(), null);
     }
 
     /**
@@ -70,7 +76,7 @@ public record ModelView<T>(
      * @return ModelView实例，默认使用JSON媒体类型（API 通道）
      */
     public static <T> ModelView<T> create(T data) {
-        return new ModelView<>(data, MediaType.APPLICATION_JSON, null, Map.of(), null, Map.of(), Map.of());
+        return new ModelView<>(data, MediaType.APPLICATION_JSON, null, Map.of(), null, Map.of(), Map.of(), null);
     }
 
     /**
@@ -91,7 +97,7 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> view(String viewName) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, Map.of(), null, Map.of(), Map.of());
+        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, Map.of(), null, Map.of(), Map.of(), null);
     }
 
     /**
@@ -102,7 +108,7 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> view(String viewName, Map<String, Object> model) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, model, null, Map.of(), Map.of());
+        return new ModelView<>(null, MediaType.TEXT_HTML, viewName, model, null, Map.of(), Map.of(), null);
     }
 
     /**
@@ -112,7 +118,7 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> redirect(String url) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null, Map.of(), Map.of());
+        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null, Map.of(), Map.of(), null);
     }
 
     /**
@@ -123,7 +129,7 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> redirect(String url, Map<String, Object> attributes) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null, attributes, Map.of());
+        return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null, attributes, Map.of(), null);
     }
 
     /**
@@ -137,7 +143,7 @@ public record ModelView<T>(
     public static ModelView<String> redirect(String url, Map<String, Object> attributes,
                                              Map<String, Object> flashAttributes) {
         return new ModelView<>(null, MediaType.TEXT_HTML, "redirect:" + url, Map.of(), null,
-                attributes, flashAttributes);
+                attributes, flashAttributes, null);
     }
 
     /**
@@ -158,7 +164,52 @@ public record ModelView<T>(
      * @return ModelView实例
      */
     public static ModelView<String> forward(String path) {
-        return new ModelView<>(null, MediaType.TEXT_HTML, "forward:" + path, Map.of(), null, Map.of(), Map.of());
+        return new ModelView<>(null, MediaType.TEXT_HTML, "forward:" + path, Map.of(), null, Map.of(), Map.of(), null);
+    }
+
+    /**
+     * 文件下载，使用 attachment 处置方式并保持 Resource 流式输出。
+     *
+     * @param resource 文件资源
+     * @param filename 下载文件名
+     * @return 文件下载 ModelView
+     */
+    public static ModelView<Resource> download(Resource resource, String filename) {
+        return download(resource, filename, MediaType.APPLICATION_OCTET_STREAM);
+    }
+
+    /**
+     * 文件下载，使用指定媒体类型。
+     *
+     * @param resource  文件资源
+     * @param filename  下载文件名
+     * @param mediaType 文件媒体类型
+     * @return 文件下载 ModelView
+     */
+    public static ModelView<Resource> download(Resource resource, String filename, MediaType mediaType) {
+        return new ModelView<>(resource, mediaType, null, Map.of(), null, Map.of(), Map.of(), filename);
+    }
+
+    /**
+     * 字节数组下载。
+     *
+     * @param content  文件内容
+     * @param filename 下载文件名
+     * @return 文件下载 ModelView
+     */
+    public static ModelView<Resource> download(byte[] content, String filename) {
+        return download(new ByteArrayResource(content), filename);
+    }
+
+    /**
+     * 输入流下载，响应转换器负责消费输入流，不在此处预读。
+     *
+     * @param input    文件输入流
+     * @param filename 下载文件名
+     * @return 文件下载 ModelView
+     */
+    public static ModelView<Resource> download(InputStream input, String filename) {
+        return download(new InputStreamResource(input), filename);
     }
 
     /**
@@ -168,7 +219,7 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withStatus(HttpStatus status) {
-        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes, downloadFilename);
     }
 
     /**
@@ -178,7 +229,7 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withMediaType(MediaType mediaType) {
-        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes, downloadFilename);
     }
 
     /**
@@ -188,7 +239,7 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withModel(Map<String, Object> model) {
-        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes, downloadFilename);
     }
 
     /**
@@ -203,7 +254,7 @@ public record ModelView<T>(
         merged.put(key, value);
         return new ModelView<>(data, mediaType, viewName,
                 Collections.unmodifiableMap(new LinkedHashMap<>(merged)), status,
-                redirectAttributes, flashAttributes);
+                redirectAttributes, flashAttributes, downloadFilename);
     }
 
     /**
@@ -216,7 +267,7 @@ public record ModelView<T>(
     public ModelView<T> withRedirectAttribute(String key, Object value) {
         Map<String, Object> merged = new LinkedHashMap<>(redirectAttributes);
         merged.put(key, value);
-        return new ModelView<>(data, mediaType, viewName, model, status, merged, flashAttributes);
+        return new ModelView<>(data, mediaType, viewName, model, status, merged, flashAttributes, downloadFilename);
     }
 
     /**
@@ -229,7 +280,7 @@ public record ModelView<T>(
     public ModelView<T> withFlashAttribute(String key, Object value) {
         Map<String, Object> merged = new LinkedHashMap<>(flashAttributes);
         merged.put(key, value);
-        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, merged);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, merged, downloadFilename);
     }
 
     /**
@@ -239,7 +290,7 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withRedirectAttributes(Map<String, Object> attributes) {
-        return new ModelView<>(data, mediaType, viewName, model, status, attributes, flashAttributes);
+        return new ModelView<>(data, mediaType, viewName, model, status, attributes, flashAttributes, downloadFilename);
     }
 
     /**
@@ -249,7 +300,17 @@ public record ModelView<T>(
      * @return 新 ModelView 实例
      */
     public ModelView<T> withFlashAttributes(Map<String, Object> attributes) {
-        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, attributes);
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, attributes, downloadFilename);
+    }
+
+    /**
+     * 覆盖下载文件名。
+     *
+     * @param filename 下载文件名；传 null 清除下载标识
+     * @return 新 ModelView 实例
+     */
+    public ModelView<T> withDownloadFilename(String filename) {
+        return new ModelView<>(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes, filename);
     }
 
     /**
@@ -262,7 +323,15 @@ public record ModelView<T>(
      * @param status    响应状态
      */
     public ModelView(T data, MediaType mediaType, String viewName, Map<String, Object> model, HttpStatus status) {
-        this(data, mediaType, viewName, model, status, Map.of(), Map.of());
+        this(data, mediaType, viewName, model, status, Map.of(), Map.of(), null);
+    }
+
+    /**
+     * 兼容七组件构造器。
+     */
+    public ModelView(T data, MediaType mediaType, String viewName, Map<String, Object> model, HttpStatus status,
+                     Map<String, Object> redirectAttributes, Map<String, Object> flashAttributes) {
+        this(data, mediaType, viewName, model, status, redirectAttributes, flashAttributes, null);
     }
 
     /**

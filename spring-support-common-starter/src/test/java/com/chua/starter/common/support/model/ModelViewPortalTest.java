@@ -3,6 +3,8 @@ package com.chua.starter.common.support.model;
 import com.chua.starter.common.support.processor.ResponseModelViewMethodProcessor;
 import com.chua.starter.common.support.api.response.ApiExceptionAdvice;
 import com.chua.starter.common.support.api.response.HtmlExceptionAdvice;
+import com.chua.starter.common.support.configuration.MessageConverterWebMvcConfigurer;
+import com.chua.starter.common.support.properties.MessageConverterProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
@@ -11,11 +13,15 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.ResourceHttpMessageConverter;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
+import org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -52,7 +58,8 @@ class ModelViewPortalTest {
      * 处理器：真实 Jackson 消息转换器（显式 ObjectMapper 绕开关闭的无参构造器）。
      */
     private final ResponseModelViewMethodProcessor processor =
-            new ResponseModelViewMethodProcessor(List.of(new MappingJackson2HttpMessageConverter(new ObjectMapper())));
+            new ResponseModelViewMethodProcessor(List.of(new MappingJackson2HttpMessageConverter(new ObjectMapper()),
+                    new ResourceHttpMessageConverter()));
 
     /**
      * 返回类型（取自探针方法签名的真实 {@link MethodParameter}）。
@@ -283,6 +290,43 @@ class ModelViewPortalTest {
     }
 
     /**
+     * 直接返回能力：ModelView 处理器必须优先于内置 ResponseBody 处理器。
+     */
+    @Test
+    void directReturnHandlerPrecedesBuiltInResponseBodyHandler() throws Exception {
+        RequestMappingHandlerAdapter adapter = new RequestMappingHandlerAdapter();
+        List<org.springframework.http.converter.HttpMessageConverter<?>> converters = List.of(
+                new MappingJackson2HttpMessageConverter(new ObjectMapper()), new ResourceHttpMessageConverter());
+        adapter.setReturnValueHandlers(new ArrayList<>(List.of(
+                new RequestResponseBodyMethodProcessor(converters), processor)));
+
+        MessageConverterWebMvcConfigurer mvcConfigurer =
+                new MessageConverterWebMvcConfigurer(new MessageConverterProperties());
+        mvcConfigurer.postProcessAfterInitialization(adapter, "requestMappingHandlerAdapter");
+
+        assertTrue(adapter.getReturnValueHandlers().getFirst() instanceof ResponseModelViewMethodProcessor,
+                "ModelView 直接返回必须先于内置 ResponseBody 处理器");
+    }
+
+    /**
+     * 文件下载：直接返回 ModelView.download，写出附件头和真实二进制内容。
+     */
+    @Test
+    void directDownloadWritesAttachmentAndBytes() throws Exception {
+        Call call = new Call(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+        ModelAndViewContainer container = new ModelAndViewContainer();
+
+        processor.handleReturnValue(ModelView.download("hello".getBytes(StandardCharsets.UTF_8), "报告.txt"),
+                RETURN_TYPE, container, call.webRequest);
+
+        assertTrue(container.isRequestHandled(), "下载响应必须直接处理");
+        assertTrue(call.header("Content-Disposition").contains("attachment"), "下载必须写 attachment 头");
+        assertEquals("报告.txt", ContentDisposition.parse(call.header("Content-Disposition")).getFilename(),
+                "下载文件名必须保留 UTF-8 文件名");
+        assertEquals("hello", call.body(), "下载内容必须逐字节保持一致");
+    }
+
+    /**
      * 支持判定的门户断言：ModelView 作为返回类型被识别。
      */
     @Test
@@ -385,6 +429,10 @@ class ModelViewPortalTest {
 
         private String body() {
             return body.toStringUtf8();
+        }
+
+        private String header(String name) {
+            return headers.getOrDefault(name, "");
         }
 
         private static Object defaultValue(Class<?> type) {

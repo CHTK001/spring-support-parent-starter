@@ -2,6 +2,8 @@ package com.chua.starter.common.support.processor;
 
 import com.chua.starter.common.support.model.ModelView;
 import org.springframework.core.MethodParameter;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
@@ -17,6 +19,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -97,7 +100,31 @@ public class ResponseModelViewMethodProcessor extends RequestResponseBodyMethodP
             // 空体：仅状态码（如 204 语义），不触发消息转换器
             return;
         }
+        applyDownloadHeaders(modelView, outputMessage);
         writeWithMessageConverters(data, returnType, inputMessage, outputMessage);
+    }
+
+    /**
+     * 写文件下载响应头，不读取或复制 Resource 内容。
+     */
+    private void applyDownloadHeaders(ModelView<?> modelView, ServletServerHttpResponse outputMessage) {
+        String filename = modelView.downloadFilename();
+        if (!StringUtils.hasText(filename)) {
+            return;
+        }
+        String safeFilename = sanitizeFilename(filename);
+        outputMessage.getHeaders().set(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(safeFilename, StandardCharsets.UTF_8).build().toString());
+    }
+
+    private String sanitizeFilename(String filename) {
+        StringBuilder builder = new StringBuilder(filename.length());
+        for (int i = 0; i < filename.length(); i++) {
+            char current = filename.charAt(i);
+            builder.append(current <= 0x1F || current == 0x7F || current == '/' || current == '\\'
+                    ? '_' : current);
+        }
+        return builder.length() == 0 ? "download" : builder.toString();
     }
 
     /**

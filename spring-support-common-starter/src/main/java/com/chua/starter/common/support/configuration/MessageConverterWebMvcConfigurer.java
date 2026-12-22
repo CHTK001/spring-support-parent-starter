@@ -12,6 +12,7 @@ import com.chua.starter.common.support.serviceinfo.ServiceInfoContributor;
 import com.chua.starter.common.support.api.encode.ApiContentNegotiationStrategy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.convert.ApplicationConversionService;
@@ -39,11 +40,13 @@ import org.springframework.web.servlet.config.annotation.ContentNegotiationConfi
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,7 +59,7 @@ import org.slf4j.LoggerFactory;
  */
 @SuppressWarnings({"removal", "deprecation"})
 @EnableConfigurationProperties({MessageConverterProperties.class})
-public class MessageConverterWebMvcConfigurer implements WebMvcConfigurer, ApplicationContextAware {
+public class MessageConverterWebMvcConfigurer implements WebMvcConfigurer, ApplicationContextAware, BeanPostProcessor {
     /**
      * 日志
     */
@@ -85,6 +88,55 @@ public class MessageConverterWebMvcConfigurer implements WebMvcConfigurer, Appli
     */
     public void addReturnValueHandlers(List<HandlerMethodReturnValueHandler> handlers) {
         handlers.add(new ResponseModelViewMethodProcessor(messageConverters));
+    }
+
+    /**
+     * 把 ModelView 处理器移动到内置 ResponseBody 处理器之前。
+     *
+     * <p>Spring MVC 的 custom return handlers 默认追加在内置处理器之后；
+     * {@code @RestController} 的内置 ResponseBody 处理器会先认领 ModelView，
+     * 导致直接返回 ModelView 被序列化成 JSON。完整列表重排后，普通 Controller
+     * 与 RestController 都走同一套双通道处理。</p>
+     *
+     * @param bean 初始化后的 Bean
+     * @param beanName Bean 名称
+     * @return 原 Bean
+     * @throws BeansException Bean 后处理异常
+     */
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
+        if (bean instanceof RequestMappingHandlerAdapter adapter) {
+            prioritizeModelViewHandler(adapter.getReturnValueHandlers(), adapter::setReturnValueHandlers);
+        } else if (bean instanceof ExceptionHandlerExceptionResolver resolver) {
+            prioritizeModelViewHandler(resolver.getReturnValueHandlers() == null
+                            ? null : resolver.getReturnValueHandlers().getHandlers(),
+                    resolver::setReturnValueHandlers);
+        }
+        return bean;
+    }
+
+    private void prioritizeModelViewHandler(List<HandlerMethodReturnValueHandler> handlers,
+                                            Consumer<List<HandlerMethodReturnValueHandler>> setter) {
+        if (handlers == null) {
+            return;
+        }
+        int index = -1;
+        HandlerMethodReturnValueHandler modelViewHandler = null;
+        for (int i = 0; i < handlers.size(); i++) {
+            HandlerMethodReturnValueHandler candidate = handlers.get(i);
+            if (candidate instanceof ResponseModelViewMethodProcessor) {
+                index = i;
+                modelViewHandler = candidate;
+                break;
+            }
+        }
+        if (index <= 0 || modelViewHandler == null) {
+            return;
+        }
+        List<HandlerMethodReturnValueHandler> reordered = new ArrayList<>(handlers);
+        reordered.remove(index);
+        reordered.add(0, modelViewHandler);
+        setter.accept(reordered);
     }
 
     @Override
@@ -324,6 +376,9 @@ public class MessageConverterWebMvcConfigurer implements WebMvcConfigurer, Appli
         StringHttpMessageConverter stringConverter = new StringHttpMessageConverter();
         messageConverters.add(stringConverter);
         log.info("[消息转换器]注册字符串转换器: {}", StringHttpMessageConverter.class.getName());
+        messageConverters.add(new ByteArrayHttpMessageConverter());
+        messageConverters.add(new ResourceHttpMessageConverter());
+        log.info("[消息转换器]注册字节/资源转换器");
         if(ClassUtils.isPresent("com.fasterxml.jackson.dataformat.xml.XmlMapper")) {
             MappingJackson2XmlHttpMessageConverter xmlConverter = new MappingJackson2XmlHttpMessageConverter();
             messageConverters.add(xmlConverter);
