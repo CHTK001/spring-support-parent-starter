@@ -189,8 +189,8 @@ public final class OperatorResolver {
         try {
             Class<?> clazz = com.chua.common.support.reflection.ReflectUtils.loadClass("com.chua.starter.oauth.client.support.execute.AuthClientExecute");
             return "getInstance".equals(name)
-                    ? clazz.getMethod("getInstance")
-                    : clazz.getMethod(name, String.class);
+                    ? com.chua.common.support.reflection.ReflectUtils.getMethod(clazz, "getInstance")
+                    : com.chua.common.support.reflection.ReflectUtils.getMethod(clazz, name, String.class);
         } catch (Throwable e) {
             return null;
         }
