@@ -55,6 +55,16 @@ public class TempMailController {
     private final TempMailIoService tempMailIoService;
 
     /**
+     * tempfastmail 临时邮箱服务
+     */
+    private final TempFastMailService tempFastMailService;
+
+    /**
+     * Catchmail 临时邮箱服务
+     */
+    private final CatchMailService catchMailService;
+
+    /**
      * 领取临时邮箱。
      *
      * @param body 可空；支持 {@code name} 自定义名称、{@code provider} 供应商
@@ -80,6 +90,8 @@ public class TempMailController {
         result.addAll(tempMailService.list());
         result.addAll(guerrillaMailService.list());
         result.addAll(tempMailIoService.list());
+        result.addAll(tempFastMailService.list());
+        result.addAll(catchMailService.list());
         return MailboxResult.ok(result);
     }
 
@@ -93,7 +105,9 @@ public class TempMailController {
         return MailboxResult.ok(List.of(
                 TempMailService.PROVIDER,
                 GuerrillaMailService.PROVIDER,
-                TempMailIoService.PROVIDER));
+                TempMailIoService.PROVIDER,
+                TempFastMailService.PROVIDER,
+                CatchMailService.PROVIDER));
     }
 
     /**
@@ -112,6 +126,12 @@ public class TempMailController {
         }
         if (tempMailIoService.ownsAccount(accountId)) {
             return MailboxResult.ok(tempMailIoService.destroy(accountId));
+        }
+        if (tempFastMailService.ownsAccount(accountId)) {
+            return MailboxResult.ok(tempFastMailService.destroy(accountId));
+        }
+        if (catchMailService.ownsAccount(accountId)) {
+            return MailboxResult.ok(catchMailService.destroy(accountId));
         }
         throw new MailboxException("INVALID_PARAM", "该账号不是临时邮箱");
     }
@@ -133,6 +153,12 @@ public class TempMailController {
         }
         if (TempMailIoService.PROVIDER.equalsIgnoreCase(key)) {
             return tempMailIoService.claim(name);
+        }
+        if (TempFastMailService.PROVIDER.equalsIgnoreCase(key)) {
+            return tempFastMailService.claim(name);
+        }
+        if (CatchMailService.PROVIDER.equalsIgnoreCase(key)) {
+            return catchMailService.claim(name);
         }
         throw new MailboxException("INVALID_PARAM", "不支持的临时邮箱供应商：" + key);
     }
