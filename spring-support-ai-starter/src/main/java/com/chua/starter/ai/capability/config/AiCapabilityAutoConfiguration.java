@@ -20,6 +20,8 @@ import com.chua.starter.ai.capability.chat.ChatSkillSupport;
 import com.chua.starter.ai.capability.chat.DecisionClientResolver;
 import com.chua.starter.ai.capability.chat.DefaultAiChatGateway;
 import com.chua.starter.ai.capability.image.ImageKeywordExtractor;
+import com.chua.starter.ai.capability.input.AiInputOptimizeService;
+import com.chua.starter.ai.capability.input.AiInputOptimizeServiceImpl;
 import com.chua.starter.ai.capability.model.EffectiveChatModelResolver;
 import com.chua.starter.ai.capability.npm.NpmPluginHostService;
 import com.chua.starter.ai.capability.npm.NpmPluginManagerService;
@@ -339,6 +341,18 @@ public class AiCapabilityAutoConfiguration {
     @ConditionalOnMissingBean
     public WebPageCollectorService webPageCollectorService() {
         return new WebPageCollectorService();
+    }
+
+    /**
+     * 输入优化服务；设置读取或模型解析契约缺失时返回不可用/原文结果。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AiInputOptimizeService aiInputOptimizeService(ObjectProvider<GlobalSettingReader> settingReader,
+                                                         ObjectProvider<ChatClientRegistry> chatClientRegistry,
+                                                         ObjectProvider<ChatClientResolver> chatClientResolver) {
+        return new AiInputOptimizeServiceImpl(settingReader.getIfAvailable(),
+                chatClientRegistry.getIfAvailable(), chatClientResolver.getIfAvailable());
     }
 
     /**
