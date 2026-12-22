@@ -297,7 +297,18 @@ plugin:
     cache:
       enabled: false
       ttl-ms: 5000
+    # 时钟同步（默认关闭）：多台服务器各自对同一时间源校时，不做集中广播；
+    # 改系统时钟需要管理员/root 权限，失败会抛出并让台账记 FAILED
+    time-sync:
+      enabled: false
+      address: ntp.aliyun.com        # host 或 host:port，留空用 TimeUtils 默认服务器
+      cron: "0 0/30 * * * ?"         # 每 30 分钟
 ```
+
+引擎切换：`plugin.job.engine` 缺省 `local`（进程内 LeaderLoop 链路，行为与历史一致）。
+设为外部引擎名（如 `powerjob`，由 `spring-support-job-powerjob-starter` 提供）时，
+本地 LeaderLoop / 执行器 / 重复派发全部关闭，任务定义仍以本模块 `sys_job` 台账为唯一控制面；
+引擎名不存在或装配不一致时启动失败，不静默回落。
 
 集群 `SCHEDULER` + `EXECUTOR` 拆分示例（两端 `cluster.group` 必须一致；执行器 `server-url` 的 scheme 须与调度端 `protocol` 一致）：
 

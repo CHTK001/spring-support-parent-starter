@@ -39,6 +39,9 @@
 
 ## 4. 任务：已完成
 
+- ~~可插拔调度引擎基座（契约 + local 实现 + engine 配置 + SINGLE 组 4 Bean 引擎条件）~~（2026-12-22，证据：`JobEngine`/`JobEngineCapabilities`/`JobExecutionMode`/`LocalJobEngine`；`JobProperties.engine` 缺省 local；`JobAutoConfiguration` 启动校验与 `jobSingle*` 4 Bean 的 `engine=local` 条件；`mvn -o -q -pl spring-support-job-starter compile -DskipTests` EXIT=0）
+- ~~时钟同步任务（`TimeSyncJob` + `plugin.job.time-sync.*`，默认关闭，失败抛异常记 FAILED）~~（2026-12-22，证据：`com.chua.starter.job.support.clock.TimeSyncJob`（@Job + @Scheduled 双入口）与 `JobProperties.TimeSyncConfig`；编译 EXIT=0）
+
 - ~~为主机 NTP 作业提供调度契约接线~~（2026-12-22，证据：common-server 通过 `JobOperator` 登记 `server.ntp.sync`；本模块未新增业务规则；NTP 门户影子测试 `2/2` 通过）
 
 - ~~默认开改造：`plugin.job.manage.enable` 治理端点改为缺省开启（Bean 条件 matchIfMissing=true + 属性默认 true），仍限 Servlet Web + 管理员权限~~（2026-12-16，证据：`JobAutoConfiguration` 两处注解、`JobProperties.ManageConfig.enable=true`；`mvn -o -q -pl spring-support-job-starter compile` EXIT=0；README 6 处口径同步；编码 BOM=0/FFFD=0）

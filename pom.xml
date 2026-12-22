@@ -127,6 +127,7 @@
         <module>spring-support-ssh-starter</module>
         <!-- 定时任务模块（MyBatis/Redis 实现已合并，依赖为 provided） -->
         <module>spring-support-job-starter</module>             <!-- 定时任务调度、持久化与选主 -->
+        <module>spring-support-job-powerjob-starter</module>   <!-- 调度引擎实现：PowerJob OpenAPI 接入（plugin.job.engine=powerjob 时才装配） -->
         <module>spring-support-asynctask-starter</module>      <!-- 异步任务执行底座装配（job 默认依赖） -->
         <!-- 内网穿透标准 starter（SPI + 统一入口 /ms/tunnel），
              下列 ngrok / cloudflared / tailscale 模块均为其提供方实现 -->
@@ -226,6 +227,7 @@
         <unirest.version>3.14.5</unirest.version>
         <justauth.version>1.16.7</justauth.version>
         <fastjson2.version>2.0.66</fastjson2.version>
+        <powerjob.client.version>5.1.7</powerjob.client.version>        <!-- PowerJob OpenAPI 客户端（调度引擎实现之一） -->
         <arthas.version>4.3.5</arthas.version>
         <sshd.version>2.20.1</sshd.version>
         <hutool.version>5.8.48</hutool.version>
@@ -797,6 +799,27 @@
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-job-starter</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+
+            <!-- 调度引擎实现：PowerJob OpenAPI 客户端接入（可选引擎，不进基座） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>spring-support-job-powerjob-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- PowerJob OpenAPI 客户端：纯 HTTP，版本单源 -->
+            <dependency>
+                <groupId>tech.powerjob</groupId>
+                <artifactId>powerjob-client</artifactId>
+                <version>${powerjob.client.version}</version>
+            </dependency>
+
+            <!-- fastjson1 兼容层（fastjson2 官方实现）：PowerJob 客户端所需 API，版本与 fastjson2 单源 -->
+            <dependency>
+                <groupId>com.alibaba</groupId>
+                <artifactId>fastjson</artifactId>
+                <version>${fastjson2.version}</version>
             </dependency>
 
             <!-- 异步任务执行底座装配：状态机/虚拟线程/进度推送/取消 -->
