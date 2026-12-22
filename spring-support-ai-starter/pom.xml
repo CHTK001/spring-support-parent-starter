@@ -61,6 +61,12 @@
             <artifactId>spring-web</artifactId>
         </dependency>
 
+        <!-- HTML 解析：WebPageCollectorService 抓取网页后提取正文 -->
+        <dependency>
+            <groupId>org.jsoup</groupId>
+            <artifactId>jsoup</artifactId>
+        </dependency>
+
         <!-- 配置元数据生成（编译期） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

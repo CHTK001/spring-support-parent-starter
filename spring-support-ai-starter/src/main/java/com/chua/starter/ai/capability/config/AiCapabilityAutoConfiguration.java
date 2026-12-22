@@ -15,9 +15,11 @@ import com.chua.starter.ai.capability.agent.AgentRuntimeResourceRegistry;
 import com.chua.starter.ai.capability.agent.AgentToolAccessPolicy;
 import com.chua.starter.ai.capability.agent.QueryComplexityRouter;
 import com.chua.starter.ai.capability.chat.AiChatGateway;
+import com.chua.starter.ai.capability.chat.ChatClientResolver;
 import com.chua.starter.ai.capability.chat.ChatSkillSupport;
 import com.chua.starter.ai.capability.chat.DecisionClientResolver;
 import com.chua.starter.ai.capability.chat.DefaultAiChatGateway;
+import com.chua.starter.ai.capability.image.ImageKeywordExtractor;
 import com.chua.starter.ai.capability.model.EffectiveChatModelResolver;
 import com.chua.starter.ai.capability.npm.NpmPluginHostService;
 import com.chua.starter.ai.capability.npm.NpmPluginManagerService;
@@ -25,12 +27,14 @@ import com.chua.starter.ai.capability.npm.NpmPluginProperties;
 import com.chua.starter.ai.capability.paper.PaperImageCorrector;
 import com.chua.starter.ai.capability.registry.ChatClientRegistry;
 import com.chua.starter.ai.capability.rpc.AiImageRecognitionServiceImpl;
+import com.chua.starter.ai.capability.search.WebPageCollectorService;
 import com.chua.starter.ai.capability.search.WebSearchService;
 import com.chua.starter.ai.capability.setting.GlobalSettingReader;
 import com.chua.starter.ai.capability.setting.GlobalSettingStore;
 import com.chua.starter.ai.capability.setting.UserContextRunner;
 import com.chua.starter.ai.capability.setting.UserIdentityProvider;
 import com.chua.starter.ai.support.configuration.image.ImageRecognitionClientManager;
+import com.chua.starter.ai.support.configuration.ocr.OcrClientManager;
 import com.chua.starter.ai.support.configuration.runtime.AgentProviderFactory;
 import com.chua.starter.ai.support.paper.pipeline.PaperAiService;
 import com.chua.starter.ai.support.paper.pipeline.PaperScanPipeline;
@@ -314,6 +318,27 @@ public class AiCapabilityAutoConfiguration {
     public PaperScanPipeline paperScanPipeline(PaperScanner paperScanner,
                                                ObjectProvider<PaperImageCorrector> layoutCorrector) {
         return new PaperScanPipeline(layoutCorrector.getIfAvailable(), paperScanner);
+    }
+
+    /**
+     * 图像底库关键词提取器；OCR/模型解析契约缺失时返回空关键词。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ImageKeywordExtractor imageKeywordExtractor(ObjectProvider<GlobalSettingReader> settingReader,
+                                                       ObjectProvider<OcrClientManager> ocrClientManager,
+                                                       ObjectProvider<ChatClientResolver> chatClientResolver) {
+        return new ImageKeywordExtractor(settingReader.getIfAvailable(),
+                ocrClientManager.getIfAvailable(), chatClientResolver.getIfAvailable());
+    }
+
+    /**
+     * 网页采集服务（SSRF 防护 + 正文提取）。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public WebPageCollectorService webPageCollectorService() {
+        return new WebPageCollectorService();
     }
 
     /**
