@@ -193,7 +193,12 @@ public class PowerJobEngineAdapter implements JobEngine {
             if (!matchStatus(dto, q.getStatus())) {
                 continue;
             }
-            filtered.add(toRuntime(dto));
+            JobRuntime runtime = toRuntime(dto);
+            // 与 JobRuntimeVO.taskTypeOf / MybatisJobRepository 同口径：NONE 且停用才算派发任务
+            if (!matchTaskType(runtime, q.getTaskType())) {
+                continue;
+            }
+            filtered.add(runtime);
         }
         int total = filtered.size();
         int from = Math.min((pageNum - 1) * pageSize, total);
@@ -357,6 +362,25 @@ public class PowerJobEngineAdapter implements JobEngine {
         }
         boolean enabled = dto.getStatus() != null && dto.getStatus() == 1;
         return enabled == (status == 1);
+    }
+
+    /**
+     * 任务类型过滤（SCHEDULED-默认调度 / DISPATCH-手动派发）。
+     *
+     * <p>口径与 {@code JobRuntimeVO#taskTypeOf}、{@code MybatisJobRepository} 完全一致：
+     * {@code scheduleType=NONE} 且未启用才算派发任务；其余（含启用的 NONE 行）都算调度任务。</p>
+     *
+     * @param runtime  运行态
+     * @param taskType 期望类型，空不过滤
+     * @return 命中返回 true
+     */
+    private static boolean matchTaskType(JobRuntime runtime, String taskType) {
+        if (taskType == null || taskType.isBlank()) {
+            return true;
+        }
+        boolean noSchedule = JobSpec.TYPE_NONE.equalsIgnoreCase(safe(runtime.getScheduleType()));
+        boolean dispatch = noSchedule && !runtime.isEnabled();
+        return "DISPATCH".equalsIgnoreCase(taskType.trim()) == dispatch;
     }
 
     /**

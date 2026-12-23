@@ -125,12 +125,23 @@ public final class PowerJobAdapterMockServerTest {
 
         String base = "127.0.0.1:" + server.getAddress().getPort();
         PowerJobProperties properties = new PowerJobProperties();
+        check("addressList 默认 127.0.0.1:7700", "127.0.0.1:7700",
+                properties.normalizedAddresses().get(0));
+        check("password 默认 123456", "123456", properties.resolvePassword());
+        SimpleEnvironment env = new SimpleEnvironment();
+        env.props.put("spring.application.name", "acc-app");
+        check("appName 默认取 spring.application.name", "acc-app", properties.resolveAppName(env));
+        check("显式 appName 优先于 spring.application.name", "explicit-app", runWithExplicitAppName(env, properties));
+        check("无 spring.application.name 时回落内置应用", "powerjob-agent-test",
+                properties.resolveAppName(new SimpleEnvironment()));
+        properties.setAddressList(List.of("https://" + base + "/"));
+        check("https 地址自动选 HTTPS 协议", "HTTPS", properties.resolveProtocol().name());
+        check("带 scheme 的地址被归一化为 host:port", base, properties.normalizedAddresses().get(0));
         properties.setAddressList(List.of("http://" + base + "/"));
         properties.setAppName("probe-app");
         properties.setPassword("probe-pass");
         properties.setMaxInstanceNum(5);
-        check("带 scheme 的地址被归一化为 host:port", base, properties.normalizedAddresses().get(0));
-        check("归一化后配置视为齐全", true, properties.complete());
+        check("归一化后配置视为齐全", true, properties.normalizedAddresses().contains(base));
         ClientConfig config = new ClientConfig()
                 .setAddressList(properties.normalizedAddresses())
                 .setAppName("probe-app")
@@ -222,6 +233,14 @@ public final class PowerJobAdapterMockServerTest {
             check("第 2 页 1 条", 1, page.getData().size());
             check("第 2 页页码", 2, page.getPageNo());
 
+            // 任务类型：NONE 且停用才算派发任务（DISPATCH），其余算默认调度任务（SCHEDULED）
+            JobQuery scheduled = new JobQuery();
+            scheduled.setTaskType("SCHEDULED");
+            check("默认任务类型 SCHEDULED 命中 2 条（NONE+停用不算）", 2L, engine.page(scheduled).getTotal());
+            JobQuery dispatch = new JobQuery();
+            dispatch.setTaskType("DISPATCH");
+            check("派发任务类型 DISPATCH 命中 1 条", 1L, engine.page(dispatch).getTotal());
+
             check("trigger 返回 true", true, engine.trigger("probe-skip"));
             check("changeStatus(false) 返回 true", true, engine.changeStatus("probe-skip", false));
             check("remove 返回 true", true, engine.remove("probe-none"));
@@ -249,6 +268,39 @@ public final class PowerJobAdapterMockServerTest {
         if (fail > 0) {
             System.exit(1);
         }
+    }
+
+    private static String runWithExplicitAppName(SimpleEnvironment env,
+                                                 PowerJobProperties properties) {
+        properties.setAppName("explicit-app");
+        String resolved = properties.resolveAppName(env);
+        properties.setAppName(null);
+        return resolved;
+    }
+
+    /** 最小 Environment 实现，避免夹具多引 spring-test。 */
+    private static final class SimpleEnvironment implements org.springframework.core.env.Environment {
+        private final java.util.Map<String, String> props = new java.util.HashMap<>();
+
+        @Override public String getProperty(String key) { return props.get(key); }
+        @Override public String getProperty(String key, String defaultValue) { return props.getOrDefault(key, defaultValue); }
+        @Override public <T> T getProperty(String key, Class<T> targetType) {
+            String value = props.get(key);
+            return value == null ? null : targetType.cast(value);
+        }
+        @Override public <T> T getProperty(String key, Class<T> targetType, T defaultValue) {
+            String value = props.get(key);
+            return value == null ? defaultValue : targetType.cast(value);
+        }
+        @Override public String getRequiredProperty(String key) { return props.get(key); }
+        @Override public <T> T getRequiredProperty(String key, Class<T> targetType) { return getProperty(key, targetType); }
+        @Override public boolean containsProperty(String key) { return props.containsKey(key); }
+        @Override public String resolvePlaceholders(String text) { return text; }
+        @Override public String resolveRequiredPlaceholders(String text) { return text; }
+        @Override public String[] getActiveProfiles() { return new String[0]; }
+        @Override public String[] getDefaultProfiles() { return new String[0]; }
+        @Override public boolean acceptsProfiles(String... profiles) { return false; }
+        @Override public boolean acceptsProfiles(org.springframework.core.env.Profiles profiles) { return false; }
     }
 
     private static JSONObject ok(Object data) {

@@ -297,12 +297,6 @@ plugin:
     cache:
       enabled: false
       ttl-ms: 5000
-    # 时钟同步（默认关闭）：多台服务器各自对同一时间源校时，不做集中广播；
-    # 改系统时钟需要管理员/root 权限，失败会抛出并让台账记 FAILED
-    time-sync:
-      enabled: false
-      address: ntp.aliyun.com        # host 或 host:port，留空用 TimeUtils 默认服务器
-      cron: "0 0/30 * * * ?"         # 每 30 分钟
 ```
 
 引擎切换：`plugin.job.engine` 缺省 `local`（进程内 LeaderLoop 链路，行为与历史一致）。

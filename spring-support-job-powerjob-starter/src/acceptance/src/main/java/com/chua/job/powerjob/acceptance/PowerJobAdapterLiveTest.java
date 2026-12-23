@@ -57,8 +57,8 @@ public final class PowerJobAdapterLiveTest {
         properties.setAppName(appName);
         properties.setPassword(password);
         properties.setMaxInstanceNum(5);
-        if (!properties.complete()) {
-            System.out.println("FAIL  连接配置不全（app/password 缺失）");
+        if (!properties.normalizedAddresses().contains(address.trim())) {
+            System.out.println("FAIL  连接地址归一化失败");
             System.exit(1);
         }
         ClientConfig config = new ClientConfig()

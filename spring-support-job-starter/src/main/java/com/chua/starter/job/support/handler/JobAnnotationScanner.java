@@ -40,6 +40,20 @@ public class JobAnnotationScanner implements BeanPostProcessor, SmartInitializin
      */
     private ApplicationContext applicationContext;
 
+    /**
+     * 设置调度配置（用于把 @Job 定义同步到外部引擎时统一分组）。
+     *
+     * @param properties 调度配置
+     */
+    public void setJobProperties(com.chua.starter.job.support.JobProperties properties) {
+        this.jobProperties = properties;
+    }
+
+    /**
+     * 调度配置（可空）
+     */
+    private com.chua.starter.job.support.JobProperties jobProperties;
+
     @Override
     /**
      * Post处理之后initialization
@@ -87,16 +101,69 @@ public class JobAnnotationScanner implements BeanPostProcessor, SmartInitializin
         try {
             JobRepository repository = applicationContext.getBeanProvider(JobRepository.class)
                     .getIfAvailable();
-            if (repository == null) {
-                return;
+            if (repository != null) {
+                for (JobDefinition definition : collectedDefinitions) {
+                    repository.upsert(definition);
+                }
+                log.info("[job] @Job 任务定义同步到仓库 {} 条", collectedDefinitions.size());
             }
-            for (JobDefinition definition : collectedDefinitions) {
-                repository.upsert(definition);
+            // 外部引擎（如 PowerJob）也以 @Job 声明为来源，按集群分组同步一次。
+            // 缺省分组的 @Job 继承 plugin.job.cluster.group，保证与基座扫描口径一致。
+            com.chua.starter.job.support.engine.JobEngine engine =
+                    applicationContext.getBeanProvider(com.chua.starter.job.support.engine.JobEngine.class)
+                            .getIfAvailable();
+            if (engine != null && !com.chua.starter.job.support.engine.LocalJobEngine.NAME.equals(engine.name())) {
+                String defaultGroup = jobProperties == null ? "default"
+                        : jobProperties.getCluster().getGroup();
+                for (JobDefinition definition : collectedDefinitions) {
+                    if (definition.getGroup() == null || definition.getGroup().isBlank()) {
+                        definition.setGroup(defaultGroup);
+                    }
+                    try {
+                        engine.declare(toSpec(definition));
+                    } catch (RuntimeException ex) {
+                        log.warn("[job] @Job 同步到外部引擎失败 engine={} name={} cause={}",
+                                engine.name(), definition.getName(), ex.getMessage());
+                    }
+                }
             }
-            log.info("[job] @Job 任务定义同步到仓库 {} 条", collectedDefinitions.size());
         } catch (Exception ex) {
             log.warn("[job] @Job 任务仓库同步失败 cause={}", ex.getMessage());
         }
+    }
+
+    /**
+     * 把注解扫描得到的定义转成引擎规格。
+     *
+     * @param definition 注解定义
+     * @return 任务规格
+     */
+    private static com.chua.starter.job.support.dispatch.JobSpec toSpec(JobDefinition definition) {
+        com.chua.starter.job.support.dispatch.JobSpec spec =
+                new com.chua.starter.job.support.dispatch.JobSpec();
+        spec.setJobKey(definition.getName());
+        spec.setJobName(definition.getJobName() == null ? definition.getName() : definition.getJobName());
+        spec.setDesc(definition.getDesc());
+        spec.setGroup(definition.getGroup());
+        spec.setEnabled(definition.isEnabled());
+        spec.setExecuteTimeout(definition.getExecuteTimeoutSec());
+        spec.setFailRetry(definition.getFailRetry());
+        spec.setRetryInterval(definition.getRetryIntervalSec());
+        spec.setConcurrentPolicy(definition.getConcurrentPolicy());
+        spec.setGlueType(definition.getGlueType());
+        if (definition.getCron() != null && !definition.getCron().isBlank()) {
+            spec.setScheduleType(com.chua.starter.job.support.dispatch.JobSpec.TYPE_CRON);
+            spec.setScheduleTime(definition.getCron());
+        } else if (definition.getFixedRateMs() > 0) {
+            spec.setScheduleType(com.chua.starter.job.support.dispatch.JobSpec.TYPE_FIXED);
+            spec.setScheduleTime(String.valueOf(definition.getFixedRateMs()));
+        } else if (definition.getFixedDelayMs() > 0) {
+            spec.setScheduleType(com.chua.starter.job.support.dispatch.JobSpec.TYPE_DELAY);
+            spec.setScheduleTime(String.valueOf(definition.getFixedDelayMs()));
+        } else {
+            spec.setScheduleType(com.chua.starter.job.support.dispatch.JobSpec.TYPE_NONE);
+        }
+        return spec;
     }
 
     @Override

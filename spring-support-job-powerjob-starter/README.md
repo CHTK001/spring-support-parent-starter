@@ -10,9 +10,9 @@ plugin:
     engine: powerjob
     powerjob:
       address-list:
-        - 127.0.0.1:7700             # host:port；写 http://127.0.0.1:7700 也会被自动剥掉 scheme
-      app-name: chua-job           # Console 里已建好的应用名
-      password: ******
+        - 127.0.0.1:7700             # 默认即此项；写 http://127.0.0.1:7700 也会被自动剥掉 scheme
+      app-name: chua-job           # 默认取 spring.application.name，再回落 powerjob-agent-test
+      password: ******             # 默认 123456（PowerJob 内置应用默认密码），生产必须覆盖
       max-instance-num: 10         # concurrentPolicy=ALLOW 时的并发实例上限
       connection-timeout-ms: 3000
       read-timeout-ms: 10000
@@ -22,7 +22,7 @@ plugin:
 前置：
 
 1. PowerJob Server 独立部署（Console 7700 / OpenAPI，依赖其自有 MySQL），本模块只做客户端，不引 worker；
-2. `appName` / `password` 必须与 Console 中的应用一致（客户端首次调用换 `appId`）；
+2. `appName` 默认取 `spring.application.name`（**不是 `server.name`**，后者非 Spring 标准属性），无 `spring.application.name` 时回落 PowerJob 内置应用 `powerjob-agent-test` / 密码 `123456`；生产环境必须建自己的应用并覆盖密码；
 3. Worker 侧需实现同名 Processor（`processorType=EXTERNAL`，`processorInfo=<jobKey>`），否则任务登记成功但执行报处理器不存在；
 4. 地址必须是 `host:port`——客户端自己拼 `protocol://host:port/openApi/...`，带 `http://` 会拼成双层 scheme 直接 `UnknownHostException`（属性类已做归一化，仍建议按规范写）。
 
@@ -49,7 +49,7 @@ plugin:
 
 `src/acceptance` 提供两层验收夹具（继承父 POM 复用版本管理，刻意不登记进 `<modules>`，不参与 reactor）：
 
-- 无 Server 环境：`PowerJobAdapterMockServerTest` —— 真实 JDK HttpServer 扮演 PowerJob OpenAPI + 真实 `PowerJobClient` 发 HTTP + 真实反序列化，**39/39 PASS**；
+- 无 Server 环境：`PowerJobAdapterMockServerTest` —— 真实 JDK HttpServer 扮演 PowerJob OpenAPI + 真实 `PowerJobClient` 发 HTTP + 真实反序列化，**47/47 PASS**；
 - 有真实 Server：`PowerJobAdapterLiveTest -Dpj.address=<host:port> -Dpj.app=<app> -Dpj.password=<pwd>` —— 覆盖 declare/runtime/停用/触发/幂等/删除，任务行 `acc-pj-` 前缀自动清理；无 `-Dpj.address` 时输出 `PASS=0 FAIL=0 SKIP=1`。
 
 完整命令与前置见 `src/acceptance/README.md`。真实 Server 的执行闭环（鉴权、Worker EXTERNAL 处理器派发）尚需在有 Server 的环境实测。

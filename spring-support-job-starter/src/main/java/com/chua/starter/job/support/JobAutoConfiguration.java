@@ -155,7 +155,9 @@ public class JobAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public JobAnnotationScanner jobAnnotationScanner() {
-        return new JobAnnotationScanner();
+        JobAnnotationScanner scanner = new JobAnnotationScanner();
+        scanner.setJobProperties(properties);
+        return scanner;
     }
 
     /**
@@ -801,22 +803,6 @@ public class JobAutoConfiguration {
     @ConditionalOnMissingBean
     public JobSampleSeeder jobSampleSeeder(JobRepository jobRepository, JobHandlerFactory jobHandlerFactory) {
         return new JobSampleSeeder(jobRepository, jobHandlerFactory);
-    }
-
-    /**
-     * 时钟同步任务（默认关闭，{@code plugin.job.time-sync.enabled=true} 时装配）。
-     *
-     * <p>同时提供两种触发：{@code @Job} 进基座台账（可在调度页看到执行记录与失败告警），
-     * {@code @Scheduled} 本机独立触发。两种触发共用同一 cron 与时间源；集群不做集中广播，
-     * 每台服务器各自对同一时间源校时。失败原样抛出，让台账把这一轮记成 FAILED。</p>
-     *
-     * @return 时钟同步作业
-     */
-    @Bean
-    @ConditionalOnMissingBean(name = "timeSyncJob")
-    @ConditionalOnProperty(prefix = JobProperties.PRE, name = "time-sync.enabled", havingValue = "true")
-    public com.chua.starter.job.support.clock.TimeSyncJob timeSyncJob() {
-        return new com.chua.starter.job.support.clock.TimeSyncJob(properties);
     }
 
     /**

@@ -9,16 +9,16 @@ import java.util.List;
 /**
  * PowerJob 引擎配置（前缀 {@code plugin.job.powerjob}）。
  *
- * <p>只描述「怎么连 PowerJob Server」这一件事：任务定义仍以基座 {@code sys_job} 台账为唯一控制面，
- * 本类不承载任何调度规则。宿主把 {@code plugin.job.engine} 设为 {@code powerjob} 即选中本引擎。</p>
+ * <p>三项连接参数均有开箱默认值，对应本机默认 PowerJob Server（Console/OpenAPI 7700、
+ * 内置应用 {@code powerjob-agent-test} / 密码 {@code 123456}）；生产环境必须显式覆盖密码。
+ * 任务定义事实源仍是基座 {@code sys_job} 台账；本类不承载任何调度规则。</p>
  *
- * <h3>前提</h3>
+ * <h3>默认值口径</h3>
  * <ul>
- *   <li>PowerJob Server 独立部署（Console 7700 / OpenAPI），依赖其自有 MySQL；本模块只做客户端；</li>
- *   <li>{@code appName} 必须在 PowerJob Console 的应用里事先建好并设置好 {@code password}，
- *   客户端首次调用时会用两者换 {@code appId}；</li>
- *   <li>任务以 {@code processorType=EXTERNAL} + {@code processorInfo=<jobKey>} 登记，
- *   因此 PowerJob 侧的 Worker 必须先实现同名 Processor，否则任务登记成功但执行会报处理器不存在。</li>
+ *   <li>{@code appName}：优先本前缀显式配置，其次 {@code spring.application.name}，
+ *   最后回落 {@code powerjob-agent-test}；<b>不是 {@code server.name}</b>（后者非 Spring 标准属性）；</li>
+ *   <li>{@code addressList}：{@code 127.0.0.1:7700}（格式 {@code host:port}，不带 scheme）；</li>
+ *   <li>{@code password}：{@code 123456}（PowerJob 内置应用默认密码，生产必须改）。</li>
  * </ul>
  *
  * <pre>
@@ -28,7 +28,7 @@ import java.util.List;
  *     powerjob:
  *       address-list:
  *         - 127.0.0.1:7700           # host:port，不要带 http://
- *       app-name: chua-job
+ *       app-name: chua-job           # 省略则取 spring.application.name
  *       password: ******
  *       max-instance-num: 10        # concurrentPolicy=ALLOW 时允许的并发实例上限
  *       connection-timeout-ms: 3000
@@ -50,21 +50,22 @@ public class PowerJobProperties {
     /**
      * PowerJob Server 地址列表，格式必须是 {@code host:port}（如 {@code 127.0.0.1:7700}）。
      *
-     * <p>客户端自行拼接 {@code protocol://host:port/openApi/<path>}，因此这里不能带
-     * {@code http://} 前缀——带上会拼出 {@code http://http://host:port/...} 并直接
-     * {@code UnknownHostException}。写入时会自动剥掉 {@code scheme://} 与尾部斜杠。</p>
+     * <p>缺省 {@code 127.0.0.1:7700}。客户端自行拼接 {@code protocol://host:port/openApi/<path>}，
+     * 因此不能带 {@code http://} 前缀——带上会拼出 {@code http://http://host:port/...} 并直接
+     * {@code UnknownHostException}。归一化时会自动剥掉 {@code scheme://} 与尾部斜杠。</p>
      */
-    private List<String> addressList = new ArrayList<>();
+    private List<String> addressList = new ArrayList<>(List.of("127.0.0.1:7700"));
 
     /**
-     * 应用名（PowerJob Console 里已建的应用）。
+     * 应用名：显式配置优先，未配置时取 {@code spring.application.name}，再回落
+     * PowerJob Server 内置应用名 {@code powerjob-agent-test}。
      */
     private String appName;
 
     /**
-     * 应用密码（与 Console 中该应用的 password 一致）。
+     * 应用密码：缺省 {@code 123456}（PowerJob 内置应用默认密码），生产必须覆盖。
      */
-    private String password;
+    private String password = "123456";
 
     /**
      * 允许并发的实例上限：任务 {@code concurrentPolicy=ALLOW} 时取该值，
@@ -88,14 +89,27 @@ public class PowerJobProperties {
     private int writeTimeoutMs = 10000;
 
     /**
-     * 连接配置是否齐全（地址、应用名、密码三者都在）。
+     * 解析最终生效的应用名。
      *
-     * @return 齐全返回 true
+     * @param environment Spring 环境（读 {@code spring.application.name}）
+     * @return 显式配置 &gt; spring.application.name &gt; 内置应用名
      */
-    public boolean complete() {
-        return !normalizedAddresses().isEmpty()
-                && appName != null && !appName.isBlank()
-                && password != null && !password.isBlank();
+    public String resolveAppName(org.springframework.core.env.Environment environment) {
+        if (appName != null && !appName.isBlank()) {
+            return appName.trim();
+        }
+        String springName = environment == null ? null : environment.getProperty("spring.application.name");
+        return springName != null && !springName.isBlank()
+                ? springName.trim() : "powerjob-agent-test";
+    }
+
+    /**
+     * 最终生效的密码（空值回落内置应用默认密码）。
+     *
+     * @return 密码
+     */
+    public String resolvePassword() {
+        return password == null || password.isBlank() ? "123456" : password;
     }
 
     /**
@@ -127,6 +141,19 @@ public class PowerJobProperties {
                 normalized.add(address);
             }
         }
-        return normalized;
+        return normalized.isEmpty() ? List.of("127.0.0.1:7700") : normalized;
+    }
+
+    /**
+     * 按第一个地址的 scheme 决定客户端协议（默认 HTTP）。
+     *
+     * @return HTTPS 或 HTTP
+     */
+    public tech.powerjob.client.common.Protocol resolveProtocol() {
+        String first = addressList == null ? null : addressList.stream()
+                .filter(a -> a != null && !a.isBlank()).findFirst().orElse(null);
+        return first != null && first.trim().toLowerCase(java.util.Locale.ROOT).startsWith("https://")
+                ? tech.powerjob.client.common.Protocol.HTTPS
+                : tech.powerjob.client.common.Protocol.HTTP;
     }
 }

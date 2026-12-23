@@ -22,7 +22,7 @@ mvn -o -q dependency:build-classpath -Dmdep.outputFile=cp.txt
 java -cp "target/classes;$(cat cp.txt)" com.chua.job.powerjob.acceptance.PowerJobAdapterMockServerTest
 ```
 
-实测：**PASS=39 FAIL=0**（覆盖 10 方法映射、幂等 upsert、NONE 强制停用、SKIP 并发上限、分页、未登记任务抛异常、地址归一化）。
+实测：**PASS=47 FAIL=0**（覆盖连接参数默认值与 `spring.application.name` 解析、协议自动选择、10 方法映射、幂等 upsert、NONE 强制停用、SKIP 并发上限、`SCHEDULED/DISPATCH` 任务类型过滤、分页、未登记任务抛异常、地址归一化）。
 
 验证结果：模拟层测的是「适配器与 PowerJob 客户端协议是否正确」，**不能替代真实 Server 的鉴权、应用注册（authApp）、Worker 执行闭环**——这三项仍需情形 B。
 

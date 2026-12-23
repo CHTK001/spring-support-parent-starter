@@ -213,56 +213,6 @@ public class JobProperties {
     private final CacheConfig cache = new CacheConfig();
 
     /**
-     * 时钟同步配置。
-     *
-     * <p>集群不做集中广播：每台服务器各自 {@code syncTime(<address>)} 指向同一时间源即可统一时钟。
-     * 本配置只描述「什么时候、对哪个源」校时；改系统时钟需要管理员/root 权限，权限不足时
-     * 失败会原样抛出，让台账把这一轮记成 FAILED。</p>
-     *
-     * <p>YAML 示例:</p>
-     * <pre>
-     * plugin:
-     *   job:
-     *     time-sync:
-     *       enabled: true
-     *       address: ntp.aliyun.com      # 可写 host 或 host:port
-     *       cron: "0 0/30 * * * ?"       # 缺省每 30 分钟
-     * </pre>
-     *
-     * @since 4.0.0.51
-     * @author CH
-     */
-    @Data
-    public static class TimeSyncConfig {
-
-        /**
-         * 是否启用时钟同步任务（默认关闭）。
-         *
-         * <p>YAML 示例: {@code plugin.job.time-sync.enabled: true}</p>
-         */
-        private boolean enabled = false;
-
-        /**
-         * NTP 时间源地址（host 或 host:port），留空使用 {@code TimeUtils} 的内置默认服务器。
-         *
-         * <p>YAML 示例: {@code plugin.job.time-sync.address: ntp.aliyun.com}</p>
-         */
-        private String address;
-
-        /**
-         * 校时周期 cron（6 段，含秒），默认每 30 分钟一次。
-         *
-         * <p>YAML 示例: {@code plugin.job.time-sync.cron: "0 0/30 * * * ?"}</p>
-         */
-        private String cron = "0 0/30 * * * ?";
-    }
-
-    /**
-     * 时钟同步配置
-     */
-    private final TimeSyncConfig timeSync = new TimeSyncConfig();
-
-    /**
      * 当前角色是否为 调度器
      *
      * @return 是 调度器 返回 true
