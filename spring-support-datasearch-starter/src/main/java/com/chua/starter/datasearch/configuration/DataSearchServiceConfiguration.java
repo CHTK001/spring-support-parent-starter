@@ -3,14 +3,17 @@ package com.chua.starter.datasearch.configuration;
 import com.chua.starter.datasearch.controller.ExchangeRateV2Controller;
 import com.chua.starter.datasearch.controller.HolidayV2Controller;
 import com.chua.starter.datasearch.controller.LocationV2Controller;
+import com.chua.starter.datasearch.controller.MediaV2Controller;
 import com.chua.starter.datasearch.controller.TyphoonV2Controller;
 import com.chua.starter.datasearch.controller.WeatherV2Controller;
 import com.chua.starter.datasearch.service.ExchangeRateDataService;
 import com.chua.starter.datasearch.service.HolidayDataService;
+import com.chua.starter.datasearch.service.MediaSearchService;
 import com.chua.starter.datasearch.service.TyphoonDataService;
 import com.chua.starter.datasearch.service.WeatherDataService;
 import com.chua.starter.datasearch.service.impl.ExchangeRateDataServiceImpl;
 import com.chua.starter.datasearch.service.impl.HolidayDataServiceImpl;
+import com.chua.starter.datasearch.service.impl.MediaSearchServiceImpl;
 import com.chua.starter.datasearch.service.impl.TyphoonDataServiceImpl;
 import com.chua.starter.datasearch.service.impl.WeatherDataServiceImpl;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -153,5 +156,28 @@ public class DataSearchServiceConfiguration {
     @ConditionalOnMissingBean
     public HolidayV2Controller holidayV2Controller(HolidayDataService holidayDataService) {
         return new HolidayV2Controller(holidayDataService);
+    }
+
+    /**
+     * 无 Key 影音检索服务（音乐 / 电影 / 剧集）
+     *
+     * @return 影音检索服务
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public MediaSearchService mediaSearchService() {
+        return new MediaSearchServiceImpl();
+    }
+
+    /**
+     * 影音检索接口
+     *
+     * @param mediaSearchService 影音检索服务
+     * @return 影音检索控制器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public MediaV2Controller mediaV2Controller(MediaSearchService mediaSearchService) {
+        return new MediaV2Controller(mediaSearchService);
     }
 }
