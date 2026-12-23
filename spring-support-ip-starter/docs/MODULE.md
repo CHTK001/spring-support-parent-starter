@@ -4,9 +4,9 @@
 
 IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处的 IP 归属地能力（`spring-support-common-starter` 的 `IptablesService.transferAddress` 与 `spring-support-datasearch-starter` 的 `IpLookupDataService.lookup`）合并成一套内部服务 `IpResolveService`，日志、登录审计、用户注册、AI 用量与 `GET /v2/ip/lookup` 共用同一个解析器、同一份结果缓存与同一条异步链路。
 
-- **上游**：`spring-support-common-starter`（`@TokenForIgnore` 等平台注解契约）、`utils-support-common-starter`（`IpPosition` / `GeoCity` / `GeoSetting` / `ServiceProvider` / `ReturnResult`）、`spring-boot-autoconfigure`、`spring-boot-webmvc`、`spring-support-swagger-starter`（`provided`）。
+- **上游**：`spring-support-common-starter`（`@TokenForIgnore` 等平台注解契约）、`utils-support-common-starter`（`IpPosition` / `GeoCity` / `GeoSetting` / `ServiceProvider` / `ReturnResult`）、`utils-support-ip2region-starter`（默认 `ip2region` 解析器实现，随本模块传递带入）、`spring-boot-autoconfigure`、`spring-boot-webmvc`、`spring-support-swagger-starter`（`provided`）。
 - **下游**：`spring-api-support-common-system-starter`、`spring-api-support-common-ai-starter`、`spring-api-support-oauth-starter` 注入 `IpResolveService`；前端 `@repo/ui` 的 `ReIpText` 消费 `/v2/ip/lookup`。
-- **边界**：本模块只做「IP → 地理信息」的解析、缓存与端点，不持有任何业务表、不做 IP 黑白名单（归 common-system 的 `/v2/policy/ip-bw/**`）。解析器实现（ip2region / geoip2 / qqwry）仍由 utils 的 `IpPosition` SPI 各 starter 提供，宿主按需引入；本模块**不**声明任何具体数据源实现，未装即返回可读失败。
+- **边界**：本模块只做「IP → 地理信息」的解析、缓存与端点，不持有任何业务表、不做 IP 黑白名单（归 common-system 的 `/v2/policy/ip-bw/**`）。默认解析器实现 `utils-support-ip2region-starter` 与离线库 `ip2region.xdb`（11MB，来自 `utils-support-resource-ip2region`）已内置，宿主引入即开箱即用、不再依赖 resource jar；改用 geoip2 / qqwry 时才由宿主另装对应 `IpPosition` SPI starter 并设 `plugin.ip.ip-type`。
 - **装配入口**：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `com.chua.starter.ip.support.configuration.IpAutoConfiguration`。
 - **协作契约**：`IpResolveService`（`transferAddress` / `lookup` + 两个异步入口）。调用方只注入该接口，不接触 `IpPosition`。
 
@@ -30,14 +30,16 @@ IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处�
 | `plugin.ip.enable=false` 关闭解析并返回可读失败 | 支持 | `transferAddress` 返回 `error`，`lookup` 返回 `null`，端点文案明确「未启用」 |
 | 宿主无数据源实现时给出可读失败（不伪造归属地） | 支持 | `createPosition` 返回 `null` → 端点 `无可用 IP 归属地数据源` |
 | 依赖 `redis-cache-600` 缓存管理器 | 不支持 | 有意删除：宿主没有该缓存管理器时旧实现一次查询就抛 `Cannot find cache named`；现为进程内缓存 |
-| 具体 IP 库实现（ip2region / geoip2 / qqwry） | 不支持 | 由 utils 的 `IpPosition` 各 starter 提供，本模块不声明；未装即降级 |
+| 默认 ip2region 解析器 + 内置 `classpath:ip2region.xdb` | 支持 | `pom.xml` 依赖 `utils-support-ip2region-starter`；`src/main/resources/ip2region.xdb` 11MB（SHA256 `6307A969…F210`） |
+| geoip2 / qqwry 备选实现 | 不支持 | 属宿主可选 `IpPosition` SPI starter；宿主另装并设 `plugin.ip.ip-type` 后方可切换 |
 | IP 黑白名单策略 | 不支持 | 属 common-system 的 `/v2/policy/ip-bw/**`，不在本模块 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| `com.chua.common.support.network.ip.IpPosition`（消费） | 按 `plugin.ip.ip-type` 取，默认 `ip2region`；未命中回落 `collect()` | `Ip2regionIpPosition` / `GeoIp2IpPosition` 等 | `utils-support-ip2region-starter` / `utils-support-geoip2-starter` 等 | 支持（消费） | `IpResolveServiceImpl#createPosition`；宿主未装实现时降级为可读失败 |
+| `com.chua.common.support.network.ip.IpPosition`（消费，默认内置） | `ip2region` | `Ip2regionIpPosition` | `utils-support-ip2region-starter`（本模块传递引入） | 支持（消费） | `META-INF/extensions` 索引 `ip2region=...`；`src/main/resources/ip2region.xdb` 内置，开箱即用 |
+| `com.chua.common.support.network.ip.IpPosition`（消费，备用） | `geoip2` 等 | `GeoLite2IpPosition` 等 | 宿主可选 `utils-support-geoip2-starter` 等 | 支持（消费） | `IpResolveServiceImpl#createPosition`；按 `plugin.ip.ip-type` 取，未命中回落 `collect()`；未装实现时降级为可读失败 |
 | `com.chua.common.support.network.ip.IpPosition`（消费，默认空实现） | `none` | `NoneIpPosition` | `utils-support-common-starter` | 支持（消费，被排除） | `isRealPosition` 判 `IpPosition.NONE` 后继续扫描真实实现 |
 | 本模块提供的 SPI 实现 | — | — | — | 不支持 | 本模块不注册任何 `@Spi` 实现，`META-INF/extensions` 无本模块条目 |
 
@@ -53,6 +55,7 @@ IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处�
 - ~~文档收口：datasearch README/docs（端点 7→6、Bean 11→9、`@TokenForIgnore` 7→6、`@Service` 5→4、删除 `IpLookupV2Controller`/`ipLookupDataService` 行与 `DatasearchConflictResolve`、`redis-cache-600` 说明）、common README/docs（删除 `IptablesService`/`IpProperties` 与 `@Service` 1 行）、api 侧 `SysIpController` javadoc 与 `system-starter` POM 注释改指向本模块~~（2026-12-22，证据：全仓 `rg` 仅剩本模块内对旧类名的历史说明）
 - ~~补齐本模块 `README.md`（架构图 / 核心流程 / 能力清单 / 配置 / 使用 / 注意事项 / FAQ）~~（2026-12-22，证据：`README.md` 与 `docs/MODULE.md` 口径一致）
 - ~~spring 仓三模块与 api 仓四模块全量编译~~（2026-12-22，证据：`mvn -o -q -DskipTests install` 两仓 EXIT=0；改动文件 19 个 BOM=0 / FFFD=0）
+- ~~内置默认 ip2region 资源与解析器~~（2026-12-23，证据：`src/main/resources/ip2region.xdb` 11,114,380B SHA256 与 `utils-support-resource-ip2region` 一致；`pom.xml` 传递 `utils-support-ip2region-starter`；真实 `Ip2regionIpPosition` 查 `114.114.114.114` 返回归属地；见 §7）
 
 ## 5. 任务：进行中
 
@@ -70,4 +73,4 @@ IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处�
 - **解析器构造发生在解析线程上**，不在 Tomcat 线程：首次查询会被库加载耗时影响，用 `warm-on-startup=true` 可提前消化。
 - **不要重新引入 `redis-cache-600`**：这是旧实现的缺陷来源，IP 提示是弱依赖，缓存装配缺一块不该整块失败。
 - **端点保持同步 MVC 签名**：改成异步 dispatch 会重入 `BotSniffFilter` / `OauthCsrfFilter` 链路，得不偿失。
-- **部署**：宿主需自行引入 `utils-support-ip2region-starter`（或 geoip2）与对应数据资源，否则端点返回「无可用 IP 归属地数据源」。194 的 `spring-api-support-common-service-starter` 已携带 ip2region，`system` 宿主另有 geoip2。
+- **部署**：本模块已内置 `ip2region.xdb`（11MB）并传递引入 `utils-support-ip2region-starter`，宿主零配置即可解析；切换 geoip2 时才由宿主另装实现与 mmdb。只有宿主排除了这两个内置依赖、或 `plugin.ip.enable=false` 时端点才返回可读失败。

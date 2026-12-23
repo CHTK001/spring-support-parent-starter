@@ -736,11 +736,17 @@
                 <artifactId>spring-support-datasearch-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- IP 转物理地址（归属地）：统一解析服务 + /v2/ip/lookup -->
+            <!-- IP 转物理地址（归属地）：统一解析服务 + /v2/ip/lookup（内置 ip2region 解析器与 xdb 库） -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>spring-support-ip-starter</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <!-- IP 归属地 ip2region 解析器实现：由 spring-support-ip-starter 传递引入，版本在此托管 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-ip2region-starter</artifactId>
+                <version>${utils.version}</version>
             </dependency>
             <!-- 采集平台模块（/v2/collect/**）。
                  本身不在本 reactor 中构建（缺少 <module> 声明），当前的 jar 已经 install

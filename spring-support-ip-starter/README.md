@@ -1,6 +1,6 @@
 # spring-support-ip-starter
 
-IP 转物理地址（归属地）starter：把「IP → 国家/省/市/运营商」的解析收敛成**一套内部服务 + 一个公共端点**，日志、登录审计、用户注册、AI 用量与前端 `ReIpText` 共用同一份解析器、同一份结果缓存和同一条异步链路。在 spring-support 体系中它是「平台可选增强」共享库：任意 Servlet Web 宿主引入即生效；真正的数据源（ip2region / geoip2 / qqwry）由 `utils-support-*` 的 `IpPosition` SPI 各 starter 提供，宿主按需引入，未装即降级为可读失败。
+IP 转物理地址（归属地）starter：把「IP → 国家/省/市/运营商」的解析收敛成**一套内部服务 + 一个公共端点**，日志、登录审计、用户注册、AI 用量与前端 `ReIpText` 共用同一份解析器、同一份结果缓存和同一条异步链路。在 spring-support 体系中它是「平台可选增强」共享库：任意 Servlet Web 宿主引入即生效，**默认 ip2region 解析器与 11MB 离线库（`ip2region.xdb`）已内置**，开箱即用，无需再依赖 `utils-support-resource-ip2region`；要换 geoip2 等其它数据源时由宿主另装对应 `IpPosition` SPI starter 并改 `plugin.ip.ip-type`。
 
 本模块合并了原先分散在两处的实现——`spring-support-common-starter` 的 `IptablesService.transferAddress`（审计/落库用 `GeoCity`）与 `spring-support-datasearch-starter` 的 `IpLookupDataService.lookup`（前端契约 `IpLookupVO`）——两者此后只保留这里的一份，禁止再分叉。
 
@@ -22,8 +22,8 @@ flowchart TB
     end
     subgraph UTILS["utils 层：解析器 SPI 契约与实现"]
         SPI["IpPosition SPI<br/>@SpiDefault=NONE 空实现"]
-        IMPL1["Ip2regionIpPosition"]
-        IMPL2["GeoIp2IpPosition"]
+        IMPL1["Ip2regionIpPosition（本模块传递引入，内置 ip2region.xdb）"]
+        IMPL2["GeoIp2IpPosition（宿主可选）"]
     end
     FE -->|"HTTP /v2/ip/lookup?ip="| CTRL
     CALLER -->|"注入 IpResolveService"| SVC
@@ -83,7 +83,7 @@ flowchart TB
 |---|---|---|---|
 | `plugin.ip.enable` | `boolean` | `true` | 运行期开关（**不是 Bean 条件**）：`false` 时服务与端点仍在容器里，直接返回「未启用」失败，避免调用方因缺 Bean 启动失败 |
 | `plugin.ip.ip-type` | `String` | `ip2region` | 按名取 `IpPosition` 实现；未命中时回落到 `collect()` 扫任一真实实现 |
-| `plugin.ip.database-file` | `String` | 空串 | 离线库路径；空串表示用解析器自带的 classpath 资源 |
+| `plugin.ip.database-file` | `String` | 空串 | 离线库路径；空串表示用本模块内置的 `classpath:ip2region.xdb`（ip2region 解析器只接受 `.xdb` 结尾的值，其余回落内置库） |
 | `plugin.ip.license-key` | `String` | 空串 | GeoIP2 等需要许可证的数据库密钥 |
 | `plugin.ip.cache-size` | `int` | `2048` | 进程内结果缓存上限；`<= 0` 关闭缓存 |
 | `plugin.ip.resolve-timeout-millis` | `long` | `3000` | 单次解析的等待上限；下限 `200`（再短只会制造假超时） |
@@ -104,20 +104,17 @@ plugin:
 
 ## 5. 使用
 
-宿主只要引入依赖并（按需）装一个解析器实现，不需要写任何装配代码：
+宿主只要引入本模块，不需要写任何装配代码、也不需要再引 resource jar：
 
 ```xml
-<!-- 本模块：统一解析服务与 /v2/ip/lookup -->
+<!-- 本模块：统一解析服务 + /v2/ip/lookup + 内置 ip2region 解析器与 xdb 离线库 -->
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>spring-support-ip-starter</artifactId>
 </dependency>
-<!-- 解析器实现之一：本地离线 ip2region 库（或 geoip2 / qqwry） -->
-<dependency>
-    <groupId>com.chua</groupId>
-    <artifactId>utils-support-ip2region-starter</artifactId>
-</dependency>
 ```
+
+要换用 geoip2 时，宿主另装 `utils-support-geoip2-starter` 并设 `plugin.ip.ip-type=geoip2`（以及对应的 mmdb 库）。
 
 调用方只注入门户接口：
 
@@ -159,12 +156,12 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 - **只要解析、不要 HTTP 契约** → 只依赖本模块并注入 `IpResolveService`，不需要 `IpLookupV2Controller` 的时候由宿主排除端点 Bean。
 - **IP 黑白名单** → 不属本模块，见 `spring-api-support-common-system-starter` 的 `/v2/policy/ip-bw/**`。
 - **天气 / 定位 / 台风 / 汇率 / 节假日** → 属 `spring-support-datasearch-starter`；它的 `/v2/ip/lookup` 已迁到本模块，两侧不再重叠。
-- **数据源实现** → 本模块不声明任何 `IpPosition` 实现，宿主按 `plugin.ip.ip-type` 自行选择 `utils-support-ip2region-starter` / `utils-support-geoip2-starter` / `utils-support-qqwry-starter` 等。
+- **数据源实现** → 本模块内置默认 `ip2region` 实现与 `ip2region.xdb` 库；宿主只有在改用 geoip2 / qqwry 时才按 `plugin.ip.ip-type` 另装对应 starter 与库文件。
 
 ## 8. 常见问题
 
 **Q1：端点一直返回「无可用 IP 归属地数据源」？**
-宿主没有装任何 `IpPosition` 实现。引入 `utils-support-ip2region-starter`（或 geoip2 等）并把离线库放到位即可。本模块只在启动日志里 WARN 一次，不会反复刷屏。
+正常情况下不会发生：本模块已内置 `ip2region.xdb` 与 `utils-support-ip2region-starter`。若出现，多半是宿主排除/覆盖了这两个依赖，或 `plugin.ip.enable=false`；先查启动日志的 `[ip] 无可用 IP 归属地数据源` 一行。本模块只在启动日志里 WARN 一次，不会反复刷屏。
 
 **Q2：配了 `plugin.ip.ip-type=geoip2` 却仍按 ip2region 查？**
 两种可能：① 没装 geoip2 实现依赖；② 装的是默认空实现（`IpPosition.NONE`）。本模块会排除 `NONE` 并扫 `collect()` 找任一真实实现，启动日志会打「改用可用解析器」。

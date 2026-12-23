@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * plugin:
  *   ip:
  *     enable: true                       # 是否启用归属地解析（默认 true）
- *     database-file: classpath:ip2region.xdb   # 离线数据库文件路径（留空=用解析器自带资源）
+ *     database-file: classpath:ip2region.xdb   # 离线数据库文件路径（留空=用本模块内置的 ip2region.xdb）
  *     ip-type: ip2region                 # 解析实现（默认 ip2region）
  *     cache-size: 2048                   # 进程内结果缓存上限
  *     resolve-timeout-millis: 3000       # 单次解析等待上限（超时返回可读失败）
@@ -43,8 +43,9 @@ public class IpProperties {
 
     /**
      * 离线数据库文件路径。
-     * <p>YAML：{@code plugin.ip.database-file}，默认空串（空串表示使用解析器自带的
-     * classpath 资源，如 ip2region 内置的 xdb）。</p>
+     * <p>YAML：{@code plugin.ip.database-file}，默认空串（空串表示使用本模块内置的
+     * {@code classpath:ip2region.xdb}；ip2region 解析器只接受 {@code .xdb} 结尾的值，
+     * 其余回落内置库）。</p>
      */
     private String databaseFile = "";
 
