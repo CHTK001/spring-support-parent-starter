@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+                             http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- 验收夹具：继承父 POM 以复用 single-source dependencyManagement，
+         但刻意不登记进父 <modules>，不参与正式 reactor 构建。
+         前置：先在父仓安装基座与本模块
+         （mvn -o -pl spring-support-job-starter,spring-support-job-powerjob-starter clean install -DskipTests）。 -->
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>spring-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>spring-support-job-powerjob-acceptance</artifactId>
+    <description>PowerJob 引擎适配器验收夹具（模拟层 + 真实 Server 层），不参与 reactor</description>
+
+    <dependencies>
+        <!-- 被测适配器（连带基座契约与 PowerJob 客户端）；夹具直写版本，测试夹具例外 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-job-powerjob-starter</artifactId>
+            <version>4.0.0.51</version>
+        </dependency>
+        <!-- 扁平化 POM 里内部依赖版本被固化为空，夹具侧显式补齐 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>spring-support-job-starter</artifactId>
+            <version>4.0.0.51</version>
+        </dependency>
+        <dependency>
+            <groupId>tech.powerjob</groupId>
+            <artifactId>powerjob-client</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>fastjson</artifactId>
+        </dependency>
+    </dependencies>
+</project>

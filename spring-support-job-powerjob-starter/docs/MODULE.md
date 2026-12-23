@@ -24,7 +24,7 @@ PowerJob 调度引擎实现：把基座 `JobEngine` 契约翻译成 PowerJob Ope
 | 工作流 DAG | 不支持 | `workflow=false`，未接 `saveWorkflow` |
 | Worker 治理 / 在线日志 | 不支持 | 只读 OpenAPI 未覆盖，`workerManagement/onlineLog=false` |
 | 实例停止/重试 | 不支持 | 契约无实例级方法；`instanceStop/instanceRetry` 位为 true 供 UI 侧后续扩展 |
-| 连接真实 PowerJob Server 的端到端验收 | 未实测 | 本地无 PowerJob Server；接入后按 `temp/` 探针补 |
+| 连接真实 PowerJob Server 的端到端验收 | 未实测 | 本地无 PowerJob Server；`src/acceptance` 已有两层夹具：模拟层 39/39 PASS，真实层未提供 `-Dpj.address` 时 SKIP，命令见 `src/acceptance/README.md` |
 
 ## 3. SPI 支持矩阵
 
@@ -46,7 +46,7 @@ PowerJob 调度引擎实现：把基座 `JobEngine` 契约翻译成 PowerJob Ope
 
 ## 6. 任务：未完成
 
-- 真实 PowerJob Server 端到端验收：本地无 Server 实例，`declare/trigger/runtime` 的真实链路未实测（2026-12-22）。
+- 真实 PowerJob Server 端到端验收：本地无 Server 实例，`src/acceptance/PowerJobAdapterLiveTest` 就绪（需 `-Dpj.address`/`-Dpj.app`/`-Dpj.password`），未连真实例跑过（2026-12-23）；无 Server 时跑 `PowerJobAdapterMockServerTest`（39/39 PASS，真实 HTTP 往返 + 真实客户端反序列化，覆盖协议映射与 fastjson 兼容层；不覆盖真实鉴权/Worker 执行闭环）。
 - 广播 / MAP / MAP_REDUCE 模式：PowerJob 侧支持但需 Worker 端执行上下文（BasicProcessor 之外的 Processor 类型），当前只登记 STANDALONE（2026-12-22）。
 - Worker 治理与在线日志 UI：`workerManagement/onlineLog` 能力位为 false，待 OpenAPI 侧接入后再开（2026-12-22）。
 

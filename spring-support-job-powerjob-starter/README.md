@@ -45,6 +45,15 @@ plugin:
 - 排除其自带的 `com.alibaba:fastjson:1.2.84`，显式引 `com.alibaba:fastjson:2.0.66`（fastjson2 官方兼容层，全 API 覆盖）；
 - 不引 `powerjob-worker`（绑 Spring 5.3.31，与宿主 Boot 4.1.2 冲突）。
 
+## 验收
+
+`src/acceptance` 提供两层验收夹具（继承父 POM 复用版本管理，刻意不登记进 `<modules>`，不参与 reactor）：
+
+- 无 Server 环境：`PowerJobAdapterMockServerTest` —— 真实 JDK HttpServer 扮演 PowerJob OpenAPI + 真实 `PowerJobClient` 发 HTTP + 真实反序列化，**39/39 PASS**；
+- 有真实 Server：`PowerJobAdapterLiveTest -Dpj.address=<host:port> -Dpj.app=<app> -Dpj.password=<pwd>` —— 覆盖 declare/runtime/停用/触发/幂等/删除，任务行 `acc-pj-` 前缀自动清理；无 `-Dpj.address` 时输出 `PASS=0 FAIL=0 SKIP=1`。
+
+完整命令与前置见 `src/acceptance/README.md`。真实 Server 的执行闭环（鉴权、Worker EXTERNAL 处理器派发）尚需在有 Server 的环境实测。
+
 ## 已知边界
 
 - 执行模式只声明 `STANDALONE`；广播 / MAP / MAP_REDUCE 与工作流 DAG 待引擎侧执行上下文接入后再开；
