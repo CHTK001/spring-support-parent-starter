@@ -65,15 +65,26 @@ flowchart TB
 
 | 能力域 | 关键类 | 入口/触发方式 |
 |---|---|---|
-| 自动装配 | `IpAutoConfiguration` | `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` |
-| 归属地查询端点 | `IpLookupV2Controller` | `GET /v2/ip/lookup?ip=1.2.3.4`（参数可选，匿名） |
-| 审计/落库解析 | `IpResolveService#transferAddress` | 调用方注入后直接调，返回 `ReturnResult<GeoCity>` |
-| 前端契约解析 | `IpResolveService#lookup` | 调用方注入后直接调，返回 `IpLookupVO`（查不到为 `null`） |
-| 真正非阻塞 | `IpResolveService#transferAddressAsync` / `lookupAsync` | 调用即返回 `CompletableFuture` |
+| 自动装配 | `IpAutoConfiguration` | `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`；2 个 `@Bean` + `@EnableConfigurationProperties(IpProperties.class)`，详见 `docs/beans.md` |
+| 归属地查询端点 | `IpLookupV2Controller`（Bean `ipLookupV2Controller`，仅 Servlet Web 宿主） | `GET /v2/ip/lookup?ip=1.2.3.4`（参数可选，匿名） |
+| 统一解析服务 Bean | `IpResolveService` / `IpResolveServiceImpl`（Bean `ipResolveService`） | 调用方直接注入 `IpResolveService`，不接触 `IpPosition` |
+| 审计/落库解析 | `IpResolveService#transferAddress` | 返回 `ReturnResult<GeoCity>`（`ok` / `illegal` / `error` 三态） |
+| 前端契约解析 | `IpResolveService#lookup` | 返回 `IpLookupVO`（查不到为 `null`，由端点给出失败码） |
+| 真正非阻塞 | `IpResolveService#transferAddressAsync` / `lookupAsync` | 调用即返回 `CompletableFuture`，异常与超时以失败结果结束 |
 | 解析器懒加载 | `IpResolveServiceImpl#position` | 首次请求（或 `warm-on-startup=true` 时的后台预热）才构造 |
 | 结果缓存 | `IpResolveServiceImpl#cacheGet/cachePut` | 进程内有界缓存，上限 `plugin.ip.cache-size` |
 | 并发合并 | `IpResolveServiceImpl#resolveAsync` | 同 IP 并发只解析一次（`inFlight` 的 `putIfAbsent`） |
-| 配置属性 | `IpProperties` | `plugin.ip.*`，见第 4 节 |
+| 配置属性 Bean | `IpProperties` | `plugin.ip.*`，见第 4 节与 `docs/configuration.md` |
+| 内置默认数据源 | `ip2region.xdb` + `utils-support-ip2region-starter` | 随本模块打包，宿主零配置即可解析 `114.114.114.114 → 中国|江苏省|南京市` |
+
+**提供的 Spring Bean（共 2 个）**：
+
+| Bean 名称 | 类型 | 条件 |
+|---|---|---|
+| `ipResolveService` | `IpResolveService` | `@ConditionalOnMissingBean` |
+| `ipLookupV2Controller` | `IpLookupV2Controller` | `@ConditionalOnMissingBean` + `@ConditionalOnWebApplication(SERVLET)` |
+
+两者均**不按 `plugin.ip.enable` 条件注册**：关闭开关时服务与端点仍在容器里，由 `IpResolveService` 返回可读的「未启用」失败，避免调用方因缺 Bean 启动失败；宿主要自定义实现时自建同类型 Bean 或 `@Primary` 即覆盖。
 
 ## 4. 配置
 
@@ -158,7 +169,18 @@ curl -s "http://localhost:8080/v2/ip/lookup?ip=114.114.114.114"
 - **天气 / 定位 / 台风 / 汇率 / 节假日** → 属 `spring-support-datasearch-starter`；它的 `/v2/ip/lookup` 已迁到本模块，两侧不再重叠。
 - **数据源实现** → 本模块内置默认 `ip2region` 实现与 `ip2region.xdb` 库；宿主只有在改用 geoip2 / qqwry 时才按 `plugin.ip.ip-type` 另装对应 starter 与库文件。
 
-## 8. 常见问题
+## 8. 文档索引
+
+| 文档 | 内容 |
+| --- | --- |
+| `docs/MODULE.md` | 模块说明、功能矩阵、SPI 矩阵、任务三段与上下文口径 |
+| `docs/beans.md` | 2 个 `@Bean` 清单、条件与覆盖语义 |
+| `docs/configuration.md` | `IpProperties` 全部 `plugin.ip.*` 配置项与默认值 |
+| `docs/annotations.md` | 注解统计与使用流程 |
+| `docs/architecture.md` | 自动装配、端点表、服务层、资源与 SPI 分层 |
+| `docs/dependencies.md` | 上下游依赖、内置资源与边界 |
+
+## 9. 常见问题
 
 **Q1：端点一直返回「无可用 IP 归属地数据源」？**
 正常情况下不会发生：本模块已内置 `ip2region.xdb` 与 `utils-support-ip2region-starter`。若出现，多半是宿主排除/覆盖了这两个依赖，或 `plugin.ip.enable=false`；先查启动日志的 `[ip] 无可用 IP 归属地数据源` 一行。本模块只在启动日志里 WARN 一次，不会反复刷屏。

@@ -1,4 +1,4 @@
-模块：spring-support-ip-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-ip-starter｜构建：pom.xml｜最后更新：2026-12-22
+模块：spring-support-ip-starter｜仓库：spring-support-parent-starter｜路径：spring-support-parent-starter/spring-support-ip-starter｜构建：pom.xml｜最后更新：2026-12-23
 
 ## 1. 模块说明
 
@@ -7,7 +7,7 @@ IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处�
 - **上游**：`spring-support-common-starter`（`@TokenForIgnore` 等平台注解契约）、`utils-support-common-starter`（`IpPosition` / `GeoCity` / `GeoSetting` / `ServiceProvider` / `ReturnResult`）、`utils-support-ip2region-starter`（默认 `ip2region` 解析器实现，随本模块传递带入）、`spring-boot-autoconfigure`、`spring-boot-webmvc`、`spring-support-swagger-starter`（`provided`）。
 - **下游**：`spring-api-support-common-system-starter`、`spring-api-support-common-ai-starter`、`spring-api-support-oauth-starter` 注入 `IpResolveService`；前端 `@repo/ui` 的 `ReIpText` 消费 `/v2/ip/lookup`。
 - **边界**：本模块只做「IP → 地理信息」的解析、缓存与端点，不持有任何业务表、不做 IP 黑白名单（归 common-system 的 `/v2/policy/ip-bw/**`）。默认解析器实现 `utils-support-ip2region-starter` 与离线库 `ip2region.xdb`（11MB，来自 `utils-support-resource-ip2region`）已内置，宿主引入即开箱即用、不再依赖 resource jar；改用 geoip2 / qqwry 时才由宿主另装对应 `IpPosition` SPI starter 并设 `plugin.ip.ip-type`。
-- **装配入口**：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `com.chua.starter.ip.support.configuration.IpAutoConfiguration`。
+- **装配入口**：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `com.chua.starter.ip.support.configuration.IpAutoConfiguration`，提供 2 个 `@Bean`（`ipResolveService`、`ipLookupV2Controller`）+ `@EnableConfigurationProperties(IpProperties.class)`，详见 `docs/beans.md`。
 - **协作契约**：`IpResolveService`（`transferAddress` / `lookup` + 两个异步入口）。调用方只注入该接口，不接触 `IpPosition`。
 
 **为什么不按 `plugin.ip.enable` 条件注册 Bean**：关闭开关时服务与端点仍在容器里，由 `IpResolveService` 直接返回可读的「未启用」失败——否则调用方会在启动时因缺 Bean 失败。宿主要自定义实现时用同名 `@Bean` 或 `@Primary` 覆盖，本配置的 `@ConditionalOnMissingBean` 让位。
@@ -56,6 +56,7 @@ IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处�
 - ~~补齐本模块 `README.md`（架构图 / 核心流程 / 能力清单 / 配置 / 使用 / 注意事项 / FAQ）~~（2026-12-22，证据：`README.md` 与 `docs/MODULE.md` 口径一致）
 - ~~spring 仓三模块与 api 仓四模块全量编译~~（2026-12-22，证据：`mvn -o -q -DskipTests install` 两仓 EXIT=0；改动文件 19 个 BOM=0 / FFFD=0）
 - ~~内置默认 ip2region 资源与解析器~~（2026-12-23，证据：`src/main/resources/ip2region.xdb` 11,114,380B SHA256 与 `utils-support-resource-ip2region` 一致；`pom.xml` 传递 `utils-support-ip2region-starter`；真实 `Ip2regionIpPosition` 查 `114.114.114.114` 返回归属地；见 §7）
+- ~~补齐 docs 文档集（beans / configuration / annotations / architecture / dependencies）与 README 的 Bean 清单、文档索引~~（2026-12-23，证据：七章 + 5 份专项文档与源码注解/Bean/配置逐项核对）
 
 ## 5. 任务：进行中
 
@@ -74,3 +75,4 @@ IP 转物理地址（归属地）的**唯一实现**：把原先分散在两处�
 - **不要重新引入 `redis-cache-600`**：这是旧实现的缺陷来源，IP 提示是弱依赖，缓存装配缺一块不该整块失败。
 - **端点保持同步 MVC 签名**：改成异步 dispatch 会重入 `BotSniffFilter` / `OauthCsrfFilter` 链路，得不偿失。
 - **部署**：本模块已内置 `ip2region.xdb`（11MB）并传递引入 `utils-support-ip2region-starter`，宿主零配置即可解析；切换 geoip2 时才由宿主另装实现与 mmdb。只有宿主排除了这两个内置依赖、或 `plugin.ip.enable=false` 时端点才返回可读失败。
+- **文档集**：`README.md` 是总入口；`docs/beans.md`（2 个 Bean）、`docs/configuration.md`（`plugin.ip.*`）、`docs/annotations.md`、`docs/architecture.md`、`docs/dependencies.md` 与 `MODULE.md` 七章同口径，新增 Bean/配置/端点时同步更新。
