@@ -12,6 +12,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.chua.asynctask.TaskEngine;
+import com.chua.starter.asynctask.support.lazy.LazyTaskController;
+import com.chua.starter.asynctask.support.lazy.LazyTaskService;
 
 /**
  * 异步任务自动配置入口（聚合）。
@@ -43,6 +45,29 @@ public class AsyncTaskConfiguration {
     @ConditionalOnMissingBean
     public AsyncTaskController asyncTaskController(TaskEngine engine) {
         return new AsyncTaskController(engine);
+    }
+
+    /**
+     * Lazy 聚合任务内存注册表与业务服务（任务中心 /v2/task/lazy/** 使用）。
+     *
+     * @return Lazy 任务服务
+     */
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean
+    public LazyTaskService lazyTaskService() {
+        return new LazyTaskService();
+    }
+
+    /**
+     * Lazy 聚合任务 REST 控制器；不在宿主扫描包内，必须在此显式注册。
+     *
+     * @param lazyTaskService Lazy 任务服务
+     * @return Lazy 控制器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public LazyTaskController lazyTaskController(LazyTaskService lazyTaskService) {
+        return new LazyTaskController(lazyTaskService);
     }
 
     /**

@@ -51,5 +51,12 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- Lazy 聚合控制器单元测试（真实 TaskPortal/SPI 内存任务闭环）：JUnit 5，版本由 Spring Boot BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 </project>

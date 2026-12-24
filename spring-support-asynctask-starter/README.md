@@ -17,6 +17,8 @@
 | `asyncTaskListenerBinder` | 内部 | 引擎在位 | 把容器里的 `TaskListener` 挂到引擎 |
 | `AsyncTaskController` | REST | Servlet Web | 查询 / 取消 / 处理器清单 / 统计 |
 | `AsyncTaskSseController` | SSE | Servlet Web + `push.sse=true` | `GET /v2/asynctask/stream?taskId=` |
+| `LazyTaskService` | 内存注册表 | 自动配置 | Lazy 聚合任务、保留批次与统计（`/v2/task/lazy/**`；上限 64 任务 / 每任务 20 批次） |
+| `LazyTaskController` | REST | 自动配置 | SPI 插件/转换器发现、任务创建/投递/peek/flush/batches/关闭/移除、一次性聚合 |
 
 ## 2. 注册处理器
 
@@ -80,6 +82,25 @@ plugin:
 | GET | `/v2/asynctask/stream?taskId=&lastEventId=` | SSE：`snapshot` → 补发 `lastEventId` 之后 → 实时 `start/execute/progress/log` → `complete`，15s 一次 `ping` |
 | GET | `/v2/asynctask/engines` | 脚本引擎清单（大写） |
 
+### Lazy 聚合任务（`/v2/task/lazy/**`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v2/task/lazy/plugins` | 已注册事件插件名（`barrier-gate` / `access-control` 等，来自 SPI） |
+| GET | `/v2/task/lazy/converters` | 已注册数据转换器名（`map` / `json` / `bean` 等，来自 SPI） |
+| GET | `/v2/task/lazy/tasks` | 当前内存中的 Lazy 任务列表（创建时间倒序） |
+| POST | `/v2/task/lazy/tasks` | 创建任务（`@Permission("admin")`）：`taskId/plugin/converter/windowMillis/maxRecords/autoFlush` 均可选 |
+| GET | `/v2/task/lazy/tasks/{taskId}` | 任务视图（统计、批次数、关闭态） |
+| DELETE | `/v2/task/lazy/tasks/{taskId}` | 移除任务（未关闭先关闭，`@Permission("admin")`） |
+| POST | `/v2/task/lazy/tasks/{taskId}/records` | 投递原始数据 `{data: 单条或数组}`（`@Permission("admin")`） |
+| GET | `/v2/task/lazy/tasks/{taskId}/peek` | 惰性查看当前窗口记录（不清空窗口） |
+| POST | `/v2/task/lazy/tasks/{taskId}/flush` | 输出当前窗口并清空（`@Permission("admin")`） |
+| GET | `/v2/task/lazy/tasks/{taskId}/batches` | 保留的输出批次（最近批次优先） |
+| POST | `/v2/task/lazy/tasks/{taskId}/close` | 关闭任务（幂等，保留供查看，`@Permission("admin")`） |
+| POST | `/v2/task/lazy/aggregate` | 一次性聚合（不创建常驻任务），返回有序唯一记录 |
+
+Lazy 聚合任务常驻内存（进程重启清空，不跨实例共享）；聚合规则（窗口去重、事件时间排序、插件规范化与转换器）全部委托 `utils-support-common-starter` 的 `TaskPortal` / `LazyTask`。
+
 **提交入口按业务分流**：业务模块各自封装面向用户的提交（归属、参数校验、幂等键差异大）；这里的 `submit` 是给运维/控制台的通用入口，带管理员权限。
 
 **脚本任务**：`{"scriptType":"groovy","scriptSource":"return [success:true]","param":"..."}`。引擎经公共 SPI 解析，宿主需引入对应引擎 starter（如 `utils-support-groovy-starter`）；`GET /v2/asynctask/handlers` 只列注册处理器，脚本引擎清单见 core 的 `ScriptTaskHandler.engines()`（**大写**）。
@@ -104,7 +125,7 @@ plugin:
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 配置开关（共 5 处 ConditionalOnProperty） | 支持 | `plugin.asynctask.enabled`（`AsyncTaskAutoConfiguration` 类级，matchIfMissing）、`plugin.asynctask.push.sse`（SSE 控制器类级，同款 matchIfMissing）、`plugin.asynctask.store-type`（`mybatis` 分流）、`plugin.taskdistribution.enabled`（任务分发类级，matchIfMissing）、`plugin.taskdistribution.store-type`（memory/file/db 三分流，详见模块 README 开关表） |
-| HTTP 端点 | 支持 | `/v2/asynctask/**`（人机，含 `/stream`）与 `/v2/taskdistribution/**`（仅机器 4 端点：`task/submit`、`task/{id}/status`、`task/{id}/cancel`、`task/result`；人机管理端点与 `/stream` 已于 2026-12-18 退役） |
+| HTTP 端点 | 支持 | `/v2/asynctask/**`（人机，含 `/stream`）、`/v2/task/lazy/**`（Lazy 聚合任务与一次性聚合）与 `/v2/taskdistribution/**`（仅机器 4 端点：`task/submit`、`task/{id}/status`、`task/{id}/cancel`、`task/result`；人机管理端点与 `/stream` 已于 2026-12-18 退役） |
 | SPI 提供与消费 | 未实测 | 代码扫描未发现 SPI 索引与 Spi 注解（见 §3） |
 | 模块文档 | 支持 | README.md + docs/MODULE.md（本矩阵） |
 
