@@ -3,7 +3,6 @@ package com.chua.starter.osgi.controller;
 import com.chua.common.support.osgi.OsgiBundle;
 import com.chua.common.support.osgi.OsgiLauncher;
 import com.chua.common.support.osgi.OsgiServiceDescriptor;
-import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.starter.logger.event.OsgiLogEvent;
 import com.chua.starter.osgi.properties.OsgiProperties;
 import com.chua.starter.osgi.support.realtime.OsgiLogPublisher;
@@ -19,8 +18,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,8 +26,8 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -47,16 +44,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link OsgiMonitorController} 生命周期与批量操作单元测试。
  *
  * <p>不依赖 Mockito / spring-test：启动器与 bundle 用手写 Fake 实现，
- * 上传文件用手写 Stub 实现；私有助手（doBatch / runLifecycleWithTimeout /
- * requireUploadSizeOk / indexByLocation / doUninstall）经反射调用。</p>
+ * 上传文件用手写 Stub 实现；全部用例经控制器公开端点或包内静态门禁入口驱动，
+ * 不通过反射调用私有助手。</p>
  *
  * <p>覆盖点（对应本轮加固）：
  * <ul>
  *   <li>批量端点：空列表 / 超 100 条 / 混合成败 / 不存在 bundle / 根因解包</li>
- *   <li>生命周期限时：成功 / 异常重抛 / Error 重抛 / 超时报错 / &le;0 直通</li>
- *   <li>上传限额：null / 未超 / 超限（错误信息含 max-upload-bytes）/ &le;0 不限</li>
- *   <li>jars 索引：按 location 建索引、重复取首个、null location 跳过</li>
- *   <li>卸载：成功 / bundle 不存在 / 启动器返回 false</li>
+ *   <li>生命周期：成功 / 异常重抛 / Error 重抛 / 超时报错 / &le;0 直通（经公开 start）</li>
+ *   <li>上传限额：空文件拒绝 / 未超 / 超限（错误信息含 max-upload-bytes）/ &le;0 不限（经公开 install）</li>
+ *   <li>jars 索引：按 location 关联 bundle、重复取首个、未安装回填 MANIFEST</li>
+ *   <li>卸载：成功 / bundle 不存在 / 启动器返回 false（经公开 uninstall）</li>
  *   <li>manage-enabled 开关关闭时拒绝变更</li>
  * </ul></p>
  *
@@ -83,31 +80,26 @@ class OsgiMonitorControllerTest {
     // ------------------------------------------------------------------
 
     @Test
-    void endpointAccessAllowsLoopbackWhenNoToken() {
-        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "127.0.0.1"));
-        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess(null, true, null, null, "::1"));
-    }
-
-    @Test
-    void endpointAccessAllowsPrivateNetworkWhenNoToken() {
-        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "172.16.9.194"));
-        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "192.168.50.101"));
-        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "10.1.2.3"));
-        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "fd00::1"));
-    }
-
-    @Test
     void endpointAccessRejectsPublicAddressWhenNoToken() {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "8.8.8.8"));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        assertTrue(ex.getReason() != null && ex.getReason().contains("plugin.osgi.endpoint.access-token"),
+                "拒绝原因应告知如何配置访问令牌: " + ex.getReason());
     }
 
     @Test
     void endpointAccessRejectsPrivateNetworkWhenNotAllowed() {
-        assertThrows(ResponseStatusException.class,
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> OsgiMonitorController.checkEndpointAccess("", false, null, null, "172.16.9.194"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        // 关闭内网放行后只有回环仍可通过；打开内网放行后 RFC1918 / IPv6 ULA 来源可通过
         assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", false, null, null, "127.0.0.1"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "172.16.9.194"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "192.168.50.101"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "10.1.2.3"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "::1"));
+        assertDoesNotThrow(() -> OsgiMonitorController.checkEndpointAccess("", true, null, null, "fd00::1"));
     }
 
     @Test
@@ -223,15 +215,13 @@ class OsgiMonitorControllerTest {
     }
 
     // ------------------------------------------------------------------
-    // doUninstall（私有，反射调用）
+    // 卸载（公开端点 uninstall → requireManageEnabled + 锁 + doUninstall）
     // ------------------------------------------------------------------
 
     @Test
-    void doUninstallSuccess() {
+    void uninstallSuccess() {
         launcher.addBundle("plugin.a", "ACTIVE");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> result = (Map<String, Object>) invokePrivate("doUninstall",
-                new Class<?>[]{String.class}, "plugin.a");
+        Map<String, Object> result = controller.uninstall("plugin.a");
         assertEquals("plugin.a", result.get("symbolicName"));
         assertEquals(Boolean.TRUE, result.get("success"));
         assertTrue(launcher.uninstalled.contains("plugin.a"));
@@ -239,18 +229,18 @@ class OsgiMonitorControllerTest {
     }
 
     @Test
-    void doUninstallMissingBundleRejected() {
+    void uninstallMissingBundleRejected() {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> invokePrivate("doUninstall", new Class<?>[]{String.class}, "nope"));
+                () -> controller.uninstall("nope"));
         assertEquals("bundle 不存在: nope", ex.getMessage());
     }
 
     @Test
-    void doUninstallLauncherFailurePropagates() {
+    void uninstallLauncherFailurePropagates() {
         launcher.addBundle("plugin.a", "ACTIVE");
         launcher.uninstallResult = false;
         IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> invokePrivate("doUninstall", new Class<?>[]{String.class}, "plugin.a"));
+                () -> controller.uninstall("plugin.a"));
         assertEquals("bundle 卸载失败: plugin.a", ex.getMessage());
         assertTrue(publisher.hasStatus("uninstall", "failure"));
         // 卸载失败不允许动框架状态
@@ -258,132 +248,169 @@ class OsgiMonitorControllerTest {
     }
 
     // ------------------------------------------------------------------
-    // runLifecycleWithTimeout（私有，反射调用）
+    // 生命周期：经公开 start / stop 驱动限时执行器
     // ------------------------------------------------------------------
 
     @Test
     void lifecycleTimeoutSuccess() {
         FakeBundle bundle = launcher.addBundle("plugin.a", "RESOLVED");
-        invokePrivate("runLifecycleWithTimeout",
-                new Class<?>[]{String.class, String.class, Runnable.class},
-                "start", "plugin.a", (Runnable) bundle::start);
+        Map<String, Object> result = controller.start("plugin.a");
         assertEquals(1, bundle.startCount);
         assertEquals("ACTIVE", bundle.state);
+        assertEquals("ACTIVE", result.get("state"));
+        assertTrue(publisher.hasStatus("start", "success"));
     }
 
     @Test
     void lifecycleTimeoutRethrowsRuntimeException() {
+        FakeBundle bundle = launcher.addBundle("plugin.a", "RESOLVED");
         RuntimeException boom = new IllegalStateException("boom");
+        bundle.startError = boom;
         RuntimeException ex = assertThrows(IllegalStateException.class,
-                () -> invokePrivate("runLifecycleWithTimeout",
-                        new Class<?>[]{String.class, String.class, Runnable.class},
-                        "start", "plugin.a", (Runnable) () -> {
-                            throw boom;
-                        }));
+                () -> controller.start("plugin.a"));
         assertSame(boom, ex);
+        assertTrue(publisher.hasStatus("start", "failure"));
+        assertEquals(0, bundle.stopCount);
     }
 
     @Test
     void lifecycleTimeoutRethrowsError() {
-        assertThrows(AssertionError.class,
-                () -> invokePrivate("runLifecycleWithTimeout",
-                        new Class<?>[]{String.class, String.class, Runnable.class},
-                        "start", "plugin.a", (Runnable) () -> {
-                            throw new AssertionError("fatal");
-                        }));
+        FakeBundle bundle = launcher.addBundle("plugin.a", "RESOLVED");
+        bundle.startError = new AssertionError("fatal");
+        AssertionError ex = assertThrows(AssertionError.class,
+                () -> controller.start("plugin.a"));
+        assertEquals("fatal", ex.getMessage());
+        assertFalse(publisher.hasStatus("start", "success"));
     }
 
     @Test
     void lifecycleTimeoutGivesUpWaiting() {
         properties.getEndpoint().setLifecycleTimeoutSeconds(1);
+        FakeBundle bundle = launcher.addBundle("plugin.slow", "RESOLVED");
+        bundle.startDelayMillis = 3000;
         long begin = System.currentTimeMillis();
         IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> invokePrivate("runLifecycleWithTimeout",
-                        new Class<?>[]{String.class, String.class, Runnable.class},
-                        "start", "plugin.slow", (Runnable) () -> {
-                            try {
-                                Thread.sleep(3000);
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                            }
-                        }));
+                () -> controller.start("plugin.slow"));
         long cost = System.currentTimeMillis() - begin;
         assertTrue(ex.getMessage().contains("超过 1s 未完成"));
         assertTrue(ex.getMessage().contains("plugin.slow"));
         // 限时生效：约 1 秒放弃等待，而不是等满 3 秒
         assertTrue(cost < 2800, "应在超时后尽快返回，实际 " + cost + "ms");
+        assertTrue(publisher.hasStatus("start", "failure"));
+        assertEquals(1, bundle.startCount);
     }
 
     @Test
     void lifecycleTimeoutNonPositiveRunsInline() {
         properties.getEndpoint().setLifecycleTimeoutSeconds(0);
-        AtomicReference<Thread> runner = new AtomicReference<>();
-        invokePrivate("runLifecycleWithTimeout",
-                new Class<?>[]{String.class, String.class, Runnable.class},
-                "start", "plugin.a", (Runnable) () -> runner.set(Thread.currentThread()));
+        FakeBundle bundle = launcher.addBundle("plugin.a", "RESOLVED");
+        controller.start("plugin.a");
         // ≤0 不起工作线程，动作在调用线程上直接执行
-        assertEquals(Thread.currentThread(), runner.get());
+        assertSame(Thread.currentThread(), bundle.lastStartThread);
+        assertEquals(1, bundle.startCount);
     }
 
     // ------------------------------------------------------------------
-    // requireUploadSizeOk（私有，反射调用）
+    // 上传限额：经公开 install 入口驱动校验与落盘
     // ------------------------------------------------------------------
 
     @Test
-    void uploadSizeNullFileOk() {
-        invokePrivate("requireUploadSizeOk", new Class<?>[]{MultipartFile.class}, (Object) null);
-    }
-
-    @Test
-    void uploadSizeUnderLimitOk() {
-        properties.getEndpoint().setMaxUploadBytes(1000);
-        invokePrivate("requireUploadSizeOk", new Class<?>[]{MultipartFile.class},
-                new StubMultipartFile("a.jar", new byte[500]));
-    }
-
-    @Test
-    void uploadSizeOverLimitRejected() {
-        properties.getEndpoint().setMaxUploadBytes(1000);
+    void uploadNullFileRejectedAsEmpty() {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> invokePrivate("requireUploadSizeOk", new Class<?>[]{MultipartFile.class},
-                        new StubMultipartFile("a.jar", new byte[2000])));
-        assertTrue(ex.getMessage().contains("2000 > 1000"));
+                () -> controller.install(null, false));
+        assertEquals("插件文件不能为空", ex.getMessage());
+        assertNull(launcher.lastInstalled);
+        assertTrue(publisher.hasStatus("install", "failure"));
+    }
+
+    @Test
+    void uploadSizeUnderLimitInstallsBundle(@TempDir Path tempDir) throws IOException {
+        properties.getDeploy().setDirectory(tempDir.toString());
+        properties.getEndpoint().setMaxUploadBytes(1000);
+        byte[] jar = osgiJar("probe.small");
+        assertTrue(jar.length <= 1000, "样本应在上限内，实际 " + jar.length);
+
+        Map<String, Object> result = controller.install(
+                new StubMultipartFile("probe-small.jar", jar), false);
+
+        assertEquals("INSTALLED", result.get("state"));
+        assertTrue(Files.exists(tempDir.resolve("probe-small.jar")));
+        assertEquals(launcher.lastInstalled, launcher.bundles.get("probe.fake"));
+    }
+
+    @Test
+    void uploadSizeOverLimitRejected(@TempDir Path tempDir) throws IOException {
+        properties.getDeploy().setDirectory(tempDir.toString());
+        properties.getEndpoint().setMaxUploadBytes(1000);
+        byte[] jar = osgiJar("probe.big", 2000);
+        assertTrue(jar.length > 1000);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> controller.install(new StubMultipartFile("probe-big.jar", jar), false));
+
+        assertTrue(ex.getMessage().contains("插件文件超过大小上限"));
+        assertTrue(ex.getMessage().contains(jar.length + " > 1000"));
         // 错误信息必须带出配置项，便于使用方自行调整
         assertTrue(ex.getMessage().contains("max-upload-bytes"));
+        assertFalse(Files.exists(tempDir.resolve("probe-big.jar")));
+        assertNull(launcher.lastInstalled);
+        assertTrue(publisher.hasStatus("install", "failure"));
     }
 
     @Test
-    void uploadSizeNonPositiveLimitMeansUnlimited() {
+    void uploadSizeNonPositiveLimitMeansUnlimited(@TempDir Path tempDir) throws IOException {
+        properties.getDeploy().setDirectory(tempDir.toString());
+        byte[] jarA = osgiJar("probe.unlimited.a", 3000);
+        byte[] jarB = osgiJar("probe.unlimited.b", 3000);
+
         properties.getEndpoint().setMaxUploadBytes(0);
-        invokePrivate("requireUploadSizeOk", new Class<?>[]{MultipartFile.class},
-                new StubMultipartFile("a.jar", new byte[10_000_000]));
+        Map<String, Object> zeroLimit = controller.install(
+                new StubMultipartFile("unlimited-zero.jar", jarA), false);
+        assertEquals("INSTALLED", zeroLimit.get("state"));
+        assertTrue(Files.exists(tempDir.resolve("unlimited-zero.jar")));
+
         properties.getEndpoint().setMaxUploadBytes(-1);
-        invokePrivate("requireUploadSizeOk", new Class<?>[]{MultipartFile.class},
-                new StubMultipartFile("a.jar", new byte[10_000_000]));
+        Map<String, Object> negativeLimit = controller.install(
+                new StubMultipartFile("unlimited-negative.jar", jarB), false);
+        assertEquals("INSTALLED", negativeLimit.get("state"));
+        assertTrue(Files.exists(tempDir.resolve("unlimited-negative.jar")));
     }
 
     // ------------------------------------------------------------------
-    // indexByLocation（私有，反射调用）
+    // jars：公开端点按 location 关联 bundle（重复 location 首个生效、缺 location 跳过）
     // ------------------------------------------------------------------
 
     @Test
     @SuppressWarnings("unchecked")
-    void indexByLocationFirstWinsAndSkipsNull() {
-        FakeBundle first = launcher.addBundle("plugin.a", "ACTIVE");
-        first.location = "file:/opt/plugins/a.jar";
-        FakeBundle second = launcher.addBundle("plugin.b", "RESOLVED");
-        second.location = "file:/opt/plugins/b.jar";
-        FakeBundle duplicate = launcher.addBundle("plugin.c", "RESOLVED");
-        duplicate.location = "file:/opt/plugins/a.jar";
-        FakeBundle anonymous = launcher.addBundle("plugin.d", "RESOLVED");
+    void jarsIndexesBundlesByLocationFirstWinsAndSkipsNull(@TempDir Path tempDir) throws IOException {
+        properties.getDeploy().setDirectory(tempDir.toString());
+        Path firstJar = tempDir.resolve("plugin-a.jar");
+        Path secondJar = tempDir.resolve("plugin-b.jar");
+        Files.write(firstJar, osgiJar("manifest.a"));
+        Files.write(secondJar, osgiJar("manifest.b"));
+
+        FakeBundle first = launcher.addBundle("plugin.first", "ACTIVE");
+        first.location = firstJar.toUri().toString();
+        FakeBundle duplicate = launcher.addBundle("plugin.duplicate", "RESOLVED");
+        duplicate.location = first.location;
+        FakeBundle anonymous = launcher.addBundle("plugin.anonymous", "RESOLVED");
         anonymous.location = null;
 
-        Map<String, OsgiBundle> index = (Map<String, OsgiBundle>) invokePrivate("indexByLocation", new Class<?>[]{});
+        List<Map<String, Object>> jars = controller.jars();
 
-        assertEquals(2, index.size());
-        assertSame(first, index.get("file:/opt/plugins/a.jar"));
-        assertSame(second, index.get("file:/opt/plugins/b.jar"));
-        assertNull(index.get("file:/opt/plugins/c.jar"));
+        assertEquals(2, jars.size());
+        Map<String, Object> a = jars.stream()
+                .filter(item -> "plugin-a.jar".equals(item.get("fileName")))
+                .findFirst().orElseThrow();
+        assertEquals(Boolean.TRUE, a.get("installed"));
+        assertEquals("plugin.first", a.get("symbolicName"));
+        assertEquals("ACTIVE", a.get("state"));
+        Map<String, Object> b = jars.stream()
+                .filter(item -> "plugin-b.jar".equals(item.get("fileName")))
+                .findFirst().orElseThrow();
+        assertEquals(Boolean.FALSE, b.get("installed"));
+        assertEquals("manifest.b", b.get("symbolicName"));
+        assertNull(b.get("state"));
     }
 
     // ------------------------------------------------------------------
@@ -425,6 +452,13 @@ class OsgiMonitorControllerTest {
      * 构造最小可用 OSGi bundle jar：仅含带 Bundle-SymbolicName 的 MANIFEST。
      */
     private byte[] osgiJar(String symbolicName) throws IOException {
+        return osgiJar(symbolicName, 0);
+    }
+
+    /**
+     * 构造指定体积的 OSGi bundle jar：用 marker 条目撑大文件，便于覆盖上传大小限制分支。
+     */
+    private byte[] osgiJar(String symbolicName, int payloadBytes) throws IOException {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().putValue("Manifest-Version", "1.0");
         manifest.getMainAttributes().putValue("Bundle-SymbolicName", symbolicName);
@@ -432,7 +466,14 @@ class OsgiMonitorControllerTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (JarOutputStream jar = new JarOutputStream(out, manifest)) {
             jar.putNextEntry(new JarEntry("marker.txt"));
-            jar.write("ok".getBytes(StandardCharsets.UTF_8));
+            if (payloadBytes > 0) {
+                // 用不可压缩的确定性字节撑大文件，避免 DEFLATE 把全零载荷压到阈值以内
+                byte[] payload = new byte[payloadBytes];
+                new Random(42L).nextBytes(payload);
+                jar.write(payload);
+            } else {
+                jar.write("ok".getBytes(StandardCharsets.UTF_8));
+            }
             jar.closeEntry();
         }
         return out.toByteArray();
@@ -624,10 +665,11 @@ class OsgiMonitorControllerTest {
         String location;
         String state;
         long startDelayMillis;
-        RuntimeException startError;
+        Throwable startError;
         RuntimeException stopError;
         int startCount;
         int stopCount;
+        volatile Thread lastStartThread;
 
         FakeBundle(long bundleId, String symbolicName, String location, String state) {
             this.bundleId = bundleId;
@@ -676,6 +718,7 @@ class OsgiMonitorControllerTest {
 
         @Override
         public void start() {
+            lastStartThread = Thread.currentThread();
             startCount++;
             if (startDelayMillis > 0) {
                 try {
@@ -685,8 +728,14 @@ class OsgiMonitorControllerTest {
                     throw new IllegalStateException("start interrupted", ex);
                 }
             }
+            if (startError instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (startError instanceof Error error) {
+                throw error;
+            }
             if (startError != null) {
-                throw startError;
+                throw new IllegalStateException(startError);
             }
             state = "ACTIVE";
         }
@@ -811,29 +860,7 @@ class OsgiMonitorControllerTest {
     }
 
     // ------------------------------------------------------------------
-    // 反射工具
+    // 测试辅助
     // ------------------------------------------------------------------
 
-    /**
-     * 反射调用私有助手；目标方法抛出的异常解包后原样重抛，
-     * 保证 assertThrows 断言的是业务异常而不是 InvocationTargetException。
-     */
-    private Object invokePrivate(String name, Class<?>[] paramTypes, Object... args) {
-        try {
-            Method method = OsgiMonitorController.class.getDeclaredMethod(name, paramTypes);
-            ReflectUtils.setAccessibleAccessible(method);
-            return method.invoke(controller, args);
-        } catch (InvocationTargetException ex) {
-            Throwable cause = ex.getCause();
-            if (cause instanceof RuntimeException runtime) {
-                throw runtime;
-            }
-            if (cause instanceof Error error) {
-                throw error;
-            }
-            throw new IllegalStateException(cause);
-        } catch (ReflectiveOperationException ex) {
-            throw new IllegalStateException("反射调用失败: " + name, ex);
-        }
-    }
 }
